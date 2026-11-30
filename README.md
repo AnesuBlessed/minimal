@@ -12,7 +12,7 @@
 3. **True zero idle overhead.** Quickshell only redraws on events; `foot --server` keeps terminals cheap.
 4. **Universal portability.** Arch Linux, EndeavourOS, CachyOS, Manjaro, Garuda, ArcoLinux.
 5. **Strict Zero-Python standard.** Compiled C + Rust + POSIX shell + QML only.
-6. **One lock-screen contract.** hyprlock and the SDDM greeter consume the same generated background, palette, avatar and status snapshot; SDDM runs as a Qt6 theme with the real greeter proxy API and a Silent-inspired card rendered in Zenith Display.
+6. **One lock-screen contract.** hyprlock and the SDDM greeter consume the same generated background, palette, avatar and status snapshot; SDDM runs as a Qt6 theme with the real greeter proxy API and a Silent-inspired card rendered in Noto Sans.
 
 ---
 
@@ -37,7 +37,7 @@
 | `SUPER + SHIFT + F` | Floating toggle |
 | `SUPER + [1-9]` | Workspaces 1–9 |
 | `SUPER + BackSpace` | Scratchpad workspace |
-| `SUPER + ALT + L` | Lock (`hyprlock`) |
+| `SUPER + L` / `SUPER + ALT + L` | Lock (`hyprlock`) |
 | `SUPER + Escape` | Session overlay |
 | `SUPER + SHIFT + S` | Region screenshot (Island flow) |
 | `SUPER + SHIFT + R` | Region recording (`wf-recorder`) |
@@ -47,6 +47,20 @@
 
 Shortcuts marked "managed" in **Settings → Shortcuts** are written to
 `~/.config/hypr/shortcuts.lua`, which `keybinds.lua` loads with `pcall(require, "shortcuts")`.
+
+---
+
+## 🔒 Lock screen
+
+`SUPER + L` (or `SUPER + ALT + L`, or closing the lid) runs `scripts/lock.sh`,
+which takes an atomic `flock` guard, refreshes the shared status snapshot, then
+launches `hyprlock` without inheriting the guard. The surface is palette-driven:
+two-tone clock, date, circular avatar, greeting, password pill, a weather
+cluster, Bluetooth/Wi-Fi chips and a four-button power tab. Weather widgets read
+one Open-Meteo snapshot (wttr.in is the fallback), so the icon, temperature,
+condition and hi/lo always agree. Text is Noto Sans with JetBrainsMono Nerd
+Font glyphs; glyphs are padded inside Pango markup because Hyprgraphics sizes
+textures to Pango's logical advance, which is narrower than Nerd Font ink.
 
 ---
 
@@ -64,7 +78,7 @@ zenith/
 │   ├── layouts/          # 14 picker layouts, themed through theme/Zn.qml
 │   └── theme/Zn.qml      # Palette bridge + native backend calls
 ├── island/               # Quickshell Dynamic Island
-├── sddm/zenith/          # Qt6 SDDM greeter themed from the same lock assets
+├── sddm/silent/          # Qt6 SDDM greeter themed from the same lock assets
 ├── services/             # Quickshell service singletons (audio, network, wallpaper, …)
 ├── rofi/                 # Wallpaper-aligned launcher, clipboard and selector themes
 ├── foot/                 # Terminal configuration

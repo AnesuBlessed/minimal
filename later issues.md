@@ -42,7 +42,7 @@ Findings from reading Zenith end to end while replacing the notification **displ
 
 16. **SDDM was only enabled on UEFI.** The old installer gated `systemctl enable sddm.service` behind `-d /sys/firmware/efi`, so BIOS/MBR installs booted to a console with no greeter. It is now enabled unconditionally and `graphical.target` is set as the default.
 
-17. **Remaining lock/greeter gaps.** SDDM cannot execute the user-session status scripts itself, so it reads the snapshot written by `lock.sh`/`install.sh`; values are stale until the next lock. The greeter now uses a SilentSDDM-inspired card and power/session popups, but it only reads Zenith's generated palette/background/avatar and keeps Zenith Display as the display font.
+17. **Remaining lock/greeter gap.** SDDM cannot execute the user-session status scripts itself, so it reads the snapshot written by `lock.sh`/`install.sh`; values are stale until the next lock. The rest of the lock stack is closed: `lock.sh` uses an atomic `flock` guard (repeated `SUPER + L` can no longer stack surfaces), weather widgets share one Open-Meteo snapshot (icon, temperature, condition and hi/lo agree; wttr.in is the fallback), and Nerd-font glyphs are padded inside Pango markup so Hyprgraphics' logical-advance texture cannot crop their ink. The greeter uses a SilentSDDM-inspired card and power/session popups, reads only Zenith's generated palette/background/avatar, and uses Noto Sans as the display font.
 
 ## Performance audit (idle RAM + picker lag) — 2026 pass
 

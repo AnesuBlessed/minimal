@@ -51,8 +51,19 @@ strings both screens display. The SDDM theme declares `QtVersion=6` and uses
 
 The greeter layout is SilentSDDM-inspired — centered glass login card, avatar,
 user/password/login pill, bottom session and power popups — but all text uses
-`Zenith Display` (Nerd font only for status glyphs), and no SilentSDDM code or
+`Noto Sans` (Nerd font only for status glyphs), and no SilentSDDM code or
 assets are vendored. The card reads only Zenith's generated artifacts.
+
+The hyprlock renderer is launched by `scripts/lock.sh`, which takes an atomic
+`flock` guard, refreshes the same status snapshot, and starts `hyprlock`
+without inheriting the guard descriptor. The layout is palette-driven: a
+two-tone clock, date, circular avatar, greeting, password pill, a weather
+cluster, Bluetooth/Wi-Fi chips and a four-button power tab. Weather widgets
+share one Open-Meteo snapshot (wttr.in is the fallback) so icon, temperature,
+condition and hi/lo cannot disagree. Text is Noto Sans with JetBrainsMono Nerd
+Font glyphs; every glyph is padded inside Pango markup because Hyprgraphics
+sizes its texture to Pango's logical advance, which is narrower than Nerd Font
+ink and would otherwise crop the glyph's right edge.
 
 ## Picker
 

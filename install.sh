@@ -203,7 +203,7 @@ if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
 fi
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
 cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
-# The brand banner (ZENITH heading + Gojo quote in Zenith Display) ships
+# The brand banner (ZENITH heading + Gojo quote as a pre-rendered banner) ships
 # pre-rendered with the rice; fastfetch shows it via foot's sixel support.
 mkdir -p "$CACHE_HOME/zenith"
 cp -f "$ROOT_DIR/fastfetch/zenith-fastfetch.png" "$CACHE_HOME/zenith/zenith-fastfetch.png" 2>/dev/null || true
@@ -221,15 +221,6 @@ elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
 else
     ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
 fi
-
-# Zenith Display font (lock screen + SDDM). Installed system-wide
-# so both the user session and the SDDM greeter can resolve it.
-if [[ -f "$ROOT_DIR/fonts/ZenithDisplay-Bold.ttf" ]]; then
-    sudo mkdir -p /usr/share/fonts/zenith
-    sudo cp -f "$ROOT_DIR/fonts/ZenithDisplay-Bold.ttf" /usr/share/fonts/zenith/
-    sudo fc-cache -f /usr/share/fonts/zenith >/dev/null 2>&1 || fc-cache -f >/dev/null 2>&1 || true
-fi
-
 
 # SDDM greeter theme (login screen mirrors the lock screen)
 if [[ -d "$ROOT_DIR/sddm/silent" ]]; then

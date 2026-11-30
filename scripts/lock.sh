@@ -1,6 +1,16 @@
 #!/bin/sh
 # lock.sh — Safe Zenith lock screen launcher
-pgrep -x hyprlock >/dev/null 2>&1 && exit 0
+
+# Atomic single-instance guard. The old pgrep check was racy: two SUPER+L
+# presses in the same instant both passed it before either hyprlock existed,
+# stacking whole lock surfaces on top of each other (duplicate weather,
+# doubled/ghosted icons). flock serialises launches; it is released by the
+# kernel if this script dies, so it can never go stale.
+if command -v flock >/dev/null 2>&1; then
+    LOCKFILE="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-$(id -u).lock"
+    exec 9>"$LOCKFILE" || exit 0
+    flock -n 9 || exit 0
+fi
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Refresh the status snapshot the SDDM greeter also reads, so both screens
@@ -13,7 +23,9 @@ NOTIFYCTL="$SCRIPT_DIR/../build/zenith-notifyctl"
 [ -x "$NOTIFYCTL" ] && "$NOTIFYCTL" hold >/dev/null 2>&1 &
 
 # Not exec: the shell must survive so it can release the stack on unlock.
-hyprlock
+# 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
+# the guard held by a surviving locker.
+hyprlock 9>&-
 
 # Re-arm the stack: cards queued while locked replay now.
 if [ -x "$NOTIFYCTL" ]; then

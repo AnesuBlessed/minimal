@@ -4,12 +4,17 @@
 # The individual commands feed hyprlock's cmd[update:] labels. `snapshot`
 # writes the same strings into a small QML object that the SDDM greeter loads,
 # so the login screen and the lock screen show the same status widgets.
-# Output is plain text so every label can use Zenith Display.
+# Output is plain text (or Pango markup for the two-tone clock/chips) so every
+# label can use Noto Sans with JetBrainsMono Nerd Font glyphs.
 
 SNAPSHOT_FILE="/var/lib/zenith/lock-status.qml"
 
 qml_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+
+xml_escape() {
+    printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
 case "$1" in
@@ -58,17 +63,31 @@ case "$1" in
     fi
     ;;
   temp)
-    printf '%s' "$("$0" weather | awk '{print $1}' | sed 's/^+//')"
+    # Prefer the same Open-Meteo snapshot the icon and hi/lo use, so the
+    # four weather widgets can never disagree. wttr.in is the fallback.
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+    CACHE="$STATE/zenith/weather.json"
+    T=$(jq -j '(.temperature|round|tostring) + "°C"' "$CACHE" 2>/dev/null)
+    if [ -z "$T" ]; then
+      T=$("$0" weather | awk '{print $1}' | sed 's/^+//')
+    fi
+    [ -n "$T" ] && printf '<span weight="bold">%s</span>' "$T"
     ;;
   condition)
-    printf '%s' "$("$0" weather | cut -d' ' -f2-)"
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+    CACHE="$STATE/zenith/weather.json"
+    C=$(jq -j '.condition // empty' "$CACHE" 2>/dev/null)
+    [ -z "$C" ] && C=$("$0" weather | cut -d' ' -f2-)
+    printf '%s' "$C"
     ;;
   hilo)
     # H/L/feels from the Zenith weather cache (Open-Meteo via WeatherService)
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
     [ -f "$CACHE" ] || exit 0
-    jq -r '"H " + (.highTemperature|round|tostring) + "°C  L "
+    # -j: no trailing newline. A newline makes hyprlock render a second,
+    # empty text line, which collides with the condition line above.
+    jq -j '"H " + (.highTemperature|round|tostring) + "°C  L "
         + (.lowTemperature|round|tostring) + "°C · feels "
         + (.apparentTemperature|round|tostring) + "°C"' "$CACHE" 2>/dev/null
     ;;
@@ -76,27 +95,33 @@ case "$1" in
     # Nerd-font weather glyph stored in the Zenith weather cache
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
+    # Pango markup, not bare text: the trailing space must survive hyprlock's
+    # cmd-output trim so the icon's ink (wider than its advance) is not clipped.
     if [ -f "$CACHE" ]; then
-      jq -r '.icon' "$CACHE" 2>/dev/null
+      printf '<span>%s </span>' "$(jq -j '.icon' "$CACHE" 2>/dev/null)"
     else
-      printf '󰖙'
+      printf '<span>󰖙 </span>'
     fi
     ;;
   ssid)
     SSID=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
     [ -z "$SSID" ] && SSID=$(iwgetid -r 2>/dev/null)
     if [ -n "$SSID" ]; then
-      printf '%.14s' "$SSID"
+      NAME=$(printf '%.14s' "$SSID")
     else
-      printf 'offline'
+      NAME=offline
     fi
+    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="Noto Sans">%s</span>' \
+      "󰖩" "$(xml_escape "$NAME")"
     ;;
   bt)
     if command -v bluetoothctl >/dev/null 2>&1         && bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then
-      printf 'Bluetooth on'
+      GLYPH=󰂯; STATE='Bluetooth on'
     else
-      printf 'Bluetooth off'
+      GLYPH=󰂲; STATE='Bluetooth off'
     fi
+    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="Noto Sans">%s</span>' \
+      "$GLYPH" "$STATE"
     ;;
   greeting)
     # Strip leading zeros so "08" doesn't trip POSIX test (octal) on /bin/sh.
@@ -117,7 +142,8 @@ case "$1" in
     else
       MSG="Good night"
     fi
-    printf '󰌾 %s, %s' "$MSG" "$USER"
+    printf '<span font_family="JetBrainsMono Nerd Font">󰌾</span> <span font_family="Noto Sans">%s, %s</span>' \
+      "$MSG" "$(xml_escape "$USER")"
     ;;
   media)
     # Requires playerctl

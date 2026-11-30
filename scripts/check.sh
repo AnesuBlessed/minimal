@@ -94,13 +94,13 @@ grep -q 'Theme-Id=zenith' "$metadata" \
     || log_fail "Missing SilentSDDM LoginScreen component"
 
 # Our theme is wired through metadata.desktop -> configs/zenith.conf and
-# uses Zenith Display everywhere the rei preset set RedHatDisplay.
+# uses Noto Sans everywhere the rei preset set RedHatDisplay.
 grep -q '^ConfigFile=configs/zenith.conf' "$metadata" \
     || log_fail "SDDM metadata must point ConfigFile at configs/zenith.conf"
 [[ -f "$sddm_theme/configs/zenith.conf" ]] \
     || log_fail "Missing sddm/silent/configs/zenith.conf"
-grep -q 'font-family = "Zenith Display"' "$sddm_theme/configs/zenith.conf" \
-    || log_fail "Zenith greeter config does not use Zenith Display"
+grep -q 'font-family = "Noto Sans"' "$sddm_theme/configs/zenith.conf" \
+    || log_fail "Zenith greeter config does not use Noto Sans"
 [[ -f "$sddm_theme/backgrounds/rei.mp4" ]] \
     || log_fail "Missing SilentSDDM Rei background video"
 [[ -f "$sddm_theme/backgrounds/rei.png" ]] \
@@ -139,10 +139,10 @@ for artifact in lock-bg.png palette.qml avatar.png lock-status.qml; do
     fi
 done
 if command -v fc-match >/dev/null 2>&1 \
-        && fc-match "Zenith Display" | grep -qi "Zenith Display"; then
-    log_ok "Zenith Display font resolves"
+        && fc-match "Noto Sans" | grep -qi "Noto Sans"; then
+    log_ok "Noto Sans font resolves"
 else
-    log_warn "Zenith Display font is not installed or not resolvable"
+    log_warn "Noto Sans font is not installed or not resolvable"
 fi
 
 # 7. Build Artefacts
