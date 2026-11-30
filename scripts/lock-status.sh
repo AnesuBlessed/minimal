@@ -107,11 +107,15 @@ case "$1" in
     SSID=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
     [ -z "$SSID" ] && SSID=$(iwgetid -r 2>/dev/null)
     if [ -n "$SSID" ]; then
-      NAME=$(printf '%.14s' "$SSID")
+      # The chip is monospace, so 12 characters is exactly 139px at 11pt and
+      # cannot overflow the 160px pill. Non-ASCII bytes become "?" so a
+      # double-width CJK or emoji run cannot break that guarantee either.
+      NAME=$(printf '%s' "$SSID" | LC_ALL=C tr -c '[:print:]' '?' \
+        | LC_ALL=C tr -d '\n' | cut -c1-12)
     else
       NAME=offline
     fi
-    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="Noto Sans">%s</span>' \
+    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="JetBrainsMono Nerd Font">%s</span>' \
       "󰖩" "$(xml_escape "$NAME")"
     ;;
   bt)
@@ -120,8 +124,42 @@ case "$1" in
     else
       GLYPH=󰂲; STATE='Bluetooth off'
     fi
-    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="Noto Sans">%s</span>' \
+    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="JetBrainsMono Nerd Font">%s</span>' \
       "$GLYPH" "$STATE"
+    ;;
+  power)
+    # $2 is the power-tab index. lock-hover.sh publishes the index the
+    # pointer is over; hyprlock 0.9.7 has no onhover colour, so the labels
+    # poll this and mark the hovered glyph with the palette's warning tone.
+    case "$2" in
+      1) GLYPH=󰗽 ;;
+      2) GLYPH=󰐥 ;;
+      3) GLYPH=󰖔 ;;
+      4) GLYPH=󰜉 ;;
+      *) exit 0 ;;
+    esac
+    HOVER="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
+    # Builtin read, no fork: these labels run ~7x/second per icon.
+    CUR=
+    [ -r "$HOVER" ] && read -r CUR < "$HOVER" 2>/dev/null
+    if [ "$CUR" = "$2" ]; then
+      STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+      PALETTE="$STATE/zenith/palette.json"
+      MODE=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
+      [ "$MODE" = "light" ] || MODE=dark
+      # `warning` rather than `primary`: the monochrome scheme's primary
+      # (#d5d2cd) is indistinguishable from onSurface (#eeeded), so a primary
+      # hover would dim the icon instead of highlighting it. The fallback is
+      # only for a missing/broken palette.
+      ACCENT=$(jq -r --arg g "$MODE" '.[$g].warning // empty' "$PALETTE" 2>/dev/null)
+      [ -n "$ACCENT" ] || ACCENT="#f4c46b"
+      # Bold + a 2px lift adds motion without changing the glyph's advance,
+      # so the 54px hitbox used by lock-hover.sh stays valid.
+      printf '<span foreground="%s" weight="bold" rise="2048"> %s </span>' \
+        "$ACCENT" "$GLYPH"
+    else
+      printf '<span> %s </span>' "$GLYPH"
+    fi
     ;;
   greeting)
     # Strip leading zeros so "08" doesn't trip POSIX test (octal) on /bin/sh.

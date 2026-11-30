@@ -161,17 +161,29 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
     save_atomic(&DynamicImage::ImageRgba8(clip_blur.to_rgba8()),
         &cache_dir.join("wall.clipboard.blur.png"))?;
 
-    // 5. Lock screen background: the full monitor, blurred and dimmed.
-    //    Hyprlock needs a real image file — pointing it at a state text file
-    //    renders as a black screen.
+    // 5. Lock screen background: the full monitor, blurred, dimmed and
+    //    vignetted. Hyprlock needs a real image file — pointing it at a state
+    //    text file renders as a black screen. The whole treatment is baked in
+    //    here so the lock screen and the SDDM greeter (which reads the same
+    //    bytes) cannot drift apart, and so hyprlock only has to draw one
+    //    texture: blur_passes = 0 in hyprlock.conf.
     let lock_bg = blur_sharpness_respecting_size(
         &screen.crop_imm(0, 0, mon.width.min(screen.width()),
             mon.height.min(screen.height())), 14.0);
     let mut lock_tinted = lock_bg.to_rgba8();
-    for p in lock_tinted.pixels_mut() {
-        p[0] = (p[0] as f32 * 0.62) as u8;
-        p[1] = (p[1] as f32 * 0.62) as u8;
-        p[2] = (p[2] as f32 * 0.66) as u8;
+    let (vw, vh) = lock_tinted.dimensions();
+    let cx = vw as f32 / 2.0;
+    let cy = vh as f32 / 2.0;
+    let max_r2 = cx * cx + cy * cy;
+    for (x, y, p) in lock_tinted.enumerate_pixels_mut() {
+        // 1.0 in the centre, 0.60 in the corners: text and chips sit on the
+        // edges, the clock sits on the brightest part.
+        let dx = x as f32 - cx;
+        let dy = y as f32 - cy;
+        let v = 1.0 - 0.40 * ((dx * dx + dy * dy) / max_r2).min(1.0);
+        p[0] = (p[0] as f32 * 0.66 * v) as u8;
+        p[1] = (p[1] as f32 * 0.66 * v) as u8;
+        p[2] = (p[2] as f32 * 0.70 * v) as u8;
     }
     let lock_image = DynamicImage::ImageRgba8(lock_tinted);
     save_atomic(&lock_image, &cache_dir.join("wall.lock.png"))?;
@@ -183,14 +195,30 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
         let _ = save_atomic(&lock_image, &shared_dir.join("lock-bg.png"));
     }
 
-    // The avatar is a square centre-crop of the same wallpaper, so both the
-    // lock screen and SDDM show the rice instead of a generated monogram.
-    let side = screen.width().min(screen.height());
-    let avatar_x = (screen.width() - side) / 2;
-    let avatar_y = (screen.height() - side) / 2;
-    let avatar = screen
-        .crop_imm(avatar_x, avatar_y, side, side)
-        .resize_exact(256, 256, FilterType::Lanczos3);
+    // A user avatar override at ~/.config/zenith/avatar.png wins over the
+    // wallpaper crop, so a custom face survives every wallpaper transaction.
+    // The lock screen reads ~/.cache/zenith/avatar.png; lock-avatar.sh applies
+    // the same rule when the screen is locked without a wallpaper change.
+    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("zenith/avatar.png");
+    let avatar = match image::open(&avatar_override) {
+        Ok(img) => {
+            let side = img.width().min(img.height());
+            let x = (img.width() - side) / 2;
+            let y = (img.height() - side) / 2;
+            img.crop_imm(x, y, side, side)
+                .resize_exact(256, 256, FilterType::Lanczos3)
+        }
+        // No override: use a square centre-crop of the same wallpaper, so
+        // both the lock screen and SDDM show the rice instead of a monogram.
+        Err(_) => {
+            let side = screen.width().min(screen.height());
+            let avatar_x = (screen.width() - side) / 2;
+            let avatar_y = (screen.height() - side) / 2;
+            screen
+                .crop_imm(avatar_x, avatar_y, side, side)
+                .resize_exact(256, 256, FilterType::Lanczos3)
+        }
+    };
     let avatar_path = cache_dir.join("avatar.png");
     save_atomic(&avatar, &avatar_path)?;
     if shared_dir.is_dir() {

@@ -44,6 +44,8 @@ Findings from reading Zenith end to end while replacing the notification **displ
 
 17. **Remaining lock/greeter gap.** SDDM cannot execute the user-session status scripts itself, so it reads the snapshot written by `lock.sh`/`install.sh`; values are stale until the next lock. The rest of the lock stack is closed: `lock.sh` uses an atomic `flock` guard (repeated `SUPER + L` can no longer stack surfaces), weather widgets share one Open-Meteo snapshot (icon, temperature, condition and hi/lo agree; wttr.in is the fallback), and Nerd-font glyphs are padded inside Pango markup so Hyprgraphics' logical-advance texture cannot crop their ink. The greeter uses a SilentSDDM-inspired card and power/session popups, reads only Zenith's generated palette/background/avatar, and uses Noto Sans as the display font.
 
+18. **hyprlock has no hover colour.** Upstream v0.9.7 exposes only `onclick`; `onHover` just changes the cursor shape. The power tab therefore runs `scripts/lock-hover.sh`, which maps `hyprctl cursorpos` onto the four icon hitboxes and publishes an index under `$XDG_RUNTIME_DIR`; `lock-status.sh power <n>` polls it every 150ms and renders the hovered glyph with the palette `warning` tone plus a 2px lift. `hide_cursor` must stay false: the highlight is driven by the real pointer, so a hidden cursor makes the tab feel dead. If a future hyprlock adds `onhover`/`hover_color`, drop the watcher.
+
 ## Performance audit (idle RAM + picker lag) — 2026 pass
 
 Target: idle session ~450–600 MB RSS total, and near-zero cost when the

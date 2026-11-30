@@ -43,7 +43,13 @@ the old single-card `IslandNotification.qml` is gone.
 `hyprlock.conf` and `sddm/zenith/Main.qml` are two renderers of one contract.
 The native wallpaper transaction writes the processed background and avatar to
 `$HOME/.cache/zenith` and mirrors them into `/var/lib/zenith`, where the SDDM
-user can read them. Palette tokens are written to the same shared directory as
+user can read them. The background is the current wallpaper: cover-cropped to
+the monitor, blurred (3x downscale + gaussian radius 14/3, then upscaled),
+multiplied by `0.66, 0.66, 0.70`, and vignetted from 1.0 at the centre to 0.60
+at the corners. Everything is baked into the PNG so both renderers show the
+same pixels; hyprlock uses `blur_passes = 0` because a second blur pass stacked
+on an already blurred image and collapsed the wallpaper to near-black.
+Palette tokens are written to the same shared directory as
 a small QML object, and `scripts/lock-status.sh snapshot` publishes the status
 strings both screens display. The SDDM theme declares `QtVersion=6` and uses
 `sessionModel.lastIndex`, `userModel.lastUser` and integer-index
@@ -60,10 +66,23 @@ without inheriting the guard descriptor. The layout is palette-driven: a
 two-tone clock, date, circular avatar, greeting, password pill, a weather
 cluster, Bluetooth/Wi-Fi chips and a four-button power tab. Weather widgets
 share one Open-Meteo snapshot (wttr.in is the fallback) so icon, temperature,
-condition and hi/lo cannot disagree. Text is Noto Sans with JetBrainsMono Nerd
-Font glyphs; every glyph is padded inside Pango markup because Hyprgraphics
-sizes its texture to Pango's logical advance, which is narrower than Nerd Font
-ink and would otherwise crop the glyph's right edge.
+condition and hi/lo cannot disagree. The avatar is a square centre-crop of the
+wallpaper, with an optional override at `~/.config/zenith/avatar.png` honoured
+by both the native transaction and `lock-avatar.sh`. Text is Noto Sans with
+JetBrainsMono Nerd Font glyphs; every glyph is padded inside Pango markup
+because Hyprgraphics sizes its texture to Pango's logical advance, which is
+narrower than Nerd Font ink and would otherwise crop the glyph's right edge.
+
+hyprlock 0.9.7 has no `onhover` colour, so the power tab uses
+`scripts/lock-hover.sh`: it maps `hyprctl cursorpos` onto the four icon
+hitboxes, writes the active index under `$XDG_RUNTIME_DIR`, and the labels poll
+it every 150ms through `lock-status.sh power <n>`. The hovered glyph gets the
+palette's `warning` tone and a 2px lift (`primary` is too close to `onSurface`
+in the monochrome scheme to read as a highlight). `hide_cursor = false` keeps
+the pointer visible, otherwise the highlight exists but cannot be aimed. The
+watcher exits when hyprlock does, and `lock.sh` also kills it by PID on unlock.
+The Bluetooth/Wi-Fi chips use JetBrainsMono for the label as well as the glyph,
+so a 12-character SSID has a fixed 139px width inside a 160px pill.
 
 ## Picker
 

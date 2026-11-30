@@ -56,11 +56,31 @@ Shortcuts marked "managed" in **Settings → Shortcuts** are written to
 which takes an atomic `flock` guard, refreshes the shared status snapshot, then
 launches `hyprlock` without inheriting the guard. The surface is palette-driven:
 two-tone clock, date, circular avatar, greeting, password pill, a weather
-cluster, Bluetooth/Wi-Fi chips and a four-button power tab. Weather widgets read
+cluster, Bluetooth/Wi-Fi chips and a four-button power tab.
+
+The background is the current wallpaper, not a solid colour or stock image. The
+native transaction cover-crops it to the monitor (no stretching), blurs it
+softly, multiplies it by `0.66, 0.66, 0.70` (a touch cool) and applies a radial
+vignette from 1.0 at the centre to 0.60 at the corners, then writes
+`~/.cache/zenith/wall.lock.png`. hyprlock draws that file with
+`blur_passes = 0`: a second blur pass on top of an already blurred image turned
+the wallpaper into black fog. The greeter reads the same bytes from
+`/var/lib/zenith/lock-bg.png`, so both screens show the same softened rice.
+
+Weather widgets read
 one Open-Meteo snapshot (wttr.in is the fallback), so the icon, temperature,
-condition and hi/lo always agree. Text is Noto Sans with JetBrainsMono Nerd
-Font glyphs; glyphs are padded inside Pango markup because Hyprgraphics sizes
-textures to Pango's logical advance, which is narrower than Nerd Font ink.
+condition and hi/lo always agree. The avatar is a square centre-crop of the
+wallpaper unless `~/.config/zenith/avatar.png` exists; both the native
+transaction and `lock-avatar.sh` honour that override. The power tab polls
+`lock-hover.sh` every 150ms, which watches the pointer with
+`hyprctl cursorpos` and renders the hovered glyph in the palette's `warning`
+tone with a 2px lift, because hyprlock 0.9.7 has no `onhover` colour. The
+pointer stays visible (`hide_cursor = false`) so that hover can be aimed. The
+Bluetooth/Wi-Fi chips are entirely monospace: an SSID may be any 12 characters,
+and only a fixed advance makes that width exact, so 160px pills with 10px
+gutters cannot clip. Text is Noto Sans with JetBrainsMono Nerd Font glyphs;
+glyphs are padded inside Pango markup because Hyprgraphics sizes textures to
+Pango's logical advance, which is narrower than Nerd Font ink.
 
 ---
 

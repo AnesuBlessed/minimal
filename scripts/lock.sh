@@ -13,8 +13,10 @@ if command -v flock >/dev/null 2>&1; then
 fi
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-# Refresh the status snapshot the SDDM greeter also reads, so both screens
-# show the same weather/network/battery/media state.
+# Apply a user avatar override, then refresh the status snapshot the SDDM
+# greeter also reads, so both screens show the same weather/network/battery/
+# media state.
+"$SCRIPT_DIR/lock-avatar.sh" >/dev/null 2>&1 || true
 "$SCRIPT_DIR/lock-status.sh" snapshot >/dev/null 2>&1 || true
 
 # Drip behaviour: freeze the notification stack while the screen is locked
@@ -22,10 +24,18 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 NOTIFYCTL="$SCRIPT_DIR/../build/zenith-notifyctl"
 [ -x "$NOTIFYCTL" ] && "$NOTIFYCTL" hold >/dev/null 2>&1 &
 
+# Publish the power-tab hover index; hyprlock has no onhover colour, so the
+# labels poll this file. The watcher exits by itself when hyprlock goes away.
+"$SCRIPT_DIR/lock-hover.sh" watch >/dev/null 2>&1 &
+HOVER_PID=$!
+
 # Not exec: the shell must survive so it can release the stack on unlock.
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
 # the guard held by a surviving locker.
 hyprlock 9>&-
+
+kill "$HOVER_PID" 2>/dev/null || true
+wait "$HOVER_PID" 2>/dev/null || true
 
 # Re-arm the stack: cards queued while locked replay now.
 if [ -x "$NOTIFYCTL" ]; then

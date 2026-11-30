@@ -285,9 +285,12 @@ QML
         sudo chmod 644 /var/lib/zenith/palette.qml
     fi
 
-    # Wallpaper avatar: a centre crop shared by hyprlock and the greeter.
+    # Avatar: the user override wins, otherwise a centre crop of the
+    # wallpaper. Both are shared by hyprlock and the greeter.
     avatar_source=""
-    if [[ -f "$CACHE_HOME/zenith/wall.lock.png" ]]; then
+    if [[ -f "$CONFIG_HOME/zenith/avatar.png" ]]; then
+        avatar_source="$CONFIG_HOME/zenith/avatar.png"
+    elif [[ -f "$CACHE_HOME/zenith/wall.lock.png" ]]; then
         avatar_source="$CACHE_HOME/zenith/wall.lock.png"
     else
         avatar_source=$(find "$ROOT_DIR/wallpapers" -type f \

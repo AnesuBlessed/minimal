@@ -1,0 +1,96 @@
+#!/bin/sh
+# lock-hover.sh — publish which power button the pointer is over.
+#
+# hyprlock changes the cursor to a pointer on hover, but has no hover colour
+# (upstream v0.9.7 only exposes `onclick`). The four power labels poll this
+# state through `lock-status.sh power <n>` and recolour the glyph, which gives
+# the tab a real hover response without patching the compositor.
+#
+# The pointer must be visible for this to feel right, so hyprlock.conf sets
+# `hide_cursor = false`.
+#
+# Usage: lock-hover.sh state   print 0..4 for the current pointer
+#        lock-hover.sh watch   update the state file until hyprlock exits
+
+STATE="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
+MONITORS=
+TICK=0.15
+
+usage() {
+    echo "usage: $0 state|watch" >&2
+    exit 1
+}
+
+load_monitors() {
+    [ -n "$MONITORS" ] && return 0
+    MONITORS=$(hyprctl monitors -j 2>/dev/null) || MONITORS=
+}
+
+detect() {
+    # ZENITH_HOVER_POS is a test hook: "x,y" in layout coordinates.
+    if [ -n "$ZENITH_HOVER_POS" ]; then
+        pos=$ZENITH_HOVER_POS
+    else
+        pos=$(hyprctl cursorpos 2>/dev/null) || { echo 0; return; }
+    fi
+    x=$(printf '%s' "${pos%%,*}" | tr -cd '0-9-')
+    y=$(printf '%s' "${pos#*,}" | tr -cd '0-9-')
+    [ -n "$x" ] && [ -n "$y" ] || { echo 0; return; }
+
+    load_monitors
+    [ -n "$MONITORS" ] || { echo 0; return; }
+
+    # Logical monitor under the pointer (cursorpos is in layout coordinates).
+    mon=$(printf '%s' "$MONITORS" | jq -r --argjson x "$x" --argjson y "$y" '
+        .[] | select(.x <= $x and (.x + .width) > $x
+                     and .y <= $y and (.y + .height) > $y)
+        | "\(.x) \(.y) \(.width) \(.height)"' 2>/dev/null | head -n1)
+    [ -n "$mon" ] || { echo 0; return; }
+
+    set -- $mon
+    lx=$((x - $1))
+    ly=$((y - $2))
+    w=$3
+    h=$4
+
+    # Hitboxes of the four 54px power labels: right offsets 205/150/95/39,
+    # valign=bottom y=55, text height 39 (see hypr/hyprlock.conf).
+    if [ "$ly" -ge $((h - 94)) ] && [ "$ly" -le $((h - 55)) ]; then
+        if   [ "$lx" -ge $((w - 259)) ] && [ "$lx" -le $((w - 205)) ]; then echo 1
+        elif [ "$lx" -ge $((w - 204)) ] && [ "$lx" -le $((w - 150)) ]; then echo 2
+        elif [ "$lx" -ge $((w - 149)) ] && [ "$lx" -le $((w - 95)) ];  then echo 3
+        elif [ "$lx" -ge $((w - 93)) ]  && [ "$lx" -le $((w - 39)) ];  then echo 4
+        else echo 0
+        fi
+    else
+        echo 0
+    fi
+}
+
+case "$1" in
+    state)
+        detect
+        ;;
+    watch)
+        printf '0\n' > "$STATE" || exit 0
+        prev=0
+        i=0
+        while :; do
+            i=$((i + 1))
+            # Stop if the locker is gone. Check every ~2s, not every tick.
+            if [ $((i % 14)) -eq 0 ] && ! pgrep -x hyprlock >/dev/null 2>&1; then
+                break
+            fi
+            cur=$(detect)
+            if [ "$cur" != "$prev" ]; then
+                printf '%s\n' "$cur" > "$STATE"
+                prev=$cur
+            fi
+            sleep "$TICK"
+        done
+        rm -f "$STATE"
+        ;;
+    *)
+        usage
+        ;;
+esac

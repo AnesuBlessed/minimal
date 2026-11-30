@@ -1,0 +1,29 @@
+#!/bin/sh
+# lock-avatar.sh — apply the optional avatar override before locking.
+#
+# `~/.config/zenith/avatar.png` wins over the wallpaper centre crop. Native's
+# wallpaper transaction honours it too; this keeps the cache correct when the
+# user drops in a new avatar without changing wallpaper.
+
+SRC="${XDG_CONFIG_HOME:-$HOME/.config}/zenith/avatar.png"
+[ -f "$SRC" ] || exit 0
+command -v magick >/dev/null 2>&1 || exit 0
+
+DST="${XDG_CACHE_HOME:-$HOME/.cache}/zenith/avatar.png"
+mkdir -p "$(dirname "$DST")" 2>/dev/null || exit 0
+TMP="${DST}.tmp.$$"
+magick "$SRC" -auto-orient -resize 256x256^ -gravity center -extent 256x256 \
+    "$TMP" 2>/dev/null || {
+    rm -f "$TMP" 2>/dev/null || true
+    exit 0
+}
+mv -f "$TMP" "$DST" || {
+    rm -f "$TMP" 2>/dev/null || true
+    exit 0
+}
+
+# The SDDM greeter cannot read $HOME; /var/lib/zenith is user-writable on a
+# normal Zenith install, so mirror the override there when possible.
+SHARED="/var/lib/zenith/avatar.png"
+[ -w "$SHARED" ] && cp -f "$DST" "$SHARED" 2>/dev/null || true
+exit 0
