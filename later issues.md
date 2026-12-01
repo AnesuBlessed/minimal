@@ -364,3 +364,19 @@ returns to the producing app.
     the screen edge. **Applied:** `x-offset: 32px` insets it, leaving a 32px
     gap to the screen edge; `wallpaper_align.rs` moves the baked clipboard
     wallpaper slice by the same 20px so the cutout still lines up.
+
+52. **Copied images showed as raw cliphist blobs, and the header tile was not
+    the wallpaper.** The rofi mode printed cliphist's
+    `[[ binary data 449 KiB png 1280x720 ]]` line verbatim, and the little
+    header image was a 50×38 screen-space slice of the wallpaper's top-right
+    corner — blank paper on anything with an empty corner. **Applied:** image
+    entries are decoded once into
+    `$XDG_RUNTIME_DIR/zenith-clipboard-thumbs` as square, aspect-fitted PNGs
+    (native `image` crate, no ImageMagick), labelled
+    `Image · 1280×720 · 319 KiB` and handed to rofi as the row `icon`; the
+    theme sets `show-icons` with a 34px icon slot so text rows stay aligned,
+    and rows grow to six to absorb the thumbnail height. `align` now writes
+    the **whole** wallpaper fitted into a 106×60 header tile (2x, transparent
+    letterbox) instead of a corner crop, and the blurred wallbox strip is
+    gone, so the search field sits on the panel surface rather than a smear
+    of wallpaper.

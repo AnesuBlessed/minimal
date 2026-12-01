@@ -120,46 +120,30 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
     save_atomic(&DynamicImage::ImageRgba8(rail_tinted), &launcher_blur_path)?;
 
     // -------------------------------------------------------------------------
-    // 3. Anchored Clipboard Crop (Window: 360x430, top-right anchor)
+    // 3. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
+    //    A real preview of the whole wallpaper, fitted into the frame and
+    //    centred on transparency, at 2x so rofi downsamples instead of
+    //    upscaling a corner slice. Transparent letterboxing lets the panel's
+    //    own palette colour show through for non-16:9 wallpapers.
     // -------------------------------------------------------------------------
-    let clip_w = 360u32;
-    let clip_h = 430u32;
-    let clip_x = mon.width.saturating_sub(clip_w + 12);
-    let clip_y = 44u32; // Underneath the Dynamic Island
+    let tile_w = 212u32;
+    let tile_h = 120u32;
+    let fitted = img
+        .resize(tile_w, tile_h, FilterType::Lanczos3)
+        .to_rgba8();
+    let mut tile = image::RgbaImage::new(tile_w, tile_h);
+    let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
+    let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;
+    image::imageops::overlay(&mut tile, &fitted, tile_x as i64, tile_y as i64);
+    save_atomic(
+        &DynamicImage::ImageRgba8(tile),
+        &cache_dir.join("wall.clipboard.frame.png"),
+    )?;
 
-    let clip_w = clip_w.min(screen.width()).max(1);
-    let clip_h = clip_h.min(screen.height()).max(1);
-    let clip_crop_x = (clip_x + delta_x).min(screen.width().saturating_sub(clip_w));
-    let clip_crop_y = (clip_y + delta_y).min(screen.height().saturating_sub(clip_h));
-
-    let clip_slice = blur_sharpness_respecting_size(
-        &screen.crop_imm(clip_crop_x, clip_crop_y, clip_w, clip_h), 12.0);
-    let clip_slice_path = cache_dir.join("wall.clipboard.png");
-    save_atomic(&clip_slice, &clip_slice_path)?;
-
-    // ---------------------------------------------------------------------
-    // 4. Clipboard wallpaper strips (rofi clipboard.rasi geometry)
-    //    Window: 360px at north-east (x-offset 32px, y-offset 36px, 2px
-    //    border, 0.5em mainbox padding, 10px em). The 50x38 frame gets a
-    //    crisp 1:1 slice like the launcher banner; the 346x38 wallbox gets
-    //    a matching blurred slice instead of a squeezed full crop.
-    // ---------------------------------------------------------------------
-    let strip_y = 43u32;
-    let frame_w = 50u32;
-    let strip_h = 38u32;
-    let box_w = 346u32;
-    let strip_sx = ((mon.width.saturating_sub(385)) + delta_x)
-        .min(screen.width().saturating_sub(frame_w));
-    let strip_sy = (strip_y + delta_y).min(screen.height().saturating_sub(strip_h));
-
-    let clip_frame = screen
-        .crop_imm(strip_sx, strip_sy, frame_w, strip_h);
-    save_atomic(&clip_frame, &cache_dir.join("wall.clipboard.frame.png"))?;
-
-    let clip_blur = blur_sharpness_respecting_size(
-        &screen.crop_imm(strip_sx, strip_sy, box_w, strip_h), 10.0);
-    save_atomic(&DynamicImage::ImageRgba8(clip_blur.to_rgba8()),
-        &cache_dir.join("wall.clipboard.blur.png"))?;
+    // These older clipboard backgrounds are no longer referenced by the
+    // theme; drop them so an upgrade does not leave stale art behind.
+    let _ = std::fs::remove_file(cache_dir.join("wall.clipboard.png"));
+    let _ = std::fs::remove_file(cache_dir.join("wall.clipboard.blur.png"));
 
     // 5. Lock screen background: the full monitor, blurred, dimmed and
     //    vignetted. Hyprlock needs a real image file — pointing it at a state
