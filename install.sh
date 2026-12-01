@@ -90,7 +90,7 @@ PACKAGES=(
     base-devel rust cargo gcc make pkg-config lua git
 
     # Fonts
-    ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts-emoji
+    ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
 
     # Display manager and OCR
     # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;
@@ -249,6 +249,15 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
     [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
         || die "SDDM theme copy is incomplete (Main.qml missing)"
 
+    # Older Zenith installers copied the engine to `silent/` (the repo folder
+    # name). Remove that stale copy, but only if it is ours — never an
+    # upstream theme that happens to share the name.
+    if [[ -f /usr/share/sddm/themes/silent/metadata.desktop ]] \
+        && grep -q '^Theme-Id=zenith' /usr/share/sddm/themes/silent/metadata.desktop; then
+        sudo rm -rf /usr/share/sddm/themes/silent
+        log_ok "Removed the stale /usr/share/sddm/themes/silent copy"
+    fi
+
     # MenuArea.qml imports QtQuick.VirtualKeyboard.Settings unconditionally,
     # so the greeter needs the QML module even on machines with a keyboard.
     if [[ ! -d /usr/lib/qt6/qml/QtQuick/VirtualKeyboard ]]; then
@@ -256,6 +265,13 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
         log_warn "or SDDM will fall back to the embedded greeter."
     fi
     sudo tee /etc/sddm.conf.d/zenith-theme.conf >/dev/null <<'CONF'
+[General]
+# The SilentSDDM engine loads its keyboard style from components/ and needs
+# the Qt virtual-keyboard input module; both are resolved through the greeter
+# environment, not the desktop session.
+InputMethod=qtvirtualkeyboard
+GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard
+
 [Theme]
 Current=zenith
 CONF

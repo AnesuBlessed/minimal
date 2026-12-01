@@ -398,3 +398,14 @@ returns to the producing app.
     ring, its image comes from the same `/var/lib/zenith/avatar.png` the lock
     screen uses (falling back to the per-user icon, then the generic glyph),
     and the avatar/password/login outlines dropped from 3/2px to 1px.
+
+    A second fresh-install gap sat behind the first: the SilentSDDM engine
+    resolves its virtual-keyboard style from `components/`, which is not on
+    the greeter's QML import path, so `vkeyboardStyle` silently fell back to
+    the default and `QT_IM_MODULE` was never set. The generated
+    `/etc/sddm.conf.d/zenith-theme.conf` now carries
+    `InputMethod=qtvirtualkeyboard` and
+    `GreeterEnvironment=QML2_IMPORT_PATH=…/components/,QT_IM_MODULE=qtvirtualkeyboard`,
+    `noto-fonts` is an explicit package (the greeter's entire typeface), and
+    the installer removes the stale `/usr/share/sddm/themes/silent` copy left
+    by older versions — only when its `Theme-Id` proves it is ours.

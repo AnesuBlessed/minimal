@@ -132,6 +132,12 @@ if [[ -f /etc/sddm.conf.d/zenith-theme.conf ]] \
         || log_fail "Installed SDDM theme id '$installed_id' does not match its 'zenith' directory"
     [[ -d /usr/lib/qt6/qml/QtQuick/VirtualKeyboard ]] \
         || log_fail "QtQuick.VirtualKeyboard missing; install qt6-virtualkeyboard or the greeter falls back to the embedded theme"
+    if grep -q 'QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/' \
+            /etc/sddm.conf.d/zenith-theme.conf; then
+        log_ok "SDDM greeter exposes the theme's QML components"
+    else
+        log_warn "SDDM GreeterEnvironment lacks QML2_IMPORT_PATH; the virtual keyboard will use the default style"
+    fi
 else
     log_warn "Zenith is not the active SDDM theme; run ./install.sh"
 fi

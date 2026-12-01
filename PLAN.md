@@ -48,7 +48,11 @@ background, and the engine's own avatar, password, session and power controls.
 `components/MenuArea.qml` imports `QtQuick.VirtualKeyboard.Settings`
 unconditionally, so `qt6-virtualkeyboard` (plus its `hunspell` runtime
 dependency) is a hard requirement — without the QML module SDDM cannot build
-the theme and silently falls back to the embedded greeter.
+the theme and silently falls back to the embedded greeter. The generated
+`/etc/sddm.conf.d/zenith-theme.conf` also sets `InputMethod=qtvirtualkeyboard`
+and `GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard`:
+the engine resolves its keyboard style from `components/`, which is not on the
+greeter's default QML import path.
 
 The *lock* screen is the wallpaper renderer. The native wallpaper transaction
 writes the processed background and avatar to `$HOME/.cache/zenith` and mirrors
