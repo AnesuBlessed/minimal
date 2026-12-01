@@ -8,7 +8,6 @@ Item {
     id: root
     required property string itemId
     property bool powerHovered: false
-    property bool keepAwakeHovered: false
     signal powerRequested()
     signal captureRequested()
     implicitWidth: contentLoader.item?.implicitWidth ?? 0
@@ -19,7 +18,6 @@ Item {
         anchors.centerIn: parent
         sourceComponent: root.itemId === "Weather" ? weatherComponent
             : root.itemId === "Clock" ? clockComponent
-            : root.itemId === "KeepAwake" ? keepAwakeComponent
             : root.itemId === "PowerProfile" ? powerComponent : null
     }
 
@@ -51,25 +49,6 @@ Item {
             font.family: Config.appearance.monoFontFamily
             font.pixelSize: Math.round(11 * Config.island.restTextScale)
             font.weight: Font.Bold
-        }
-    }
-
-    Component {
-        id: keepAwakeComponent
-        Item {
-            implicitWidth: Math.round(14 * Config.island.restIconScale)
-            implicitHeight: 20
-            Text {
-                anchors.centerIn: parent
-                text: "󰅶"
-                color: IdleService.inhibited ? Theme.error : Theme.surfaceText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Math.round(11 * Config.island.restIconScale)
-            }
-            HoverHandler {
-                onHoveredChanged: root.keepAwakeHovered = hovered
-            }
-            TapHandler { onTapped: IdleService.toggleInhibition() }
         }
     }
 

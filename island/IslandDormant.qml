@@ -8,8 +8,7 @@ Item {
     signal powerRequested()
     signal captureRequested()
     property bool powerHovered: false
-    property bool keepAwakeHovered: false
-    // PowerProfile on the left, Clock centered, Weather/KeepAwake on the right.
+    // PowerProfile on the left, Clock centered, Weather on the right.
     // Inactive items (e.g. Weather with no data) are removed entirely instead
     // of hidden, so no phantom gap pushes the cluster off-center.
     function isActive(itemId: string): bool {
@@ -19,7 +18,7 @@ Item {
     readonly property var leftDisplayOrder:
         ["PowerProfile"].filter(root.isActive)
     readonly property var rightDisplayOrder:
-        ["KeepAwake", "Weather"].filter(root.isActive)
+        ["Weather"].filter(root.isActive)
     readonly property real horizontalPadding: Theme.space2
     // Each flank is sized by its own content (not a shared maximum), so the
     // whole cluster is centered and the outer gaps match on both sides.
@@ -54,8 +53,6 @@ Item {
                     Layout.preferredHeight: implicitHeight
                     onPowerHoveredChanged: if (itemId === "PowerProfile")
                         root.powerHovered = powerHovered
-                    onKeepAwakeHoveredChanged: if (itemId === "KeepAwake")
-                        root.keepAwakeHovered = keepAwakeHovered
                     onPowerRequested: root.powerRequested()
                     onCaptureRequested: root.captureRequested()
                 }
@@ -84,8 +81,6 @@ Item {
                     Layout.preferredHeight: implicitHeight
                     onPowerHoveredChanged: if (itemId === "PowerProfile")
                         root.powerHovered = powerHovered
-                    onKeepAwakeHoveredChanged: if (itemId === "KeepAwake")
-                        root.keepAwakeHovered = keepAwakeHovered
                     onPowerRequested: root.powerRequested()
                     onCaptureRequested: root.captureRequested()
                 }

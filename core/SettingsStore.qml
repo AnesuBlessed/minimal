@@ -32,7 +32,7 @@ QtObject {
     ]
     readonly property var validIslandPolicies: ["all", "primary"]
     readonly property var validRestIslandItems: [
-        "PowerProfile", "Weather", "KeepAwake"
+        "PowerProfile", "Weather"
     ]
     readonly property var validHoverIslandItems: [
         "Workspaces", "Clock", "Media", "Audio", "Network",

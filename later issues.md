@@ -345,3 +345,12 @@ returns to the producing app.
     #26 built their 200–700-line pages synchronously on first open — on the
     N4000 that reads as a hard freeze. **Applied:** `asynchronous: true` on
     all nine loaders; pages build off the UI thread and pop in a beat later.
+
+50. **Keep Awake was unreachable from the resting Island.** The coffee icon
+    lived in the rest row, but the Island expands on hover, so the row had
+    already moved by the time a click landed; the click just expanded the
+    Island. **Applied:** the rest row is now Power profile · Clock · Weather,
+    the item is gone from `validRestIslandItems`/the rest order editor, and a
+    full-width **Keep awake** tile sits in the Control Center grid
+    (`SUPER + N`), with `IdleService.inhibited` driving its checked state.
+    The hover row keeps the glyph as a read-only status indicator.

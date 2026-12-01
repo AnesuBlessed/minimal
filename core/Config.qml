@@ -124,8 +124,6 @@ QtObject {
             "island", "restItemOrder", SettingsStore.validRestIslandItems,
             SettingsStore.validRestIslandItems)
         readonly property bool restShowWeather: restItemOrder.indexOf("Weather") >= 0
-        readonly property bool restShowKeepAwake:
-            restItemOrder.indexOf("KeepAwake") >= 0
         readonly property bool restShowPowerProfile:
             restItemOrder.indexOf("PowerProfile") >= 0
         readonly property int restMinimumWidth: 150

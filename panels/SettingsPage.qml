@@ -1296,13 +1296,6 @@ Item {
                                     }
                                     PreferenceToggleRow {
                                         Layout.fillWidth: true
-                                        label: "Keep awake"
-                                        checked: Config.island.restShowKeepAwake
-                                        onToggled: enabled => root.setIslandItem(
-                                            "rest", "KeepAwake", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
                                         label: "Power profile"
                                         checked: Config.island.restShowPowerProfile
                                         onToggled: enabled => root.setIslandItem(

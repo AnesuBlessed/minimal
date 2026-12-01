@@ -593,6 +593,23 @@ Item {
                     accent: Theme.warning
                     onActivated: NotificationService.toggleDoNotDisturb()
                 }
+
+                // Keep awake lives here rather than in the resting Island row:
+                // the Island expands on hover, so a resting-row button could
+                // never be clicked reliably.
+                ControlTile {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.columnSpan: 2
+                    title: "Keep awake"
+                    detail: IdleService.busy ? "Updating idle policy…"
+                        : IdleService.inhibited ? "Screen stays awake"
+                        : "Sleeps on idle"
+                    icon: "󰅶"
+                    checked: IdleService.inhibited
+                    accent: Theme.warning
+                    onActivated: IdleService.toggleInhibition()
+                }
             }
         }
 

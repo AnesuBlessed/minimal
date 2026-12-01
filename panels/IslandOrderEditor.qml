@@ -7,7 +7,6 @@ Item {
     property string context: "rest"
     readonly property var definitions: context === "rest" ? [
         { id: "Weather", icon: "󰖐", label: "Weather" },
-        { id: "KeepAwake", icon: "󰅶", label: "Awake" },
         { id: "PowerProfile", icon: "󰓅", label: "Power" }
     ] : [
         { id: "Workspaces", icon: "󰍹", label: "Spaces" },
