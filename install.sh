@@ -93,7 +93,10 @@ PACKAGES=(
     ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts-emoji
 
     # Display manager and OCR
-    sddm tesseract tesseract-data-eng
+    # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;
+    # without it SDDM fails to build the theme and falls back to the embedded
+    # greeter. hunspell is its required runtime dependency.
+    sddm qt6-virtualkeyboard tesseract tesseract-data-eng
 )
 
 AUR_PACKAGES=(
@@ -230,9 +233,28 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
         || die "SDDM theme must declare QtVersion=6 on Arch"
 
     sudo mkdir -p /usr/share/sddm/themes /etc/sddm.conf.d /var/lib/zenith
+    # The repository directory is named after its upstream engine (`silent`),
+    # but the theme's Theme-Id — and therefore `Current=` below — is `zenith`.
+    # Copy the *contents* into a directory with the matching name; a plain
+    # `cp -r sddm/silent /usr/share/sddm/themes/` would create `silent/` and
+    # SDDM would silently fall back to the embedded greeter.
     sudo rm -rf /usr/share/sddm/themes/zenith
-    sudo cp -r "$ROOT_DIR/sddm/silent" /usr/share/sddm/themes/
+    sudo mkdir -p /usr/share/sddm/themes/zenith
+    sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/
     sudo chmod -R a+rX /usr/share/sddm/themes/zenith
+
+    theme_id=$(sed -n 's/^Theme-Id=//p' "$ROOT_DIR/sddm/silent/metadata.desktop" | head -n1)
+    [[ "$theme_id" == "zenith" ]] \
+        || die "SDDM metadata Theme-Id '$theme_id' does not match the installed 'zenith' directory"
+    [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
+        || die "SDDM theme copy is incomplete (Main.qml missing)"
+
+    # MenuArea.qml imports QtQuick.VirtualKeyboard.Settings unconditionally,
+    # so the greeter needs the QML module even on machines with a keyboard.
+    if [[ ! -d /usr/lib/qt6/qml/QtQuick/VirtualKeyboard ]]; then
+        log_warn "QtQuick.VirtualKeyboard missing; install qt6-virtualkeyboard"
+        log_warn "or SDDM will fall back to the embedded greeter."
+    fi
     sudo tee /etc/sddm.conf.d/zenith-theme.conf >/dev/null <<'CONF'
 [Theme]
 Current=zenith

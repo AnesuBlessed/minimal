@@ -122,6 +122,16 @@ fi
 if [[ -f /etc/sddm.conf.d/zenith-theme.conf ]] \
         && grep -q '^Current=zenith' /etc/sddm.conf.d/zenith-theme.conf; then
     log_ok "SDDM is configured to use the Zenith theme"
+    # `Current=zenith` is a promise. Verify the bits that make it true, so a
+    # theme that silently fell back to the embedded greeter cannot pass.
+    [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
+        || log_fail "SDDM points at 'zenith' but /usr/share/sddm/themes/zenith is missing; run ./install.sh"
+    installed_id=$(sed -n 's/^Theme-Id=//p' \
+        /usr/share/sddm/themes/zenith/metadata.desktop 2>/dev/null | head -n1)
+    [[ "$installed_id" == "zenith" ]] \
+        || log_fail "Installed SDDM theme id '$installed_id' does not match its 'zenith' directory"
+    [[ -d /usr/lib/qt6/qml/QtQuick/VirtualKeyboard ]] \
+        || log_fail "QtQuick.VirtualKeyboard missing; install qt6-virtualkeyboard or the greeter falls back to the embedded theme"
 else
     log_warn "Zenith is not the active SDDM theme; run ./install.sh"
 fi

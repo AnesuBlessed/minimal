@@ -40,25 +40,33 @@ the old single-card `IslandNotification.qml` is gone.
 
 ## Lock and greeter presentation
 
-`hyprlock.conf` and `sddm/zenith/Main.qml` are two renderers of one contract.
-The native wallpaper transaction writes the processed background and avatar to
-`$HOME/.cache/zenith` and mirrors them into `/var/lib/zenith`, where the SDDM
-user can read them. The background is the current wallpaper: cover-cropped to
-the monitor, blurred (3x downscale + gaussian radius 14/3, then upscaled),
-multiplied by `0.66, 0.66, 0.70`, and vignetted from 1.0 at the centre to 0.60
-at the corners. Everything is baked into the PNG so both renderers show the
-same pixels; hyprlock uses `blur_passes = 0` because a second blur pass stacked
-on an already blurred image and collapsed the wallpaper to near-black.
-Palette tokens are written to the same shared directory as
-a small QML object, and `scripts/lock-status.sh snapshot` publishes the status
-strings both screens display. The SDDM theme declares `QtVersion=6` and uses
-`sessionModel.lastIndex`, `userModel.lastUser` and integer-index
-`sddm.login()`, so it no longer falls back to the embedded greeter.
+`hyprlock.conf` renders the lock screen; `sddm/silent/Main.qml` (installed as
+`/usr/share/sddm/themes/zenith`, Theme-Id `zenith`) renders the boot greeter.
+The greeter is the vendored SilentSDDM engine on Qt 6, themed by
+`configs/zenith.conf`: Noto Sans throughout, the shipped `rei.mp4` clip as its
+background, and the engine's own avatar, password, session and power controls.
+`components/MenuArea.qml` imports `QtQuick.VirtualKeyboard.Settings`
+unconditionally, so `qt6-virtualkeyboard` (plus its `hunspell` runtime
+dependency) is a hard requirement — without the QML module SDDM cannot build
+the theme and silently falls back to the embedded greeter.
 
-The greeter layout is SilentSDDM-inspired — centered glass login card, avatar,
-user/password/login pill, bottom session and power popups — but all text uses
-`Noto Sans` (Nerd font only for status glyphs), and no SilentSDDM code or
-assets are vendored. The card reads only Zenith's generated artifacts.
+The *lock* screen is the wallpaper renderer. The native wallpaper transaction
+writes the processed background and avatar to `$HOME/.cache/zenith` and mirrors
+them into `/var/lib/zenith`, where the SDDM user can read them. The background
+is the current wallpaper: cover-cropped to the monitor, blurred (3x downscale +
+gaussian radius 14/3, then upscaled), multiplied by `0.66, 0.66, 0.70`, and
+vignetted from 1.0 at the centre to 0.60 at the corners. Everything is baked
+into the PNG, so hyprlock uses `blur_passes = 0`; a second blur pass stacked on
+an already blurred image and collapsed the wallpaper to near-black.
+Palette tokens are written to the same shared directory as a small QML object,
+and `scripts/lock-status.sh snapshot` publishes the status strings the lock
+screen displays.
+
+The greeter layout is the SilentSDDM engine itself — centered glass login
+card, avatar, user/password pill, bottom session and power popups — vendored
+under `sddm/silent` and retargeted to Zenith's palette and Noto Sans. Its
+background is the bundled `rei.mp4` loop (with `rei.png` as the poster), not
+the current wallpaper; `libx264`/`qt6-multimedia-ffmpeg` decode it.
 
 The hyprlock renderer is launched by `scripts/lock.sh`, which takes an atomic
 `flock` guard, refreshes the same status snapshot, and starts `hyprlock`

@@ -7,6 +7,7 @@ Rectangle {
     id: avatar
     property string shape: Config.avatarShape
     property string source: ""
+    property string fallbackSource: ""
     property bool active: false
     property int squareRadius: (shape == "circle") ? this.width : (Config.avatarBorderRadius === 0 ? 1 : Config.avatarBorderRadius * Config.automaticScale(Screen.devicePixelRatio)) // min: 1
     property bool drawStroke: (active && Config.avatarActiveBorderSize > 0) || (!active && Config.avatarInactiveBorderSize > 0)
@@ -46,8 +47,14 @@ Rectangle {
 
         onStatusChanged: {
             if (status === Image.Error) {
-                source = Config.getIcon("user-default");
-                faceEffects.colorization = 1;
+                // A shared Zenith avatar wins over the per-user icon; if even
+                // that is missing, fall back to the themed default glyph.
+                if (avatar.fallbackSource !== "" && faceImage.source !== avatar.fallbackSource) {
+                    faceImage.source = avatar.fallbackSource;
+                } else {
+                    faceImage.source = Config.getIcon("user-default");
+                    faceEffects.colorization = 1;
+                }
             }
         }
 

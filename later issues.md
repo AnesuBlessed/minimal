@@ -380,3 +380,21 @@ returns to the producing app.
     letterbox) instead of a corner crop, and the blurred wallbox strip is
     gone, so the search field sits on the panel surface rather than a smear
     of wallpaper.
+
+53. **The greeter silently fell back to SDDM's embedded theme.** `install.sh`
+    removed `/usr/share/sddm/themes/zenith` but then ran
+    `cp -r sddm/silent /usr/share/sddm/themes/`, which creates a directory
+    called `silent`; `Current=zenith` therefore pointed at a path that did not
+    exist and SDDM logged "The configured theme doesn't exist" before loading
+    its embedded greeter. **Applied:** copy the *contents* of `sddm/silent`
+    into `/usr/share/sddm/themes/zenith`, assert that the installed
+    `Theme-Id` matches the directory, and make `check.sh` fail when
+    `Current=zenith` but the theme directory is missing. The theme also
+    imports `QtQuick.VirtualKeyboard.Settings` unconditionally, so
+    `qt6-virtualkeyboard` (and its `hunspell` dependency) is now a package
+    dependency; without it the QML fails to build and SDDM falls back.
+    **Also polished the greeter:** the welcome clock is anchored to the left
+    (`center-left`, left-aligned date), the avatar is a circle with a 1px
+    ring, its image comes from the same `/var/lib/zenith/avatar.png` the lock
+    screen uses (falling back to the per-user icon, then the generic glyph),
+    and the avatar/password/login outlines dropped from 3/2px to 1px.
