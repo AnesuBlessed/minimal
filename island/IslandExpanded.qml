@@ -13,7 +13,10 @@ Item {
     property bool active: false
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.
-    property string settingsSection: ""
+    // Default to Appearance: the gear opens this page directly, and an empty
+    // section id fell through to the "unknown section" header, which rendered
+    // a titled but completely blank panel.
+    property string settingsSection: "appearance"
     readonly property bool overviewOpen: page === "overview"
     readonly property bool notificationsOpen: page === "notifications"
     readonly property bool captureOpen: page === "capture"
