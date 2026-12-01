@@ -351,6 +351,8 @@ returns to the producing app.
     already moved by the time a click landed; the click just expanded the
     Island. **Applied:** the rest row is now Power profile · Clock · Weather,
     the item is gone from `validRestIslandItems`/the rest order editor, and a
-    full-width **Keep awake** tile sits in the Control Center grid
-    (`SUPER + N`), with `IdleService.inhibited` driving its checked state.
+    **Keep awake** chip sits in the Control Center header (`SUPER + N`), with
+    `IdleService.inhibited` driving its amber state. A fifth grid tile made
+    every tile shorter than the 34px icon plus its margins, so the chip keeps
+    the 2x2 grid at full height.
     The hover row keeps the glyph as a read-only status indicator.

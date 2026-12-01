@@ -477,6 +477,67 @@ Item {
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(10, false)
             }
+
+            // Keep awake is a header chip rather than a fifth grid tile: a
+            // third tile row was shorter than the 34px icon plus its margins,
+            // which squeezed every tile in the grid.
+            Rectangle {
+                id: keepAwakeChip
+                Layout.preferredHeight: 30
+                Layout.preferredWidth: keepAwakeLabel.implicitWidth + 26
+                radius: Theme.radiusSmall
+                color: IdleService.inhibited
+                    ? Qt.alpha(Theme.warning, Theme.dark ? 0.22 : 0.15)
+                    : keepAwakeHover.hovered || activeFocus
+                        ? Theme.surfaceContainerHigh
+                        : Qt.alpha(Theme.surfaceContainer, 0.78)
+                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+                border.color: IdleService.inhibited
+                    ? Qt.alpha(Theme.warning, 0.62)
+                    : activeFocus ? Qt.alpha(Theme.primary, 0.52)
+                    : Qt.alpha(Theme.outlineVariant, 0.48)
+
+                activeFocusOnTab: true
+
+                RowLayout {
+                    id: keepAwakeLabel
+                    anchors.centerIn: parent
+                    spacing: Theme.space1
+
+                    Text {
+                        text: "󰅶"
+                        color: IdleService.inhibited
+                            ? Theme.warning : Theme.surfaceVariantText
+                        font.family: Config.appearance.monoFontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(
+                            Theme.iconSmall, true)
+                    }
+                    Text {
+                        text: "Keep awake"
+                        color: IdleService.inhibited
+                            ? Theme.warning : Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                HoverHandler { id: keepAwakeHover }
+                TapHandler {
+                    onTapped: {
+                        keepAwakeChip.forceActiveFocus()
+                        IdleService.toggleInhibition()
+                    }
+                }
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                            || event.key === Qt.Key_Enter) {
+                        IdleService.toggleInhibition()
+                        event.accepted = true
+                    }
+                }
+                Behavior on color { ColorAnimation { duration: Animations.fast } }
+            }
         }
 
         Item {
@@ -592,23 +653,6 @@ Item {
                     checked: NotificationService.doNotDisturb
                     accent: Theme.warning
                     onActivated: NotificationService.toggleDoNotDisturb()
-                }
-
-                // Keep awake lives here rather than in the resting Island row:
-                // the Island expands on hover, so a resting-row button could
-                // never be clicked reliably.
-                ControlTile {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.columnSpan: 2
-                    title: "Keep awake"
-                    detail: IdleService.busy ? "Updating idle policy…"
-                        : IdleService.inhibited ? "Screen stays awake"
-                        : "Sleeps on idle"
-                    icon: "󰅶"
-                    checked: IdleService.inhibited
-                    accent: Theme.warning
-                    onActivated: IdleService.toggleInhibition()
                 }
             }
         }
