@@ -356,3 +356,11 @@ returns to the producing app.
     every tile shorter than the 34px icon plus its margins, so the chip keeps
     the 2x2 grid at full height.
     The hover row keeps the glyph as a read-only status indicator.
+
+51. **The clipboard dropdown's right edge ran off the screen.** On a
+    north-east anchor rofi adds `x-offset` in screen space, so the theme's
+    `x-offset: -12px` pushed the window outward: the right border and both
+    right corners were clipped, and the search field and broom sat flush on
+    the screen edge. **Applied:** `x-offset: 32px` insets it, leaving a 32px
+    gap to the screen edge; `wallpaper_align.rs` moves the baked clipboard
+    wallpaper slice by the same 20px so the cutout still lines up.

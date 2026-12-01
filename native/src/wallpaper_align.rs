@@ -139,7 +139,7 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
 
     // ---------------------------------------------------------------------
     // 4. Clipboard wallpaper strips (rofi clipboard.rasi geometry)
-    //    Window: 360px at north-east (x-offset -12px, y-offset 36px, 2px
+    //    Window: 360px at north-east (x-offset 32px, y-offset 36px, 2px
     //    border, 0.5em mainbox padding, 10px em). The 50x38 frame gets a
     //    crisp 1:1 slice like the launcher banner; the 346x38 wallbox gets
     //    a matching blurred slice instead of a squeezed full crop.
@@ -148,7 +148,7 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
     let frame_w = 50u32;
     let strip_h = 38u32;
     let box_w = 346u32;
-    let strip_sx = ((mon.width.saturating_sub(365)) + delta_x)
+    let strip_sx = ((mon.width.saturating_sub(385)) + delta_x)
         .min(screen.width().saturating_sub(frame_w));
     let strip_sy = (strip_y + delta_y).min(screen.height().saturating_sub(strip_h));
 
