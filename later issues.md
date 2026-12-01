@@ -409,3 +409,13 @@ returns to the producing app.
     `noto-fonts` is an explicit package (the greeter's entire typeface), and
     the installer removes the stale `/usr/share/sddm/themes/silent` copy left
     by older versions — only when its `Theme-Id` proves it is ours.
+
+54. **The lock screen carried Bluetooth/Wi-Fi pills nobody used.** Two
+    right-anchored 160px pills duplicated the Island's Control Center and
+    consumed the top-right corner with state that is never actionable while
+    locked. **Applied:** removed both `shape`/`label` pairs from
+    `hypr/hyprlock.conf` and the now-dead `bt` and `ssid` branches from
+    `scripts/lock-status.sh`; the weather cluster (top-left), clock, avatar,
+    greeting, password pill and power tab are unchanged. The status snapshot
+    still records Wi-Fi for the greeter, but the lock surface no longer draws
+    it. README and PLAN were updated to match.

@@ -103,30 +103,6 @@ case "$1" in
       printf '<span>󰖙 </span>'
     fi
     ;;
-  ssid)
-    SSID=$(nmcli -t -f active,ssid dev wifi 2>/dev/null | awk -F: '$1=="yes"{print $2; exit}')
-    [ -z "$SSID" ] && SSID=$(iwgetid -r 2>/dev/null)
-    if [ -n "$SSID" ]; then
-      # The chip is monospace, so 12 characters is exactly 139px at 11pt and
-      # cannot overflow the 160px pill. Non-ASCII bytes become "?" so a
-      # double-width CJK or emoji run cannot break that guarantee either.
-      NAME=$(printf '%s' "$SSID" | LC_ALL=C tr -c '[:print:]' '?' \
-        | LC_ALL=C tr -d '\n' | cut -c1-12)
-    else
-      NAME=offline
-    fi
-    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="JetBrainsMono Nerd Font">%s</span>' \
-      "󰖩" "$(xml_escape "$NAME")"
-    ;;
-  bt)
-    if command -v bluetoothctl >/dev/null 2>&1         && bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then
-      GLYPH=󰂯; STATE='Bluetooth on'
-    else
-      GLYPH=󰂲; STATE='Bluetooth off'
-    fi
-    printf '<span font_family="JetBrainsMono Nerd Font"> %s </span> <span font_family="JetBrainsMono Nerd Font">%s</span>' \
-      "$GLYPH" "$STATE"
-    ;;
   power)
     # $2 is the power-tab index. lock-hover.sh publishes the index the
     # pointer is over; hyprlock 0.9.7 has no onhover colour, so the labels

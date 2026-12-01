@@ -76,7 +76,7 @@ The hyprlock renderer is launched by `scripts/lock.sh`, which takes an atomic
 `flock` guard, refreshes the same status snapshot, and starts `hyprlock`
 without inheriting the guard descriptor. The layout is palette-driven: a
 two-tone clock, date, circular avatar, greeting, password pill, a weather
-cluster, Bluetooth/Wi-Fi chips and a four-button power tab. Weather widgets
+cluster and a four-button power tab. Weather widgets
 share one Open-Meteo snapshot (wttr.in is the fallback) so icon, temperature,
 condition and hi/lo cannot disagree. The avatar is a square centre-crop of the
 wallpaper, with an optional override at `~/.config/zenith/avatar.png` honoured
@@ -93,8 +93,6 @@ palette's `warning` tone and a 2px lift (`primary` is too close to `onSurface`
 in the monochrome scheme to read as a highlight). `hide_cursor = false` keeps
 the pointer visible, otherwise the highlight exists but cannot be aimed. The
 watcher exits when hyprlock does, and `lock.sh` also kills it by PID on unlock.
-The Bluetooth/Wi-Fi chips use JetBrainsMono for the label as well as the glyph,
-so a 12-character SSID has a fixed 139px width inside a 160px pill.
 
 ## Picker
 
