@@ -117,7 +117,10 @@ struct Card {
     height: f64,
     gap: f64,
     timeout_ms: u64,
-    born: Instant,
+    // Time spent on screen while not frozen. Wall-clock age is wrong: hovering
+    // sets `frozen`, and if age were wall clock the card would expire the
+    // instant the pointer left, no matter how long the user held it.
+    age_ms: f64,
     y: Spring,
     opacity: Spring,
     scale: Spring,
@@ -187,7 +190,7 @@ fn card_from_value(value: &Value) -> Card {
         height: json_number(value, "height", 74.0),
         gap: json_number(value, "gap", 8.0),
         timeout_ms: json_number(value, "timeout", 5000.0).max(1.0) as u64,
-        born: Instant::now(),
+        age_ms: 0.0,
         // Cards drop in from above the island and settle at their slot.
         y: Spring::new(-90.0, 260.0, 26.0),
         opacity: Spring::new(0.0, 420.0, 38.0),
@@ -270,9 +273,10 @@ impl Engine {
             step(&mut card.opacity);
             step(&mut card.scale);
 
-            if card.born.elapsed().as_millis() >= card.timeout_ms as u128 {
+            if card.age_ms >= card.timeout_ms as f64 {
                 expired_keys.push((card.id, card.timestamp));
             }
+            card.age_ms += dt * 1000.0;
         }
 
         if !expired_keys.is_empty() {

@@ -308,7 +308,16 @@ FocusScope {
         visible: root.confirmationVisible
         opacity: visible ? 1 : 0
         radius: Theme.radiusLarge
-        color: Qt.alpha(Theme.surfaceContainerLow, 0.98)
+        // Fully opaque. This used to be `Qt.alpha(surfaceContainerLow, 0.98)`,
+        // which left the Session page visible at 2% underneath: the heading and
+        // the six action cards ghosted through the confirmation ("a screen just
+        // slapped on top"). A confirmation must not compete with the content it
+        // is covering.
+        color: Theme.surfaceContainerLow
+        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+        border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+        // Consume clicks so the covered action grid can never receive one.
+        MouseArea { anchors.fill: parent }
 
         ColumnLayout {
             anchors.centerIn: parent

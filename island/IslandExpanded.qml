@@ -11,6 +11,42 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
+    // Pages are destroyed when their Loader goes inactive, so switching tabs
+    // used to rebuild the whole page (Settings: ~450 ms on this hardware).
+    // While the island is expanded, a page that has been opened once stays
+    // built for the rest of that session, making every later switch instant.
+    // Collapsing the island clears the set, so idle RAM does not accumulate.
+    property var warmPages: ({})
+    function markWarm(id: string): void {
+        if (warmPages[id])
+            return
+        const next = Object.assign({}, warmPages)
+        next[id] = true
+        warmPages = next
+    }
+    function warmSlot(which: string): string {
+        return which === "weather" || which === "calendar"
+            || which === "media-center" || which === "system"
+            || which === "battery" ? "insight" : which
+    }
+    function isWarm(id: string): bool {
+        // Dormant: keep only the page that is currently selected, exactly as
+        // before. Expanded: keep every page visited during this session.
+        return root.active ? warmPages[id] === true : root.page === id
+    }
+    onPageChanged: root.markWarm(root.warmSlot(page))
+    onActiveChanged: {
+        if (root.active) {
+            // One assignment: clearing and re-marking separately would make
+            // the current Loader inactive for a frame and rebuild the page.
+            const current = root.warmSlot(root.page)
+            const next = ({})
+            next[current] = true
+            warmPages = next
+        } else {
+            warmPages = ({})
+        }
+    }
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.
     // Default to Appearance: the gear opens this page directly, and an empty
@@ -45,9 +81,14 @@ Item {
     signal dismissRequested(bool forceDormant)
 
     // Wake the SystemService metrics timers only while a page that shows
-    // them (overview / insights) is actually on screen.
-    Component.onCompleted: SystemService.consumerVisible = Qt.binding(
-        () => root.overviewOpen || root.insightOpen)
+    // them is actually on screen. `active` matters: page stays "overview"
+    // even while the island is dormant, so omitting it left the 1s/2s/30s
+    // /proc and disk timers running behind a closed surface all day.
+    Component.onCompleted: {
+        SystemService.consumerVisible = Qt.binding(
+            () => root.active && (root.overviewOpen || root.insightOpen))
+        root.markWarm(root.warmSlot(root.page))
+    }
 
     function openIdentityPicker(): void {
         if (identityPickerOpen) {
@@ -295,8 +336,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.notificationsOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("notifications")
+            visible: root.notificationsOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: NotificationCenter {
@@ -307,8 +351,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.captureOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("capture")
+            visible: root.captureOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: CapturePage {
@@ -322,9 +369,12 @@ Item {
 
         Loader {
             asynchronous: true
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: sessionLoader
-            active: root.sessionOpen
-            visible: active
+            active: root.isWarm("session")
+            visible: root.sessionOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: SessionPage {
@@ -336,9 +386,12 @@ Item {
 
         Loader {
             asynchronous: true
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: settingsLoader
-            active: root.settingsOpen
-            visible: active
+            active: root.isWarm("settings")
+            visible: root.settingsOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: SettingsPage {
@@ -352,8 +405,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.overviewOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("overview")
+            visible: root.overviewOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: Dashboard {
@@ -365,9 +421,12 @@ Item {
 
         Loader {
             asynchronous: true
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: controlCenterLoader
-            active: root.controlCenterOpen
-            visible: active
+            active: root.isWarm("control-center")
+            visible: root.controlCenterOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: ControlCenter {
@@ -378,8 +437,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.insightOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("insight")
+            visible: root.insightOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: InsightCenter {
@@ -392,8 +454,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.identityPickerOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("identity-image")
+            visible: root.identityPickerOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: WallpaperPage {
@@ -408,8 +473,11 @@ Item {
 
         Loader {
             asynchronous: true
-            active: root.clipboardOpen
-            visible: active
+            onLoaded: console.log("PERF ready", Date.now())
+            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
+            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            active: root.isWarm("clipboard")
+            visible: root.clipboardOpen
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: ClipboardPage {

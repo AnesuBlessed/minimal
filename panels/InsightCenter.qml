@@ -20,6 +20,7 @@ Item {
     readonly property int pageIndex: Math.max(0,
         pages.findIndex(option => option.id === selectedPage))
 
+
     onSelectedPageChanged: pageReveal.restart()
 
     ColumnLayout {
@@ -88,17 +89,64 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            StackLayout {
-                anchors.fill: parent
-                currentIndex: root.pageIndex
+            // One page is built per tab, and a page stays built for the rest
+            // of the shell's life once visited. The old StackLayout created
+            // Weather, Calendar, Media, System and Battery together the first
+            // time any insight opened — five pages of charts and lists for
+            // one that is actually on screen, which is where the long stall
+            // came from on low-end hardware.
+            property var visited: ({ weather: true })
 
-                WeatherPage { }
-                CalendarPage { }
-                MediaPage { }
-                SystemPage {
+            function markVisited(id: string): void {
+                if (visited[id])
+                    return
+                const next = Object.assign({}, visited)
+                next[id] = true
+                visited = next
+            }
+
+            Connections {
+                target: root
+                function onSelectedPageChanged(): void {
+                    pageContent.markVisited(root.selectedPage)
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: pageContent.visited.weather === true
+                visible: root.selectedPage === "weather"
+                sourceComponent: WeatherPage {}
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: pageContent.visited.calendar === true
+                visible: root.selectedPage === "calendar"
+                sourceComponent: CalendarPage {}
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: pageContent.visited["media-center"] === true
+                visible: root.selectedPage === "media-center"
+                sourceComponent: MediaPage {}
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: pageContent.visited.system === true
+                visible: root.selectedPage === "system"
+                sourceComponent: SystemPage {
                     onPersonalImageRequested: root.personalImageRequested()
                 }
-                BatteryPage { }
+            }
+
+            Loader {
+                anchors.fill: parent
+                active: pageContent.visited.battery === true
+                visible: root.selectedPage === "battery"
+                sourceComponent: BatteryPage {}
             }
         }
     }

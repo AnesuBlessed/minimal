@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell
 import "../core"
 import "../services"
@@ -19,6 +20,13 @@ Item {
     }
     readonly property color accent: root.modelData?.critical
         ? Theme.error : Theme.primary
+    // The popup disappears when the daemon's timeout elapses. Mirror that in a
+    // ring so the dismissal is predictable instead of sudden. The duration is
+    // the same value sent to the engine on sync; hovering freezes both (the
+    // bridge sends hold/release, and we pause the same animation).
+    readonly property int timeoutMs: root.modelData?.critical
+        ? Config.notifications.criticalTimeout : Config.notifications.timeout
+    property real timerProgress: 1
     readonly property string iconSource: {
         if (root.modelData?.image)
             return root.modelData.image
@@ -35,6 +43,14 @@ Item {
     opacity: Number(root.modelData?.opacity ?? 1)
     scale: Number(root.modelData?.scale ?? 1)
     transformOrigin: Item.TopCenter
+
+    NumberAnimation {
+        target: root
+        property: "timerProgress"
+        to: 0
+        duration: Math.max(500, root.timeoutMs)
+        running: root.visible && !NotificationBridge.frozen
+    }
 
     Rectangle {
         id: card
@@ -76,6 +92,33 @@ Item {
                     color: root.accent
                     font.family: Config.appearance.monoFontFamily
                     font.pixelSize: Theme.iconMedium
+                }
+
+                // Countdown ring: full circle on arrival, shrinking clockwise
+                // until the daemon's timeout removes the card.
+                Shape {
+                    id: timerRing
+                    anchors.fill: parent
+                    visible: root.timerProgress > 0.001
+
+                    ShapePath {
+                        strokeColor: Qt.alpha(root.accent, 0.85)
+                        strokeWidth: 2
+                        fillColor: "transparent"
+                        capStyle: ShapePath.RoundCap
+
+                        PathAngleArc {
+                            centerX: timerRing.width / 2
+                            centerY: timerRing.height / 2
+                            // The 44px icon tile clips its children, so the ring
+                            // lives just inside its edge instead of overflowing.
+                            radiusX: timerRing.width / 2 - 2
+                            radiusY: timerRing.height / 2 - 2
+                            startAngle: -90
+                            sweepAngle: 360 * root.timerProgress
+                            moveToStart: true
+                        }
+                    }
                 }
             }
 
