@@ -136,7 +136,9 @@ QtObject {
         if (!outputPath || !target)
             return false
 
-        const command = ["wf-recorder", "-f", outputPath, "-c", "libx264",
+        // The helper atomically reserved this unique path; -y prevents an
+        // overwrite prompt for that empty placeholder.
+        const command = ["wf-recorder", "-y", "-f", outputPath, "-c", "libx264",
             "-p", "preset=veryfast", "-p", "crf=20"]
         if (pendingRecordingAudio)
             command.push("--audio=default")

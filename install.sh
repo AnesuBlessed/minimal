@@ -41,6 +41,58 @@ if [[ "${ID:-}" != "arch" && ! "${ID_LIKE:-}" =~ arch ]]; then
 fi
 log_ok "Host: ${NAME:-Arch Linux}"
 
+# Installing changes system services, SDDM and existing desktop configuration.
+# Require a conscious choice before the first package or configuration change.
+case "${1:-}" in
+    --yes) ;;
+    "")
+        printf '%s\n' "This will install packages, enable services/SDDM, and replace desktop configuration."
+        [[ -t 0 ]] || die "Confirmation required; run interactively or pass --yes."
+        read -r -p "Back up existing configuration and continue? [y/N] " answer
+        [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] || die "Installation cancelled."
+        ;;
+    *) die "Usage: ./install.sh [--yes]" ;;
+esac
+[[ $# -le 1 ]] || die "Usage: ./install.sh [--yes]"
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+# Top-level symlinks could make deployment modify files outside the backup.
+for name in hypr foot zenith fastfetch; do
+    if [[ -L "$CONFIG_HOME/$name" && "$name" != fastfetch ]]; then
+        die "$CONFIG_HOME/$name is a symlink; back it up and replace it with a directory before installing."
+    fi
+done
+sudo -v || die "Administrator authentication is required to back up system configuration."
+if sudo test -L /var/lib/zenith; then
+    die "/var/lib/zenith is a symlink; replace it with a directory before installing."
+fi
+mkdir -p "$STATE_HOME/zenith-backups"
+backup=$(mktemp -d "$STATE_HOME/zenith-backups/install-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+mkdir -p "$backup/config" "$backup/home" "$backup/system"
+for name in hypr foot zenith fastfetch; do
+    if [[ -e "$CONFIG_HOME/$name" || -L "$CONFIG_HOME/$name" ]]; then
+        cp -a -- "$CONFIG_HOME/$name" "$backup/config/$name"
+    fi
+done
+for name in .bashrc .face.icon; do
+    if [[ -e "$HOME/$name" || -L "$HOME/$name" ]]; then
+        cp -a -- "$HOME/$name" "$backup/home/$name"
+    fi
+done
+for path in /etc/sddm.conf.d/zenith-theme.conf /usr/share/sddm/themes/zenith /usr/share/sddm/themes/silent /var/lib/zenith; do
+    if sudo test -e "$path"; then
+        sudo cp -a -- "$path" "$backup/system/$(basename "$path")$( [[ "$path" == /var/lib/zenith ]] && printf '%s' '-assets' || true )"
+    fi
+done
+systemctl get-default > "$backup/system/default-target.txt" 2>/dev/null || true
+for service in sddm NetworkManager bluetooth power-profiles-daemon; do
+    systemctl is-enabled "$service.service" > "$backup/system/$service-enabled.txt" 2>/dev/null || true
+    systemctl is-active "$service.service" > "$backup/system/$service-active.txt" 2>/dev/null || true
+done
+log_ok "Existing configuration backed up to $backup"
+
 # -----------------------------------------------------------------------------
 # 2. AUR helper
 # -----------------------------------------------------------------------------
@@ -156,7 +208,7 @@ gcc -O3 -Wall -Wextra "$ROOT_DIR/native/zenith-notifyctl.c" -o "$ROOT_DIR/build/
 chmod +x "$ROOT_DIR/build/zenith-notifyctl"
 
 log_info "  • zenith-native (Rust wallpaper/theme/notification engine)"
-(cd "$ROOT_DIR/native" && cargo build --release)
+(cd "$ROOT_DIR/native" && cargo build --release --locked)
 cp -f "$ROOT_DIR/native/target/release/zenith-native" "$ROOT_DIR/build/zenith-native"
 chmod +x "$ROOT_DIR/build/zenith-native"
 log_ok "Native components ready."
@@ -164,23 +216,13 @@ log_ok "Native components ready."
 # -----------------------------------------------------------------------------
 # 6. User configuration
 # -----------------------------------------------------------------------------
-CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
-STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-
 mkdir -p "$CONFIG_HOME/hypr" "$CONFIG_HOME/foot" "$CONFIG_HOME/zenith" \
     "$CACHE_HOME/zenith" "$STATE_HOME/zenith" "$DATA_HOME/zenith"
 
+rm -f -- "$CONFIG_HOME/zenith/root"
 printf '%s\n' "$ROOT_DIR" > "$CONFIG_HOME/zenith/root"
 
-if [[ -f "$CONFIG_HOME/hypr/hyprland.lua" ]]; then
-    backup="$CONFIG_HOME/hypr/backup-$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$backup"
-    cp -f "$CONFIG_HOME/hypr/hyprland.lua" "$backup/" 2>/dev/null || true
-    log_warn "Existing Hyprland config backed up to $backup (Zenith modules are deployed)."
-fi
-cp -rf "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
+cp -rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
 # Hyprlock does not consistently expand $HOME inside path/cmd values.
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hyprlock.conf"
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hypridle.conf"
@@ -197,15 +239,19 @@ ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # Terminal, prompt and fastfetch
-[[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
+[[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f --remove-destination "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
 # foot.ini includes colors.ini unconditionally; seed a neutral default so foot
 # never starts with an include error. The wallpaper transaction overwrites it.
 if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
+    [[ ! -L "$CONFIG_HOME/foot/colors.ini" ]] || rm -f -- "$CONFIG_HOME/foot/colors.ini"
     printf '[colors-dark]\nbackground=121217\nforeground=e6e1e9\n' \
         > "$CONFIG_HOME/foot/colors.ini"
 fi
+if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
+    rm -f -- "$CONFIG_HOME/zenith/fastfetch"
+fi
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
+cp -rf --remove-destination "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
 # The brand banner (ZENITH heading + Gojo quote as a pre-rendered banner) ships
 # pre-rendered with the rice; fastfetch shows it via foot's sixel support.
 mkdir -p "$CACHE_HOME/zenith"
@@ -345,7 +391,7 @@ QML
             sudo cp -f "$CACHE_HOME/zenith/avatar.png" /var/lib/zenith/avatar.png
             sudo chmod 644 /var/lib/zenith/avatar.png
             # The greeter reads the user's face icon from ~/.face.icon
-            cp -f "$CACHE_HOME/zenith/avatar.png" "$HOME/.face.icon"
+            cp -f --remove-destination "$CACHE_HOME/zenith/avatar.png" "$HOME/.face.icon"
             chmod 644 "$HOME/.face.icon" >/dev/null 2>&1 || true
         else
             rm -f "$avatar_tmp" 2>/dev/null || true
@@ -360,7 +406,7 @@ fi
 # -----------------------------------------------------------------------------
 # 7. Defaults: palette, settings, theme consumers
 # -----------------------------------------------------------------------------
-if [[ -f "$ROOT_DIR/generated/palette.json" ]]; then
+if [[ -f "$ROOT_DIR/generated/palette.json" && ! -e "$STATE_HOME/zenith/palette.json" ]]; then
     cp -f "$ROOT_DIR/generated/palette.json" "$STATE_HOME/zenith/palette.json"
 fi
 # Consumers (rofi/hyprland/foot) are refreshed natively on first launch.
@@ -410,7 +456,7 @@ fi
 # -----------------------------------------------------------------------------
 log_info "Verifying core commands..."
 CORE_PAIRS=(
-    "hyprland:hyprland" "hyprlock:hyprlock" "hypridle:hypridle" "foot:foot"
+    "Hyprland:hyprland" "hyprlock:hyprlock" "hypridle:hypridle" "foot:foot"
     "rofi:rofi-wayland" "wl-copy:wl-clipboard" "cliphist:cliphist"
     "grim:grim" "slurp:slurp" "jq:jq" "magick:imagemagick"
     "hyprctl:hyprland" "awww:awww" "fastfetch:fastfetch" "ffmpeg:ffmpeg"
@@ -440,7 +486,7 @@ fi
 # -----------------------------------------------------------------------------
 # 8. Shell prompt
 # -----------------------------------------------------------------------------
-if [[ -f "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts/prompt.sh" "$HOME/.bashrc"; then
+if [[ -f "$HOME/.bashrc" && ! -L "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts/prompt.sh" "$HOME/.bashrc"; then
     printf '\n# Project Zenith prompt\n[ -f "%s/scripts/prompt.sh" ] && source "%s/scripts/prompt.sh"\n' \
         "$ROOT_DIR" "$ROOT_DIR" >> "$HOME/.bashrc"
 fi
@@ -449,7 +495,7 @@ fi
 # 9. Verification
 # -----------------------------------------------------------------------------
 log_info "Verifying installation..."
-bash "$ROOT_DIR/scripts/check.sh" || log_warn "Verification reported missing runtime tools."
+bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
 
 printf "\n%b" "$bold$green"
 cat << "EOF"

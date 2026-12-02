@@ -75,6 +75,7 @@ QtObject {
             location: Config.weather.locationName,
             latitude: Config.weather.latitude,
             longitude: Config.weather.longitude,
+            temperatureUnit: Config.weather.temperatureUnit,
             temperature: temperature,
             apparentTemperature: apparentTemperature,
             weatherCode: weatherCode,
@@ -93,7 +94,8 @@ QtObject {
             const cached = JSON.parse(raw)
             if (!configured || cached.location !== Config.weather.locationName
                     || Number(cached.latitude) !== Config.weather.latitude
-                    || Number(cached.longitude) !== Config.weather.longitude)
+                    || Number(cached.longitude) !== Config.weather.longitude
+                    || (cached.temperatureUnit || "celsius") !== Config.weather.temperatureUnit)
                 return
             const cachedTemperature = Number(cached.temperature)
             const cachedWeatherCode = Number(cached.weatherCode)

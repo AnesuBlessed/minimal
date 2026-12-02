@@ -16,10 +16,17 @@
 
 static const char *socket_path(void) {
     const char *runtime = getenv("XDG_RUNTIME_DIR");
-    if (runtime == NULL || runtime[0] == '\0')
-        runtime = "/tmp";
+    const char *cache = getenv("XDG_CACHE_HOME");
+    const char *home = getenv("HOME");
     static char path[512];
-    snprintf(path, sizeof(path), "%s/zenith/notify.sock", runtime);
+    if (runtime && *runtime)
+        snprintf(path, sizeof(path), "%s/zenith/notify.sock", runtime);
+    else if (cache && *cache)
+        snprintf(path, sizeof(path), "%s/zenith/notify-runtime/notify.sock", cache);
+    else if (home && *home)
+        snprintf(path, sizeof(path), "%s/.cache/zenith/notify-runtime/notify.sock", home);
+    else
+        path[0] = '\0';
     return path;
 }
 

@@ -16,18 +16,21 @@ Singleton {
 
     readonly property string home: Quickshell.env("HOME") || ""
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
-        || "/tmp"
+        ? Quickshell.env("XDG_RUNTIME_DIR") + "/zenith"
+        : (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache"))
+            + "/zenith/notify-runtime"
     readonly property string repoRoot: Quickshell.env("ZENITH_ROOT")
-        || (Quickshell.shellDir + "/..")
+        || Quickshell.shellDir
     readonly property string nativeBinary: repoRoot + "/build/zenith-native"
     readonly property string clientBinary: repoRoot + "/build/zenith-notifyctl"
-    readonly property string statePath: runtimeDir + "/zenith/notify-state.json"
+    readonly property string statePath: runtimeDir + "/notify-state.json"
 
     property var cards: []
     property bool active: false
     property bool frozen: false
     property int overflow: 0
     property int revision: -1
+    property string session: ""
     readonly property int visibleCount: Math.min(root.cards.length, 3)
 
     signal cardExpired(int id, real timestamp)
@@ -108,6 +111,11 @@ Singleton {
         } catch (error) {
             console.warn("Zenith notify bridge: unreadable snapshot")
             return
+        }
+        const session = String(snapshot?.session || "")
+        if (session !== root.session) {
+            root.session = session
+            root.revision = -1
         }
         const revision = Number(snapshot?.revision || 0)
         if (revision <= root.revision)

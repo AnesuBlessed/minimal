@@ -1,4 +1,4 @@
-use crate::{config::*, palette, thumbs, wallpaper_align};
+use crate::{config::*, palette, thumbs, transaction::{self, FileTransaction}, wallpaper_align};
 use std::{collections::HashSet, path::{Path, PathBuf}, process::{Command, Stdio}, thread, time::Duration};
 
 #[derive(Clone, Debug)]
@@ -80,26 +80,27 @@ pub fn is_video(path: &Path) -> bool {
 
 /// Accepts plain paths and file:// URLs (QML models hand both around).
 fn url_to_path(path: &Path) -> PathBuf {
-    let raw = path.to_string_lossy().to_string();
-    let Some(rest) = raw.strip_prefix("file://") else {
+    use std::os::unix::ffi::{OsStrExt, OsStringExt};
+    let raw = path.as_os_str().as_bytes();
+    let Some(rest) = raw.strip_prefix(b"file://") else {
         return path.to_path_buf();
     };
-    let decoded = rest.split('?').next().unwrap_or(rest);
-    let bytes = decoded.as_bytes();
-    let mut out = String::with_capacity(decoded.len());
+    let encoded = rest.split(|b| *b == b'?').next().unwrap_or(rest);
+    let mut out = Vec::with_capacity(encoded.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(value) = u8::from_str_radix(&decoded[i + 1..i + 3], 16) {
-                out.push(value as char);
+    while i < encoded.len() {
+        if encoded[i] == b'%' && i + 2 < encoded.len() {
+            let hex = |b: u8| (b as char).to_digit(16).map(|n| n as u8);
+            if let (Some(a), Some(b)) = (hex(encoded[i + 1]), hex(encoded[i + 2])) {
+                out.push(a * 16 + b);
                 i += 3;
                 continue;
             }
         }
-        out.push(bytes[i] as char);
+        out.push(encoded[i]);
         i += 1;
     }
-    PathBuf::from(out)
+    PathBuf::from(std::ffi::OsString::from_vec(out))
 }
 
 /// The wallpaper daemon. Upstream renamed swww to awww (identical CLI);
@@ -187,8 +188,7 @@ fn start_video(path: &Path, monitor: &str) -> Result {
         return Err(error("mpvpaper is required for video wallpapers (AUR: mpvpaper)"));
     }
     let _ = run("pkill", &["-x", "mpvpaper"]);
-    Command::new("mpvpaper")
-        .arg("-f")
+    let mut child = Command::new("mpvpaper")
         .arg("-o")
         .arg("no-audio loop")
         .arg(monitor)
@@ -198,19 +198,21 @@ fn start_video(path: &Path, monitor: &str) -> Result {
         .stderr(Stdio::null())
         .spawn()?;
     thread::sleep(Duration::from_millis(250));
+    if let Some(status) = child.try_wait()? {
+        return Err(error(format!("mpvpaper exited during startup: {status}")));
+    }
     Ok(())
 }
 
 /// Static frame used by hyprlock and the launcher crops. Videos cannot be
 /// decoded by the image crate, so ffmpeg writes one still into the state dir.
-fn still_for(path: &Path) -> Option<PathBuf> {
+fn still_for(path: &Path, still: &Path) -> Option<PathBuf> {
     if !is_video(path) {
         return Some(path.to_path_buf());
     }
     if !exists("ffmpeg") {
         return None;
     }
-    let still = state().join("video_still.png");
     let ok = Command::new("ffmpeg")
         .args(["-y", "-loglevel", "error", "-ss", "1", "-i"])
         .arg(path)
@@ -220,69 +222,106 @@ fn still_for(path: &Path) -> Option<PathBuf> {
         .map(|status| status.success())
         .unwrap_or(false);
     if ok && still.is_file() {
-        Some(still)
+        Some(still.to_path_buf())
     } else {
         None
     }
 }
 
-/// Applies a wallpaper and refreshes every derived artefact (palette, Hyprland
-/// colours, terminal theme, rofi tokens, launcher crops, state file).
+/// Apply a renderer selection without changing any derived files.
+fn apply_renderer(wall: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
+    if is_video(wall) {
+        return start_video(wall, if monitor.is_empty() || monitor == "all" { "ALL" } else { monitor });
+    }
+    ensure_daemon()?;
+    let _ = run("pkill", &["-x", "mpvpaper"]);
+    let mut args: Vec<String> = vec!["img".into(), wall.to_string_lossy().into_owned(), "--resize".into(), "crop".into()];
+    args.extend(transition_flags(transition, duration, reduced));
+    if !monitor.is_empty() && monitor != "all" {
+        args.push("--outputs".into());
+        args.push(monitor.to_string());
+    }
+    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (cli, _) = wallpaper_daemon();
+    let output = run(cli, &borrowed)?;
+    if !output.status.success() {
+        return Err(error(format!("{} rejected the wallpaper: {}", cli, String::from_utf8_lossy(&output.stderr).trim())));
+    }
+    Ok(())
+}
+
+/// Called under MutationLock before every mutation. An interrupted publish is
+/// undone before any subsequent update can start. Recovery remains on disk if
+/// the previous renderer cannot be restored, so a later retry can finish it.
+pub fn recover_pending() -> Result {
+    if let Some(renderer) = transaction::recover(&state())? {
+        if let Some((previous, monitor)) = renderer {
+            if !previous.is_empty() {
+                let previous_path = Path::new(&previous);
+                if !previous_path.is_file() {
+                    return Err(error(format!("Previous wallpaper missing during recovery: {previous}")));
+                }
+                apply_renderer(previous_path, "fade", "0", &monitor, true)
+                    .map_err(|err| error(format!("Could not restore the previous wallpaper: {err}. Retry when the compositor is available.")))?;
+            } else {
+                eprintln!("zenith-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
+            }
+        }
+        transaction::finish_recovery(&state())?;
+    }
+    Ok(())
+}
+
+/// Commit already staged files, rolling them back on any publication failure.
+pub fn publish_files(tx: &mut FileTransaction) -> Result {
+    tx.prepare(None)?;
+    if let Err(err) = tx.commit() {
+        return match recover_pending() {
+            Ok(()) => Err(error(format!("File publication failed and was rolled back: {err}"))),
+            Err(recovery) => Err(error(format!("File publication failed: {err}; recovery is pending: {recovery}"))),
+        };
+    }
+    Ok(())
+}
+
+/// Stage all derivatives first, then publish with a durable undo journal.
+/// The renderer and independent filesystem paths cannot become visible at
+/// exactly the same instant, but failures and interrupted commits are recovered.
 pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
+    let _lock = MutationLock::acquire()?;
+    recover_pending()?;
     let wall = url_to_path(path).canonicalize()?;
-    if !wall.is_file() {
-        return Err(error(format!("Wallpaper not found: {}", path.display())));
-    }
+    if !wall.is_file() { return Err(error(format!("Wallpaper not found: {}", path.display()))); }
     let wall_str = wall.to_string_lossy().to_string();
-
-    if is_video(&wall) {
-        start_video(&wall, if monitor.is_empty() { "*" } else { monitor })?;
-    } else {
-        let _ = run("pkill", &["-x", "mpvpaper"]);
-        ensure_daemon()?;
-        let mut args: Vec<String> = vec!["img".into(), wall_str.clone()];
-        // Pin the placement: awww/swww default resize behaviour is not
-        // guaranteed to match the aspect-fill math the rofi/island crops are
-        // computed with, so make it explicit.
-        args.push("--resize".into());
-        args.push("crop".into());
-        args.extend(transition_flags(transition, duration, reduced));
-        if !monitor.is_empty() && monitor != "all" {
-            args.push("--outputs".into());
-            args.push(monitor.to_string());
-        }
-        let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
-        let (cli, _) = wallpaper_daemon();
-        let output = run(cli, &borrowed)?;
-        if !output.status.success() {
-            return Err(error(format!(
-                "{} rejected the wallpaper: {}",
-                cli,
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-    }
-
-    let display = still_for(&wall);
-    let visual = display.as_deref().unwrap_or(&wall);
-    let _ = wallpaper_align::generate_alignment_crops(visual);
-    atomic(
-        &state().join("current_wallpaper_image"),
-        format!("{}\n", visual.to_string_lossy()),
-    )?;
-    let palette = palette::regenerate_from(&wall)?;
-    atomic(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
-    // Picker cards point at flat symlinks, so record the symlink path (not the
-    // canonical target) for the active-card highlight. The sidecar is metadata
-    // and is skipped by index pruning.
+    let previous = current();
+    let mut tx = FileTransaction::new(&state())?;
+    let scratch_still = tx.scratch("video-still.png");
+    let visual = still_for(&wall, &scratch_still)
+        .ok_or_else(|| error("Could not extract a still image from the video wallpaper"))?;
+    let published_visual = if is_video(&wall) {
+        let target = state().join("video_still.png");
+        let staged = tx.stage_path(&target)?;
+        std::fs::copy(&visual, staged)?;
+        target
+    } else { visual.clone() };
+    wallpaper_align::generate_alignment_crops(&mut tx, &visual)?;
+    tx.stage(&state().join("current_wallpaper_image"), format!("{}\n", published_visual.display()))?;
+    let palette = palette::regenerate_from(&mut tx, &wall)?;
+    tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
     let _ = thumbs::refresh_index();
     let picker_current = thumbs::link_for(&wall).unwrap_or_else(|| wall.clone());
-    let _ = atomic(
-        &cache().join("picker/.current"),
-        format!("{}\n", picker_current.to_string_lossy()),
-    );
-    let seed = palette["seed"].as_str().unwrap_or("#a899e6").to_string();
-    atomic(&cache().join("current_seed"), format!("{seed}\n"))?;
+    tx.stage(&cache().join("picker/.current"), format!("{}\n", picker_current.display()))?;
+    let seed = palette["seed"].as_str().unwrap_or("#a899e6");
+    tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
+    tx.prepare(Some((&previous, monitor)))?;
+    let result = apply_renderer(&wall, transition, duration, monitor, reduced)
+        .and_then(|()| tx.commit());
+    if let Err(err) = result {
+        return match recover_pending() {
+            Ok(()) => Err(error(format!("Wallpaper update failed; previous files were restored: {err}"))),
+            Err(recovery) => Err(error(format!("Wallpaper update failed: {err}; recovery is pending: {recovery}"))),
+        };
+    }
 
     if exists("hyprctl") {
         let _ = run("hyprctl", &["reload"]);
@@ -359,7 +398,10 @@ pub fn probe() -> Result {
 /// Re-applies the last wallpaper (or picks one on first boot) so every
 /// derived artefact exists after login.
 pub fn ensure() -> Result {
+    let lock = MutationLock::acquire()?;
+    recover_pending()?;
     let current = current();
+    drop(lock);
     let applied = if !current.is_empty() && std::path::Path::new(&current).is_file() {
         set(std::path::Path::new(&current), "fade", "1.0", "", false)
     } else {
@@ -380,3 +422,16 @@ pub fn thumbnails(force: bool) -> Result {
     crate::thumbs::generate(force)
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_urls_decode_utf8_and_percent_encoded_bytes() {
+        assert_eq!(url_to_path(Path::new("file:///tmp/caf%C3%A9%20%E6%97%A5.png")),
+            PathBuf::from("/tmp/café 日.png"));
+        assert_eq!(url_to_path(Path::new("file:///tmp/café.png")), PathBuf::from("/tmp/café.png"));
+        assert_eq!(url_to_path(Path::new("/tmp/café.png")), PathBuf::from("/tmp/café.png"));
+    }
+}

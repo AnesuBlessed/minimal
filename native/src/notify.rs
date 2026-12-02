@@ -6,13 +6,13 @@
 //! QML bridge, writes an atomic JSON snapshot, and is driven from QML by the
 //! small C client in `native/zenith-notifyctl.c`.
 
-use crate::config::{atomic, error, Result};
+use crate::config::{atomic, cache, error, Result};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
     env, fs,
     io::{BufRead, BufReader, ErrorKind, Write},
-    os::unix::{fs::PermissionsExt, net::UnixListener, net::UnixStream},
+    os::unix::{fs::{DirBuilderExt, MetadataExt, PermissionsExt}, net::UnixListener, net::UnixStream},
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -23,15 +23,27 @@ const TICK_MS: u64 = 8;
 const IDLE_TICK_MS: u64 = 100;
 const SNAPSHOT_MS: u64 = 32;
 
-fn runtime_dir() -> PathBuf {
+fn runtime_zenith_dir() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .map(|dir| PathBuf::from(dir).join("zenith"))
+        .unwrap_or_else(|| cache().join("notify-runtime"))
 }
 
-fn runtime_zenith_dir() -> PathBuf {
-    runtime_dir().join("zenith")
+// The socket and snapshots contain private notification text. Reject a
+// pre-existing symlink or another user's directory before touching its mode.
+fn ensure_private_dir(dir: &Path) -> Result {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true).mode(0o700);
+    builder.create(dir)?;
+    let metadata = fs::symlink_metadata(dir)?;
+    extern "C" { fn geteuid() -> u32; }
+    let uid = unsafe { geteuid() };
+    if !metadata.file_type().is_dir() || metadata.uid() != uid {
+        return Err(error(format!("Notification directory is not owned by this user: {}", dir.display())));
+    }
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    Ok(())
 }
 
 fn socket_path() -> PathBuf {
@@ -212,6 +224,7 @@ fn retarget(spring: &mut Spring, current: &mut f64, target: f64) {
 struct Engine {
     cards: Vec<Card>,
     revision: u64,
+    session: String,
     frozen: bool,
     expired: Vec<Value>,
 }
@@ -327,6 +340,7 @@ impl Engine {
 
         let result = json!({
             "revision": self.revision,
+            "session": self.session,
             "active": !self.cards.is_empty() || !self.expired.is_empty(),
             "frozen": self.frozen,
             "cards": cards,
@@ -334,6 +348,18 @@ impl Engine {
             "expired": self.expired,
         });
         result
+    }
+
+    /// Publish only when the snapshot content changes, and give each published
+    /// frame a revision that the QML bridge will accept.
+    fn changed_snapshot(&mut self, previous: &str) -> Option<(String, String)> {
+        let mut snapshot = self.snapshot();
+        snapshot["revision"] = json!(0);
+        let signature = snapshot.to_string();
+        if signature == previous { return None; }
+        self.revision = self.revision.wrapping_add(1);
+        snapshot["revision"] = json!(self.revision);
+        Some((signature, snapshot.to_string()))
     }
 
     fn clear_expired(&mut self) {
@@ -405,7 +431,7 @@ fn parent_alive() -> bool {
 /// Run the background presentation engine. Called as `zenith-native notify daemon`.
 pub fn daemon() -> Result {
     let dir = runtime_zenith_dir();
-    fs::create_dir_all(&dir)?;
+    ensure_private_dir(&dir)?;
     let sock = socket_path();
 
     // A second shell must not take over an already running stack.
@@ -419,6 +445,9 @@ pub fn daemon() -> Result {
 
     let target = state_path();
     let mut engine = Engine::default();
+    let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default().as_nanos();
+    engine.session = format!("{}-{epoch}", std::process::id());
     let mut last = Instant::now();
     let mut since_snapshot = Duration::ZERO;
     let mut last_snapshot = String::new();
@@ -437,6 +466,7 @@ pub fn daemon() -> Result {
 
         match listener.accept() {
             Ok((stream, _)) => {
+                stream.set_read_timeout(Some(Duration::from_millis(500)))?;
                 let response = {
                     let mut reader = BufReader::new(&stream);
                     let mut line = String::new();
@@ -477,11 +507,10 @@ pub fn daemon() -> Result {
 
         since_snapshot += elapsed;
         if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) {
-            let snapshot = engine.snapshot().to_string();
-            if snapshot != last_snapshot {
+            if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
                 atomic(&target, snapshot.as_bytes())?;
                 engine.clear_expired();
-                last_snapshot = snapshot;
+                last_snapshot = signature;
             }
             since_snapshot = Duration::ZERO;
         }
@@ -497,4 +526,54 @@ pub fn snapshot() -> Result {
     let raw = fs::read_to_string(state_path()).unwrap_or_else(|_| "{}".into());
     println!("{raw}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_directory_is_private_and_rejects_symlinks() {
+        use std::os::unix::fs::symlink;
+        let base = env::temp_dir().join(format!("zenith-notify-private-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let private = base.join("private");
+        ensure_private_dir(&private).unwrap();
+        assert_eq!(fs::metadata(&private).unwrap().permissions().mode() & 0o777, 0o700);
+        let link = base.join("link");
+        symlink(&private, &link).unwrap();
+        assert!(ensure_private_dir(&link).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn animation_frames_get_new_revisions_and_idle_is_stable() {
+        let mut engine = Engine::default();
+        engine.handle("sync", &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 1000}]}));
+        engine.tick(0.008);
+        let (signature, first) = engine.changed_snapshot("").unwrap();
+        engine.tick(0.008);
+        let (next_signature, second) = engine.changed_snapshot(&signature).unwrap();
+        let first: Value = serde_json::from_str(&first).unwrap();
+        let second: Value = serde_json::from_str(&second).unwrap();
+        assert!(second["revision"].as_u64().unwrap() > first["revision"].as_u64().unwrap());
+        assert_ne!(first["cards"][0]["y"], second["cards"][0]["y"]);
+        assert!(engine.changed_snapshot(&next_signature).is_none());
+    }
+
+    #[test]
+    fn hover_freezes_age_and_expiry() {
+        let mut engine = Engine::default();
+        engine.handle("sync", &json!({"cards": [{"id": 7, "timestamp": 20, "timeout": 100}]}));
+        engine.tick(0.05);
+        engine.handle("hold", &json!({}));
+        engine.tick(5.0);
+        assert_eq!(engine.cards.len(), 1);
+        assert!((engine.cards[0].age_ms - 50.0).abs() < 0.01);
+        engine.handle("release", &json!({}));
+        engine.tick(0.05);
+        engine.tick(0.001);
+        assert!(engine.cards.is_empty());
+        assert_eq!(engine.expired[0]["id"], 7);
+    }
 }
