@@ -418,10 +418,17 @@ pub fn daemon() -> Result {
     let mut last = Instant::now();
     let mut since_snapshot = Duration::ZERO;
     let mut last_snapshot = String::new();
+    // Reading /proc/self/stat was done on every 100 ms idle tick purely to
+    // notice the QML parent going away. Once a second is plenty for that and
+    // removes 9 of 10 idle file reads.
+    let mut last_parent_check = Instant::now();
 
     loop {
-        if !parent_alive() {
-            break;
+        if last_parent_check.elapsed() >= Duration::from_secs(1) {
+            last_parent_check = Instant::now();
+            if !parent_alive() {
+                break;
+            }
         }
 
         match listener.accept() {
