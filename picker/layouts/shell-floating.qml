@@ -473,71 +473,22 @@ PanelWindow {
                             return 0.20
                         }
 
-                        Item {
-                            id: reflectionContent
+                        // The mirrored reflection was never drawn: a Loader was
+                        // handed the already-built OpacityMask as
+                        // sourceComponent, which fails every frame ("Unable to
+                        // assign OpacityMask… to QQmlComponent"). The dead
+                        // source/mask/OpacityMask chain is gone; the fade that
+                        // actually renders below the card is kept, so the
+                        // result is pixel-identical and ~15 objects lighter per
+                        // card.
+                        Rectangle {
                             anchors.fill: parent
-                            visible: false
-
-                            Image {
-                                id: reflectionImg
-                                width: parent.width
-                                height: cardFrame.height
-                                anchors.top: parent.top
-
-                                source: main.getThumbnailSource(cardDelegate.safeFileName)
-
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                cache: true
-                                transform: Scale {
-                                    origin.x: width/2
-                                    origin.y: height/2
-                                    yScale: -1
-                                }
-
-                                sourceSize.width: main.cardSourceW
-                                sourceSize.height: main.cardSourceH
-                            }
-                        }
-
-                        Item {
-                            id: reflectionMask
-                            anchors.fill: parent
-                            visible: false
-
-                            Rectangle {
-                                width: parent.width
-                                height: parent.height
-                                radius: cardFrame.radius
-                                color: "black"
-                            }
-                        }
-
-                        OpacityMask {
-                            id: maskedReflection
-                            anchors.fill: parent
-                            source: reflectionContent
-                            maskSource: reflectionMask
-                        }
-
-                        Item {
-                            anchors.fill: parent
-
-                            Loader {
-                                anchors.fill: parent
-                                sourceComponent: maskedReflection
-                                asynchronous: false
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: "#00000000" }
-                                    GradientStop { position: 0.5; color: "#00000000" }
-                                    GradientStop { position: 0.8; color: "#22000000" }
-                                    GradientStop { position: 0.95; color: "#88000000" }
-                                    GradientStop { position: 1.0; color: "#dd000000" }
-                                }
+                            gradient: Gradient {
+                                GradientStop { position: 0.0; color: "#00000000" }
+                                GradientStop { position: 0.5; color: "#00000000" }
+                                GradientStop { position: 0.8; color: "#22000000" }
+                                GradientStop { position: 0.95; color: "#88000000" }
+                                GradientStop { position: 1.0; color: "#dd000000" }
                             }
                         }
                     }

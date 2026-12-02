@@ -493,8 +493,16 @@ QtObject {
     property string networkManagerOwner: ""
     property bool networkManagerChecked: false
     property string queriedNetworkManagerOwner: ""
+    //
+    // The owner is polled rather than watched: an unprivileged session cannot
+    // `busctl monitor` the system bus (BecomeMonitor is denied), so a signal
+    // subscription is not available here. Each check is a fork + busctl call
+    // (~5 ms on this class of hardware), so the cadence is a compromise: fast
+    // enough that a restarted daemon is picked up without the user noticing,
+    // slow enough that a permanently idle shell is not forking 20 times a
+    // minute. It fires once immediately at login.
     property Timer networkManagerCheck: Timer {
-        interval: 3000
+        interval: 30000
         running: true
         repeat: true
         triggeredOnStart: true

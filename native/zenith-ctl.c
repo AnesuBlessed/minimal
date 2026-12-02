@@ -76,42 +76,96 @@ static const char *get_zenith_root(void) {
     return root;
 }
 
-static pid_t read_pid(const char *pid_file) {
-    FILE *f = fopen(pid_file, "r");
-    if (!f) return -1;
-    pid_t pid = -1;
-    if (fscanf(f, "%d", &pid) != 1) pid = -1;
+/* PID files record `pid starttime`. The kernel's starttime (field 22 of
+ * /proc/<pid>/stat) never repeats, so a recycled PID cannot be mistaken for
+ * the process we launched. Files written by older builds contain only the PID;
+ * those fall back to the command-name check. */
+typedef struct {
+    pid_t pid;
+    unsigned long long start;
+} pid_record;
+
+static unsigned long long proc_start_time(pid_t pid) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
     fclose(f);
-    return pid;
+    buf[n] = '\0';
+    /* The comm field is parenthesised and may contain spaces or ')', so parse
+     * from the last ')' and count forward: state is field 3, starttime 22. */
+    char *close_paren = strrchr(buf, ')');
+    if (!close_paren) return 0;
+    char *p = close_paren + 1;
+    for (int field = 3; field < 22; field++) {
+        while (*p == ' ') p++;
+        while (*p && *p != ' ') p++;
+    }
+    while (*p == ' ') p++;
+    return strtoull(p, NULL, 10);
+}
+
+static pid_record read_pid(const char *pid_file) {
+    pid_record rec = { -1, 0 };
+    FILE *f = fopen(pid_file, "r");
+    if (!f) return rec;
+    if (fscanf(f, "%d %llu", &rec.pid, &rec.start) < 1) rec.pid = -1;
+    fclose(f);
+    return rec;
 }
 
 static void write_pid(const char *pid_file, pid_t pid) {
     FILE *f = fopen(pid_file, "w");
     if (f) {
-        fprintf(f, "%d\n", pid);
+        fprintf(f, "%d %llu\n", (int)pid, proc_start_time(pid));
         fclose(f);
     }
 }
 
+static int cmdline_contains(pid_t pid, const char *needle) {
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/cmdline", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char buf[4096];
+    size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    for (size_t i = 0; i < n; i++)
+        if (buf[i] == '\0') buf[i] = ' ';
+    return strstr(buf, needle) != NULL;
+}
+
 /* A stale PID can be reused by an unrelated process. Only signal a PID that
- * still looks like the window we launched. */
-static int pid_matches(pid_t pid, const char *target) {
+ * still looks like the window we launched: same start time (when recorded),
+ * same command name, and — for the picker — the picker directory in argv. */
+static int pid_matches(pid_t pid, unsigned long long start, const char *target) {
+    if (start != 0 && proc_start_time(pid) != start) return 0;
+
     char path[64];
     snprintf(path, sizeof(path), "/proc/%d/comm", (int)pid);
     FILE *f = fopen(path, "r");
-    if (!f) return 1;
+    if (!f) return 0;                    /* cannot verify -> do not signal */
     char comm[64] = {0};
     if (!fgets(comm, sizeof(comm), f)) {
         fclose(f);
-        return 1;
+        return 0;
     }
     fclose(f);
     size_t len = strlen(comm);
     while (len > 0 && (comm[len - 1] == '\n' || comm[len - 1] == '\r')) {
         comm[--len] = '\0';
     }
-    const char *expected = strcmp(target, "picker") == 0 ? "quickshell" : "rofi";
-    return strcmp(comm, expected) == 0;
+
+    if (strcmp(target, "picker") == 0) {
+        /* The desktop shell is also `quickshell`; only the picker's argv names
+         * the picker directory, so require it before sending any signal. */
+        return strcmp(comm, "quickshell") == 0
+            && cmdline_contains(pid, "/picker");
+    }
+    return strcmp(comm, "rofi") == 0 && cmdline_contains(pid, "rofi");
 }
 
 int main(int argc, char **argv) {
@@ -132,10 +186,10 @@ int main(int argc, char **argv) {
     get_runtime_path(pid_file, sizeof(pid_file), pid_name);
 
     /* 1. Fast path: If process exists and responds to kill(pid, 0), toggle off */
-    pid_t existing_pid = read_pid(pid_file);
-    if (existing_pid > 0 && kill(existing_pid, 0) == 0
-            && pid_matches(existing_pid, target)) {
-        kill(existing_pid, SIGTERM);
+    pid_record existing = read_pid(pid_file);
+    if (existing.pid > 0 && kill(existing.pid, 0) == 0
+            && pid_matches(existing.pid, existing.start, target)) {
+        kill(existing.pid, SIGTERM);
         unlink(pid_file);
         return 0;
     }
@@ -201,6 +255,8 @@ int main(int argc, char **argv) {
         }
 
         perror("execvp");
+        /* Never leave a pidfile pointing at a process that never existed. */
+        unlink(pid_file);
         _exit(127);
     }
 

@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# bench.sh — measure what Zenith actually costs on this machine.
+#
+# Everything here is read straight from the compositor and /proc, so the
+# numbers can be re-checked after any change instead of trusting a README
+# claim. Two groups:
+#
+#   * toggle latency — exec → surface mapped, for the launcher, the clipboard
+#     dropdown and the wallpaper picker (Hyprland's layer list is polled).
+#   * idle cost — CPU ticks, wakeups and PSS while the desktop is untouched.
+#
+# The latency pass opens and closes each surface, so run it when that flicker
+# is acceptable. Nothing here needs root and nothing is killed.
+#
+#   ./scripts/bench.sh              # latency (3 runs each) + 10s idle sample
+#   RUNS=5 IDLE=30 ./scripts/bench.sh
+#   ./scripts/bench.sh idle         # idle only
+#   ./scripts/bench.sh latency      # latency only
+
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CTL="$ROOT_DIR/build/zenith-ctl"
+RUNS="${RUNS:-3}"
+IDLE="${IDLE:-10}"
+MODE="${1:-all}"
+
+if [[ ! -x "$CTL" ]]; then
+    echo "bench: $CTL is missing; run ./install.sh (or at least build the C helpers)" >&2
+    exit 1
+fi
+if ! command -v hyprctl >/dev/null 2>&1; then
+    echo "bench: hyprctl not found; this needs a running Hyprland session" >&2
+    exit 1
+fi
+
+layer_present() {
+    hyprctl layers -j 2>/dev/null | grep -q "\"namespace\": \"$1\""
+}
+
+# Leave the surface closed so the next measurement starts from zero.
+close_if_open() {
+    if layer_present "$1"; then
+        "$CTL" toggle "$2" >/dev/null 2>&1
+        sleep 0.25
+    fi
+}
+
+# The C helper times exec -> openlayer straight off the compositor's event
+# socket. Polling `hyprctl layers` is not an option: one call costs ~18 ms and
+# steals CPU from the process being measured.
+ensure_bench_helper() {
+    local src="$ROOT_DIR/native/zenith-bench.c"
+    local bin="$ROOT_DIR/build/zenith-bench"
+    if [[ ! -x "$bin" || "$src" -nt "$bin" ]]; then
+        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src"; then
+            echo "bench: could not build the latency helper (gcc missing?)" >&2
+            return 1
+        fi
+    fi
+    return 0
+}
+
+run_latency() {
+    ensure_bench_helper || return 1
+    printf '\nLatency: zenith-ctl -> layer mapped (compositor event socket)\n'
+    local target namespace
+    for target in launcher clipboard picker; do
+        case "$target" in
+            launcher|clipboard) namespace=rofi ;;
+            picker)             namespace=quickshell ;;
+        esac
+        close_if_open "$namespace" "$target"
+        ZENITH_CTL="$CTL" "$ROOT_DIR/build/zenith-bench" "$target" "$RUNS"
+    done
+    printf '\nThe picker is a standalone Quickshell process; a bare Quickshell\n'
+    printf 'window costs ~300 ms to initialise on this class of hardware, so the\n'
+    printf 'picker figure includes its whole cold start.\n'
+}
+
+run_idle() {
+    printf '\nIdle cost over %s s (leave the pointer alone)\n' "$IDLE"
+    printf '%-16s %8s %10s %10s\n' process '%cpu' wakeups pss_mb
+    local names name pid t0 t1 v0 v1 pss
+    names="quickshell Hyprland zenith-native awww-daemon hypridle"
+    local pids=()
+    for name in $names; do
+        pid=$(pgrep -x "$name" | head -1)
+        [[ -n "$pid" ]] && pids+=("$pid")
+    done
+    if (( ${#pids[@]} == 0 )); then
+        echo "  (no Zenith processes found)"
+        return
+    fi
+    local start=()
+    for pid in "${pids[@]}"; do
+        start+=("$pid $(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat" \
+            | tr -d ' ') $(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")")
+    done
+    sleep "$IDLE"
+    for entry in "${start[@]}"; do
+        read -r pid ticks0 wake0 <<< "$entry"
+        [[ -r /proc/$pid/stat ]] || continue
+        t1=$(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat" | tr -d ' ')
+        v1=$(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")
+        pss=$(awk '/^Pss:/{printf "%.1f", $2 / 1024}' "/proc/$pid/smaps_rollup" 2>/dev/null)
+        printf '%-16s %8.2f %10d %10s\n' "$(cat "/proc/$pid/comm")" \
+            "$(awk -v d=$((t1 - ticks0)) -v s="$IDLE" 'BEGIN { print d / s }')" \
+            "$((v1 - wake0))" "${pss:-?}"
+    done
+    printf '\nA terminal running an animated TUI (an editor, an agent) keeps the\n'
+    printf 'compositor at 60 fps and dominates any idle reading; close it first.\n'
+}
+
+case "$MODE" in
+    all)     run_latency; run_idle ;;
+    latency) run_latency ;;
+    idle)    run_idle ;;
+    *)       echo "usage: $0 [all|latency|idle]" >&2; exit 1 ;;
+esac

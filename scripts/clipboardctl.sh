@@ -46,19 +46,27 @@ case "$cmd" in
         ;;
 
     open-preview-session)
-        base="${XDG_RUNTIME_DIR:-/tmp}"
-        dir="$(mktemp -d "$base/zenith-clipboard.XXXXXX")"
-        chmod 700 "$dir"
-        printf '%s\n' "$dir"
+        # Persistent preview cache. This used to be a per-presentation temp
+        # directory, so every open of the clipboard page re-decoded up to
+        # previewLimit images through ImageMagick; each spawn costs ~60 ms and
+        # the panel shows ~6 rows at a time. The ids are cliphist ids, so a
+        # cached PNG is valid until the entry leaves the history. The directory
+        # is pruned to the newest 200 files on every open.
+        base="${XDG_CACHE_HOME:-$HOME/.cache}/zenith/clipboard-previews"
+        mkdir -p "$base"
+        chmod 700 "$base"
+        count=$(find "$base" -maxdepth 1 -type f 2>/dev/null | wc -l)
+        if (( count > 200 )); then
+            find "$base" -maxdepth 1 -type f -printf '%T@ %p\n' 2>/dev/null \
+                | sort -rn | tail -n +201 | cut -d' ' -f2- \
+                | while IFS= read -r stale; do rm -f -- "$stale"; done
+        fi
+        printf '%s\n' "$base"
         ;;
 
     close-preview-session)
-        dir="${2:-}"
-        base="${XDG_RUNTIME_DIR:-/tmp}/zenith-clipboard."
-        case "$dir" in
-            "$base"*) [[ -d "$dir" ]] && rm -rf -- "$dir" ;;
-            *) exit 1 ;;
-        esac
+        # Previews are cached across presentations now, so there is nothing to
+        # tear down. Kept as a command so the client contract is unchanged.
         ;;
 
     thumbnail)
@@ -90,6 +98,8 @@ case "$cmd" in
             echo "clipboardctl: image is too large to preview" >&2
             exit 1
         fi
+        # Cached from an earlier presentation of the same cliphist entry.
+        [[ -s "$dir/$out" ]] && exit 0
         tool="$(magick_bin)"
         [[ -z "$tool" ]] && { echo "clipboardctl: ImageMagick is required for image previews" >&2; exit 1; }
         tmp="$(mktemp --suffix=.img)"

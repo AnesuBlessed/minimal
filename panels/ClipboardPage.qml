@@ -169,6 +169,16 @@ Item {
                                 anchors.fill: parent
                                 asynchronous: true
                                 fillMode: Image.PreserveAspectCrop
+                                // The cached preview is already ~160×100, but a
+                                // stale or foreign file must never be decoded at
+                                // full resolution into a 58×38 slot.
+                                sourceSize.width: 58
+                                sourceSize.height: 38
+                                // Copies are cached on disk by clipboardctl;
+                                // keeping every decoded one in the QML pixmap
+                                // cache as well would pin ~64 KB per row for
+                                // the rest of the session.
+                                cache: false
                                 source: ClipboardService.thumbnailSource(modelData.id)
                             }
                             Component.onCompleted: ClipboardService.requestPreview(modelData)

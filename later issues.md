@@ -419,3 +419,56 @@ returns to the producing app.
     greeting, password pill and power tab are unchanged. The status snapshot
     still records Wi-Fi for the greeter, but the lock surface no longer draws
     it. README and PLAN were updated to match.
+
+55. **"Zero overhead" was a claim, not a measurement — and the clipboard cache
+    threw itself away at every login.** The README asserted true zero idle
+    overhead and sub-millisecond hot paths without a way to re-check either.
+    **Applied:** added `scripts/bench.sh` and `native/zenith-bench.c`. The C
+    helper times `zenith-ctl toggle` from exec to the compositor's
+    `openlayer>>` event on the Hyprland socket; polling `hyprctl layers`
+    instead costs ~18 ms per call and steals CPU from the process under
+    measurement, which is exactly the error that made earlier picker figures
+    fluctuate by 2 s. Measured on the 2-core Celeron N4000: `zenith-ctl`
+    dispatch 0.9 ms, launcher median ~145 ms, clipboard median ~125 ms,
+    picker median ~450 ms (a blank Quickshell layer alone is ~300 ms), idle
+    ~2.3 % of one CPU with no animated terminal attached. README now carries
+    those numbers and says where they came from.
+
+    Two caches were per-login by accident. Rofi thumbnails lived in
+    `$XDG_RUNTIME_DIR/zenith-clipboard-thumbs` and the Island's ImageMagick
+    previews in a `mktemp` directory, so the first clipboard open after every
+    login re-decoded the entire image history — a 2881×2401 JPEG costs ~150 ms
+    and the mode cannot return its list until all of them are done. Both now
+    live under `~/.cache/zenith/` (rofi `clipboard-thumbs`, Island
+    `clipboard-previews`), pruned to the newest entries (24 thumbnails, 200
+    previews). A cached preview is reused without spawning ImageMagick, and
+    the Island `Image` got a `sourceSize` so a stale file can never be decoded
+    at full resolution into a 58×38 slot. Cold image clipboard: 600–1000 ms →
+    unchanged first time, then ~11 ms warm instead of rebuilding on every
+    presentation.
+
+    The picker carried a reflection chain that never drew anything: a
+    `Loader` whose `sourceComponent` was an already-built `OpacityMask`,
+    which failed per card and spammed `Unable to assign … to QQmlComponent`.
+    Removing it dropped the picker's startup CPU by ~20 % (510 → 410 ms to
+    first map) and ~15 objects per card while keeping the fade that did
+    render. `NetworkService`'s NetworkManager owner poll went 3 s → 30 s:
+    `busctl monitor` is denied to unprivileged users, so the signal-driven
+    replacement people reach for is not available here; the 3 s cadence was
+    4.9 ms × 20 forks/min for a value that changes at most at login.
+
+56. **The dispatcher trusted PIDs, and the clipboard mode panicked on a
+    normal hangup.** `zenith-ctl`'s pidfiles stored a bare PID, so once the
+    desktop shell's PID was recycled a stale picker pidfile could SIGTERM the
+    compositor's shell. **Applied:** pidfiles now store `pid starttime`, and
+    matching also inspects `/proc/<pid>/cmdline` (`/picker` for the picker,
+    `rofi` for rofi); a bogus starttime or a reused PID can no longer kill
+    anything, and a failed exec unlinks the pidfile. Verified by pointing the
+    picker pidfile at the live shell (untouched), at the real picker (killed),
+    and at a fake starttime (untouched).
+
+    Separately, `zenith-native clipboard-mode` used `println!` for every row.
+    Rofi closes stdout the instant the user picks an entry or hits Escape, so
+    a normal interaction produced `failed printing to stdout: Broken pipe` and
+    a panic backtrace. Row writes now go through a helper that treats
+    `BrokenPipe` as "rofi is done" and exits 0, so the dropdown closes quietly.

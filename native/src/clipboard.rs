@@ -10,6 +10,12 @@ use std::process::{Command, Stdio};
 // element-icon size, so a 2x-ish source keeps it crisp on a normal row.
 const THUMB_EDGE: u32 = 96;
 
+/// Rofi shows ~10 rows, so generating icons for the entire history is pure
+/// latency: the mode cannot return its list until every entry has been
+/// decoded, and a 2881×2401 JPEG costs ~150 ms. Cap the work at the newest
+/// entries; rows further down simply render without a thumbnail.
+const MAX_THUMBS: usize = 24;
+
 fn entry(value: &str, info: &str, icon: Option<&Path>, disabled: bool) {
     let safe: String = value
         .chars()
@@ -23,11 +29,26 @@ fn entry(value: &str, info: &str, icon: Option<&Path>, disabled: bool) {
     if disabled {
         meta.push_str("\0nonselectable\x1ftrue\0permanent\x1ftrue");
     }
-    println!("{safe}{meta}");
+    out(&format!("{safe}{meta}\n"));
 }
 
 fn header(key: &str, value: &str) {
-    println!("\0{key}\x1f{value}");
+    out(&format!("\0{key}\x1f{value}\n"));
+}
+
+/// Rofi owns our stdout pipe and closes it the moment the user picks an entry
+/// or hits Escape. A plain `println!` turns that normal hangup into
+/// `failed printing to stdout: Broken pipe` plus a panic backtrace on stderr,
+/// so writes are routed through here and a closed pipe just ends the process.
+fn out(line: &str) {
+    use std::io::Write;
+    match std::io::stdout().write_all(line.as_bytes()) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {
+            std::process::exit(0)
+        }
+        Err(_) => std::process::exit(0),
+    }
 }
 
 /// `[[ binary data 449 KiB png 1280x720 ]]` -> the parts worth showing.
@@ -68,10 +89,13 @@ impl ImageSummary {
 }
 
 fn thumb_dir() -> Option<PathBuf> {
-    let base = env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(env::temp_dir);
-    let dir = base.join("zenith-clipboard-thumbs");
+    // Persistent, not $XDG_RUNTIME_DIR: the cache used to live under the
+    // runtime dir, so every login threw it away and the first clipboard open
+    // after login re-decoded every image entry (a 2881×2401 JPEG costs ~150 ms
+    // to decode, and the whole set is decoded before rofi can show the list).
+    // The ids are pruned to the live cliphist history on every run, so the
+    // directory stays bounded.
+    let dir = crate::config::cache().join("clipboard-thumbs");
     std::fs::create_dir_all(&dir).ok()?;
     Some(dir)
 }
@@ -192,7 +216,8 @@ pub fn clipboard_mode() -> Result {
                     let mut icon = None;
                     if let Some(summary) = ImageSummary::parse(&display_text) {
                         label = summary.label();
-                        if id.chars().all(|c| c.is_ascii_digit()) {
+                        if id.chars().all(|c| c.is_ascii_digit())
+                            && keep.len() < MAX_THUMBS {
                             keep.insert(id.clone());
                             icon = thumb_dir
                                 .as_deref()

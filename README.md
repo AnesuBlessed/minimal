@@ -9,7 +9,7 @@
 
 1. **One implementation per action.** Wallpaper changes, palette generation, launcher crops and theme consumers are owned by `zenith-native` (Rust). QML never shells out to ad-hoc helpers for theming.
 2. **Sub-millisecond hot paths.** `zenith-ctl` (C) toggles rofi and the picker by PID, without bash/pgrep cascades.
-3. **True zero idle overhead.** Quickshell only redraws on events; `foot --server` keeps terminals cheap.
+3. **Measured idle cost, not a slogan.** Nothing polls on a fixed short cadence: service timers are gated on the panels that consume them, the clock wakes once a minute, and the NetworkManager owner is re-checked every 30 s instead of every 3 s. `./scripts/bench.sh` reports the real latency and idle figures on your hardware instead of asking you to believe a number here.
 4. **Universal portability.** Arch Linux, EndeavourOS, CachyOS, Manjaro, Garuda, ArcoLinux.
 5. **Strict Zero-Python standard.** Compiled C + Rust + POSIX shell + QML only.
 6. **One lock-screen contract.** hyprlock and the SDDM greeter consume the same generated background, palette, avatar and status snapshot; SDDM runs as a Qt6 theme with the real greeter proxy API and a Silent-inspired card rendered in Noto Sans.
@@ -103,7 +103,8 @@ zenith/
 ├── wallpapers/           # Curated wallpaper collections
 ├── scripts/              # Capture, clipboard, idle, session, shortcut and theme helpers
 ├── install.sh            # Arch installer
-└── scripts/check.sh      # Post-install verification
+├── scripts/check.sh      # Post-install verification
+└── scripts/bench.sh      # Measured latency + idle cost (builds native/zenith-bench.c)
 ```
 
 ---
@@ -143,3 +144,50 @@ The picker is a pure QML port of the hyprquickpaper layouts: it reads the same
 foot/rofi consumers, launcher crops and the state file in one transaction.
 
 Video wallpapers are routed to `mpvpaper` when installed.
+
+The layout used to contain a mirrored reflection under each card. It was
+built by a `Loader` that was handed an already-constructed `OpacityMask` as
+`sourceComponent`, so it failed on every card and spammed
+`Unable to assign OpacityMask… to QQmlComponent` while drawing nothing. The
+dead chain is gone (the fade that did render is kept), which removed ~15
+objects per card and cut the picker's startup CPU by about a fifth.
+
+## 📊 Measured performance
+
+Every figure below came from `./scripts/bench.sh` on a 2-core Celeron N4000
+(1.1 GHz), 3.6 GB RAM, Intel UHD 600, 1366×768. Your machine will differ;
+the point is that you can re-run it instead of trusting a table.
+
+| Path | Median | Method |
+| :--- | :--- | :--- |
+| `zenith-ctl` dispatch | 0.9 ms | fork + exec + exit, 200 iterations |
+| Launcher (`SUPER + A`) | ~145 ms | exec → `openlayer` on the compositor event socket |
+| Clipboard (`SUPER + V`) | ~125 ms | same, text history |
+| Clipboard, first image entry | ~600 ms | one-off JPEG decode to build the thumbnail |
+| Wallpaper picker (`SUPER + W`) | ~450 ms | standalone Quickshell cold start |
+
+Latency is measured to the moment the compositor maps the layer surface, so
+it is the honest "keystroke to pixels starting" number. `rofi` itself accounts
+for almost all of the launcher figure: parsing `launcher.rasi` alone is ~29 ms
+and the window/icon-theme setup is the rest. The picker's floor is Quickshell
+itself — an empty Quickshell configuration that maps one blank layer surface
+already costs ~300 ms here.
+
+Idle, with no animated terminal open, the rice stack costs roughly **2.3 % of
+one CPU** (`quickshell` ~1.2 %, `Hyprland` ~1.1 %) and about **70 MB PSS** for
+the shell and **31 MB** for the compositor. There is no "zero overhead": the
+compositor still composites, and Quickshell wakes for its timers. What matters
+is that nothing polls at 60 Hz or spawns a process on a short loop.
+
+Two things that *look* like rice bloat but are not: an animated TUI (an editor,
+a chat client, an agent) in a terminal keeps the compositor at 60 fps and will
+dominate any idle reading — freeze it before measuring. And the shell's PSS
+grows over a long session as image textures accumulate (≈70 MB after a reload
+vs ≈110 MB after a full day of wallpaper and clipboard browsing), which is a
+cache, not a leak: a shell restart returns it to the floor.
+
+Thumbnail caches are persistent rather than per-login
+(`~/.cache/zenith/clipboard-thumbs` for the rofi dropdown,
+`~/.cache/zenith/clipboard-previews` for the Island page), so a large clipboard
+history is decoded once instead of on every open. The rofi path caps that work
+at the newest 24 images; the Island page prunes its cache to 200 files.
