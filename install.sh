@@ -459,7 +459,13 @@ if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
     rm -f -- "$CONFIG_HOME/zenith/fastfetch"
 fi
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-cp -rf --remove-destination "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
+# A pre-existing managed copy may be user-customized. Preserve it; users can
+# opt in to upgrading it after inspection and backup (see HANDOFF.md).
+if [[ ! -e "$CONFIG_HOME/zenith/fastfetch/config.jsonc" && ! -L "$CONFIG_HOME/zenith/fastfetch/config.jsonc" ]]; then
+    cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$CONFIG_HOME/zenith/fastfetch/config.jsonc"
+else
+    log_warn "Preserving existing Zenith Fastfetch config; review HANDOFF.md to opt in to the new design."
+fi
 # fastfetch reads ~/.config/fastfetch; point it at the Zenith copy so the
 # zen logo + config actually load. If the user already has a real fastfetch
 # config directory, leave it alone and say so.

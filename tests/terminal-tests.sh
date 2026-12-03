@@ -13,7 +13,7 @@ cat <<JSON
  {"type":"Packages","result":{"all":123}},
  {"type":"WM","result":{"prettyName":"Hyprland"}},
  {"type":"Shell","result":{"prettyName":"bash"}},
- {"type":"Terminal","result":{"prettyName":"foot"}},
+ {"type":"Terminal","result":{"prettyName":"${TERM_NAME:-foot}"}},
  {"type":"Display","result":[{"output":{"width":1920,"height":1080}}]},
  {"type":"CPU","result":{"cpu":"Example CPU"}},
  {"type":"GPU","result":[{"name":"Example GPU"}]},
@@ -28,22 +28,43 @@ JSON
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color LC_ALL=C.UTF-8
 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/output"
 grep -q 'Arch Linux' "$tmp/output"
-grep -q '1920 × 1080' "$tmp/output"
+grep -q '1920 x 1080' "$tmp/output"
 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/plain"
 grep -q '███████░░░░░░░░░░░░░  35%' "$tmp/plain"
 grep -q '███████████████████░  96%' "$tmp/plain"
 grep -q '⠗ ⠊ ⠎ ⠑' "$tmp/output"
 grep -Fq $'\033[38;2;18;52;86m' "$tmp/output"
-grep -Fq $'\033[38;2;255;17;34m' "$tmp/output"
+grep -Fq $'\033[38;2;255;17;34m'"███████████████████" "$tmp/output"
 MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/warning"
-grep -Fq $'\033[38;2;171;205;239m' "$tmp/warning"
+grep -Fq $'\033[38;2;171;205;239m'"█████████████████" "$tmp/warning"
 NO_COLOR=1 COLUMNS=45 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/narrow"
 ! grep -Fq $'\033' "$tmp/narrow"
 # The first detail row is after the logo when the terminal is narrow.
 [[ $(grep -n 'Z E N I T H' "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'System' "$tmp/narrow" | cut -d: -f1) ]]
 MEM_USED=0 DISK_USED=0 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/zero"
 grep -q '0%' "$tmp/zero"
+MEM_USED=null DISK_USED=null NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/missing"
+grep -q 'Memory  Unavailable' "$tmp/missing"
+grep -q 'Disk /  Unavailable' "$tmp/missing"
+NO_COLOR=1 COLUMNS=12 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/tiny"
+while IFS= read -r row; do (( ${#row} <= 12 )) || exit 1; done < "$tmp/tiny"
+TERM_NAME=fastfetch TERM_PROGRAM=$'evil\033[31m' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/untrusted"
+! grep -Fq $'\033' "$tmp/untrusted"
 MEM_USED=35 DISK_USED=96 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" >/dev/null
+# Exercise the actual installer block without installing anything system-wide.
+awk '/^if \[\[ -L "\$CONFIG_HOME\/zenith\/fastfetch"/ {capture=1} /^# SDDM greeter/ {capture=0} capture {print}' "$root/install.sh" > "$tmp/install-fastfetch.sh"
+[[ -s $tmp/install-fastfetch.sh ]]
+mkdir -p "$tmp/config/zenith/fastfetch" "$tmp/custom-fastfetch"
+printf 'user config\n' > "$tmp/config/zenith/fastfetch/config.jsonc"
+ln -s "$tmp/custom-fastfetch" "$tmp/config/fastfetch"
+CONFIG_HOME="$tmp/config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+grep -qx 'user config' "$tmp/config/zenith/fastfetch/config.jsonc"
+[[ $(readlink "$tmp/config/fastfetch") == "$tmp/custom-fastfetch" ]]
+mkdir -p "$tmp/new-config/zenith"
+CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+cmp "$root/fastfetch/config.jsonc" "$tmp/new-config/zenith/fastfetch/config.jsonc"
+[[ -L $tmp/new-config/fastfetch ]]
+
 # The prompt must preserve user hooks, return failure status and not execute a
 # directory name containing command substitutions when Bash expands the prompt.
 mkdir -p "$tmp/home/\$(touch injected)"

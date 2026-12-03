@@ -18,7 +18,9 @@ jq -e 'type == "array"' <<< "$json" >/dev/null 2>&1 || json='[]'
 mapfile -t data < <(jq -r '
   def r($t): (map(select(.type == $t))[0].result // null);
   def text: if . == null or . == "" then "Unavailable" else tostring end;
-  def clean: gsub("[\u0000-\u001f\u007f-\u009f]"; " ");
+  # Restrict external data to one-cell printable ASCII; unknown/wide glyphs
+  # become question marks instead of breaking frames or executing controls.
+  def clean: explode | map(if . >= 32 and . <= 126 then . else 63 end) | implode;
   [ (r("OS").prettyName | text),
     ((r("Kernel") | if . then ((.name // "Linux") + " " + (.release // "")) else null end) | text),
     (r("Uptime").uptime | if type == "number" then (((. / 3600000 | floor) | tostring) + "h " + (((. / 60000 | floor) % 60) | tostring) + "m") else "Unavailable" end),
@@ -27,13 +29,13 @@ mapfile -t data < <(jq -r '
     (r("Shell").prettyName // r("Shell").processName | text),
     (r("Terminal").prettyName // r("Terminal").processName | text),
     (r("Display") | if type == "array" and length > 0 then .[0] |
-      if (.output.width // 0) > 0 and (.output.height // 0) > 0 then ((.output.width|tostring) + " × " + (.output.height|tostring))
-      elif (.width // 0) > 0 and (.height // 0) > 0 then ((.width|tostring) + " × " + (.height|tostring))
+      if (.output.width // 0) > 0 and (.output.height // 0) > 0 then ((.output.width|tostring) + " x " + (.output.height|tostring))
+      elif (.width // 0) > 0 and (.height // 0) > 0 then ((.width|tostring) + " x " + (.height|tostring))
       else "Unavailable" end else "Unavailable" end),
     (r("CPU").cpu // r("CPU").name | text),
     (r("GPU") | if type == "array" and length > 0 then (.[0].name // "Unavailable") else "Unavailable" end),
-    (r("Memory").used // 0 | tostring), (r("Memory").total // 0 | tostring),
-    (r("Disk")[0].bytes.used // 0 | tostring), (r("Disk")[0].bytes.total // 0 | tostring)
+    (r("Memory").used | text), (r("Memory").total | text),
+    (r("Disk")[0].bytes.used | text), (r("Disk")[0].bytes.total | text)
   ] | .[] | clean' <<< "$json" 2>/dev/null)
 # Hex tokens are validated before being embedded in escape sequences.
 read -r accent muted warning error secondary tertiary < <(jq -r '
@@ -53,6 +55,14 @@ if [[ ! $cols =~ ^[0-9]+$ ]]; then
     [[ $cols =~ ^[0-9]+$ ]] || cols=$(tput cols 2>/dev/null || printf 80)
 fi
 [[ $cols =~ ^[0-9]+$ ]] || cols=80
+cols=$((10#$cols))
+# Very narrow terminals cannot fit the artwork or boxes. Never force overflow.
+if (( cols < 30 )); then
+    for item in "Zenith" "OS: ${data[0]:-Unavailable}" "CPU: ${data[8]:-Unavailable}"; do
+        printf '%s\n' "${item:0:cols}"
+    done
+    exit 0
+fi
 # Full-size side-by-side on wide terminals; stack on narrow terminals.
 box=43
 (( cols >= 76 )) && side=1 || side=0
@@ -68,8 +78,8 @@ line() {
 }
 endbox() { add "${M}╰$(repeat '─' "$inner")╯${R}"; }
 barline() {
-    local used=${1:-0} total=${2:-0} label=$3 pct filled empty col size
-    [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || { used=0; total=0; }
+    local used=${1:-Unavailable} total=${2:-Unavailable} label=$3 pct filled empty col size
+    [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || { line "$label  Unavailable"; return; }
     if (( total <= 0 )); then line "$label  Unavailable"; return; fi
     pct=$(awk -v u="$used" -v t="$total" 'BEGIN{p=int(u*100/t+0.5); if(p>100)p=100; if(p<0)p=0; print p}')
     size=$(awk -v u="$used" -v t="$total" 'BEGIN{printf "%.1f / %.1f GiB",u/1073741824,t/1073741824}')
@@ -95,8 +105,12 @@ if [[ ${data[6]:-} == fastfetch || ${data[6]:-} == bash || ${data[6]:-} == sh ]]
     done
     [[ ${data[6]:-} == fastfetch || ${data[6]:-} == bash || ${data[6]:-} == sh ]] && data[6]=${TERM_PROGRAM:-Unavailable}
 fi
+# TERM_PROGRAM and /proc names bypass the JSON filter; strip controls and wide
+# characters before rendering them into a frame.
+data[6]=$(LC_ALL=C printf '%s' "${data[6]:-Unavailable}" | LC_ALL=C tr -cd '\040-\176')
+[[ -n ${data[6]} ]] || data[6]=Unavailable
 userhost="${USER:-$(id -un 2>/dev/null || printf user)}@${HOSTNAME:-$(hostname 2>/dev/null || printf zenith)}"
-userhost=$(printf '%s' "$userhost" | tr -d '\000-\037\177')
+userhost=$(printf '%s' "$userhost" | LC_ALL=C tr -cd '\040-\176')
 add "${A}$(clip "$userhost" "$box")${R}"
 add ''
 heading '󰌽 System'
@@ -116,8 +130,8 @@ add ''
 heading '󰻠 Hardware'
 line "󰻠  CPU  ${data[8]:-Unavailable}"
 line "󰢮  GPU  ${data[9]:-Unavailable}"
-barline "${data[10]:-0}" "${data[11]:-0}" '󰑭 Memory'
-barline "${data[12]:-0}" "${data[13]:-0}" '󰋊 Disk /'
+barline "${data[10]:-Unavailable}" "${data[11]:-Unavailable}" '󰑭 Memory'
+barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
