@@ -201,7 +201,7 @@ Rectangle {
         }
         Flow {
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             Repeater {
                 model: ["1", "1.25", "1.5", "1.75", "2"]
@@ -253,7 +253,7 @@ Rectangle {
         }
         Flow {
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             Repeater {
                 model: [0, 1, 2, 3]
@@ -310,7 +310,7 @@ Rectangle {
         Flow {
             visible: root.display !== null && root.placementTargets.length > 0
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             Repeater {
                 model: root.placementTargets
@@ -363,7 +363,7 @@ Rectangle {
         Flow {
             visible: root.display !== null && root.placementTargets.length > 0
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             Repeater {
                 model: [
@@ -408,7 +408,7 @@ Rectangle {
         Flow {
             visible: root.display !== null && root.placementTargets.length > 0
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             Repeater {
                 model: [
@@ -438,7 +438,7 @@ Rectangle {
         }
         Flow {
             visible: root.display !== null && root.placementTargets.length > 0
-            Layout.fillWidth: true; implicitHeight: childrenRect.height; spacing: Theme.space1
+            Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: Theme.space1
             CoordinateInput { label: "X"; value: root.coordinateX; onEdited: value => root.coordinateX = value }
             CoordinateInput { label: "Y"; value: root.coordinateY; onEdited: value => root.coordinateY = value }
             ActionButton {

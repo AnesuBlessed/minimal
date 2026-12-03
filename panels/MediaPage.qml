@@ -182,8 +182,18 @@ Item {
                         Accessible.onDecreaseAction: seekBy(-5)
                         Keys.onRightPressed: seekBy(5)
                         Keys.onLeftPressed: seekBy(-5)
-                        Keys.onHomePressed: if (MediaService.canSeek) MediaService.seekTo(0)
-                        Keys.onEndPressed: if (MediaService.canSeek) MediaService.seekTo(1)
+                        // Qt's Keys attached type has no onHomePressed /
+                        // onEndPressed signals (only the generic onPressed),
+                        // so handle Home/End explicitly.
+                        Keys.onPressed: event => {
+                            if (event.key === Qt.Key_Home) {
+                                if (MediaService.canSeek) MediaService.seekTo(0)
+                                event.accepted = true
+                            } else if (event.key === Qt.Key_End) {
+                                if (MediaService.canSeek) MediaService.seekTo(1)
+                                event.accepted = true
+                            }
+                        }
                         Rectangle {
                             anchors.fill: parent
                             color: "transparent"

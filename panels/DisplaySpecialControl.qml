@@ -78,7 +78,7 @@ Rectangle {
             font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
         Flow {
-            Layout.fillWidth: true; implicitHeight: childrenRect.height; spacing: Theme.space1
+            Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: Theme.space1
             Repeater {
                 model: root.others
                 delegate: TextButton {

@@ -198,7 +198,7 @@ Rectangle {
         }
         Flow {
             Layout.fillWidth: true
-            implicitHeight: childrenRect.height
+            Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
             ProfileButton {
                 label: root.saved ? "Replace saved" : "Save current"

@@ -10,9 +10,11 @@ DashboardHeroRow 1.0 DashboardHeroRow.qml
 DashboardMediaCard 1.0 DashboardMediaCard.qml
 DashboardQuickStrip 1.0 DashboardQuickStrip.qml
 DashboardSystemCard 1.0 DashboardSystemCard.qml
+DisplayAutoControl 1.0 DisplayAutoControl.qml
 DisplayOverview 1.0 DisplayOverview.qml
 DisplayProfileControl 1.0 DisplayProfileControl.qml
 DisplayScaleControl 1.0 DisplayScaleControl.qml
+DisplaySpecialControl 1.0 DisplaySpecialControl.qml
 InsightCenter 1.0 InsightCenter.qml
 MediaPage 1.0 MediaPage.qml
 NotificationCard 1.0 NotificationCard.qml
