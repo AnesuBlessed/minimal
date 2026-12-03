@@ -57,8 +57,6 @@ Item {
     readonly property string settingsPreviewMode:
         settingsLoader.item ? settingsLoader.item.pillPreviewMode : ""
     readonly property bool controlCenterOpen: page === "control-center"
-    readonly property bool identityPickerOpen: page === "identity-image"
-    property string identityReturnPage: "overview"
     readonly property bool insightOpen: page === "weather" || page === "calendar"
         || page === "media-center" || page === "system" || page === "battery"
     readonly property bool controlCenterDetailOpen:
@@ -87,26 +85,7 @@ Item {
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
 
-    function openIdentityPicker(): void {
-        if (identityPickerOpen) {
-            pageSelected(identityReturnPage)
-            return
-        }
-        identityReturnPage = page
-        pageSelected("identity-image")
-    }
-
-    function closeIdentityPicker(): void {
-        if (!identityPickerOpen)
-            return
-        pageSelected(identityReturnPage)
-    }
-
     function closeTransientUi(): bool {
-        if (identityPickerOpen) {
-            closeIdentityPicker()
-            return true
-        }
         const session = sessionLoader.item
         if (sessionOpen && session && session.cancelConfirmation())
             return true
@@ -394,8 +373,7 @@ Item {
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
                 : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
-                : root.controlCenterOpen ? controlCenterLoader : root.insightOpen ? insightLoader
-                : identityLoader
+                : root.controlCenterOpen ? controlCenterLoader : insightLoader
             visible: root.active && (currentLoader.status === Loader.Loading
                 || currentLoader.status === Loader.Error)
             Layout.fillWidth: true
@@ -550,30 +528,6 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 onPageRequested: page => root.pageSelected(page)
-                onPersonalImageRequested: root.openIdentityPicker()
-            }
-        }
-
-        Loader {
-            asynchronous: true
-            id: identityLoader
-            active: root.isWarm("identity-image")
-            visible: root.identityPickerOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.identityPickerOpen)
-            sourceComponent: WallpaperPage {
-                monitor: root.monitor
-                selectionMode: true
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onSelectionCompleted: root.closeIdentityPicker()
-                onCancelRequested: root.closeIdentityPicker()
             }
         }
 

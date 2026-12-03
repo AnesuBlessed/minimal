@@ -981,35 +981,6 @@ Item {
                                 }
                             }
 
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: "Gallery density"
-                                detail: "Changes the identity-image grid density without altering image files"
-                                inlineLayout: true
-                                contentHeight: 36
-                                RowLayout {
-                                    anchors.fill: parent
-                                    spacing: Theme.space1
-                                    Item { Layout.fillWidth: true }
-                                    Repeater {
-                                        model: [
-                                            { columns: 2, label: "Spacious" },
-                                            { columns: 3, label: "Balanced" },
-                                            { columns: 4, label: "Compact" }
-                                        ]
-                                        delegate: SettingsChoice {
-                                            required property var modelData
-                                            compact: true
-                                            label: modelData.label
-                                            selected: Config.wallpaper.galleryColumns
-                                                === modelData.columns
-                                            onActivated: WallpaperService
-                                                .setGalleryColumns(modelData.columns)
-                                        }
-                                    }
-                                }
-                            }
-
                             InfoStrip {
                                 Layout.fillWidth: true
                                 glyph: "󰉋"

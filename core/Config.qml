@@ -19,8 +19,6 @@ QtObject {
         }
         readonly property string fontFamily: "Adwaita Sans"
         readonly property string monoFontFamily: "JetBrainsMono Nerd Font"
-        // Optional packaged default; user selection is persisted by IdentityService.
-        readonly property url brandMarkSource: ""
         readonly property string stateRoot: {
             const configured = Quickshell.env("XDG_STATE_HOME") || ""
             return configured.length > 0 ? configured
@@ -404,19 +402,15 @@ QtObject {
             "Pictures/Wallpapers",
             "Pictures/wallpapers"
         ]
-        readonly property int width: root.island.expandedWidth
-        readonly property int height: 440
-        readonly property int galleryColumns: SettingsStore.numberValue(
-            "wallpaper", "galleryColumns", 3, 2, 4)
         readonly property string transition: {
             const candidate = SettingsStore.value("wallpaper", "transition", "fade")
             return SettingsStore.validWallpaperTransitions.indexOf(candidate) >= 0
                 ? candidate : "fade"
         }
-        readonly property real transitionDuration: SettingsStore.numberValue(
-            "wallpaper", "transitionDuration", 0.9, 0.3, 2.5)
         readonly property int cardHeight: 126
         readonly property string fitMode: "cover"
+        readonly property real transitionDuration: SettingsStore.numberValue(
+            "wallpaper", "transitionDuration", 0.9, 0.3, 2.5)
     }
 
     readonly property QtObject externalThemes: QtObject {

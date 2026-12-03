@@ -6,7 +6,6 @@ import "../services"
 
 Item {
     id: root
-    signal personalImageRequested()
 
     ColumnLayout {
         anchors.fill: parent
@@ -141,19 +140,6 @@ Item {
                 anchors.leftMargin: Theme.space3
                 anchors.rightMargin: Theme.space4
                 spacing: Theme.space3
-
-                PersonalLogo {
-                    Layout.preferredWidth: 190
-                    Layout.fillHeight: true
-                    imageMargin: Theme.space2
-                    onEditRequested: root.personalImageRequested()
-                }
-
-                Rectangle {
-                    Layout.preferredWidth: 1
-                    Layout.preferredHeight: 72
-                    color: Qt.alpha(Theme.outlineVariant, 0.46)
-                }
 
                 ColumnLayout {
                     Layout.fillWidth: true

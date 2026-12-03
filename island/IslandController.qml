@@ -61,7 +61,6 @@ QtObject {
         || expandedPage === "calendar" || expandedPage === "media-center"
         || expandedPage === "system" || expandedPage === "battery"
     readonly property bool dashboardPage: expandedPage === "overview"
-    readonly property bool wallpaperPage: expandedPage === "identity-image"
     readonly property bool capturePage: expandedPage === "capture"
     readonly property bool sessionPage: expandedPage === "session"
     readonly property bool settingsPage: expandedPage === "settings"
@@ -72,7 +71,6 @@ QtObject {
     readonly property int expandedContentWidth: visualState === expanded
         ? (dashboardPage ? Config.dashboard.width
             : expandedPage === "notifications" ? Config.notifications.width
-            : wallpaperPage ? Config.wallpaper.width
             : capturePage ? Config.capture.width
             : sessionPage ? Config.session.width
             : settingsPage ? Config.settings.width
@@ -93,7 +91,6 @@ QtObject {
     readonly property int baseTargetHeight: visualState === expanded
         ? (dashboardPage ? Config.dashboard.height
             : expandedPage === "notifications" ? Config.notifications.height
-            : wallpaperPage ? Config.wallpaper.height
             : capturePage ? Config.capture.height
             : sessionPage ? Config.session.height
             : settingsPage ? Config.settings.height

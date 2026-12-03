@@ -68,10 +68,6 @@ QtObject {
         return SettingsStore.setWallpaperTarget(target)
     }
 
-    function setGalleryColumns(columns: int): bool {
-        return SettingsStore.setWallpaperGalleryColumns(columns)
-    }
-
     function setTransition(transition: string): bool {
         return SettingsStore.setWallpaperTransition(transition)
     }

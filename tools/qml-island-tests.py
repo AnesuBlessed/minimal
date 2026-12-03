@@ -62,8 +62,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     singleton("services", "BatteryService", 'property bool available: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     for name in ("Weather", "Calendar", "Media", "System", "Battery"):
-        extra = 'signal personalImageRequested()' if name == "System" else ''
-        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { ' + extra + ' }')
+        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
 
     engine = QQmlEngine()
     def make(path, initial):

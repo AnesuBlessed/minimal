@@ -8,7 +8,6 @@ Item {
 
     property string selectedPage: "weather"
     signal pageRequested(string page)
-    signal personalImageRequested()
 
     readonly property var pages: [
         { id: "weather", label: "Weather", icon: "󰖐" },
@@ -150,9 +149,7 @@ Item {
                 objectName: "page-system"
                 active: root.selectedPage === "system" || pageContent.visited.system === true
                 visible: root.selectedPage === "system"
-                sourceComponent: SystemPage {
-                    onPersonalImageRequested: root.personalImageRequested()
-                }
+                sourceComponent: SystemPage {}
             }
 
             Loader {

@@ -180,16 +180,10 @@ QtObject {
         }
 
         function wallpaper(): string {
-            // The old in-island wallpaper grid was replaced by the standalone
-            // picker; keep the IPC endpoint but launch the real picker.
+            // Wallpapers are chosen exclusively in the standalone picker.
             Quickshell.execDetached([Quickshell.shellDir
                 + "/build/zenith-ctl", "toggle", "picker"])
             return "WALLPAPER_PICKER_OPEN_SUCCESS"
-        }
-
-        function personalize(): string {
-            root.insightOpenRequested("identity-image")
-            return "PERSONAL_IMAGE_OPEN_SUCCESS"
         }
     }
 

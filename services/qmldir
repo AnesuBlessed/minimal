@@ -6,7 +6,6 @@ singleton BluetoothService 1.0 BluetoothService.qml
 singleton BrightnessService 1.0 BrightnessService.qml
 singleton CaptureService 1.0 CaptureService.qml
 singleton HyprlandService 1.0 HyprlandService.qml
-singleton IdentityService 1.0 IdentityService.qml
 singleton IdleService 1.0 IdleService.qml
 singleton KeybindService 1.0 KeybindService.qml
 singleton MediaService 1.0 MediaService.qml

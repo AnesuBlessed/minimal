@@ -440,15 +440,6 @@ QtObject {
             validWallpaperTargets)
     }
 
-    function setWallpaperGalleryColumns(columns: real): bool {
-        const numeric = Number(columns)
-        if (!Number.isFinite(numeric))
-            return false
-        setValue("wallpaper", "galleryColumns",
-            Math.round(Math.max(2, Math.min(4, numeric))))
-        return true
-    }
-
     function setWallpaperTransition(transition: string): bool {
         return setValidatedValue("wallpaper", "transition", transition,
             validWallpaperTransitions)

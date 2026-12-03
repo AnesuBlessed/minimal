@@ -26,5 +26,3 @@ SystemInfoRow 1.0 SystemInfoRow.qml
 SystemMetricCard 1.0 SystemMetricCard.qml
 WeatherPage 1.0 WeatherPage.qml
 WeatherMetric 1.0 WeatherMetric.qml
-WallpaperCard 1.0 WallpaperCard.qml
-WallpaperPage 1.0 WallpaperPage.qml
