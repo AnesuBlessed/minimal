@@ -695,7 +695,7 @@ Item {
                         visible: root.detailSubviewActive
                         Layout.preferredWidth: 24
                         Layout.preferredHeight: 24
-                        radius: 12
+                        radius: Theme.radiusSmall
                         color: detailBackHover.hovered
                             ? Theme.surfaceContainerHigh : "transparent"
                         Text {

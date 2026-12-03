@@ -75,7 +75,7 @@ Item {
     }
 
     // A small bead grows from the preceding surface, pinches free and
-    // expands into a pill. The same path runs backward on dismissal/expiry.
+    // expands into a softly rounded card. The same path runs backward on dismissal/expiry.
     readonly property real morph: Math.max(0, Math.min(1, Number(modelData?.morph ?? 0)))
     readonly property real fall: smooth(0.02, 0.60, morph)
     readonly property real expansion: smooth(0.32, 0.88, morph)
@@ -143,7 +143,9 @@ Item {
         y: root.pillY
         width: 24 + (root.width - 24) * root.expansion
         height: 24 + (root.height - 24) * root.expansion
-        radius: height / 2
+        // Start as a round bead, then settle into the shared surface radius.
+        radius: (1 - root.expansion) * Math.min(width, height) / 2
+            + root.expansion * Math.min(Theme.radiusLarge, height / 2)
         visible: root.morph > 0
         antialiasing: true
         color: root.liquidColor

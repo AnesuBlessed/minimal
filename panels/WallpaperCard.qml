@@ -77,7 +77,7 @@ Rectangle {
         anchors.margins: Theme.space2
         width: 44
         height: 18
-        radius: 9
+        radius: Theme.radiusSmall
         color: Theme.primary
 
         Text {

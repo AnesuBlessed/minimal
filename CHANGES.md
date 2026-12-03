@@ -278,3 +278,25 @@ supported Linux machine.
   relative dashboard times. QML parsing and shell tests do not verify rendering,
   actual Wayland input regions, event arbitration, screen readers or live
   desktop interaction; those require a real Hyprland/Quickshell session.
+
+### Lock-screen and corner styling
+
+- Refined hyprlock with a compact, bordered authentication panel, a subtly
+  rounded avatar and password field, a separator, an Enter hint, and clearer
+  checking/failure feedback. Retained the wallpaper background, weather,
+  notification hold and existing power actions. Hyprlock/PAM still owns the
+  actual authentication; the arrow is an indicator, not a submit control.
+- The lock clock now reads the shell's 12/24-hour preference. Corrected power
+  hover hitbox calculations for scaled and rotated monitors and preserve the
+  locker's exit status after cleanup. Avatar override conversion explicitly
+  writes PNG and publishes the SDDM copy by atomic rename using private temp
+  files. These operations remain best-effort and do not block locking.
+- Reduced shared shell surface radii and aligned the standalone picker, Rofi,
+  Hyprland window corners, and Zenith SDDM/hyprlock defaults. The picker reads
+  the shell Corner character setting; separate external configs remain fixed,
+  and third-party application interiors are not controlled by Zenith. Circular
+  indicators, controls and the growing notification bead remain circular.
+- Added isolated tests for clock preference, mock scaled/rotated monitor
+  geometry, avatar publication, lock failure cleanup, picker settings and the
+  corner tokens. Real hyprlock authentication, compositor scaling, SDDM, Rofi
+  and the final appearance still require live desktop testing.

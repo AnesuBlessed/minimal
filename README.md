@@ -55,8 +55,10 @@ Shortcuts marked "managed" in **Settings → Shortcuts** are written to
 `SUPER + L` (or `SUPER + ALT + L`, or closing the lid) runs `scripts/lock.sh`,
 which takes an atomic `flock` guard, refreshes the shared status snapshot, then
 launches `hyprlock` without inheriting the guard. The surface is palette-driven:
-two-tone clock, date, circular avatar, greeting, password pill, a weather
-cluster and a four-button power tab.
+two-tone clock, date, softly rounded avatar and authentication panel, a weather
+cluster and a four-button power tab. The clock follows the Island's 12/24-hour
+setting. Authentication still belongs to hyprlock; the arrow is a visual hint,
+not a clickable unlock button.
 
 The background is the current wallpaper, not a solid colour or stock image. The
 native transaction cover-crops it to the monitor (no stretching), blurs it
@@ -74,13 +76,27 @@ wallpaper unless `~/.config/zenith/avatar.png` exists; both the native
 transaction and `lock-avatar.sh` honour that override. The power tab polls
 `lock-hover.sh` every 150ms, which watches the pointer with
 `hyprctl cursorpos` and renders the hovered glyph in the palette's `warning`
-tone with a 2px lift, because hyprlock 0.9.7 has no `onhover` colour. The
-pointer stays visible (`hide_cursor = false`) so that hover can be aimed. Text
-is Noto Sans with JetBrainsMono Nerd Font glyphs;
+tone with a 2px lift, because hyprlock 0.9.7 has no `onhover` colour. Its
+monitor lookup accounts for output scale and rotation. The pointer stays visible
+(`hide_cursor = false`) so that hover can be aimed. Text is Noto Sans with
+JetBrainsMono Nerd Font glyphs;
 glyphs are padded inside Pango markup because Hyprgraphics sizes textures to
 Pango's logical advance, which is narrower than Nerd Font ink.
 
 ---
+
+### Surface corners
+
+Zenith's shared shell cards and controls use small, softly rounded corners;
+**Settings → Appearance → Corner character** still offers subtle, balanced and
+round variations, and the wallpaper picker follows that choice. Hyprland windows,
+Rofi, the Zenith greeter and hyprlock use matching fixed default radii; changing
+the shell setting does not live-update those external configs. Circular gauges,
+status dots, toggle knobs and the notification's growing bead intentionally
+remain circular. Third-party applications control their own internal styling.
+Hyprland and hyprlock configurations and the SDDM theme are copied at install
+time, so existing installations need those copies redeployed to see the new
+defaults; back up local customizations before replacing them.
 
 ## 🛠️ Directory layout
 

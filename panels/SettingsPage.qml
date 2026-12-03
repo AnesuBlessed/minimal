@@ -1464,7 +1464,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Corner character"
-                                detail: "Affects shared cards, controls, and expanded surfaces"
+                                detail: "Affects shell cards and wallpaper picker corners"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -2397,7 +2397,7 @@ Item {
                 visible: !integration.managed
                 Layout.preferredWidth: 58
                 Layout.preferredHeight: 24
-                radius: 12
+                radius: Theme.radiusSmall
                 color: Theme.surfaceContainerHigh
                 Text {
                     anchors.centerIn: parent

@@ -150,3 +150,10 @@ The notification hit rectangles follow the snapshots already delivered by the
 native bridge; no new polling timer or notification daemon was added. Dashboard
 notification age reuses the existing minute clock. No compositor performance
 measurements were made.
+
+### Lock and corner styling
+
+The smaller shared surface radii do not add a polling loop. The lock clock
+continues its existing update cadence and reads the local settings file; lock
+power hover retains its existing polling interval. No live GPU, frame-time or
+lock-screen measurements were made.

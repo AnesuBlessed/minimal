@@ -8,7 +8,7 @@ Rectangle {
 
     implicitWidth: 120
     implicitHeight: 38
-    radius: height / 2
+    radius: Theme.radiusMedium
     color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
     border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.55))
@@ -43,7 +43,7 @@ Rectangle {
                 Keys.onSpacePressed: activate()
                 Rectangle {
                     anchors.fill: parent
-                    radius: height / 2
+                    radius: Theme.radiusSmall
                     color: mediaPointer.containsMouse || parent.activeFocus
                         ? Qt.alpha(Theme.primaryContainer, 0.6) : "transparent"
                     border.width: parent.activeFocus ? 1 : 0

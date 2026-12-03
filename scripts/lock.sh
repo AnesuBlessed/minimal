@@ -40,8 +40,11 @@ HOVER_PID=$!
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
 # the guard held by a surviving locker.
 hyprlock 9>&-
+LOCK_STATUS=$?
 
 kill "$HOVER_PID" 2>/dev/null || true
 wait "$HOVER_PID" 2>/dev/null || true
 
 # The exit trap releases only the lock hold; a hovered card stays held.
+# Report a locker launch failure rather than returning the watcher's status.
+exit "$LOCK_STATUS"

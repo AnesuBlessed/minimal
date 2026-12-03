@@ -343,12 +343,7 @@ PanelWindow {
                     Rectangle {
                         id: cardFrame
                         anchors.fill: parent
-                        radius: {
-                            if (absDiff === 0) return 28
-                            if (absDiff === 1) return 22
-                            if (absDiff === 2) return 18
-                            return 16
-                        }
+                        radius: Zn.radiusLarge
                         color: Zn.bg
 
                         Rectangle {
@@ -537,7 +532,7 @@ PanelWindow {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 16
+                radius: Zn.radiusMedium
                 color: Qt.alpha(Zn.text, 0.1)
                 border.width: 1
                 border.color: Qt.alpha(Zn.text, 0.2)
