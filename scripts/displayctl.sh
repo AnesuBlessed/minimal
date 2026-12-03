@@ -188,11 +188,11 @@ geometry_safe() {
     ' <<< "$raw" >/dev/null
 }
 
-# Place the selected screen against an anchor, centered along the shared edge.
+# Place the selected screen against an anchor, aligned along the shared edge.
 # Only logical coordinates and a validated connector name enter the Lua rule.
 placement_proposal() {
-    local raw=$1 original=$2 anchor=$3 side=$4
-    jq -ce --arg name "$anchor" --arg side "$side" --argjson old "$original" '
+    local raw=$1 original=$2 anchor=$3 side=$4 align=$5
+    jq -ce --arg name "$anchor" --arg side "$side" --arg align "$align" --argjson old "$original" '
       def size($m):
         (($m.transform == 1 or $m.transform == 3 or $m.transform == 5 or $m.transform == 7)) as $rot |
         {w:((if $rot then $m.height else $m.width end)/$m.scale),
@@ -208,10 +208,13 @@ placement_proposal() {
       select($self.w>0 and $self.h>0 and $ref.w>0 and $ref.h>0 and
         (($self.w-($self.w|round))|fabs)<0.001 and (($self.h-($self.h|round))|fabs)<0.001 and
         (($ref.w-($ref.w|round))|fabs)<0.001 and (($ref.h-($ref.h|round))|fabs)<0.001) |
-      (if $side=="left" then {x:($a.x-$self.w), y:($a.y+(($ref.h-$self.h)/2|floor))}
-       elif $side=="right" then {x:($a.x+$ref.w), y:($a.y+(($ref.h-$self.h)/2|floor))}
-       elif $side=="above" then {x:($a.x+(($ref.w-$self.w)/2|floor)), y:($a.y-$self.h)}
-       else {x:($a.x+(($ref.w-$self.w)/2|floor)), y:($a.y+$ref.h)} end) as $p |
+      def offset($outer; $inner):
+        if $align=="start" then 0 elif $align=="end" then $outer-$inner
+        else (($outer-$inner)/2|floor) end;
+      (if $side=="left" then {x:($a.x-$self.w), y:($a.y+offset($ref.h;$self.h))}
+       elif $side=="right" then {x:($a.x+$ref.w), y:($a.y+offset($ref.h;$self.h))}
+       elif $side=="above" then {x:($a.x+offset($ref.w;$self.w)), y:($a.y-$self.h)}
+       else {x:($a.x+offset($ref.w;$self.w)), y:($a.y+$ref.h)} end) as $p |
       select(($p.x|fabs)<=100000 and ($p.y|fabs)<=100000 and ($p.x|floor)==$p.x and ($p.y|floor)==$p.y) |
       $old | .x=$p.x | .y=$p.y
     ' <<< "$raw"
@@ -252,7 +255,9 @@ placement_safe() {
         if ($next|length)==($seen|length) then $next else reach($b;$next) end;
       if type != "array" then error("invalid snapshot") else . end |
       [ .[] | select(.disabled != true) | if .name == $proposed.name
-        then .x=$proposed.x | .y=$proposed.y else . end ] as $active |
+        then .x=$proposed.x | .y=$proposed.y | .width=$proposed.width |
+             .height=$proposed.height | .scale=$proposed.scale | .transform=$proposed.transform
+        else . end ] as $active |
       select(($active|length)>=2 and ($active|length)<=16) |
       [ $active[] | box ] as $b |
       select(($b|length)==($active|length) and ([$b[].name]|unique|length)==($b|length)) |
@@ -397,9 +402,10 @@ case "${1:-}" in
     elif [[ $action == preview-transform ]]; then
         [[ $target =~ ^[0-7]$ ]] || fail 'Invalid display orientation.'
     elif [[ $action == preview-place ]]; then
-        anchor=$target; side=${4:-}
+        anchor=$target; side=${4:-}; alignment=${5:-center}
         [[ $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ && $anchor != "$name" ]] || fail 'Invalid reference display.'
         case "$side" in left|right|above|below) ;; *) fail 'Invalid placement direction.' ;; esac
+        case "$alignment" in start|center|end) ;; *) fail 'Invalid edge alignment.' ;; esac
     fi
     flock -x 9
     [[ ! -e $STATE && ! -L $STATE ]] || fail 'A display preview is already in progress.'
@@ -430,7 +436,7 @@ case "${1:-}" in
         fi
     elif [[ $action == preview-place ]]; then
         kind=position
-        proposed=$(placement_proposal "$raw" "$original" "$anchor" "$side") \
+        proposed=$(placement_proposal "$raw" "$original" "$anchor" "$side" "$alignment") \
           || fail 'Reference display or its logical geometry is unavailable.'
         jq -en --argjson o "$original" --argjson p "$proposed" '$o.x != $p.x or $o.y != $p.y' >/dev/null \
           || fail 'This display is already in that position.'
@@ -561,5 +567,5 @@ case "${1:-}" in
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION|profile-get OUTPUT|profile-save OUTPUT|profile-delete OUTPUT|preview-profile OUTPUT|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION [start|center|end]|profile-get OUTPUT|profile-save OUTPUT|profile-delete OUTPUT|preview-profile OUTPUT|keep|revert' ;;
 esac

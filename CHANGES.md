@@ -384,3 +384,13 @@ supported Linux machine.
 - Added isolated tests for save, replacement, removal, invalid data, concurrent
   writers, profile-lock release, identity mismatch and safe preview/revert.
   Actual persistence and recovery on Hyprland hardware remain unverified.
+
+### Display edge alignment
+
+- Added keyboard-accessible start, center and end alignment for relative display
+  placement; the existing direction buttons still start guarded previews. Start
+  and end mean top/bottom for side-by-side or left/right for stacked displays.
+- The whole-layout check now uses the proposed dimensions, scale and rotation
+  as well as the proposed position, including when restoring a saved preset.
+- Mock tests cover directions, unequal sizes, rotated/scaled logical dimensions,
+  unsafe input, overlap and recovery. Live multi-monitor testing remains open.

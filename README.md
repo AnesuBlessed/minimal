@@ -182,8 +182,10 @@ This Zenith-native view is inspired by the multi-monitor concept in
 plugin. **Display settings** can preview scale, orientation, resolution and
 refresh rate on the selected active output, using only modes reported by
 Hyprland. Rotation preserves an existing flipped orientation. With two or more
-active outputs, choose a reference display and preview placing the selected
-one left, right, above or below it; the adjoining edges are centered. Confirm
+active outputs, choose a reference display and edge alignment, then preview
+placing the selected one left, right, above or below it. Start aligns the top or
+left edges, center aligns their centers, and end aligns the bottom or right edges.
+Confirm
 **Keep for session** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
 stays visible while navigating other Settings sections. The choice is temporary:

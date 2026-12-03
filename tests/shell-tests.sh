@@ -458,6 +458,16 @@ modeUi.display = parsedDisplays[1]; modeUi.syncPlacementAnchor();
 assert.equal(modeUi.placementAnchor, 'eDP-1');
 modeUi.displays = []; modeUi.syncPlacementAnchor();
 assert.equal(modeUi.placementAnchor, '');
+const placementCalls = [];
+modeUi.display = parsedDisplays[0]; modeUi.placementAnchor = 'HDMI-A-1';
+modeUi.placementAlignment = 'end'; modeUi.snapshotValid = true; modeUi.previewing = false;
+modeUi.run = (action, args) => placementCalls.push([action, ...args]);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function startPlacement(',
+  'function startMode('), modeUi);
+modeUi.startPlacement('left');
+assert.deepStrictEqual(placementCalls[0], ['preview-place', 'eDP-1', 'HDMI-A-1', 'left', 'end']);
+modeUi.startPlacement('diagonal'); assert.equal(placementCalls.length, 1);
+modeUi.previewing = true; modeUi.startPlacement('right'); assert.equal(placementCalls.length, 1);
 assert.equal(parsedDisplays[1].logicalWidth, 720);
 assert.equal(parsedDisplays[1].logicalHeight, 1280);
 assert.equal(parsedDisplays[2].mirrored, 'eDP-1');

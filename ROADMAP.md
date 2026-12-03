@@ -11,7 +11,8 @@ Omarchy plugin is not installed or required.
 
 - **Implemented, live testing pending:** active-output overview, Zenith Island
   primary selection, and session-only scale, resolution/refresh, orientation and
-  relative placement previews. Previews use a 20-second independent recovery
+  relative placement previews with start, center and end edge alignment.
+  Previews use a 20-second independent recovery
   watchdog, and refuse unsafe or conflicting layouts rather than overwrite them.
   One preset per connector can be saved in private Zenith state and manually
   previewed in a future session; it does not alter startup monitor rules.
@@ -19,9 +20,8 @@ Omarchy plugin is not installed or required.
   installer presentation tests pass; none substitute for a live desktop test.
 - **Still to do:** safe automatic persistence of confirmed settings at login,
   richer arrangement (including drag-and-drop if feasible), mirrored and disabled
-  output handling,
-  and real multi-monitor testing. The current arrangement uses centered edges;
-  it does not silently reposition other outputs. Mode previews require a
+  output handling, and real multi-monitor testing. Arrangement does not silently
+  reposition other outputs. Mode previews require a
   reported 8-bit output format. No feature here should install Station.
 
 ## Remaining requested work

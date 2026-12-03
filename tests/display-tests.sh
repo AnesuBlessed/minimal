@@ -242,6 +242,14 @@ set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1.
 [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1280 ]]
 [[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 280 ]]
 "$helper" revert >/dev/null
+"$helper" preview-place DP-1 eDP-1 left end >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1280 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 560 ]]
+"$helper" revert >/dev/null
+"$helper" preview-place DP-1 eDP-1 above end >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -560 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == -720 ]]
+"$helper" revert >/dev/null
 # Reject overlapping and disconnected topologies with three outputs.
 set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-2","width":1920,"height":1080,"x":3840,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]'
 if "$helper" preview-place DP-1 eDP-1 left >/dev/null 2>&1; then echo 'disconnecting placement accepted' >&2; exit 1; fi
@@ -256,6 +264,38 @@ set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,
 [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1280 ]]
 [[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 180 ]]
 "$helper" revert >/dev/null
+# Start, center and end align along the orthogonal logical edge in every direction.
+unequal='[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1280,"height":720,"x":-1280,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1280x720@60Hz"],"mirrorOf":"none"}]'
+while read -r side align x y; do
+    set_displays "$unequal"
+    "$helper" preview-place DP-1 eDP-1 "$side" "$align" >/dev/null
+    [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == "$x" ]]
+    [[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == "$y" ]]
+    "$helper" revert >/dev/null
+done <<'CASES'
+left center -1280 180
+left end -1280 360
+right start 1920 0
+right center 1920 180
+right end 1920 360
+above start 0 -720
+above center 320 -720
+above end 640 -720
+below start 0 1080
+below center 320 1080
+below end 640 1080
+CASES
+set_displays "$unequal"
+# The selected display can be larger than the anchor; end alignment is negative.
+jq '.[0].width=1280 | .[0].height=720 | .[0].availableModes=["1280x720@60Hz"] | .[1].width=1920 | .[1].height=1080 | .[1].x=1280 | .[1].availableModes=["1920x1080@60Hz"]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-place DP-1 eDP-1 left end >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1920 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == -360 ]]
+"$helper" revert >/dev/null
+if "$helper" preview-place DP-1 eDP-1 left 'end";bad()' >/dev/null 2>&1; then echo 'bad alignment accepted' >&2; exit 1; fi
+# Alignment cannot overlap another output or break the rest of the layout.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1280,"height":720,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1280x720@60Hz"],"mirrorOf":"none"},{"name":"DP-2","width":1280,"height":720,"x":1920,"y":720,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1280x720@60Hz"],"mirrorOf":"none"}]'
+if "$helper" preview-place DP-1 eDP-1 right end >/dev/null 2>&1; then echo 'overlapping aligned placement accepted' >&2; exit 1; fi
 # Malformed, duplicated or excessively large topology must fail before IPC.
 set_displays "$two"
 jq '.[1].name=.[0].name' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -320,6 +360,13 @@ jq '.[1].x=-1920' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/ne
 [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1920 ]]
 jq '. + [{"name":"DP-2","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 if "$helper" preview-profile DP-1 >/dev/null 2>&1; then echo 'overlapping saved layout accepted' >&2; exit 1; fi
+# A preset changing both size and position must validate the proposed size,
+# not the currently active size when checking neighboring outputs.
+set_displays "$two"
+"$helper" profile-save DP-1 >/dev/null
+jq '.[1].width=1280 | .[1].height=720 | .[1].x=-1280 | .[1].availableModes += ["1280x720@60Hz"] |
+  . + [{"name":"DP-2","width":1280,"height":720,"x":3200,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1280x720@60Hz"],"mirrorOf":"none"}]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-profile DP-1 >/dev/null 2>&1; then echo 'profile with overlapping proposed dimensions accepted' >&2; exit 1; fi
 # Concurrent writers share the profile lock and preserve both entries.
 set_displays "$two"
 "$helper" profile-save eDP-1 >/dev/null & first=$!

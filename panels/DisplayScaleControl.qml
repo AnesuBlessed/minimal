@@ -13,6 +13,7 @@ Rectangle {
     property var display: null
     property var displays: []
     property string placementAnchor: ""
+    property string placementAlignment: "center"
     readonly property var placementTargets: (displays || []).filter(item =>
         item && item.name && item.name !== display?.name)
     property bool snapshotValid: true
@@ -71,7 +72,7 @@ Rectangle {
     function startPlacement(side: string): void {
         if (!display || !snapshotValid || previewing || !placementAnchor
                 || !["left", "right", "above", "below"].includes(side)) return
-        run("preview-place", [display.name, placementAnchor, side])
+        run("preview-place", [display.name, placementAnchor, side, placementAlignment])
     }
     function startMode(): void {
         if (!display || !snapshotValid || previewing || !stagedModeDetails
@@ -283,7 +284,8 @@ Rectangle {
             Layout.fillWidth: true
             text: !root.display ? "Select a display above to arrange it."
                 : root.placementTargets.length === 0 ? "Connect another active display to arrange them."
-                : "Place " + root.display.name + " beside a reference display. Edges are centered."
+                : "Choose a reference and edge alignment, then preview a direction. "
+                    + "Start means top or left; end means bottom or right."
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
@@ -336,6 +338,58 @@ Rectangle {
                 }
             }
         }
+        Text {
+            visible: root.display !== null && root.placementTargets.length > 0
+            text: "Edge alignment"
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+        }
+        Flow {
+            visible: root.display !== null && root.placementTargets.length > 0
+            Layout.fillWidth: true
+            implicitHeight: childrenRect.height
+            spacing: Theme.space1
+            Repeater {
+                model: [
+                    { value: "start", label: "Start" },
+                    { value: "center", label: "Center" },
+                    { value: "end", label: "End" }
+                ]
+                delegate: Rectangle {
+                    id: alignmentChoice
+                    required property var modelData
+                    readonly property bool selected: modelData.value === root.placementAlignment
+                    width: alignmentLabel.implicitWidth + Theme.space3 * 2
+                    height: 30
+                    radius: Theme.radiusSmall
+                    enabled: root.active && root.snapshotValid && !root.previewing && !root.inFlight
+                    opacity: enabled ? 1 : 0.45
+                    color: selected ? Qt.alpha(Theme.primaryContainer, 0.85)
+                        : alignmentHover.hovered || activeFocus ? Theme.surfaceContainerHigh
+                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: enabled
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData.label + " edge alignment"
+                    Accessible.checked: selected
+                    Text {
+                        id: alignmentLabel
+                        anchors.centerIn: parent
+                        text: modelData.label
+                        color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    }
+                    HoverHandler { id: alignmentHover }
+                    TapHandler { onTapped: { alignmentChoice.forceActiveFocus(); root.placementAlignment = modelData.value } }
+                    Keys.onReturnPressed: root.placementAlignment = modelData.value
+                    Keys.onEnterPressed: root.placementAlignment = modelData.value
+                    Keys.onSpacePressed: root.placementAlignment = modelData.value
+                }
+            }
+        }
         Flow {
             visible: root.display !== null && root.placementTargets.length > 0
             Layout.fillWidth: true
@@ -353,6 +407,7 @@ Rectangle {
                     label: modelData.label
                     accessibilityName: "Place " + (root.display?.name || "display")
                         + " " + modelData.label + " " + root.placementAnchor
+                        + ", aligned " + root.placementAlignment
                     enabled: root.active && root.snapshotValid && !root.previewing
                         && !root.inFlight && root.placementAnchor.length > 0
                     onActivated: root.startPlacement(modelData.side)
