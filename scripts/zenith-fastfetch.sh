@@ -149,7 +149,7 @@ add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
 # Compact, curved atmospheric Z. Keep its proportions rather than stretching
 # the diagonal to fill the full height of the details. Braille is font-dependent.
 logo=(
-'           ⠗ ⠊ ⠎ ⠑'
+''
 '       ⣀⣤⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣤⡀'
 '     ⣰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷'
 '     ⠻⠿⠿⠿⠿⠿⠿⠿⣿⣿⣿⣿⣿⣿⠟⠋'

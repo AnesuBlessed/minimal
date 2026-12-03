@@ -48,7 +48,7 @@ ln -s "$root/scripts" "$tmp/installed/zenith/scripts"
 NO_COLOR=1 COLUMNS=100 bash "$tmp/installed/zenith/scripts/zenith-fastfetch.sh" > "$tmp/installed-output"
 grep -q 'Arch Linux' "$tmp/installed-output"
 grep -q '███████████████████░  96%' "$tmp/installed-output"
-grep -q '⠗ ⠊ ⠎ ⠑' "$tmp/output"
+! grep -q '⠗ ⠊ ⠎ ⠑' "$tmp/output" || fail 'RISE label should not appear above the logo'
 grep -Fq $'\033[38;2;18;52;86m' "$tmp/output"
 grep -Fq $'\033[38;2;255;17;34m'"███████████████████" "$tmp/output"
 MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/warning"
