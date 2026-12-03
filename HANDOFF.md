@@ -1,6 +1,8 @@
 # Agent handoff — 2026-12-03
 
-This file is for the next agent working on this checkout. It records what was
+This file is for the next agent working on this checkout. Longer development
+notes and the live-desktop checklist are in `docs/DEVELOPMENT.md`; the
+contributor workflow is in `CONTRIBUTING.md`. It records what was
 changed, what must not come back, and what is still unfinished. Read it before
 touching the Island or the clipboard.
 
@@ -54,8 +56,8 @@ All three are pushed to `origin/main`. Verified absent from `origin/main`:
   now does `onLoaded: item.visible = Qt.binding(() => root.<openProp>)` for
   every page loader. Keep that pattern when adding a page.
 - **Quickshell 0.3.2 does not hot-reload QML.** Restart it:
-  `kill $(pgrep -x quickshell)` then
-  `setsid quickshell -p /home/anesu/zenith >/tmp/opencode/shell.log 2>&1 < /dev/null &`.
+  `kill $(pgrep -x quickshell)` then, from the checkout,
+  `setsid quickshell -p "$PWD" >"${XDG_RUNTIME_DIR:-/tmp}/zenith-shell.log" 2>&1 < /dev/null &`.
   Editing a live shell can leave a half-applied tree and a distorted Island;
   restart after edits.
 - **Settings is pre-warmed and resident.** `IslandExpanded` marks `settings`
@@ -89,10 +91,11 @@ All three are pushed to `origin/main`. Verified absent from `origin/main`:
    warns it may crash until rebuilt. A rebuild is in progress/required; do not
    trust long-running stability until `pacman -Q quickshell` is reinstalled from
    a fresh build against 6.12.1.
-2. **`tools/qml-island-tests.py` needs PySide6**, which is not installed here.
-   It is a dev-only test; the runtime does not need it. Either install PySide6
+2. **The PySide6 QML tests run in CI** (`tests/qml-tests.sh`, with the GL/EGL
+   libraries installed). Locally they need `pip install PySide6-Essentials`;
+   the runtime does not need it. Either install PySide6
    for the test or run the QML checks through `qmllint` instead.
-3. **Performance numbers are historical.** README quotes ~145 ms launcher,
+3. **Performance numbers are historical.** `docs/DEVELOPMENT.md` quotes ~145 ms launcher,
    ~125 ms clipboard, ~450 ms picker and ~70 MB shell PSS from earlier runs.
    Re-measure with `RUNS=5 IDLE=20 ./scripts/bench.sh` before claiming any
    number. On this Celeron N4000 the shell settled around 130–160 MB PSS at
@@ -130,3 +133,45 @@ All three are pushed to `origin/main`. Verified absent from `origin/main`:
 - The helper saves previous effective GSettings values privately under `$XDG_STATE_HOME/zenith/app-theme/`. `scripts/app-theme.sh disable` stops reapplication and restores a value only if it still matches the one Zenith set; external changes are left intact. Unchanged Qt files created by Zenith are removed; modified files are preserved. Restart the session to change Qt environment variables, and regenerate the wallpaper palette (or log back in) for Foot/Rofi. `scripts/app-theme.sh enable` enables and reapplies; `status` reports the marker. Changing settings or restarting the shell concurrently with another settings tool is not an atomic cross-application transaction.
 - Existing installs: the updater builds binaries but does not replace copied Hyprland config or install new packages. Review changes and back up personal configs before deploying `hypr/hardware.lua`; install the new packages explicitly if wanted. Start a new session. The updated Quickshell code invokes the GTK/portal preference on startup even without replacing the Hyprland file. Check Thunar, Firefox's system theme, app dialogs, Qt5/Qt6 apps, VSCodium and portal dark preference on real hardware; confirm the user's own themes, accessibility, startup, exit and restoration. Some apps require restart or manual theme settings.
 - `bash tests/app-theme-tests.sh` uses isolated mocked GSettings and Qt data; Rust tests exercise app palette selection. There was no live desktop testing in the development sandbox.
+
+## Review pass (December 2026)
+
+A repository review's findings were fixed in one pass. Tested with
+`./scripts/test.sh` and CI, not on a live desktop yet:
+
+- **Settings safety:** `core/SettingsStore.qml` no longer overwrites an
+  unreadable `settings.json`. It copies it to `settings.json.unreadable-<time>`
+  first and blocks saves until the copy succeeds. Writes are debounced (250 ms)
+  and the watcher's echo of Zenith's own writes is ignored.
+  `WallpaperService.beginOperation` flushes pending writes before the native
+  helper reads the file.
+- **Installer:** preflight package resolution (`rofi-wayland|rofi`
+  alternatives, missing packages fall back to the AUR), a single `pacman -Syu`
+  transaction with a per-package fallback, conflicting packages removed only
+  with consent, and a display manager replaced only with consent
+  (`--replace-display-manager`). NetworkManager is not enabled next to
+  systemd-networkd or iwd. A repository `paru`/`yay` is preferred to building
+  yay, AUR installs no longer stop at review prompts, the repair pass installs
+  AUR packages with the AUR helper, and the closing message shows how to
+  restore from the install backup. Helpers are tested in
+  `tests/installer-tests.sh`.
+- **Native:** `zenith-native` finds the checkout from its own path (no stale
+  compile-time path after `update.sh`). Writes are durable and atomic with
+  unique temporary names. `exists()` searches PATH. `home()` falls back to
+  passwd. ffmpeg runs with `-nostdin` and a 20 s timeout. The notification
+  daemon serves every queued client per tick, acknowledges `quit`, survives
+  snapshot write errors, takes a lock against concurrent starts, and exits when
+  reparented to a subreaper. Lock and launcher crops honour monitor rotation
+  and scale. Clipboard wipes prune thumbnails, and hex decoding no longer
+  panics on non-ASCII input.
+- **C helpers:** `zenith-notifyctl` allows only known commands and reads
+  fragmented replies up to 1 MB. `zenith-ctl` uses a private runtime directory,
+  `O_NOFOLLOW` pid files and a process start-time check, and finds the checkout
+  from `/proc/self/exe`.
+- **Tests and CI:** `scripts/test.sh` is the single entry point; suites report
+  file, line and section on failure and print `SKIP:` instead of silently
+  passing. CI runs it strictly with shellcheck, Lua, Node and PySide6, plus
+  `cargo fmt` and clippy, with `contents: read` permissions.
+  `scripts/check.sh --source` checks only the repository.
+- **Wallpapers:** only `wallpapers/Monochrome-Minimal/minimal_squares.png`
+  remains bundled.

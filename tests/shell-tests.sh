@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Isolated behavioral tests: no real systemctl, capture tools or desktop needed.
 set -euo pipefail
+# shellcheck source=tests/lib.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -74,6 +76,7 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" hilo) == 'H 75°F  L 55°F · feels 72°F' ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
+section "lock clock"
 mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
 cat > "$tmp/clockbin/date" <<'MOCK'
 #!/bin/sh
@@ -93,6 +96,7 @@ printf 'invalid\n' > "$tmp/clockconfig/zenith/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'* ]]
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
+section "lock hitboxes"
 cat > "$tmp/bin/hyprctl" <<'MOCK'
 #!/bin/sh
 [ "$*" = 'monitors -j' ] && printf '%s\n' "$MOCK_MONITORS"
@@ -105,6 +109,7 @@ export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"t
 [[ $(ZENITH_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
 
 # Avatar conversion names a PNG explicitly and atomically mirrors it for SDDM.
+section "avatar conversion"
 mkdir -p "$tmp/avatarconfig/zenith" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
 printf 'source' > "$tmp/avatarconfig/zenith/avatar.png"
 cat > "$tmp/avatarbin/magick" <<'MOCK'
@@ -121,6 +126,7 @@ grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 [[ -z $(find "$tmp/avatarshared" "$tmp/avatarcache" -name '*.tmp.*' -print) ]]
 
 # A failed locker is not hidden by cleanup; notification holds are released.
+section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
 cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
 for script in lock-avatar.sh lock-status.sh; do
@@ -138,28 +144,29 @@ grep -q '^hold ' "$tmp/lock-log"
 grep -q '^release ' "$tmp/lock-log"
 
 # Guard the shared, modest corner values and non-pill lock input.
+section "corner values"
 grep -q '6 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
 grep -q '8 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
 grep -q '10 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
 grep -q '^  rounding = 6$' "$ROOT/hypr/hyprlock.conf"
 grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
 
-# The display helper is exercised against an isolated Hyprland double.
-bash "$ROOT/tests/display-tests.sh"
-
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
+section "foot config"
 grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
 grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
 grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 
 # A minimal PATH guarantees that mandatory desktop commands are unavailable.
+section "check.sh missing commands"
 mkdir "$tmp/minimal"
 for c in bash find wc tr dirname grep head sed; do ln -s "$(command -v "$c")" "$tmp/minimal/$c"; done
-if PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
+if ZENITH_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
     echo 'verification falsely passed with missing commands' >&2; exit 1
 fi
 grep -q 'required command(s) or build artefact(s) missing' "$tmp/check.log"
 # Managed launcher migration and generation must preserve disabled choices.
+section "launcher shortcuts"
 export XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$XDG_CONFIG_HOME/hypr"
 cat > "$XDG_CONFIG_HOME/hypr/shortcuts.lua" <<'OLD'
@@ -177,6 +184,7 @@ grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 # Older generated files omitted disabled actions rather than unbinding them.
+section "legacy shortcuts"
 printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 bash "$ROOT/scripts/shortcutctl.sh" migrate
@@ -188,6 +196,7 @@ bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
 # Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
+section "rofi and picker"
 grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
 ! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
@@ -199,6 +208,7 @@ for layout in floating coverflow grid-view; do
 done
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
+section "notification JavaScript"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -580,10 +590,11 @@ console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
 JS
 else
-    echo 'Node not installed; skipping notification, Wi-Fi and metrics JavaScript tests.'
+    skip 'Node not installed: notification, Wi-Fi, display-model and metrics JavaScript tests'
 fi
 
 # Large notification payloads use stdin instead of the per-argument size limit.
+section "notification stdin transport"
 gcc -Wall -Wextra -Werror "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, socket, subprocess, threading
@@ -616,6 +627,7 @@ print('Notification stdin transport test passed.')
 PYTEST
 
 # Optional real native-daemon test (CI passes the just-built Cargo binary).
+section "native notification daemon"
 if [[ -n "${ZENITH_NOTIFY_TEST_BIN:-}" ]]; then
     BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import fcntl, json, os, pathlib, socket, subprocess, threading, time
@@ -678,9 +690,12 @@ finally:
     if not lock.closed: lock.close()
     process.terminate(); process.wait(timeout=3)
 PYTEST
+else
+    skip 'ZENITH_NOTIFY_TEST_BIN not set: real native notification daemon test (scripts/test.sh sets it after cargo build)'
 fi
 
 # Test Rofi toggle dispatch against a fake Hyprland event socket.
+section "benchmark dispatch"
 gcc -Wall -Wextra -Werror "$ROOT/native/zenith-bench.c" -o "$tmp/zenith-bench"
 cat > "$tmp/bin/zenith-ctl" <<'MOCK'
 #!/usr/bin/env python3
@@ -740,12 +755,6 @@ assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
-bash "$ROOT/tests/app-theme-tests.sh"
-bash "$ROOT/tests/terminal-tests.sh"
-python3 "$ROOT/tools/terminal-prompt-tests.py"
-bash "$ROOT/tests/bench-tests.sh"
-bash "$ROOT/tests/update-tests.sh"
-bash "$ROOT/tests/backup-tests.sh"
-bash "$ROOT/tests/lock-layout-tests.sh"
-
+# The other suites (display, app theme, terminal, bench, update, backup,
+# lock layout, installer, native clients, QML) run from scripts/test.sh.
 printf 'Shell regression tests passed.\n'

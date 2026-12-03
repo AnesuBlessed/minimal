@@ -39,7 +39,11 @@ pub fn rgb_to_hsl(r: u8, g: u8, b: u8) -> Hsl {
     if delta < f64::EPSILON {
         return Hsl { h: 0.0, s: 0.0, l };
     }
-    let s = if l > 0.5 { delta / (2.0 - max - min) } else { delta / (max + min) };
+    let s = if l > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    };
     let h = if max == r {
         ((g - b) / delta + if g < b { 6.0 } else { 0.0 }) / 6.0
     } else if max == g {
@@ -51,11 +55,21 @@ pub fn rgb_to_hsl(r: u8, g: u8, b: u8) -> Hsl {
 }
 
 fn hue_to_rgb(p: f64, q: f64, mut t: f64) -> f64 {
-    if t < 0.0 { t += 1.0 }
-    if t > 1.0 { t -= 1.0 }
-    if t < 1.0 / 6.0 { return p + (q - p) * 6.0 * t }
-    if t < 0.5 { return q }
-    if t < 2.0 / 3.0 { return p + (q - p) * (2.0 / 3.0 - t) * 6.0 }
+    if t < 0.0 {
+        t += 1.0
+    }
+    if t > 1.0 {
+        t -= 1.0
+    }
+    if t < 1.0 / 6.0 {
+        return p + (q - p) * 6.0 * t;
+    }
+    if t < 0.5 {
+        return q;
+    }
+    if t < 2.0 / 3.0 {
+        return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
+    }
     p
 }
 
@@ -66,7 +80,11 @@ pub fn hsl_to_hex(h: f64, s: f64, l: f64) -> String {
     if s < f64::EPSILON {
         return to_hex(l, l, l);
     }
-    let q = if l < 0.5 { l * (1.0 + s) } else { l + s - l * s };
+    let q = if l < 0.5 {
+        l * (1.0 + s)
+    } else {
+        l + s - l * s
+    };
     let p = 2.0 * l - q;
     to_hex(
         hue_to_rgb(p, q, h + 1.0 / 3.0),
@@ -82,15 +100,42 @@ struct Scheme {
 
 fn scheme_for(name: &str) -> Scheme {
     match name {
-        "scheme-vibrant" => Scheme { saturation: 0.86, hue_shift: 0.0 },
-        "scheme-content" => Scheme { saturation: 0.62, hue_shift: 0.0 },
-        "scheme-expressive" => Scheme { saturation: 0.78, hue_shift: 18.0 },
-        "scheme-fidelity" => Scheme { saturation: 0.55, hue_shift: -12.0 },
-        "scheme-fruit-salad" => Scheme { saturation: 0.74, hue_shift: 105.0 },
-        "scheme-neutral" => Scheme { saturation: 0.18, hue_shift: 0.0 },
-        "scheme-monochrome" => Scheme { saturation: 0.02, hue_shift: 0.0 },
-        "scheme-rainbow" => Scheme { saturation: 0.72, hue_shift: 60.0 },
-        _ => Scheme { saturation: 0.56, hue_shift: 0.0 },
+        "scheme-vibrant" => Scheme {
+            saturation: 0.86,
+            hue_shift: 0.0,
+        },
+        "scheme-content" => Scheme {
+            saturation: 0.62,
+            hue_shift: 0.0,
+        },
+        "scheme-expressive" => Scheme {
+            saturation: 0.78,
+            hue_shift: 18.0,
+        },
+        "scheme-fidelity" => Scheme {
+            saturation: 0.55,
+            hue_shift: -12.0,
+        },
+        "scheme-fruit-salad" => Scheme {
+            saturation: 0.74,
+            hue_shift: 105.0,
+        },
+        "scheme-neutral" => Scheme {
+            saturation: 0.18,
+            hue_shift: 0.0,
+        },
+        "scheme-monochrome" => Scheme {
+            saturation: 0.02,
+            hue_shift: 0.0,
+        },
+        "scheme-rainbow" => Scheme {
+            saturation: 0.72,
+            hue_shift: 60.0,
+        },
+        _ => Scheme {
+            saturation: 0.56,
+            hue_shift: 0.0,
+        },
     }
 }
 
@@ -179,7 +224,11 @@ fn seed_from_image(img: &image::DynamicImage) -> String {
             best = (q[0], q[1], q[2]);
         }
     }
-    to_hex(best.0 as f64 / 255.0, best.1 as f64 / 255.0, best.2 as f64 / 255.0)
+    to_hex(
+        best.0 as f64 / 255.0,
+        best.1 as f64 / 255.0,
+        best.2 as f64 / 255.0,
+    )
 }
 
 fn cached_seed() -> Option<String> {
@@ -195,14 +244,7 @@ fn video_seed(path: &Path) -> Option<String> {
         return None;
     }
     let frame = cache().join(format!("video-seed-{}.png", std::process::id()));
-    let ok = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-ss", "1", "-i"])
-        .arg(path)
-        .args(["-vframes", "1"])
-        .arg(&frame)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
+    let ok = ffmpeg_frame(path, &frame, "1", &[]);
     let seed = if ok {
         image::open(&frame).ok().map(|img| seed_from_image(&img))
     } else {
@@ -225,8 +267,14 @@ pub fn extract_seed(path: &Path) -> String {
 }
 
 /// Stage the palette and all consumers for one recoverable publication.
-pub fn write_palette(tx: &mut FileTransaction, seed_hex: &str, scheme: &str, mode: &str) -> Result<Value> {
-    let seed = parse_hex(seed_hex).ok_or_else(|| error(format!("Invalid seed colour: {seed_hex}")))?;
+pub fn write_palette(
+    tx: &mut FileTransaction,
+    seed_hex: &str,
+    scheme: &str,
+    mode: &str,
+) -> Result<Value> {
+    let seed =
+        parse_hex(seed_hex).ok_or_else(|| error(format!("Invalid seed colour: {seed_hex}")))?;
     let document = json!({
         "mode": if mode == "light" { "light" } else { "dark" },
         "seed": format!("#{:02x}{:02x}{:02x}", seed.0, seed.1, seed.2),
@@ -234,7 +282,10 @@ pub fn write_palette(tx: &mut FileTransaction, seed_hex: &str, scheme: &str, mod
         "dark": palette_for(seed, scheme, false),
         "light": palette_for(seed, scheme, true),
     });
-    tx.stage(&state().join("palette.json"), serde_json::to_vec_pretty(&document)?)?;
+    tx.stage(
+        &state().join("palette.json"),
+        serde_json::to_vec_pretty(&document)?,
+    )?;
 
     // Mirror for the greeter before consumer writes; a bad rofi/foot/hyprlock
     // target must never leave SDDM with stale colors.
@@ -248,7 +299,11 @@ fn token<'a>(palette: &'a Value, group: &str, key: &str) -> &'a str {
 }
 
 fn app_palette_group(group: &str, enabled: bool) -> &str {
-    if enabled { "dark" } else { group }
+    if enabled {
+        "dark"
+    } else {
+        group
+    }
 }
 
 fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
@@ -271,9 +326,17 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              fg            = \"0xff{}\",\n\
              surface       = \"0xff{}\",\n\
          }}\n",
-        &accent[1..], &accent_soft[1..], &border_dark[1..], &bg[1..], &fg[1..], &surface[1..]
+        &accent[1..],
+        &accent_soft[1..],
+        &border_dark[1..],
+        &bg[1..],
+        &fg[1..],
+        &surface[1..]
     );
-    tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("hypr/colors.lua"), lua)?;
+    tx.stage(
+        &xdg("XDG_CONFIG_HOME", ".config").join("hypr/colors.lua"),
+        lua,
+    )?;
 
     // Application dark preference is independent of the Zenith shell mode.
     // Disabling the integration restores the previous shared-mode behavior.
@@ -307,11 +370,23 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
          bright5={}\n\
          bright6=a8e8f2\n\
          bright7={}\n",
-        &app_fg[1..], &app_bg[1..], &app_accent[1..], &app_bg[1..], &app_bg[1..],
-        &app_accent[1..], &app_accent_soft[1..], &app_fg[1..], &app_outline[1..],
-        &app_accent[1..], &app_accent_soft[1..], &app_fg[1..]
+        &app_fg[1..],
+        &app_bg[1..],
+        &app_accent[1..],
+        &app_bg[1..],
+        &app_bg[1..],
+        &app_accent[1..],
+        &app_accent_soft[1..],
+        &app_fg[1..],
+        &app_outline[1..],
+        &app_accent[1..],
+        &app_accent_soft[1..],
+        &app_fg[1..]
     );
-    tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("foot/colors.ini"), foot)?;
+    tx.stage(
+        &xdg("XDG_CONFIG_HOME", ".config").join("foot/colors.ini"),
+        foot,
+    )?;
 
     let rasi = format!(
         "/** Zenith generated palette tokens **/\n\
@@ -325,8 +400,16 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              launcher-bg:   linear-gradient(135deg, {}, {});\n\
              launcher-rail: linear-gradient(180deg, {}, {});\n\
          }}\n",
-        app_bg, app_fg, app_accent, app_surface, app_accent, app_bg,
-        app_surface, app_bg, app_surface, app_bg
+        app_bg,
+        app_fg,
+        app_accent,
+        app_surface,
+        app_accent,
+        app_bg,
+        app_surface,
+        app_bg,
+        app_surface,
+        app_bg
     );
     tx.stage(&cache().join("theme-override.rasi"), rasi)?;
 
@@ -435,10 +518,12 @@ fn hex_to_rgb_str(hex: &str) -> String {
     }
     let (r, rest) = digits.split_at(2);
     let (g, b) = rest.split_at(2);
-    format!("{}, {}, {}",
+    format!(
+        "{}, {}, {}",
         u8::from_str_radix(r, 16).unwrap_or(0),
         u8::from_str_radix(g, 16).unwrap_or(0),
-        u8::from_str_radix(b, 16).unwrap_or(0))
+        u8::from_str_radix(b, 16).unwrap_or(0)
+    )
 }
 
 /// Applies the palette for an existing wallpaper file, honouring an explicit

@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Run every Zenith test suite with one command; CI runs exactly this.
+#
+#   ./scripts/test.sh               all suites
+#   ./scripts/test.sh --quick       skip the slow display transaction suite (~3 min)
+#   ./scripts/test.sh qml installer only the named suites (see --list)
+#   ./scripts/test.sh --list        list suite names
+#
+# Each suite runs even if an earlier one failed; a summary follows. Checks
+# that cannot run here (no cargo, Node, PySide6, ...) print SKIP. With
+# ZENITH_TEST_STRICT=1 (set in CI) every skip is a failure instead.
+set -uo pipefail
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+cd "$ROOT" || exit 1
+
+suites=(lint rust native-clients qml installer app-theme backup bench display
+    lock-layout terminal update shell)
+slow=(display)
+
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
+quick=false
+selected=()
+for arg in "$@"; do
+    case $arg in
+        --quick) quick=true ;;
+        --list) printf '%s\n' "${suites[@]}"; exit 0 ;;
+        -h|--help) usage; exit 0 ;;
+        -*) usage >&2; exit 2 ;;
+        *)
+            [[ " ${suites[*]} " == *" $arg "* ]] || { printf 'Unknown suite: %s\n' "$arg" >&2; exit 2; }
+            selected+=("$arg") ;;
+    esac
+done
+if (( ${#selected[@]} == 0 )); then
+    selected=("${suites[@]}")
+    if $quick; then
+        for s in "${slow[@]}"; do selected=("${selected[@]/$s}"); done
+    fi
+fi
+
+if [[ -t 1 && -z ${NO_COLOR:-} ]]; then
+    green=$'\033[32m' red=$'\033[31m' yellow=$'\033[33m' bold=$'\033[1m' reset=$'\033[0m'
+else
+    green='' red='' yellow='' bold='' reset=''
+fi
+
+strict=${ZENITH_TEST_STRICT:-0}
+export ZENITH_TEST_STRICT=$strict
+passed=() failed=() skipped=()
+
+# Suites run in a pipeline subshell; the runner collects SKIP lines from
+# their output.
+skip_suite() {
+    printf 'SKIP: %s\n' "$1"
+    [[ $strict != 1 ]]
+}
+
+# --- Suites -------------------------------------------------------------------
+
+suite_lint() {
+    local files status=0
+    mapfile -t files < <(git ls-files 'install.sh' 'scripts/*.sh' 'tests/*.sh')
+    for f in "${files[@]}"; do bash -n "$f" || status=1; done
+    if command -v shellcheck >/dev/null 2>&1; then
+        shellcheck -S warning "${files[@]}" || status=1
+    else
+        skip_suite "shellcheck not installed (pip install shellcheck-py)" || status=1
+    fi
+    bash scripts/check.sh --source >/dev/null || { bash scripts/check.sh --source; status=1; }
+    return $status
+}
+
+suite_rust() {
+    if ! command -v cargo >/dev/null 2>&1; then
+        skip_suite "cargo not installed: Rust tests and the native daemon test"
+        return
+    fi
+    cargo test --locked --manifest-path native/Cargo.toml
+}
+
+suite_native-clients() { bash tests/native-client-tests.sh; }
+suite_qml() { bash tests/qml-tests.sh; }
+suite_installer() {
+    bash tests/installer-tests.sh && python3 tools/installer-ui-tests.py
+}
+suite_app-theme() { bash tests/app-theme-tests.sh; }
+suite_backup() { bash tests/backup-tests.sh; }
+suite_bench() { bash tests/bench-tests.sh; }
+suite_display() { bash tests/display-tests.sh; }
+suite_lock-layout() { bash tests/lock-layout-tests.sh; }
+suite_terminal() {
+    bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py
+}
+suite_update() { bash tests/update-tests.sh; }
+suite_shell() {
+    # The real notification daemon test needs the binary `cargo test` built.
+    local binary="$ROOT/native/target/debug/zenith-native"
+    if [[ -z ${ZENITH_NOTIFY_TEST_BIN:-} && -x $binary ]]; then
+        export ZENITH_NOTIFY_TEST_BIN=$binary
+    fi
+    bash tests/shell-tests.sh
+}
+
+# --- Runner -------------------------------------------------------------------
+
+for current in "${selected[@]}"; do
+    [[ -n $current ]] || continue
+    printf '\n%s== %s ==%s\n' "$bold" "$current" "$reset"
+    started=$SECONDS
+    log=$(mktemp)
+    # Capture SKIP lines from the suite while still streaming its output.
+    "suite_$current" 2>&1 | tee "$log"
+    status=${PIPESTATUS[0]}
+    while IFS= read -r line; do
+        skipped+=("$current: ${line#SKIP: }")
+    done < <(grep '^SKIP: ' "$log" | sort -u)
+    if (( status == 0 )); then
+        passed+=("$current")
+        printf '%s-- %s passed (%ss)%s\n' "$green" "$current" "$((SECONDS - started))" "$reset"
+    else
+        failed+=("$current")
+        printf '%s-- %s FAILED (exit %s, %ss)%s\n' "$red" "$current" "$status" "$((SECONDS - started))" "$reset"
+        # On GitHub Actions, surface the end of the output as an annotation.
+        if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+            tail_text=$(tail -n 60 "$log" | sed 's/\x1b\[[0-9;]*m//g')
+            tail_text=${tail_text//'%'/'%25'}
+            tail_text=${tail_text//$'\r'/'%0D'}
+            tail_text=${tail_text//$'\n'/'%0A'}
+            printf '::error title=Test suite %s failed::%s\n' "$current" "$tail_text"
+        fi
+    fi
+    rm -f "$log"
+done
+
+printf '\n%sSummary%s: %d passed, %d failed, %d skipped check(s)\n' \
+    "$bold" "$reset" "${#passed[@]}" "${#failed[@]}" "${#skipped[@]}"
+for s in "${skipped[@]}"; do printf '  %sskipped%s %s\n' "$yellow" "$reset" "$s"; done
+for s in "${failed[@]}"; do printf '  %sfailed%s  %s\n' "$red" "$reset" "$s"; done
+(( ${#failed[@]} == 0 ))

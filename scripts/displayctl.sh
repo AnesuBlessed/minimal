@@ -526,7 +526,7 @@ external_special_record() {
 }
 
 special_revert() {
-    local entry raw original name others action base anchor check i record temp observed expected_record
+    local entry raw original name others action base anchor check record temp observed expected_record
     entry=$(cat "$STATE") || return 1
     original=$(jq -ce '.original' <<< "$entry") || return 1
     name=$(jq -r .name <<< "$original")
@@ -541,7 +541,7 @@ special_revert() {
             apply_special "$base" "$name" "$anchor" || return 1
             # The compositor may choose different mirror geometry on reapply.
             check=$(jq -c '.special.observed=null' <<< "$entry")
-            for i in 1 2 3 4 5; do
+            for _ in 1 2 3 4 5; do
                 raw=$(snapshot_all) || return 1
                 if special_matches "$raw" "$check"; then
                     # Reapplying a mirror can produce different geometry. Keep
@@ -567,7 +567,7 @@ special_revert() {
     if special_matches "$raw" "$entry"; then
         restored_layout_safe "$raw" "$original" || return 1
         apply_rule "$original" clear-special || return 1
-        for i in 1 2 3 4 5; do
+        for _ in 1 2 3 4 5; do
             raw=$(snapshot_all) || return 1
             if same_snapshot "$raw" "$original"; then rm -f -- "$STATE"; return 0; fi
             sleep 0.2
@@ -893,7 +893,7 @@ case "${1:-}" in
           || fail 'The original mode is no longer available.'
         restored_layout_safe "$raw" "$original" || fail 'Restoring would overlap or disconnect displays.'
         special=$(jq -c '.special' <<< "$saved")
-        kind=special-restore
+        kind='special-restore'
     else
         if [[ -e $record ]]; then
             [[ -f $record && -O $record && ! -L $record ]] || fail 'Unsafe display recovery record.'

@@ -16,32 +16,59 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <errno.h>
 
-static void get_runtime_path(char *dest, size_t size, const char *filename) {
-    const char *xdg = getenv("XDG_RUNTIME_DIR");
-    if (xdg && *xdg) {
-        snprintf(dest, size, "%s/zenith", xdg);
-    } else {
-        snprintf(dest, size, "/tmp/zenith-%d", getuid());
+/* Create (if needed) and verify a private runtime directory. A directory in
+ * a shared location such as /tmp could be pre-created or replaced with a
+ * symlink by another user, so require a real directory owned by us. */
+static int ensure_private_dir(const char *dir) {
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return -1;
+    /* Check and fix the directory through one descriptor, so it cannot be
+     * swapped for a symlink between the check and the chmod. */
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
+    struct stat st;
+    int ok = fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid();
+    if (ok && (st.st_mode & 0777) != 0700) ok = fchmod(fd, 0700) == 0;
+    int saved = errno;
+    close(fd);
+    if (!ok) {
+        errno = saved ? saved : EPERM;
+        return -1;
     }
-    mkdir(dest, 0700);
-    if (filename) {
-        size_t len = strlen(dest);
-        snprintf(dest + len, size - len, "/%s", filename);
-    }
+    return 0;
 }
 
+static int get_runtime_path(char *dest, size_t size, const char *filename) {
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    int n;
+    if (xdg && *xdg) {
+        n = snprintf(dest, size, "%s/zenith", xdg);
+    } else {
+        n = snprintf(dest, size, "/tmp/zenith-%d", (int)getuid());
+    }
+    if (n < 0 || (size_t)n >= size) return -1;
+    if (ensure_private_dir(dest) != 0) return -1;
+    if (filename) {
+        size_t len = strlen(dest);
+        n = snprintf(dest + len, size - len, "/%s", filename);
+        if (n < 0 || (size_t)n >= size - len) return -1;
+    }
+    return 0;
+}
+
+/* The repository root: $ZENITH_ROOT, else two levels above this executable
+ * (<root>/build/zenith-ctl), else ~/zenith. */
 static const char *get_zenith_root(void) {
     static char root[PATH_MAX] = {0};
     if (root[0]) return root;
 
     const char *env = getenv("ZENITH_ROOT");
-    if (env && *env) {
-        strncpy(root, env, sizeof(root) - 1);
+    if (env && *env && strlen(env) < sizeof(root)) {
+        memcpy(root, env, strlen(env) + 1);
         return root;
     }
 
-    /* Fallback: derive from executable directory */
     ssize_t len = readlink("/proc/self/exe", root, sizeof(root) - 1);
     if (len > 0) {
         root[len] = '\0';
@@ -49,30 +76,11 @@ static const char *get_zenith_root(void) {
         if (slash) *slash = '\0'; /* in bin or build */
         slash = strrchr(root, '/');
         if (slash) *slash = '\0'; /* root */
-        return root;
+        if (root[0]) return root;
     }
 
     const char *home = getenv("HOME");
-    if (home) {
-        char root_file[PATH_MAX];
-        snprintf(root_file, sizeof(root_file), "%s/.config/zenith/root", home);
-        FILE *rf = fopen(root_file, "r");
-        if (rf) {
-            if (fgets(root, sizeof(root), rf)) {
-                size_t l = strlen(root);
-                while (l > 0 && (root[l - 1] == '\n' || root[l - 1] == '\r' || root[l - 1] == ' ')) {
-                    root[--l] = '\0';
-                }
-                fclose(rf);
-                if (root[0]) return root;
-            } else {
-                fclose(rf);
-            }
-        }
-        snprintf(root, sizeof(root), "%s/zenith", home);
-    } else {
-        strcpy(root, "/etc/zenith");
-    }
+    snprintf(root, sizeof(root), "%s/zenith", home && *home ? home : "");
     return root;
 }
 
@@ -109,19 +117,29 @@ static unsigned long long proc_start_time(pid_t pid) {
 
 static pid_record read_pid(const char *pid_file) {
     pid_record rec = { -1, 0 };
-    FILE *f = fopen(pid_file, "r");
-    if (!f) return rec;
+    int fd = open(pid_file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return rec;
+    FILE *f = fdopen(fd, "r");
+    if (!f) {
+        close(fd);
+        return rec;
+    }
     if (fscanf(f, "%d %llu", &rec.pid, &rec.start) < 1) rec.pid = -1;
     fclose(f);
     return rec;
 }
 
 static void write_pid(const char *pid_file, pid_t pid) {
-    FILE *f = fopen(pid_file, "w");
-    if (f) {
-        fprintf(f, "%d %llu\n", (int)pid, proc_start_time(pid));
-        fclose(f);
+    /* O_NOFOLLOW: never write through a planted symlink. */
+    int fd = open(pid_file, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    FILE *f = fdopen(fd, "w");
+    if (!f) {
+        close(fd);
+        return;
     }
+    fprintf(f, "%d %llu\n", (int)pid, proc_start_time(pid));
+    fclose(f);
 }
 
 static int cmdline_contains(pid_t pid, const char *needle) {
@@ -159,6 +177,12 @@ static int pid_matches(pid_t pid, unsigned long long start, const char *target) 
         comm[--len] = '\0';
     }
 
+    /* The child records its PID before exec(), so a quick second press can
+     * see it still named zenith-ctl. With a matching start time that can
+     * only be the child we forked; treat it as ours so the toggle closes it
+     * instead of opening a second window. */
+    if (start != 0 && strcmp(comm, "zenith-ctl") == 0) return 1;
+
     if (strcmp(target, "picker") == 0) {
         /* The desktop shell is also `quickshell`; only the picker's argv names
          * the picker directory, so require it before sending any signal. */
@@ -183,7 +207,11 @@ int main(int argc, char **argv) {
     char pid_file[PATH_MAX];
     char pid_name[64];
     snprintf(pid_name, sizeof(pid_name), "%s.pid", target);
-    get_runtime_path(pid_file, sizeof(pid_file), pid_name);
+    if (get_runtime_path(pid_file, sizeof(pid_file), pid_name) != 0) {
+        fprintf(stderr, "%s: unsafe or unavailable runtime directory: %s\n",
+            argv[0], strerror(errno));
+        return 1;
+    }
 
     /* 1. Fast path: If process exists and responds to kill(pid, 0), toggle off */
     pid_record existing = read_pid(pid_file);

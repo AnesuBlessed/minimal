@@ -1,0 +1,118 @@
+# Zenith — development and testing notes
+
+User documentation is in the [README](../README.md); contributor workflow is in
+[CONTRIBUTING.md](../CONTRIBUTING.md). This document records what was implemented, what was actually checked, and what a future agent should verify on the user's Linux desktop. Do not treat simulated tests, syntax parsing, or historical measurements as proof of live desktop behavior.
+
+## Project and constraints
+
+Zenith is an Arch/Hyprland desktop built around a Quickshell Dynamic Island, Hyprland Lua configuration, a Rust native wallpaper/theme/notification engine, small C dispatchers, shell helpers, Rofi, foot, Hyprlock and an SDDM theme. The application has no Python runtime dependency; Python in `tools/` is for developer tests.
+
+The user wants a distinct, usable Zenith implementation. **Do not install the Omarchy plugin or replace the original Rofi launcher with a resident launcher.** Super+A is the original dual-pane Rofi launcher; the earlier extra Super+Shift+A launcher binding was rejected. Use subtle rounded rectangles, not predominantly pill-shaped surfaces. Preserve personal configuration and back up existing files before redeploying or replacing them.
+
+The user plans to do the physical desktop test; another agent may assist with performance measurements and follow-up fixes. Keep reporting actual limitations instead of presenting an untested feature as verified.
+
+## What was implemented
+
+- **Display settings:** `panels/DisplayOverview.qml`, `DisplayScaleControl.qml`, `DisplaySpecialControl.qml`, `DisplayAutoControl.qml`, `DisplayProfileControl.qml`, `DisplayModel.js` and `scripts/displayctl.sh` implement monitor overview and selection; scale, mode/refresh and rotation previews; relative placement with start/center/end alignment; map drag-to-suggest; exact logical X/Y placement; manual per-output presets; mirroring; enable/disable; and opt-in automatic saved layouts at startup and after hotplug. The implementation is Zenith-native, not a Station or Omarchy plugin.
+- **Display recovery:** previews arm an independent 20-second watchdog before changes; Keep uses a matching transaction token and a recoverable commit phase. Topology, identity, supported mode and geometry are checked. Stale/external changes are not blindly overwritten. The last active display and active mirror sources are protected. Enabling an externally disabled or mirrored output uses a guarded fallback placement. Multi-step automatic restoration is best effort and can stop partway; it is not globally atomic. Automatic layouts require reported make, model and serial, with an exact connected-topology match. Geometry is limited to 16 outputs, and mode previews require a reported 8-bit format. Workspace/window moves caused by disabling or mirroring are not automatically reversed. Monitor configuration files are not overwritten.
+- **Island and notifications:** refined notification stack/queue, overflow, action handling, history/unread state, pause while hovered/obscured or locked, and native bridge/transport; improved dashboard, media and control interactions, accessible names/focus, dynamic data, and expanded Island fitting. Lock-screen notification cards themselves are not rendered by Hyprlock; Zenith holds and replays notifications through its own lock wrapper.
+- **Lock screen and appearance:** shared controls use small rounded rectangular corners (balanced defaults 6/8/10 px); picker follows shell preference, while Hyprland/Rofi/SDDM/Hyprlock use matching fixed defaults. Zenith's marked Hyprlock config is copied to a private temporary scaled layout using the smallest active logical monitor, with reduced-motion handling and matching power-hover hitboxes. Unrecognized or unsafe configs fall back to the original. Authentication stays with Hyprlock. Existing installations need to review and redeploy the marked config for this feature.
+- **System and connectivity:** circular system metric gauges, improved saved-Wi-Fi selection/fallback, and a translucent foot background that uses existing compositor blur if enabled. Media seek/player selection, weather refresh and many Settings/shared controls received keyboard and accessible actions.
+- **Installer and update:** `install.sh` contains an interactive terminal presentation with private logs, a plain/non-TTY fallback and mock-tested failure/interruption behavior. `scripts/update.sh` previews or fast-forwards the current branch after building the fetched commit in isolation, retaining previous binaries and commit identifiers. It does not rerun the installer or overwrite copied personal/system configuration.
+- **Backup:** `scripts/backup.sh` creates private, selective user-configuration snapshots, previews them and restores one item at a time. It supports selected Zenith state including display profiles and automatic layouts. Replacement preserves the previous item in a sibling recovery directory. It is not a package, service, system, whole-home or transactional filesystem backup.
+- **Wallpaper, picker and launcher:** Rust owns the wallpaper/palette transaction and thumbnail handling; the picker uses bounded image sizes, smoother rounded imagery and the native backend. The original launcher was restored and its stale desktop-entry cache disabled. Wallpaper publication across independent processes/outputs is not globally atomic.
+- **Benchmark audit:** `scripts/bench.sh` now uses `getconf CLK_TCK` for CPU percentages and labels the measured voluntary context-switch count `vol_cs`, not wakeups. `tests/bench-tests.sh` covers the arithmetic with a non-100-Hz mock clock.
+- **Review hardening:** addressed applicable Sourcery findings around stale confirmation tokens, interrupted Keep/recovery, saved-layout migration and size limits, startup/hotplug retry, stale display records, accessibility actions, backup permissions and test coverage. The existing connectivity row already had keyboard handlers; Qt source shows a target-null `DragHandler` reports scene-space deltas, so the existing scene-to-canvas conversion was retained.
+
+## Important paths and ownership
+
+| Area | Main files |
+| --- | --- |
+| Shell and Island | `shell.qml`, `island/`, `panels/`, `components/`, `services/`, `core/` |
+| Hyprland and lock | `hypr/`, `scripts/lock.sh`, `scripts/lock-layout.sh`, `scripts/lock-hover.sh`, `scripts/lock-status.sh` |
+| Displays | `scripts/displayctl.sh`, `scripts/display-autostart.sh`, `panels/Display*.qml`, `panels/DisplayModel.js`, `services/HyprlandService.qml` |
+| Wallpaper, palette and notifications | `native/src/wallpaper.rs`, `palette.rs`, `theme.rs`, `notify.rs`, `thumbs.rs`, `transaction.rs` |
+| Dispatch and picker | `native/zenith-ctl.c`, `native/zenith-notifyctl.c`, `picker/`, `rofi/` |
+| User config operations | `scripts/update.sh`, `scripts/backup.sh`, `install.sh` |
+| Verification and measurement | `tests/`, `tools/`, `scripts/check.sh`, `scripts/bench.sh`, `native/zenith-bench.c` |
+
+Typical state locations: `$XDG_CONFIG_HOME/zenith/settings.json`; `$XDG_STATE_HOME/zenith/display-profiles.json` and `display-auto.json`; `$XDG_STATE_HOME/zenith-backups/`; `$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/` for session transactions. Defaults use `~/.config` and `~/.local/state` when XDG variables are unset. Do not execute saved JSON as code.
+
+## Known implementation limits and follow-up context
+
+- Multi-display restore proceeds one guarded output at a time. Layouts that require an unsafe intermediate state may not complete, and a failed restore may leave earlier safe steps applied. Restoration requires complete physical identity fields and an exact topology match; unavailable modes are rejected. Recovery must not overwrite external changes.
+- The responsive lock renderer applies only to Zenith's marked, parseable configuration, and the updater intentionally does not migrate copied user/system configuration. Backup/restore is selective, not a complete system recovery mechanism.
+- Notification inline replies, media/image-rich cards and agent-approval hooks are not implemented. Lock-screen cards are held for replay, not drawn by Hyprlock. A complete screen-reader, contrast and reduced-motion review and further adaptation of resting/notification surfaces on very small displays remain unverified.
+- Independent wallpaper/palette outputs cannot be published globally atomically. The SDDM theme contains existing TODOs for additional translations/layout handling and initialization performance; investigate before promising those are complete.
+- Performance proposals are hypotheses until measured. Existing Island page-loading and service-timer behavior should be inspected before changing it; preserve the original Rofi launcher and avoid introducing a resident replacement.
+
+## Automated verification
+
+`./scripts/test.sh` runs every suite; GitHub Actions runs the same script with
+`ZENITH_TEST_STRICT=1`, so any check that cannot run fails instead of being
+skipped. CI also runs `cargo fmt --check` and `cargo clippy -D warnings`.
+
+What the suites cover, and what they do not:
+
+- **Rust:** unit tests in `native/src` and the wallpaper transaction tests in
+  `native/tests/` (mock `hyprctl` and `awww`).
+- **Shell:** isolated behavior tests for every helper in `scripts/`, with mock
+  `hyprctl`, `systemctl`, `pacman` and similar tools. `tests/lib.sh` names the
+  failing section and line.
+- **Installer:** the package and service helpers (`tests/installer-tests.sh`)
+  and the terminal presentation (`tools/installer-ui-tests.py`) run against
+  mocks. A real install has not been run in CI.
+- **Native clients:** `zenith-ctl` and `zenith-notifyctl` run against a fake
+  rofi and a fake daemon (`tests/native-client-tests.sh`).
+- **QML:** qmldir registration, a `qmlformat` parse of every QML file, and
+  offscreen PySide6 tests for `SettingsStore` and the Island state
+  (`tests/qml-tests.sh`). These check syntax and bindings, not Quickshell
+  imports, rendering, input or assistive technology.
+
+None of this proves live desktop behavior. Use the checklist below on real
+hardware.
+
+## Live desktop test checklist
+
+Back up the user's configuration first. Avoid changing personal/system files or invoking suspend, reboot, shutdown, SDDM or display-disabling operations without the user's consent and a recovery route. Perform tests on the actual installed versions and record hardware, software versions, setup, commands, results and any errors.
+
+1. **Install and update:** test fresh install, existing customized install, terminal UI/plain modes and failure handling. Verify the installed Hyprland modules, shell, scripts, SDDM, foot, cursor and native binaries. Run `./scripts/check.sh` after installation. Test `./scripts/update.sh --check`, a safe fast-forward update, binary rebuild, interrupted publication recovery and deliberate refusal of dirty/diverged checkouts. Copied configs and SDDM are not automatically upgraded: review and deploy them separately.
+2. **Displays:** with a recovery route, exercise 1–3+ monitors, differing resolutions/scales/orientations, fractional logical sizes, hotplug, mirror/disable/enable, external monitor rules, free coordinates, drag suggestions, mode/color formats and saved presets. Confirm Keep/Revert, timeout when the shell exits, interrupted confirmation, external topology changes, startup/hotplug restoration and stale/replacement identities. Check windows/workspaces, cursor and Island routing after changes. Reload personal Hyprland configuration if recovery is needed.
+3. **Lock and greeter:** check small and mixed-scale screens, rotated monitors, marked vs custom/unmarked configs, 12/24-hour clocks, reduced motion, hover/power hitboxes, lock/unlock PAM authentication, notification hold/replay, suspend/resume and actual SDDM login. Test with a safe recovery path; do not assume an unmarked config is rewritten. Hotplug while locked is unverified.
+4. **Interaction and accessibility:** test Island resting/notification/expanded surfaces on small and scaled screens; keyboard, focus, screen-reader actions, contrast, light/dark consistency and reduced motion throughout. Exercise media, notifications (replacements, actions, expiry, DND, lock/unlock, multiple apps/displays), connectivity, Bluetooth, audio, battery, brightness, capture, clipboard, weather and power controls with real services.
+5. **Backup and restore:** test preview and a one-item restore with expendable data, `--replace` recovery, symlinks, copied installer config backups, interrupted operations and app restart. Snapshot creation is not atomic with a running compositor/shell; packages, services, SDDM and full-home recovery are outside its scope.
+6. **Wallpaper, picker and styling:** verify multi-output wallpaper/palette consistency, first selection and failure recovery, video/static transitions, thumbnail caching, picker scrolling/rounded masks, launcher app freshness, cursor consistency, transparency and compositor blur. Cross-process and cross-output wallpaper publication is not globally atomic.
+
+## Performance starting point
+
+Run on the target desktop only, with the user aware that the latency test opens and closes matching surfaces:
+
+```bash
+RUNS=10 ./scripts/bench.sh latency
+IDLE=30 ./scripts/bench.sh idle
+# or RUNS=10 IDLE=30 ./scripts/bench.sh
+```
+
+The latency helper measures **dispatcher execution to Hyprland's layer-map event**, not physical keypress, first rendered frame or input readiness. Rofi's generic namespace can match another Rofi surface. Idle output samples only the first matching process per name, reports PSS where accessible, CPU as a percentage of one core, and `vol_cs` as a count of voluntary context switches during the sample—not actual wakeups. Measure actual elapsed time, frame latency/jank, GPU use, power and wakeups with suitable external tools if those are required. Close animated terminals/TUIs before idle measurements.
+
+Earlier notes reported roughly 145 ms Rofi launcher, 125 ms clipboard and 450 ms picker layer mapping on a Celeron N4000/UHD 600 system, and about 70 MB shell PSS shortly after reload. These are **historical, unverified here and not current guarantees**. Repeat cold/warm measurements and compare like-for-like before optimizing. Profile launcher scanning/icon loading, picker effects and thumbnail decode, Island page construction, notification snapshot activity, display hotplug, idle CPU/PSS and GPU/frame times. Preserve the user-rejected resident launcher constraint. Some notification/picker overlay and event-driven daemon ideas remain possible future work, not implemented performance results.
+
+## Useful commands
+
+```bash
+# Every isolated test suite; no desktop needed (see CONTRIBUTING.md)
+./scripts/test.sh
+./scripts/test.sh --quick          # without the slow display suite
+./scripts/check.sh --source        # repository structure only
+./scripts/check.sh                 # an installed desktop
+
+# Opt-in maintenance; inspect and back up before applying
+./scripts/backup.sh create
+./scripts/backup.sh list
+./scripts/backup.sh preview SNAPSHOT-NAME
+./scripts/backup.sh restore SNAPSHOT-NAME config/hypr
+./scripts/update.sh --check
+./scripts/update.sh --apply
+```
+
+Restore is per item; `--replace` preserves the old destination in a recovery directory and `--yes` skips confirmation. The update tool requires a clean checkout and configured upstream; `--rebuild` rebuilds the current commit without fetching. Both have limits described above. The repository `LICENSE` and `sddm/silent/fonts/OFL.txt` are licensing files and must be retained.

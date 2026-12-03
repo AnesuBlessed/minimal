@@ -2,7 +2,10 @@
 set -euo pipefail
 helper="$(dirname -- "$(readlink -f -- "$0")")/displayctl.sh"
 # Allow Hyprland to finish enumerating outputs and loading personal rules.
-sleep 3
+# (Tests set ZENITH_DISPLAY_SETTLE=0.)
+settle=${ZENITH_DISPLAY_SETTLE:-3}
+[[ $settle =~ ^[0-9]+(\.[0-9]+)?$ ]] || settle=3
+sleep "$settle"
 : "${XDG_RUNTIME_DIR:?}" "${HYPRLAND_INSTANCE_SIGNATURE:?}"
 [[ $HYPRLAND_INSTANCE_SIGNATURE =~ ^[A-Za-z0-9._-]{1,160}$ ]] || exit 1
 [[ -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR && ! -L $XDG_RUNTIME_DIR ]] || exit 1
@@ -24,7 +27,7 @@ finished=false
 for _ in {1..64}; do
     step=$("$helper" auto-next 7>&-) || exit 1
     action=$(jq -r '.action // "done"' <<< "$step")
-    if [[ $action == done ]]; then finished=true; break; fi
+    if [[ $action == "done" ]]; then finished=true; break; fi
     name=$(jq -er '.name | select(type=="string" and test("^[A-Za-z0-9._:-]{1,64}$"))' <<< "$step") || exit 1
     revision=$(jq -er '.revision | select(type=="string" and test("^[0-9a-f]{64}$"))' <<< "$step") || exit 1
     case "$action" in

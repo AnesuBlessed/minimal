@@ -1,6 +1,10 @@
 use crate::config::*;
 use image::{imageops::FilterType, ImageEncoder};
-use std::{fs::File, io::BufWriter, path::{Path, PathBuf}, process::Command};
+use std::{
+    fs::File,
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
 
 /// Thumbnail service for the wallpaper picker. Images are decoded with the same
 /// `image` crate the aligner uses, so no ImageMagick dependency is required.
@@ -21,30 +25,35 @@ fn thumbnail(source: &Path, target: &Path) -> Result {
         image
     };
     let rgb = scaled.to_rgb8();
-    let file = BufWriter::new(File::create(target)?);
-    // JPEG, not PNG: photo thumbnails decode several times faster, which is
-    // exactly what the picker's per-card Image items pay at open time.
-    // QML Image detects the real format from content, not the file name.
-    image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86).write_image(
-        rgb.as_raw(),
-        rgb.width(),
-        rgb.height(),
-        image::ExtendedColorType::Rgb8,
-    )?;
-    Ok(())
+    // Encode into a sibling temporary file and rename it into place, so the
+    // picker never loads a half-written thumbnail.
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "thumb".into());
+    let temp = target.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    let encoded = (|| -> Result {
+        let file = BufWriter::new(File::create(&temp)?);
+        // JPEG, not PNG: photo thumbnails decode several times faster, which is
+        // exactly what the picker's per-card Image items pay at open time.
+        // QML Image detects the real format from content, not the file name.
+        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86).write_image(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )?;
+        std::fs::rename(&temp, target)?;
+        Ok(())
+    })();
+    if encoded.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    encoded
 }
 
 fn video_still(source: &Path, target: &Path) -> bool {
-    if !exists("ffmpeg") {
-        return false;
-    }
-    let status = Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-ss", "2", "-i"])
-        .arg(source)
-        .args(["-vframes", "1", "-vf", "scale='min(2560,iw)':-2"])
-        .arg(target)
-        .status();
-    matches!(status, Ok(s) if s.success()) && target.is_file()
+    ffmpeg_frame(source, target, "2", &["-vf", "scale='min(2560,iw)':-2"])
 }
 
 pub fn picker_dir() -> PathBuf {
@@ -171,15 +180,11 @@ pub fn generate(force: bool) -> Result {
                 .unwrap_or_default();
             let still = dir.join(format!("{stem}.hq.jpg"));
             let card = dir.join(format!("{stem}.jpg"));
-            if force || !still.is_file() {
-                if !video_still(&item.path, &still) {
-                    continue;
-                }
+            if (force || !still.is_file()) && !video_still(&item.path, &still) {
+                continue;
             }
-            if force || !card.is_file() {
-                if thumbnail(&still, &card).is_ok() {
-                    generated += 1;
-                }
+            if (force || !card.is_file()) && thumbnail(&still, &card).is_ok() {
+                generated += 1;
             }
             continue;
         }
@@ -197,4 +202,55 @@ pub fn generate(force: bool) -> Result {
     }
     println!("THUMBS={generated}");
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::wallpaper::WallpaperItem;
+
+    fn item(path: &str) -> WallpaperItem {
+        let path = PathBuf::from(path);
+        WallpaperItem {
+            stem: path.file_stem().unwrap().to_string_lossy().into_owned(),
+            category: "General".into(),
+            path,
+        }
+    }
+
+    #[test]
+    fn unique_names_dedupe_basenames_and_stems() {
+        let items = [
+            item("/a/sky.png"),
+            item("/b/sky.png"),
+            item("/c/sky.mp4"),
+            item("/d/lake.jpg"),
+        ];
+        assert_eq!(
+            unique_names(&items),
+            vec!["sky.png", "sky-2.png", "sky-3.mp4", "lake.jpg"]
+        );
+    }
+
+    #[test]
+    fn thumbnails_are_bounded_and_written_atomically() {
+        let dir = std::env::temp_dir().join(format!("zenith-thumb-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("tall.png");
+        image::RgbImage::from_pixel(300, 1000, image::Rgb([10, 20, 30]))
+            .save(&source)
+            .unwrap();
+        let target = dir.join("out/tall.jpg");
+        thumbnail(&source, &target).unwrap();
+        let thumb = image::open(&target).unwrap();
+        assert_eq!((thumb.width(), thumb.height()), (150, 500));
+        let leftovers: Vec<_> = std::fs::read_dir(dir.join("out"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+            .collect();
+        assert!(leftovers.is_empty());
+        assert!(thumbnail(&dir.join("missing.png"), &dir.join("out/missing.png")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

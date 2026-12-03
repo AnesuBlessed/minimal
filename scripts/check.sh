@@ -2,7 +2,19 @@
 # =============================================================================
 #  ZENITH — Environment & Subsystem Verification Script
 # =============================================================================
+#  ./scripts/check.sh            full check of an installed desktop
+#  ./scripts/check.sh --source   repository-only checks (CI, any Linux host):
+#                                no runtime commands, system files or builds
+# =============================================================================
 set -euo pipefail
+
+mode=full
+case "${1:-}" in
+    "") ;;
+    --source) mode=source ;;
+    -h|--help) sed -n '5,7p' "$0" | sed 's/^#  //'; exit 0 ;;
+    *) printf 'Usage: %s [--source]\n' "$0" >&2; exit 2 ;;
+esac
 
 bold="\033[1m"
 green="\033[32m"
@@ -22,8 +34,8 @@ log_info "Running Zenith System Verification in: $ZENITH_ROOT"
 
 # 1. Zero-Python Policy
 log_info "Verifying strict Zero-Python standard..."
-# tools/ is a developer-only area: the font derivative generator lives there
-# and its generated TTF is committed, so runtime Zenith stays Python-free.
+# tools/ is a developer-only area (QML and installer test harnesses), so the
+# runtime itself stays Python-free.
 py_count=$(find "$ZENITH_ROOT" -path "$ZENITH_ROOT/.git" -prune -o \
     -path "$ZENITH_ROOT/tools" -prune -o -type f -name "*.py" -print \
     | wc -l | tr -d ' ')
@@ -41,13 +53,20 @@ log_ok "All core directories verified."
 
 # 3. Modular Lua Syntax
 log_info "Validating Hyprland Lua modules..."
-if command -v lua >/dev/null 2>&1; then
+lua_bin=""
+for candidate in lua lua5.4 lua5.3 luajit; do
+    if command -v "$candidate" >/dev/null 2>&1; then lua_bin=$candidate; break; fi
+done
+if [[ -n $lua_bin ]]; then
     for f in "$ZENITH_ROOT/hypr/"*.lua; do
-        lua -e "assert(loadfile([[$f]]))" || log_fail "Syntax error in $f"
+        # Pass the path as an argument: no quoting issues with odd names.
+        "$lua_bin" - "$f" <<< 'assert(loadfile(arg[1]))' || log_fail "Syntax error in $f"
     done
     log_ok "All Hyprland Lua modules passed syntax check."
+elif [[ ${ZENITH_REQUIRE_LUA:-0} == 1 ]]; then
+    log_fail "Lua is required for the syntax check (ZENITH_REQUIRE_LUA=1)."
 else
-    log_info "Lua binary not installed on host; skipping syntax parse."
+    log_warn "Lua binary not installed on host; skipping syntax parse."
 fi
 
 # 4. Native Sources
@@ -60,7 +79,9 @@ log_info "Verifying native build sources..."
 [[ -f "$ZENITH_ROOT/picker/shell.qml" ]]    || log_fail "Missing picker/shell.qml"
 log_ok "All native source targets are present."
 
-# 5. Runtime Commands
+# 5. Runtime Commands (installed desktop only)
+required_failures=0
+if [[ $mode == full ]]; then
 log_info "Checking runtime commands..."
 missing=0
 for cmd in Hyprland quickshell foot rofi thunar firefox awww wl-copy cliphist grim slurp \
@@ -74,6 +95,7 @@ for cmd in Hyprland quickshell foot rofi thunar firefox awww wl-copy cliphist gr
 done
 [[ "$missing" -eq 0 ]] || log_warn "$missing runtime command(s) still missing."
 required_failures=$missing
+fi
 
 # 6. SDDM greeter theme
 log_info "Validating SDDM greeter theme..."
@@ -114,6 +136,11 @@ fi
 grep -q 'fade_on_empty = false' "$ZENITH_ROOT/hypr/hyprlock.conf" \
     || log_fail "hyprlock password field is not always visible"
 log_ok "SDDM theme source is structurally valid."
+
+if [[ $mode == source ]]; then
+    printf "\n%bZenith source verification PASSED.%b\n" "$bold$green" "$reset"
+    exit 0
+fi
 
 if [[ -d /usr/share/sddm/themes/zenith ]]; then
     log_ok "SDDM theme installed at /usr/share/sddm/themes/zenith"

@@ -64,28 +64,8 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     for name in ("Weather", "Calendar", "Media", "System", "Battery"):
         write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
 
-    engine = QQmlEngine()
-    def make(path, initial):
-        component = QQmlComponent(engine, QUrl.fromLocalFile(str(base / path)))
-        if component.isError():
-            raise AssertionError(component.errorString())
-        obj = component.createWithInitialProperties(initial)
-        if obj is None:
-            raise AssertionError(component.errorString())
-        app.processEvents()
-        return obj
-
-    for page in ("weather", "calendar", "media-center", "system", "battery"):
-        obj = make("panels/InsightCenter.qml", {"selectedPage": page, "width": 700, "height": 260})
-        loader = obj.findChild(QObject, "page-" + page)
-        assert loader is not None and loader.property("active") and loader.property("item") is not None, page
-        weather = obj.findChild(QObject, "page-weather")
-        assert page == "weather" or not weather.property("active"), page
-        obj.setProperty("selectedPage", "calendar")
-        app.processEvents()
-        assert obj.findChild(QObject, "page-calendar").property("item") is not None
-        obj.deleteLater()
-
+    # Harness files are written before the engine starts: Qt caches directory
+    # listings, and a file added later fails with "File name case mismatch".
     # Bindings must follow the persisted order and availability, including an empty order.
     write("island/DormantHarness.qml", '''
         import QtQuick
@@ -97,7 +77,6 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             function setWeather(available) { WeatherService.available = available }
         }
     ''')
-    obj = make("island/DormantHarness.qml", {})
     # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
     write("island/Driver.qml", '''
         import QtQuick
@@ -115,6 +94,37 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             property bool passed: false
         }
     ''')
+    engine = QQmlEngine()
+    # Every test object stays alive (parented here) until the engine goes
+    # away; deferred deletes between cases removed live objects on Qt 6.12.
+    keep_alive = QObject()
+    def make(path, initial):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(base / path)))
+        if component.isError():
+            raise AssertionError(component.errorString())
+        obj = component.createWithInitialProperties(initial)
+        if obj is None:
+            raise AssertionError(component.errorString())
+        # Unparented objects may otherwise be collected by the QML engine's
+        # incremental garbage collector while Python still uses them.
+        QQmlEngine.setObjectOwnership(obj, QQmlEngine.ObjectOwnership.CppOwnership)
+        obj.setParent(keep_alive)
+        app.processEvents()
+        return obj
+
+    for page in ("weather", "calendar", "media-center", "system", "battery"):
+        obj = make("panels/InsightCenter.qml", {"selectedPage": page, "width": 700, "height": 260})
+        loader = obj.findChild(QObject, "page-" + page)
+        assert loader is not None and loader.property("active") and loader.property("item") is not None, page
+        weather = obj.findChild(QObject, "page-weather")
+        assert page == "weather" or not weather.property("active"), page
+        obj.setProperty("selectedPage", "calendar")
+        app.processEvents()
+        assert obj.findChild(QObject, "page-calendar").property("item") is not None
+        obj.setProperty("visible", False)
+
+    # Bindings must follow the persisted order and availability, including an empty order.
+    obj = make("island/DormantHarness.qml", {})
     obj = make("island/Driver.qml", {})
     assert obj.property("passed"), "dormant item behavior"
     print("Offscreen Island binding tests passed.")

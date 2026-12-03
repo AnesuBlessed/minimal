@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Behavior of the C clients (zenith-ctl, zenith-notifyctl) with fake rofi and
+# a fake notification daemon. No desktop, compositor or real daemon needed.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+# shellcheck source=tests/lib.sh
+source "$ROOT/tests/lib.sh"
+tmp=$(mktemp -d)
+cleanup() {
+    [[ -f $tmp/runtime/zenith/launcher.pid ]] && kill "$(cut -d' ' -f1 "$tmp/runtime/zenith/launcher.pid")" 2>/dev/null
+    rm -rf "$tmp"
+}
+trap cleanup EXIT
+mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/root/build" "$tmp/root/rofi"
+chmod 700 "$tmp/runtime"
+
+CFLAGS=(-Wall -Wextra -Werror)
+gcc "${CFLAGS[@]}" "$ROOT/native/zenith-ctl.c" -o "$tmp/root/build/zenith-ctl"
+gcc "${CFLAGS[@]}" "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
+
+# A fake rofi. Its process name must be `rofi` for the toggle to recognize
+# it, so it is a compiled program (an `env` script would be named `bash`).
+cat > "$tmp/fake-rofi.c" <<'C'
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int argc, char **argv) {
+    FILE *log = fopen(getenv("MOCK_LOG"), "a");
+    if (!log) return 1;
+    for (int i = 1; i < argc; i++) fprintf(log, "%s%s", i > 1 ? " " : "", argv[i]);
+    fputc('\n', log);
+    fclose(log);
+    sleep(30);
+    return 0;
+}
+C
+gcc "${CFLAGS[@]}" "$tmp/fake-rofi.c" -o "$tmp/bin/rofi"
+export PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/runtime" MOCK_LOG="$tmp/rofi.log"
+unset ZENITH_ROOT
+
+wait_for() {
+    local _
+    for _ in {1..50}; do eval "$1" && return 0; sleep 0.1; done
+    return 1
+}
+
+section "zenith-ctl toggle"
+ctl="$tmp/root/build/zenith-ctl"
+"$ctl" toggle launcher
+wait_for '[[ -s $tmp/rofi.log ]]' || fail "launcher did not start"
+grep -q -- "-theme $tmp/root/rofi/launcher.rasi" "$tmp/rofi.log" || fail "root not derived from the executable"
+pid_file="$tmp/runtime/zenith/launcher.pid"
+[[ -f $pid_file ]] || fail "pid file missing"
+[[ $(stat -c %a "$tmp/runtime/zenith") == 700 ]] || fail "runtime directory is not private"
+pid=$(cut -d' ' -f1 "$pid_file")
+wait_for "[[ \$(cat /proc/$pid/comm 2>/dev/null) == rofi ]]" || fail "fake rofi not running"
+"$ctl" toggle launcher
+wait_for "! kill -0 $pid 2>/dev/null" || fail "second toggle did not close the launcher"
+[[ ! -e $pid_file ]] || fail "pid file left behind after toggle-off"
+
+section "zenith-ctl stale pid"
+# A recycled PID that belongs to an unrelated process must never be signalled.
+sleep 30 &
+unrelated=$!
+printf '%s 1\n' "$unrelated" > "$pid_file"
+"$ctl" toggle launcher
+kill -0 "$unrelated" || fail "unrelated process was signalled"
+kill "$unrelated"
+wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 2 ]]' || fail "launcher did not start after stale pid"
+"$ctl" toggle launcher
+
+section "zenith-ctl unsafe runtime directory"
+mkdir -p "$tmp/evil"
+mkdir -p "$tmp/runtime2"
+ln -s "$tmp/evil" "$tmp/runtime2/zenith"
+if XDG_RUNTIME_DIR="$tmp/runtime2" "$ctl" toggle launcher 2>"$tmp/err"; then
+    fail "symlinked runtime directory was accepted"
+fi
+grep -q 'unsafe or unavailable runtime directory' "$tmp/err" || fail "missing unsafe-directory message"
+[[ -z $(ls -A "$tmp/evil") ]] || fail "wrote through a symlinked runtime directory"
+"$ctl" toggle bogus 2>/dev/null && fail "unknown target accepted"
+
+section "zenith-notifyctl"
+nctl="$tmp/zenith-notifyctl"
+"$nctl" bogus 2>/dev/null && fail "unknown command accepted"
+"$nctl" ping '[1]' 2>/dev/null && fail "non-object payload accepted"
+mkdir -p "$tmp/notify/zenith"
+python3 - "$tmp/notify/zenith/notify.sock" "$tmp/requests" <<'PY' &
+import json, socket, sys, time
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1]); server.listen(4)
+with open(sys.argv[2], "w") as log:
+    for _ in range(3):
+        client, _ = server.accept()
+        data = b""
+        while not data.endswith(b"\n"):
+            data += client.recv(65536)
+        request = json.loads(data)
+        log.write(json.dumps(request) + "\n"); log.flush()
+        ok = request["cmd"] != "dismiss"
+        reply = json.dumps({"ok": ok, "pad": "x" * 10000}, separators=(",", ":")).encode() + b"\n"
+        # Deliver the reply in fragments, as a real socket may.
+        for i in range(0, len(reply), 999):
+            client.sendall(reply[i:i + 999]); time.sleep(0.005)
+        client.close()
+PY
+server=$!
+wait_for '[[ -S $tmp/notify/zenith/notify.sock ]]' || fail "fake daemon did not start"
+reply=$(XDG_RUNTIME_DIR="$tmp/notify" "$nctl" ping '  {  }  ')
+[[ ${#reply} -gt 10000 && $reply == *'"ok":true'* ]] || fail "fragmented reply was truncated"
+printf '{"cards":[{"id":7}]}\n' | XDG_RUNTIME_DIR="$tmp/notify" "$nctl" sync - >/dev/null
+if XDG_RUNTIME_DIR="$tmp/notify" "$nctl" dismiss '{"id":1}' >/dev/null; then
+    fail "an ok:false reply must exit nonzero"
+fi
+wait "$server"
+python3 - "$tmp/requests" <<'PY'
+import json, sys
+requests = [json.loads(line) for line in open(sys.argv[1])]
+assert requests[0] == {"cmd": "ping"}, requests
+assert requests[1] == {"cmd": "sync", "cards": [{"id": 7}]}, requests
+assert requests[2] == {"cmd": "dismiss", "id": 1}, requests
+PY
+
+echo "Native client tests passed."

@@ -6,13 +6,20 @@
 //! QML bridge, writes an atomic JSON snapshot, and is driven from QML by the
 //! small C client in `native/zenith-notifyctl.c`.
 
-use crate::config::{atomic, cache, error, Result};
+use crate::config::{atomic_runtime, cache, error, Result};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
     io::{self, ErrorKind, Read, Write},
-    os::{fd::AsRawFd, unix::{fs::{DirBuilderExt, MetadataExt, PermissionsExt}, net::UnixListener, net::UnixStream}},
+    os::{
+        fd::AsRawFd,
+        unix::{
+            fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
+            net::UnixListener,
+            net::UnixStream,
+        },
+    },
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -39,10 +46,15 @@ fn ensure_private_dir(dir: &Path) -> Result {
     builder.recursive(true).mode(0o700);
     builder.create(dir)?;
     let metadata = fs::symlink_metadata(dir)?;
-    extern "C" { fn geteuid() -> u32; }
+    extern "C" {
+        fn geteuid() -> u32;
+    }
     let uid = unsafe { geteuid() };
     if !metadata.file_type().is_dir() || metadata.uid() != uid {
-        return Err(error(format!("Notification directory is not owned by this user: {}", dir.display())));
+        return Err(error(format!(
+            "Notification directory is not owned by this user: {}",
+            dir.display()
+        )));
     }
     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     Ok(())
@@ -102,8 +114,7 @@ impl Spring {
 
     fn step(&mut self, dt: f64) {
         for part in &mut self.parts {
-            let accel = -self.stiffness * (part.value - part.target)
-                - self.damping * part.velocity;
+            let accel = -self.stiffness * (part.value - part.target) - self.damping * part.velocity;
             part.velocity += accel * dt;
             part.value += part.velocity * dt;
         }
@@ -152,10 +163,7 @@ fn json_string(value: &Value, key: &str) -> String {
 }
 
 fn json_number(value: &Value, key: &str, fallback: f64) -> f64 {
-    value
-        .get(key)
-        .and_then(Value::as_f64)
-        .unwrap_or(fallback)
+    value.get(key).and_then(Value::as_f64).unwrap_or(fallback)
 }
 
 fn card_from_value(value: &Value) -> Card {
@@ -179,7 +187,10 @@ fn card_from_value(value: &Value) -> Card {
         body: json_string(value, "body"),
         icon: json_string(value, "icon"),
         image: json_string(value, "image"),
-        critical: value.get("critical").and_then(Value::as_bool).unwrap_or(false),
+        critical: value
+            .get("critical")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         action_labels: value
             .get("actionLabels")
             .and_then(Value::as_array)
@@ -205,7 +216,10 @@ fn card_from_value(value: &Value) -> Card {
         gap: json_number(value, "gap", 8.0),
         timeout_ms: json_number(value, "timeout", 5000.0).max(1.0) as u64,
         age_ms: 0.0,
-        reduced_motion: value.get("reducedMotion").and_then(Value::as_bool).unwrap_or(false),
+        reduced_motion: value
+            .get("reducedMotion")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         entrance_ms: 0.0,
         exit_ms: None,
         finish_reason: "expired",
@@ -241,14 +255,18 @@ impl Engine {
 
         // Expirations remain published until the service sends a list without
         // them; file watchers may coalesce rapid snapshot writes.
-        self.expired.retain(|expired| incoming.iter().any(|value|
-            value.get("id") == expired.get("id")
-                && value.get("timestamp") == expired.get("timestamp")));
+        self.expired.retain(|expired| {
+            incoming.iter().any(|value| {
+                value.get("id") == expired.get("id")
+                    && value.get("timestamp") == expired.get("timestamp")
+            })
+        });
         for value in incoming {
             let mut fresh = card_from_value(value);
-            if self.expired.iter().any(|expired|
+            if self.expired.iter().any(|expired| {
                 expired.get("id").and_then(Value::as_u64) == Some(fresh.id)
-                    && expired.get("timestamp").and_then(Value::as_i64) == Some(fresh.timestamp)) {
+                    && expired.get("timestamp").and_then(Value::as_i64) == Some(fresh.timestamp)
+            }) {
                 continue;
             }
             if let Some(mut existing) = previous.get(&fresh.key).cloned() {
@@ -300,13 +318,19 @@ impl Engine {
                 retarget(&mut card.y, &mut card.target_y, slot);
                 card.y.step(dt);
             }
-            if index >= MAX_VISIBLE { continue; }
+            if index >= MAX_VISIBLE {
+                continue;
+            }
             if !previous_ready && card.entrance_ms == 0.0 && card.exit_ms.is_none() {
                 continue;
             }
 
             let drop_in = if card.reduced_motion { 1.0 } else { DROP_IN_MS };
-            let drop_out = if card.reduced_motion { 1.0 } else { DROP_OUT_MS };
+            let drop_out = if card.reduced_motion {
+                1.0
+            } else {
+                DROP_OUT_MS
+            };
             let mut elapsed = dt * 1000.0;
             if card.entrance_ms < drop_in {
                 let portion = elapsed.min(drop_in - card.entrance_ms);
@@ -329,10 +353,14 @@ impl Engine {
         }
         if !expired_keys.is_empty() {
             self.revision = self.revision.wrapping_add(1);
-            self.cards.retain(|card| !expired_keys.iter().any(|(id, timestamp, _)|
-                card.id == *id && card.timestamp == *timestamp));
+            self.cards.retain(|card| {
+                !expired_keys
+                    .iter()
+                    .any(|(id, timestamp, _)| card.id == *id && card.timestamp == *timestamp)
+            });
             for (id, timestamp, reason) in expired_keys {
-                self.expired.push(json!({ "id": id, "timestamp": timestamp, "reason": reason }));
+                self.expired
+                    .push(json!({ "id": id, "timestamp": timestamp, "reason": reason }));
             }
         }
     }
@@ -393,7 +421,9 @@ impl Engine {
         let mut snapshot = self.snapshot();
         snapshot["revision"] = json!(0);
         let signature = snapshot.to_string();
-        if signature == previous { return None; }
+        if signature == previous {
+            return None;
+        }
         self.revision = self.revision.wrapping_add(1);
         snapshot["revision"] = json!(self.revision);
         Some((signature, snapshot.to_string()))
@@ -409,7 +439,9 @@ impl Engine {
                 json!({ "ok": true, "cards": self.cards.len() })
             }
             "hold" => {
-                let source = payload.get("source").and_then(Value::as_str)
+                let source = payload
+                    .get("source")
+                    .and_then(Value::as_str)
                     .filter(|source| !source.is_empty() && source.len() <= 64)
                     .unwrap_or("legacy");
                 self.holds.insert(source.to_owned());
@@ -417,7 +449,9 @@ impl Engine {
                 json!({ "ok": true })
             }
             "release" => {
-                let source = payload.get("source").and_then(Value::as_str)
+                let source = payload
+                    .get("source")
+                    .and_then(Value::as_str)
                     .filter(|source| !source.is_empty() && source.len() <= 64)
                     .unwrap_or("legacy");
                 self.holds.remove(source);
@@ -431,9 +465,15 @@ impl Engine {
             }
             "dismiss" => {
                 let id = payload.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let timestamp = payload.get("timestamp").and_then(Value::as_i64).unwrap_or(0);
-                if let Some(card) = self.cards.iter_mut().find(|card|
-                    card.id == id && card.timestamp == timestamp) {
+                let timestamp = payload
+                    .get("timestamp")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0);
+                if let Some(card) = self
+                    .cards
+                    .iter_mut()
+                    .find(|card| card.id == id && card.timestamp == timestamp)
+                {
                     if card.exit_ms.is_none() {
                         // Close buttons retract the card first, then tell D-Bus.
                         card.entrance_ms = DROP_IN_MS;
@@ -450,46 +490,85 @@ impl Engine {
     }
 }
 
-fn parent_alive() -> bool {
-    let stat = match fs::read_to_string("/proc/self/stat") {
-        Ok(value) => value,
-        // Non-Linux or unusual procfs: let the QML Process own the lifetime.
-        Err(_) => return true,
-    };
-    let tail = match stat.rfind(')') {
-        Some(index) => &stat[index + 1..],
-        None => return true,
-    };
-    let parent = tail
-        .split_whitespace()
-        .nth(1)
-        .and_then(|value| value.parse::<u32>().ok());
+/// The parent PID from `/proc/self/stat`, or None where procfs is unusable.
+fn parent_pid() -> Option<u32> {
+    let stat = fs::read_to_string("/proc/self/stat").ok()?;
+    parse_parent_pid(&stat)
+}
 
-    match parent {
-        Some(1) | None => false,
-        Some(pid) => Path::new(&format!("/proc/{pid}")).exists(),
+fn parse_parent_pid(stat: &str) -> Option<u32> {
+    // The command name may itself contain ") ", so split after the last one.
+    let tail = &stat[stat.rfind(')')? + 1..];
+    tail.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Whether the process that started the daemon (the QML shell) still owns
+/// it. A dead parent's children are reparented, to PID 1 or to a subreaper
+/// such as `systemd --user`, so any change of parent means the shell is gone.
+/// An unknown parent leaves the lifetime to the QML Process (`quit`).
+fn parent_alive(original: Option<u32>) -> bool {
+    match (original, parent_pid()) {
+        (Some(1), _) => false,
+        (Some(start), Some(now)) => start == now,
+        _ => true,
     }
+}
+
+/// Hold an exclusive lock for the daemon's lifetime. Checking the socket and
+/// then replacing it is racy: two daemons starting together would both see
+/// no listener, and the second would unlink the first one's socket.
+fn acquire_daemon_lock(dir: &Path) -> Result<fs::File> {
+    extern "C" {
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(0o400000) // O_NOFOLLOW
+        .open(dir.join("notify.lock"))?;
+    // LOCK_EX | LOCK_NB
+    if unsafe { flock(file.as_raw_fd(), 2 | 4) } != 0 {
+        let err = std::io::Error::last_os_error();
+        return Err(if err.kind() == ErrorKind::WouldBlock {
+            error("notify daemon is already running")
+        } else {
+            err.into()
+        });
+    }
+    Ok(file)
 }
 
 // lock.sh holds this flock for its lifetime. Rechecking it lets a restarted
 // presentation daemon rediscover a Zenith-managed lock without relying on a
 // one-shot socket message. None means the check failed: retain the old state.
 fn zenith_lock_held() -> Option<bool> {
-    extern "C" { fn geteuid() -> u32; fn flock(fd: i32, operation: i32) -> i32; }
+    extern "C" {
+        fn geteuid() -> u32;
+        fn flock(fd: i32, operation: i32) -> i32;
+    }
     let uid = unsafe { geteuid() };
-    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty())
-        .map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
+    let runtime = env::var_os("XDG_RUNTIME_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/tmp"));
     let path = runtime.join(format!("zenith-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Some(false),
         Err(_) => return None,
     };
-    if !metadata.file_type().is_file() || metadata.uid() != uid { return None; }
+    if !metadata.file_type().is_file() || metadata.uid() != uid {
+        return None;
+    }
     let file = fs::File::open(path).ok()?;
     // LOCK_EX | LOCK_NB; a conflicting flock returns EWOULDBLOCK on Linux.
     if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 {
-        unsafe { flock(file.as_raw_fd(), 8); } // LOCK_UN
+        unsafe {
+            flock(file.as_raw_fd(), 8);
+        } // LOCK_UN
         Some(false)
     } else if std::io::Error::last_os_error().kind() == ErrorKind::WouldBlock {
         Some(true)
@@ -500,8 +579,12 @@ fn zenith_lock_held() -> Option<bool> {
 
 fn refresh_zenith_lock(engine: &mut Engine) {
     match zenith_lock_held() {
-        Some(true) => { engine.holds.insert("lock".into()); }
-        Some(false) => { engine.holds.remove("lock"); }
+        Some(true) => {
+            engine.holds.insert("lock".into());
+        }
+        Some(false) => {
+            engine.holds.remove("lock");
+        }
         None => {}
     }
 }
@@ -515,18 +598,62 @@ fn read_request(mut stream: &UnixStream) -> io::Result<Vec<u8>> {
     let mut buffer = [0u8; 8192];
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() { return Err(io::Error::new(ErrorKind::TimedOut, "request deadline")); }
+        if left.is_zero() {
+            return Err(io::Error::new(ErrorKind::TimedOut, "request deadline"));
+        }
         stream.set_read_timeout(Some(left))?;
         let count = stream.read(&mut buffer)?;
-        if count == 0 { return Err(io::Error::new(ErrorKind::UnexpectedEof, "incomplete request")); }
+        if count == 0 {
+            return Err(io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "incomplete request",
+            ));
+        }
         let end = buffer[..count].iter().position(|byte| *byte == b'\n');
         let take = end.map_or(count, |index| index + 1);
         if result.len() + take > LIMIT {
             return Err(io::Error::new(ErrorKind::InvalidData, "request too large"));
         }
         result.extend_from_slice(&buffer[..take]);
-        if end.is_some() { return Ok(result); }
+        if end.is_some() {
+            return Ok(result);
+        }
     }
+}
+
+const MAX_CLIENTS_PER_TICK: usize = 32;
+
+#[derive(PartialEq, Eq, Debug)]
+enum Served {
+    Continue,
+    Quit,
+}
+
+/// Answer one client request. `quit` is acknowledged before the daemon stops,
+/// so `zenith-notifyctl quit` can report success.
+fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let mut served = Served::Continue;
+    let response = match read_request(&stream)
+        .ok()
+        .and_then(|line| serde_json::from_slice::<Value>(&line).ok())
+    {
+        Some(request) => {
+            let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
+            if cmd == "quit" {
+                served = Served::Quit;
+                json!({ "ok": true })
+            } else {
+                engine.handle(cmd, &request)
+            }
+        }
+        None => json!({ "ok": false, "error": "invalid or oversized request" }),
+    };
+    let mut writer = stream;
+    let _ = writer.write_all(response.to_string().as_bytes());
+    let _ = writer.write_all(b"\n");
+    let _ = writer.flush();
+    served
 }
 
 /// Run the background presentation engine. Called as `zenith-native notify daemon`.
@@ -535,8 +662,12 @@ pub fn daemon() -> Result {
     ensure_private_dir(&dir)?;
     let sock = socket_path();
 
-    // A second shell must not take over an already running stack.
+    // A second shell must not take over an already running stack. The lock
+    // is released by the kernel however this process ends, so a socket left
+    // behind by a crash is safe to replace once the lock is ours.
+    let _lock = acquire_daemon_lock(&dir)?;
     if UnixStream::connect(&sock).is_ok() {
+        // A daemon from a release without the lock still owns the socket.
         return Err(error("notify daemon is already running"));
     }
     let _ = fs::remove_file(&sock);
@@ -547,8 +678,10 @@ pub fn daemon() -> Result {
     let target = state_path();
     let mut engine = Engine::default();
     refresh_zenith_lock(&mut engine);
-    let epoch = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-        .unwrap_or_default().as_nanos();
+    let epoch = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     engine.session = format!("{}-{epoch}", std::process::id());
     let mut last = Instant::now();
     let mut since_snapshot = Duration::ZERO;
@@ -557,35 +690,36 @@ pub fn daemon() -> Result {
     // notice the QML parent going away. Once a second is plenty for that and
     // removes 9 of 10 idle file reads.
     let mut last_parent_check = Instant::now();
+    let original_parent = parent_pid();
+    let mut snapshot_error_reported = false;
 
     loop {
         if last_parent_check.elapsed() >= Duration::from_secs(1) {
             last_parent_check = Instant::now();
             refresh_zenith_lock(&mut engine);
-            if !parent_alive() {
+            if !parent_alive(original_parent) {
                 break;
             }
         }
 
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-                let response = match read_request(&stream)
-                    .ok().and_then(|line| serde_json::from_slice::<Value>(&line).ok()) {
-                    Some(request) => {
-                        let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
-                        if cmd == "quit" { break; }
-                        engine.handle(cmd, &request)
+        // Drain every pending client before animating: one accept per loop
+        // would add up to IDLE_TICK_MS of latency to each queued command.
+        let mut quit = false;
+        for _ in 0..MAX_CLIENTS_PER_TICK {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if serve_client(stream, &mut engine) == Served::Quit {
+                        quit = true;
+                        break;
                     }
-                    None => json!({ "ok": false, "error": "invalid or oversized request" }),
-                };
-                let mut writer = stream;
-                let _ = writer.write_all(response.to_string().as_bytes());
-                let _ = writer.write_all(b"\n");
-                let _ = writer.flush();
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err.into()),
             }
-            Err(err) if err.kind() == ErrorKind::WouldBlock => {}
-            Err(err) => return Err(err.into()),
+        }
+        if quit {
+            break;
         }
 
         let now = Instant::now();
@@ -601,12 +735,29 @@ pub fn daemon() -> Result {
         since_snapshot += elapsed;
         if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) {
             if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
-                atomic(&target, snapshot.as_bytes())?;
-                last_snapshot = signature;
+                // A failed write (runtime directory removed, disk full) must
+                // not take the presentation engine down; retry next frame.
+                match atomic_runtime(&target, snapshot.as_bytes()) {
+                    Ok(()) => {
+                        last_snapshot = signature;
+                        snapshot_error_reported = false;
+                    }
+                    Err(err) => {
+                        if !snapshot_error_reported {
+                            eprintln!("zenith notify: snapshot write failed: {err}");
+                            snapshot_error_reported = true;
+                        }
+                        let _ = ensure_private_dir(&dir);
+                    }
+                }
             }
             since_snapshot = Duration::ZERO;
         }
-        thread::sleep(Duration::from_millis(if idle { IDLE_TICK_MS } else { TICK_MS }));
+        thread::sleep(Duration::from_millis(if idle {
+            IDLE_TICK_MS
+        } else {
+            TICK_MS
+        }));
     }
 
     let _ = fs::remove_file(&sock);
@@ -631,7 +782,10 @@ mod tests {
         fs::create_dir_all(&base).unwrap();
         let private = base.join("private");
         ensure_private_dir(&private).unwrap();
-        assert_eq!(fs::metadata(&private).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(&private).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
         let link = base.join("link");
         symlink(&private, &link).unwrap();
         assert!(ensure_private_dir(&link).is_err());
@@ -641,7 +795,10 @@ mod tests {
     #[test]
     fn drip_frames_and_countdown_follow_the_real_clock() {
         let mut engine = Engine::default();
-        engine.handle("sync", &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 1000}]}));
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 1000}]}),
+        );
         engine.tick(0.10);
         let (signature, first) = engine.changed_snapshot("").unwrap();
         engine.tick(0.10);
@@ -649,18 +806,26 @@ mod tests {
         let first: Value = serde_json::from_str(&first).unwrap();
         let second: Value = serde_json::from_str(&second).unwrap();
         assert!(second["revision"].as_u64().unwrap() > first["revision"].as_u64().unwrap());
-        assert!(second["cards"][0]["morph"].as_f64().unwrap() > first["cards"][0]["morph"].as_f64().unwrap());
+        assert!(
+            second["cards"][0]["morph"].as_f64().unwrap()
+                > first["cards"][0]["morph"].as_f64().unwrap()
+        );
         assert_eq!(second["cards"][0]["remaining"], 1.0);
         assert!(engine.changed_snapshot(&next_signature).is_none());
         engine.tick(0.45); // finish entrance
         engine.tick(0.25);
-        assert!((engine.snapshot()["cards"][0]["remaining"].as_f64().unwrap() - 0.75).abs() < 0.001);
+        assert!(
+            (engine.snapshot()["cards"][0]["remaining"].as_f64().unwrap() - 0.75).abs() < 0.001
+        );
     }
 
     #[test]
     fn hover_pauses_countdown_but_not_entrance_or_manual_exit() {
         let mut engine = Engine::default();
-        engine.handle("sync", &json!({"cards": [{"id": 7, "timestamp": 20, "timeout": 100}]}));
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 7, "timestamp": 20, "timeout": 100}]}),
+        );
         engine.handle("hold", &json!({"source": "hover"}));
         engine.tick(0.65);
         assert_eq!(engine.cards[0].entrance_ms, DROP_IN_MS);
@@ -685,8 +850,9 @@ mod tests {
     #[test]
     fn queued_cards_wait_for_a_visible_slot_and_drop_in_order() {
         let mut engine = Engine::default();
-        let cards: Vec<Value> = (1..=4).map(|id|
-            json!({"id": id, "timestamp": id, "timeout": 100})).collect();
+        let cards: Vec<Value> = (1..=4)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 100}))
+            .collect();
         engine.handle("sync", &json!({"cards": cards}));
         engine.tick(0.10);
         assert!(engine.cards[0].entrance_ms > 0.0);
@@ -695,7 +861,9 @@ mod tests {
         assert_eq!(engine.snapshot()["cards"].as_array().unwrap().len(), 3);
         assert_eq!(engine.snapshot()["overflow"], 1);
         // Let the first three finish, then acknowledge their expiry.
-        for _ in 0..100 { engine.tick(0.05); }
+        for _ in 0..100 {
+            engine.tick(0.05);
+        }
         assert!(engine.expired.iter().any(|e| e["id"] == 4));
         assert_eq!(engine.expired.len(), 4);
         assert_eq!(engine.expired[0]["id"], 1);
@@ -704,17 +872,23 @@ mod tests {
     #[test]
     fn replacement_updates_in_place_and_restarts_its_lifetime() {
         let mut engine = Engine::default();
-        engine.handle("sync", &json!({"cards": [
-            {"id": 1, "timestamp": 1, "key": "stable", "title": "Building", "timeout": 1000},
-            {"id": 2, "timestamp": 2, "timeout": 1000}
-        ]}));
+        engine.handle(
+            "sync",
+            &json!({"cards": [
+                {"id": 1, "timestamp": 1, "key": "stable", "title": "Building", "timeout": 1000},
+                {"id": 2, "timestamp": 2, "timeout": 1000}
+            ]}),
+        );
         engine.tick(0.75);
         let y = engine.cards[0].y.value();
         assert_eq!(engine.cards[0].age_ms, 100.0);
-        engine.handle("sync", &json!({"cards": [
-            {"id": 1, "timestamp": 3, "key": "stable", "title": "Done", "timeout": 1000},
-            {"id": 2, "timestamp": 2, "timeout": 1000}
-        ]}));
+        engine.handle(
+            "sync",
+            &json!({"cards": [
+                {"id": 1, "timestamp": 3, "key": "stable", "title": "Done", "timeout": 1000},
+                {"id": 2, "timestamp": 2, "timeout": 1000}
+            ]}),
+        );
         assert_eq!(engine.cards[0].title, "Done");
         assert_eq!(engine.cards[0].timestamp, 3);
         assert_eq!(engine.cards[0].age_ms, 0.0);
@@ -741,8 +915,11 @@ mod tests {
     #[test]
     fn reduced_motion_finishes_morph_without_skipping_the_clock() {
         let mut engine = Engine::default();
-        engine.handle("sync", &json!({"cards": [{"id": 1, "timestamp": 1,
-            "timeout": 100, "reducedMotion": true}]}));
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 1,
+            "timeout": 100, "reducedMotion": true}]}),
+        );
         engine.tick(0.001);
         assert_eq!(engine.snapshot()["cards"][0]["morph"], 1.0);
         assert_eq!(engine.snapshot()["cards"][0]["remaining"], 1.0);
@@ -769,4 +946,65 @@ mod tests {
         assert!(engine.expired.is_empty());
     }
 
+    fn exchange(request: &[u8], engine: &mut Engine) -> (Served, Value) {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(request).unwrap();
+        let served = serve_client(server, engine);
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        (served, serde_json::from_str(reply.trim()).unwrap())
+    }
+
+    #[test]
+    fn quit_is_acknowledged_before_the_daemon_stops() {
+        let mut engine = Engine::default();
+        let (served, reply) = exchange(b"{\"cmd\":\"ping\"}\n", &mut engine);
+        assert_eq!(served, Served::Continue);
+        assert_eq!(reply["ok"], json!(true));
+        let (served, reply) = exchange(b"{\"cmd\":\"quit\"}\n", &mut engine);
+        assert_eq!(served, Served::Quit);
+        assert_eq!(reply["ok"], json!(true));
+    }
+
+    #[test]
+    fn malformed_and_unknown_requests_are_rejected() {
+        let mut engine = Engine::default();
+        let (served, reply) = exchange(b"{not json}\n", &mut engine);
+        assert_eq!(served, Served::Continue);
+        assert_eq!(reply["ok"], json!(false));
+        let (_, reply) = exchange(b"{\"cmd\":\"nope\"}\n", &mut engine);
+        assert_eq!(reply["ok"], json!(false));
+    }
+
+    #[test]
+    fn parent_pid_survives_spaces_and_parentheses_in_the_name() {
+        assert_eq!(
+            parse_parent_pid("42 (zenith-native) S 4242 42 42"),
+            Some(4242)
+        );
+        assert_eq!(parse_parent_pid("42 (a) b (c) ) R 7 42 42"), Some(7));
+        assert_eq!(parse_parent_pid("garbage"), None);
+    }
+
+    #[test]
+    fn a_changed_or_init_parent_means_the_shell_is_gone() {
+        let now = parent_pid();
+        assert!(parent_alive(now));
+        assert!(parent_alive(None));
+        assert!(!parent_alive(Some(1)));
+        // Reparenting to a subreaper changes the PID without it becoming 1.
+        assert!(!parent_alive(now.map(|pid| pid.wrapping_add(1))));
+    }
+
+    #[test]
+    fn only_one_daemon_can_hold_the_startup_lock() {
+        let dir = std::env::temp_dir().join(format!("zenith-notify-lock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = acquire_daemon_lock(&dir).expect("first lock");
+        let second = acquire_daemon_lock(&dir);
+        assert!(second.unwrap_err().to_string().contains("already running"));
+        drop(first);
+        assert!(acquire_daemon_lock(&dir).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

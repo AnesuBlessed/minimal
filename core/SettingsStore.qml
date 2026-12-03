@@ -9,6 +9,17 @@ QtObject {
     property var values: ({})
     property bool loaded: false
     property string errorMessage: ""
+    // True while settings.json exists but cannot be read or parsed. Saving
+    // then would replace every stored preference with the in-memory defaults,
+    // so writes wait until a copy of the unreadable file has been made.
+    property bool savesBlocked: false
+    property string unreadableBackup: ""
+    // Writes are coalesced: a dragged slider changes a value on every step,
+    // and each write would also echo back through the file watcher.
+    property bool savePending: false
+    readonly property int saveDelay: 250
+    // Text of the last write; the watcher's reload of it is ignored.
+    property string lastWrittenText: ""
 
     readonly property var validModes: ["dark", "light"]
     readonly property var validMaterials: ["solid", "glass"]
@@ -556,12 +567,43 @@ QtObject {
     }
 
     function save(): void {
-        if (!loaded)
+        if (!loaded || savesBlocked)
             return
-        settingsFile.setText(JSON.stringify(values, null, 2))
+        savePending = true
+        saveTimer.restart()
+    }
+
+    // Write a pending change now (also used before shutdown and by tests).
+    function flush(): void {
+        saveTimer.stop()
+        if (!savePending || !loaded || savesBlocked)
+            return
+        savePending = false
+        lastWrittenText = JSON.stringify(values, null, 2)
+        settingsFile.setText(lastWrittenText)
+    }
+
+    // Preserve an unreadable settings file before anything can overwrite it.
+    function quarantine(reason: string): void {
+        savesBlocked = true
+        errorMessage = reason + "; changes are not being saved yet"
+        if (backupProcess.running)
+            return
+        const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+        unreadableBackup = settingsFile.path + ".unreadable-" + stamp
+        backupProcess.command = ["cp", "-p", "--", settingsFile.path,
+            unreadableBackup]
+        backupProcess.running = true
     }
 
     function load(raw: string): void {
+        // The watcher reports our own writes too; reparsing them would only
+        // replace every value with an identical copy and re-run all bindings.
+        if (loaded && !savesBlocked && raw === lastWrittenText)
+            return
+        // An external edit wins over a change that was not yet written.
+        saveTimer.stop()
+        savePending = false
         try {
             const parsed = JSON.parse(raw)
             // Legacy releases wrapped the section map in { version, settings }.
@@ -569,12 +611,38 @@ QtObject {
                 ? parsed.settings
                 : (parsed && typeof parsed === "object" ? parsed : ({}))
             errorMessage = ""
+            savesBlocked = false
         } catch (error) {
             values = ({})
-            errorMessage = "Settings could not be read"
             console.warn("Zenith SettingsStore:", error)
+            quarantine("Settings file is not valid JSON")
         }
         loaded = true
+    }
+
+    property Timer saveTimer: Timer {
+        interval: root.saveDelay
+        repeat: false
+        onTriggered: root.flush()
+    }
+
+    Component.onDestruction: flush()
+
+    property Process backupProcess: Process {
+        onExited: (exitCode, exitStatus) => {
+            if (exitCode === 0) {
+                root.savesBlocked = false
+                root.errorMessage = "Settings file was unreadable; a copy was saved to "
+                    + root.unreadableBackup
+                // Replace the broken file with valid JSON so the next start
+                // does not make another copy.
+                root.save()
+            } else {
+                root.errorMessage = "Settings file is unreadable and could not be"
+                    + " backed up; changes will not be saved until it is fixed"
+                console.warn("Zenith SettingsStore: backup of unreadable settings failed")
+            }
+        }
     }
 
     property FileView settingsFile: FileView {
@@ -590,9 +658,11 @@ QtObject {
         onLoadFailed: error => {
             root.loaded = true
             if (error !== FileViewError.FileNotFound) {
-                root.errorMessage = "Settings could not be loaded"
                 console.warn("Zenith SettingsStore:",
                     FileViewError.toString(error))
+                root.quarantine("Settings could not be loaded")
+            } else {
+                root.savesBlocked = false
             }
         }
         onSaveFailed: error => {
