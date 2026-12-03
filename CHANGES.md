@@ -329,3 +329,16 @@ supported Linux machine.
   rejection, hotplug conflicts, multiple displays and invalid input. These
   tests do not establish real compositor behavior; live verification of
   scaling, recovery and application interactions is still required.
+
+### Display mode preview
+
+- Added a keyboard-selectable, scrollable list of the active display's reported
+  resolution/refresh modes. Selection is staged before preview; the shared
+  session-only Keep/Revert workflow now handles mode and scale changes. Its
+  confirmation remains visible while navigating other Settings sections.
+- The helper independently verifies that a mode is advertised, validates its
+  geometry, preserves existing independent watchdog and stale-topology guards,
+  and requires a reported 8-bit format for mode edits. Old in-flight scale
+  previews remain recoverable across an update. No monitor config is written.
+- Extended compositor-double and model tests; live mode switches, focus and
+  rollback remain unverified on physical Hyprland outputs.

@@ -18,7 +18,11 @@ case "$*" in
     [[ ! -f "$MOCK_DIR/ignore" ]] || { echo ok; exit 0; }
     name=$(sed -n 's/.*output = "\([^"]*\)".*/\1/p' <<< "$2")
     scale=$(sed -n 's/.*scale = \([0-9.]*\).*/\1/p' <<< "$2")
-    jq --arg name "$name" --argjson scale "$scale" 'map(if .name==$name then .scale=$scale else . end)' \
+    mode=$(sed -n 's/.*mode = "\([^"]*\)".*/\1/p' <<< "$2")
+    jq --arg name "$name" --argjson scale "$scale" --arg mode "$mode" '
+      ($mode | capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9.]+)Hz$")) as $m |
+      map(if .name==$name then .scale=$scale | .width=($m.w|tonumber) |
+        .height=($m.h|tonumber) | .refreshRate=($m.r|tonumber) else . end)' \
       "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
     mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
     echo ok ;;
@@ -122,4 +126,42 @@ set_displays "$one"
 if "$helper" preview eDP-1 1.75 >/dev/null 2>&1; then echo 'fractional logical pixels accepted' >&2; exit 1; fi
 jq '.[0].mirrorOf="DP-1"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 if "$helper" preview eDP-1 1.5 >/dev/null 2>&1; then echo 'mirrored output accepted' >&2; exit 1; fi
-printf 'Display scale transaction tests passed.\n'
+# Mode edits use advertised modes and share the guarded preview transaction.
+modes='[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz","1920x1080@144Hz","1280x720@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"}]'
+set_displays "$modes"
+[[ $("$helper" preview-mode eDP-1 '1920x1080@144Hz' | jq -r .kind) == mode ]]
+[[ $(jq -r '.[0].refreshRate' "$MOCK_DIR/monitors.json") == 144 ]]
+[[ $("$helper" status | jq -r .mode) == '1920x1080@144Hz' ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].refreshRate' "$MOCK_DIR/monitors.json") == 60 ]]
+"$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r '.[0].width' "$MOCK_DIR/monitors.json") == 1280 ]]
+set_displays "$modes"
+"$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null
+token=$(jq -r .token "$state")
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[0].width' "$MOCK_DIR/monitors.json") == 1920 ]]
+if "$helper" preview-mode eDP-1 '800x600@60Hz' >/dev/null 2>&1; then echo 'unadvertised mode accepted' >&2; exit 1; fi
+if "$helper" preview-mode eDP-1 '1920x1080@60Hz";bad()' >/dev/null 2>&1; then echo 'unsafe mode accepted' >&2; exit 1; fi
+if "$helper" preview-mode eDP-1 '1920x1080@60Hz' >/dev/null 2>&1; then echo 'unchanged mode accepted' >&2; exit 1; fi
+set_displays "$one"
+if "$helper" preview-mode eDP-1 '1920x1080@60.00Hz' >/dev/null 2>&1; then echo '10-bit mode edit accepted' >&2; exit 1; fi
+set_displays "$modes"
+jq 'del(.[0].currentFormat)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null 2>&1; then echo 'unknown color depth accepted' >&2; exit 1; fi
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz","1280x720@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]'
+if "$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null 2>&1; then echo 'mode causing a gap accepted' >&2; exit 1; fi
+# Reject a mode that would overlap a neighbor before issuing any monitor rule.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz","3840x2160@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"}]'
+calls_before=$(wc -l < "$MOCK_DIR/calls")
+if "$helper" preview-mode eDP-1 '3840x2160@60Hz' >/dev/null 2>&1; then echo 'overlapping mode accepted' >&2; exit 1; fi
+[[ $(wc -l < "$MOCK_DIR/calls") == "$calls_before" ]]
+# Legacy in-flight scale preview state remains recoverable after updating.
+set_displays "$one"
+"$helper" preview eDP-1 1.5 >/dev/null
+jq '.candidate=.proposed.scale | del(.proposed,.kind)' "$state" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$state"
+[[ $("$helper" status | jq -r .kind) == scale ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
+printf 'Display transaction tests passed.\n'

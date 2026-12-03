@@ -235,6 +235,64 @@ Item {
                     }
                 }
 
+                // Confirmation stays visible while switching Settings sections;
+                // the independent watchdog remains responsible if Settings closes.
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: displayControl.previewing
+                    implicitHeight: previewBannerBody.implicitHeight + Theme.space2 * 2
+                    radius: Theme.radiusMedium
+                    color: Qt.alpha(Theme.warning, 0.12)
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.warning, 0.5)
+                    ColumnLayout {
+                        id: previewBannerBody
+                        anchors.fill: parent
+                        anchors.margins: Theme.space2
+                        spacing: Theme.space1
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Keep " + (displayControl.preview.name || "display") + " at "
+                                + (displayControl.preview.kind === "mode"
+                                    ? displayControl.preview.mode : displayControl.preview.scale + "×")
+                                + "? Reverts in " + displayControl.preview.seconds + " s."
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            wrapMode: Text.WordWrap
+                        }
+                        Text {
+                            visible: displayControl.message.length > 0
+                            Layout.fillWidth: true
+                            text: displayControl.message
+                            textFormat: Text.PlainText
+                            color: Theme.error
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            wrapMode: Text.WordWrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            SettingsChoice {
+                                compact: true
+                                label: "Revert"
+                                available: !displayControl.inFlight
+                                onActivated: displayControl.run("revert", [])
+                            }
+                            SettingsChoice {
+                                compact: true
+                                label: "Keep for session"
+                                selected: true
+                                available: !displayControl.inFlight
+                                    && Number(displayControl.preview.seconds) > 0
+                                onActivated: displayControl.run("keep", [])
+                            }
+                        }
+                    }
+                }
+
                 Flickable {
                     id: settingsScroll
                     Layout.fillWidth: true
@@ -545,8 +603,9 @@ Item {
                             }
 
                             DisplayScaleControl {
+                                id: displayControl
                                 Layout.fillWidth: true
-                                active: root.section === "displays" && root.visible
+                                active: root.visible && (root.section === "displays" || previewing)
                                 display: displayOverview.selected
                                 snapshotValid: displayOverview.errorMessage.length === 0
                                 onDisplayRefreshRequested: displayOverview.refresh()

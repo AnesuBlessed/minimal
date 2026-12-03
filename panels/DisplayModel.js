@@ -18,6 +18,21 @@ function read(raw) {
                 || Math.abs(x) > 100000 || Math.abs(y) > 100000
                 || !Number.isInteger(transform) || transform < 0 || transform > 7)
             continue
+        const modes = []
+        if (Array.isArray(monitor.availableModes)) {
+            for (const value of monitor.availableModes) {
+                if (typeof value !== "string") continue
+                const match = /^(\d{1,5})x(\d{1,5})@(\d{1,3}(?:\.\d{1,5})?)Hz$/.exec(value)
+                if (!match) continue
+                const w = Number(match[1]), h = Number(match[2]), rate = Number(match[3])
+                if (w < 1 || w > 32768 || h < 1 || h > 32768 || rate <= 0 || rate >= 1000
+                        || modes.some(mode => mode.value === value)) continue
+                modes.push({ value: value, width: w, height: h, rate: rate,
+                    label: w + " × " + h + " · " + rate + " Hz" })
+                if (modes.length >= 256) break
+            }
+            modes.sort((a, b) => b.width - a.width || b.height - a.height || b.rate - a.rate)
+        }
         const rotated = transform === 1 || transform === 3
             || transform === 5 || transform === 7
         result.push({ name: monitor.name,
@@ -25,7 +40,8 @@ function read(raw) {
             width: width, height: height, scale: scale, x: x, y: y,
             logicalWidth: (rotated ? height : width) / scale,
             logicalHeight: (rotated ? width : height) / scale,
-            transform: transform,
+            transform: transform, availableModes: modes,
+            modeFormatSupported: typeof monitor.currentFormat === "string" && monitor.currentFormat.includes("8888"),
             refreshRate: Number.isFinite(Number(monitor.refreshRate))
                 && Number(monitor.refreshRate) > 0 ? Number(monitor.refreshRate) : 0,
             focused: monitor.focused === true,
@@ -48,4 +64,9 @@ function bounds(displays) {
 function orientation(transform) {
     return ["Normal", "90°", "180°", "270°", "Flipped", "Flipped 90°",
         "Flipped 180°", "Flipped 270°"][transform] || "Unknown"
+}
+
+function isCurrentMode(mode, display) {
+    return !!mode && !!display && mode.width === display.width && mode.height === display.height
+        && Math.abs(mode.rate - display.refreshRate) < 0.03
 }

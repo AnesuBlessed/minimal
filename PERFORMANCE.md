@@ -170,3 +170,7 @@ During an active scale preview, the visible Settings page polls helper status
 once per second for its countdown. The independent watchdog sleeps for 20
 seconds; neither runs a recurring poll outside a preview. No live performance
 measurements were made.
+
+Display mode previews use the same on-demand snapshot and temporary countdown
+as scale previews; the mode list is bounded and virtualized. No live timings
+were measured.

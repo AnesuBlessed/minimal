@@ -420,7 +420,9 @@ vm.createContext(displayModel);
 vm.runInContext(fs.readFileSync(process.env.ROOT + '/panels/DisplayModel.js', 'utf8')
   .replace(/^\.pragma library\s*/, ''), displayModel);
 const rawDisplays = [
-  {name:'eDP-1', width:1920,height:1080,scale:1.5,x:0,y:0,transform:0,refreshRate:59.94},
+  {name:'eDP-1', width:1920,height:1080,scale:1.5,x:0,y:0,transform:0,refreshRate:59.94,
+    currentFormat:'XRGB2101010', availableModes:['1280x720@60Hz','1920x1080@59.94Hz',
+      '1920x1080@144Hz','1920x1080@144Hz','bogus','999999x1@60Hz']},
   {name:'HDMI-A-1',width:1920,height:1080,scale:1.5,x:-720,y:-100,transform:1,refreshRate:144},
   {name:'DP-2',width:1920,height:1080,scale:1,x:0,y:0,transform:0,mirrorOf:'eDP-1'},
   {name:'bad',width:1920,height:1080,scale:0,x:0,y:0,transform:0},
@@ -430,6 +432,21 @@ const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
 assert.equal(parsedDisplays.length, 3);
 assert.equal(parsedDisplays[0].logicalWidth, 1280);
 assert.equal(parsedDisplays[0].logicalHeight, 720);
+assert.equal(parsedDisplays[0].modeFormatSupported, false);
+assert.equal(parsedDisplays[0].availableModes.length, 3);
+assert.equal(parsedDisplays[0].availableModes[0].value, '1920x1080@144Hz');
+assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[1], parsedDisplays[0]), true);
+assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[0], parsedDisplays[0]), false);
+const modeUi = {DisplayModel: displayModel, display: parsedDisplays[0], stagedMode: '', stagedDisplayName: ''};
+vm.createContext(modeUi);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function syncMode(',
+  'onDisplayChanged:'), modeUi);
+modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '1920x1080@59.94Hz');
+modeUi.stagedMode = '1920x1080@144Hz'; modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '1920x1080@144Hz');
+modeUi.display = parsedDisplays[1]; modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '');
 assert.equal(parsedDisplays[1].logicalWidth, 720);
 assert.equal(parsedDisplays[1].logicalHeight, 1280);
 assert.equal(parsedDisplays[2].mirrored, 'eDP-1');

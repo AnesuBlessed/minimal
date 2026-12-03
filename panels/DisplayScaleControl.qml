@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
 import "../core"
+import "DisplayModel.js" as DisplayModel
 
 // The helper owns the preview and its detached rollback watchdog. A QML timer
 // is only for the visible countdown; closing or crashing this page is safe.
@@ -18,6 +19,10 @@ Rectangle {
     property string operation: ""
     property bool inFlight: false
     property bool refreshAfter: false
+    property string stagedMode: ""
+    property string stagedDisplayName: ""
+    readonly property var modes: display?.availableModes || []
+    readonly property var stagedModeDetails: modes.find(mode => mode.value === stagedMode) || null
     readonly property bool previewing: preview.state === "preview"
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal displayRefreshRequested()
@@ -36,6 +41,22 @@ Rectangle {
         process.running = true
     }
     function refresh(): void { if (active) run("status", []) }
+    function syncMode(): void {
+        if (!display) { stagedDisplayName = ""; stagedMode = ""; return }
+        const entries = display.availableModes || []
+        const valid = entries.some(mode => mode.value === stagedMode)
+        if (stagedDisplayName !== display.name || !valid) {
+            stagedDisplayName = display.name
+            const current = entries.find(mode => DisplayModel.isCurrentMode(mode, display))
+            stagedMode = current ? current.value : (entries[0]?.value || "")
+        }
+    }
+    onDisplayChanged: syncMode()
+    function startMode(): void {
+        if (!display || !snapshotValid || previewing || !stagedModeDetails
+                || DisplayModel.isCurrentMode(stagedModeDetails, display)) return
+        run("preview-mode", [display.name, stagedMode])
+    }
     function startScale(value: string): void {
         if (!display || !snapshotValid || previewing) return
         run("preview", [display.name, value])
@@ -59,7 +80,7 @@ Rectangle {
                     root.preview = result
                     if (result.message) root.message = result.message
                     if (finished === "status" && wasPreviewing && result.state === "idle") {
-                        root.message = "Preview ended. Check the current display scale."
+                        root.message = "Preview ended. Check the current display settings."
                         root.displayRefreshRequested()
                     }
                 } catch (error) {
@@ -101,7 +122,7 @@ Rectangle {
         anchors.margins: Theme.space3
         spacing: Theme.space2
         Text {
-            text: "Display scale"
+            text: "Display settings"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(14, false)
@@ -109,9 +130,9 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true
-            text: root.display ? "Preview a scale for " + root.display.name
+            text: root.display ? "Preview changes for " + root.display.name
                 + ". Changes last for this session only."
-                : "Select an active display above to preview its scale."
+                : "Select an active display above to preview changes."
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
@@ -154,49 +175,116 @@ Rectangle {
                 }
             }
         }
+        Text {
+            text: "Resolution & refresh rate"
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(12, false)
+            font.weight: Font.DemiBold
+        }
+        Text {
+            visible: root.display && !root.display.modeFormatSupported
+            Layout.fillWidth: true
+            text: "Mode previews require a reported 8-bit output format to avoid changing color depth."
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            wrapMode: Text.WordWrap
+        }
         Rectangle {
             Layout.fillWidth: true
-            visible: root.previewing
-            implicitHeight: previewBody.implicitHeight + Theme.space2 * 2
-            radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.warning, 0.12)
+            Layout.preferredHeight: root.modes.length > 0 ? Math.min(132, root.modes.length * 33 + 2) : 40
+            radius: Theme.radiusSmall
+            color: Qt.alpha(Theme.surfaceContainerLow, 0.7)
             border.width: 1
-            border.color: Qt.alpha(Theme.warning, 0.5)
-            ColumnLayout {
-                id: previewBody
+            border.color: modeList.activeFocus ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.4)
+            clip: true
+            Text {
+                anchors.centerIn: parent
+                visible: root.modes.length === 0
+                text: root.display ? "No modes reported by Hyprland" : "Select a display"
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
+            }
+            ListView {
+                id: modeList
                 anchors.fill: parent
-                anchors.margins: Theme.space2
-                spacing: Theme.space2
-                Text {
-                    Layout.fillWidth: true
-                    text: "Keep " + (root.preview.name || "display") + " at "
-                        + root.preview.scale + "×? Reverts in " + root.preview.seconds + " s."
-                    textFormat: Text.PlainText
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                    wrapMode: Text.WordWrap
+                anchors.margins: 1
+                model: root.modes
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                activeFocusOnTab: root.modes.length > 0
+                Accessible.role: Accessible.List
+                Accessible.name: "Available display modes. Use arrow keys to select."
+                currentIndex: root.modes.findIndex(mode => mode.value === root.stagedMode)
+                Keys.onUpPressed: {
+                    if (currentIndex > 0) root.stagedMode = root.modes[currentIndex - 1].value
                 }
-                RowLayout {
-                    Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-                    ActionButton {
-                        label: "Revert"
-                        enabled: !root.inFlight
-                        onActivated: root.run("revert", [])
-                    }
-                    ActionButton {
-                        label: "Keep for session"
-                        enabled: !root.inFlight && Number(root.preview.seconds) > 0
-                        onActivated: root.run("keep", [])
-                    }
+                Keys.onDownPressed: {
+                    if (currentIndex < root.modes.length - 1)
+                        root.stagedMode = root.modes[currentIndex + 1].value
                 }
+                delegate: Rectangle {
+                    id: modeRow
+                    required property var modelData
+                    required property int index
+                    width: ListView.view.width
+                    height: 33
+                    radius: Theme.radiusSmall
+                    color: modelData.value === root.stagedMode
+                        ? Qt.alpha(Theme.primaryContainer, 0.72)
+                        : modeHover.hovered ? Theme.surfaceContainerHigh : "transparent"
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: modelData.label
+                        + (DisplayModel.isCurrentMode(modelData, root.display) ? ", current" : "")
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space2
+                        anchors.rightMargin: Theme.space2
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.label
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: DisplayModel.isCurrentMode(modelData, root.display) ? "Current" : ""
+                            color: Theme.surfaceVariantText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        }
+                    }
+                    HoverHandler { id: modeHover }
+                    TapHandler { onTapped: { root.stagedMode = modelData.value; modeList.forceActiveFocus() } }
+                }
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Text {
+                Layout.fillWidth: true
+                text: root.modes.length > 4 ? "Scroll or use arrow keys for more modes" : "Choose a mode, then preview it"
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                wrapMode: Text.WordWrap
+            }
+            ActionButton {
+                label: "Preview mode"
+                enabled: root.active && root.display !== null && root.snapshotValid
+                    && root.display.modeFormatSupported && !root.previewing && !root.inFlight
+                    && root.stagedModeDetails !== null
+                    && !DisplayModel.isCurrentMode(root.stagedModeDetails, root.display)
+                onActivated: root.startMode()
             }
         }
         Text {
             Layout.fillWidth: true
             text: "An unconfirmed preview is reverted after 20 seconds, unless another display change supersedes it. "
-                + "Some scales are unavailable if they create gaps, overlaps, or fractional logical pixels."
+                + "Some choices are unavailable if they create gaps, overlaps, or fractional logical pixels."
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(9, false)

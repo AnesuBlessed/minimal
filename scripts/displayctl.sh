@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Session-only display scale preview. No user configuration files are written.
+# Session-only display scale and mode preview. No user configuration files are written.
 # The detached watchdog is armed before Hyprland is changed; a session-wide
 # flock serializes preview, confirmation, recovery, and timeout.
 set -euo pipefail
@@ -61,10 +61,10 @@ other_outputs() {
 }
 
 # Refuse edits that overlap a neighbor or tear apart an already shared edge.
-# This deliberately limits the first control instead of silently moving screens.
+# Deliberately refuse unsafe geometry instead of silently moving screens.
 geometry_safe() {
     local raw=$1 original=$2 target=$3
-    jq -e --argjson orig "$original" --argjson scale "$target" '
+    jq -e --argjson orig "$original" --argjson target "$target" '
       def box($m; $s):
         (($m.transform == 1 or $m.transform == 3 or $m.transform == 5 or $m.transform == 7)) as $rot |
         {x:$m.x,y:$m.y,w:((if $rot then $m.height else $m.width end)/$s),
@@ -77,7 +77,7 @@ geometry_safe() {
          $a.y < $b.y+$b.h-0.5 and $a.y+$a.h > $b.y+0.5) or
         (((($a.y+$a.h-$b.y)|fabs)<1 or (($b.y+$b.h-$a.y)|fabs)<1) and
          $a.x < $b.x+$b.w-0.5 and $a.x+$a.w > $b.x+0.5);
-      box($orig;$orig.scale) as $old | box($orig;$scale) as $new |
+      box($orig;$orig.scale) as $old | box($target;$target.scale) as $new |
       all(.[] | select(.name != $orig.name and .disabled != true);
         ((.mirrorOf // "none") == "none" or (.mirrorOf // "") == "") and
         ((.x|type)=="number" and (.y|type)=="number" and (.width|type)=="number" and
@@ -89,23 +89,28 @@ geometry_safe() {
 }
 
 same_snapshot() {
-    local raw=$1 original=$2 scale=$3 name
-    name=$(jq -r '.name' <<< "$original")
+    local raw=$1 expected=$2 name
+    name=$(jq -r '.name' <<< "$expected")
     local current
     current=$(extract "$name" "$raw") || return 1
-    jq -en --argjson now "$current" --argjson old "$original" --argjson scale "$scale" '
-      $now.name == $old.name and $now.width == $old.width and $now.height == $old.height and
-      $now.x == $old.x and $now.y == $old.y and $now.transform == $old.transform and
-      $now.identity == $old.identity and
-      $now.bitdepth == $old.bitdepth and (($now.rate-$old.rate)|fabs)<0.03 and
-      (($now.scale-$scale)|fabs)<0.001' >/dev/null
+    jq -en --argjson now "$current" --argjson expected "$expected" '
+      $now.name == $expected.name and $now.width == $expected.width and $now.height == $expected.height and
+      $now.x == $expected.x and $now.y == $expected.y and $now.transform == $expected.transform and
+      $now.identity == $expected.identity and $now.bitdepth == $expected.bitdepth and
+      (($now.rate-$expected.rate)|fabs)<0.03 and (($now.scale-$expected.scale)|fabs)<0.001' >/dev/null
 }
 
-apply_scale() {
-    local original=$1 scale=$2 name mode x y transform bitdepth command output
-    name=$(jq -r '.name' <<< "$original"); mode=$(jq -r '.mode' <<< "$original")
-    x=$(jq -r '.x' <<< "$original"); y=$(jq -r '.y' <<< "$original")
-    transform=$(jq -r '.transform' <<< "$original"); bitdepth=$(jq -r '.bitdepth' <<< "$original")
+# The proposed object was added with mode previews. Recover a scale preview
+# armed by an older Zenith version too, including across a shell upgrade.
+proposed_state() {
+    jq -ce 'if .proposed then .proposed else .candidate as $s | .original | .scale = $s end' "$STATE"
+}
+
+apply_rule() {
+    local rule=$1 name mode x y scale transform bitdepth command output
+    name=$(jq -r '.name' <<< "$rule"); mode=$(jq -r '.mode' <<< "$rule")
+    x=$(jq -r '.x' <<< "$rule"); y=$(jq -r '.y' <<< "$rule"); scale=$(jq -r '.scale' <<< "$rule")
+    transform=$(jq -r '.transform' <<< "$rule"); bitdepth=$(jq -r '.bitdepth' <<< "$rule")
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ && $mode =~ ^[0-9]+x[0-9]+@[0-9]+([.][0-9]+)?Hz$ && \
        $x =~ ^-?[0-9]+$ && $y =~ ^-?[0-9]+$ && $transform =~ ^[0-7]$ && \
        $scale =~ ^[0-9]+([.][0-9]+)?$ && $bitdepth =~ ^(8|10)$ ]] || return 1
@@ -121,7 +126,7 @@ revert_locked() {
     [[ -f $STATE && ! -L $STATE ]] || return 0
     local original candidate raw others name
     original=$(jq -ce '.original' "$STATE") || return 1
-    candidate=$(jq -er '.candidate | tostring' "$STATE") || return 1
+    candidate=$(proposed_state) || return 1
     others=$(jq -cS '.others' "$STATE") || return 1
     name=$(jq -r '.name' <<< "$original")
     raw=$(snapshot) || return 1
@@ -129,18 +134,17 @@ revert_locked() {
         rm -f -- "$STATE"
         return 0
     fi
-    if same_snapshot "$raw" "$original" "$candidate"; then
-        local old verified=false
-        old=$(jq -r '.scale' <<< "$original")
-        apply_scale "$original" "$old" || return 1
+    if same_snapshot "$raw" "$candidate"; then
+        local verified=false
+        apply_rule "$original" || return 1
         # A successful IPC reply is not proof that the output applied it.
         for _ in 1 2 3 4 5; do
             raw=$(snapshot) || raw='[]'
-            if same_snapshot "$raw" "$original" "$old"; then verified=true; break; fi
+            if same_snapshot "$raw" "$original"; then verified=true; break; fi
             sleep 0.2
         done
         [[ $verified == true ]] || return 1
-    elif ! same_snapshot "$raw" "$original" "$(jq -r '.scale' <<< "$original")"; then
+    elif ! same_snapshot "$raw" "$original"; then
         # An external edit or unplug owns the newer state. Do not overwrite it.
         rm -f -- "$STATE"
         return 0
@@ -150,8 +154,10 @@ revert_locked() {
 
 status_locked() {
     if [[ -f $STATE && ! -L $STATE ]]; then
-        jq -c --argjson now "$(date +%s)" '{state:"preview", name:.original.name, scale:.candidate,
-            seconds:([0, (.deadline - $now)] | max)}' "$STATE"
+        jq -c --argjson now "$(date +%s)" '
+          (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
+          {state:"preview", name:.original.name, kind:(.kind // "scale"),
+           scale:$p.scale, mode:$p.mode, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
 
@@ -181,30 +187,53 @@ case "${1:-}" in
     fi
     status_locked
     ;;
-  preview)
-    name=${2:-}; target=${3:-}
+  preview|preview-mode)
+    action=$1; name=${2:-}; target=${3:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
-    case "$target" in 1|1.25|1.5|1.75|2) ;; *) fail 'Unsupported scale.' ;; esac
+    if [[ $action == preview ]]; then
+        case "$target" in 1|1.25|1.5|1.75|2) ;; *) fail 'Unsupported scale.' ;; esac
+    else
+        [[ $target =~ ^[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,3}([.][0-9]{1,5})?Hz$ ]] || fail 'Invalid display mode.'
+    fi
     flock -x 9
     [[ ! -e $STATE && ! -L $STATE ]] || fail 'A display preview is already in progress.'
     raw=$(snapshot) || fail 'Could not read Hyprland displays.'
     original=$(extract "$name" "$raw") || fail 'Display mode or geometry is unavailable; no change made.'
-    geometry_safe "$raw" "$original" "$target" || fail 'This scale would overlap or disconnect neighboring displays, or involves mirroring. No change made.'
-    # Avoid Hyprland silently snapping an invalid fractional scale to a
-    # different value, which would make a conditional rollback ambiguous.
-    jq -en --argjson m "$original" --argjson s "$target" '
-      (($m.width / $s) as $w | ($m.height / $s) as $h |
+    if [[ $action == preview ]]; then
+        kind=scale
+        proposed=$(jq -c --argjson scale "$target" '.scale = $scale' <<< "$original")
+        jq -en --argjson o "$original" --argjson p "$proposed" '$o.scale != $p.scale' >/dev/null \
+          || fail 'This display already uses that scale.'
+    else
+        kind=mode
+        # Refuse unknown, 10-bit and other formats rather than guessing whether
+        # changing mode could alter the user's output color depth.
+        jq -e --arg name "$name" '
+          any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888")))
+        ' <<< "$raw" >/dev/null || fail 'Mode preview requires a reported 8-bit output format.'
+        proposed=$(jq -ce --arg name "$name" --arg mode "$target" --argjson old "$original" '
+          [ .[] | select(.name == $name and .disabled != true) | .availableModes[]? |
+            select(. == $mode) ] | select(length > 0) |
+          ($mode | capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9]+(\\.[0-9]+)?)Hz$")) as $m |
+          ($m.w|tonumber) as $w | ($m.h|tonumber) as $h | ($m.r|tonumber) as $r |
+          select($w > 0 and $w <= 32768 and $h > 0 and $h <= 32768 and $r > 0 and $r < 1000) |
+          $old | .width=$w | .height=$h | .rate=$r | .mode=$mode
+        ' <<< "$raw") || fail 'That mode is not available on this display.'
+        if same_snapshot "$raw" "$proposed"; then fail 'This display already uses that mode.'; fi
+    fi
+    geometry_safe "$raw" "$original" "$proposed" || fail 'This change would overlap or disconnect neighboring displays, or involves mirroring. No change made.'
+    # Avoid Hyprland silently snapping an invalid fractional scale.
+    jq -en --argjson p "$proposed" '
+      (($p.width / $p.scale) as $w | ($p.height / $p.scale) as $h |
        (($w - ($w|round))|fabs)<0.001 and (($h - ($h|round))|fabs)<0.001)' >/dev/null \
-      || fail 'This scale does not produce whole logical pixels for this mode.'
-    old=$(jq -r '.scale' <<< "$original")
+      || fail 'This mode and scale do not produce whole logical pixels.'
     others=$(other_outputs "$name" "$raw") || fail 'Could not inspect neighboring displays.'
-    [[ $old != "$target" ]] || fail 'This display already uses that scale.'
     token=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 || true)
     [[ ${#token} == 20 ]] || fail 'Could not arm display recovery.'
     deadline=$(( $(date +%s) + 20 ))
     temp=$(mktemp "$DIR/preview.XXXXXX")
-    jq -cn --arg token "$token" --argjson deadline "$deadline" --argjson original "$original" --argjson candidate "$target" --argjson others "$others" \
-      '{token:$token, deadline:$deadline, original:$original, candidate:$candidate, others:$others}' > "$temp"
+    jq -cn --arg token "$token" --arg kind "$kind" --argjson deadline "$deadline" --argjson original "$original" --argjson proposed "$proposed" --argjson others "$others" \
+      '{token:$token, kind:$kind, deadline:$deadline, original:$original, proposed:$proposed, others:$others}' > "$temp"
     mv -f -- "$temp" "$STATE"
     # Close the inherited lock and all output streams so the watchdog survives
     # the invoking QML process. It acknowledges startup before any edit.
@@ -217,15 +246,20 @@ case "${1:-}" in
     if [[ $ready != true ]]; then rm -f -- "$STATE"; fail 'Could not start display recovery; no change made.'; fi
     # Refuse a topology change between capture and application.
     raw=$(snapshot) || { rm -f -- "$STATE"; fail 'Could not recheck displays; no change made.'; }
-    if ! same_snapshot "$raw" "$original" "$old" || [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! geometry_safe "$raw" "$original" "$target"; then
+    if ! same_snapshot "$raw" "$original" || [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! geometry_safe "$raw" "$original" "$proposed"; then
         rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'
     fi
-    if ! apply_scale "$original" "$target"; then
+    if [[ $kind == mode ]] && ! jq -e --arg name "$name" --arg mode "$target" '
+        any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888"))
+          and any(.availableModes[]?; . == $mode))' <<< "$raw" >/dev/null; then
+        rm -f -- "$STATE"; fail 'Display capabilities changed; refresh and try again.'
+    fi
+    if ! apply_rule "$proposed"; then
         # A failed command can still apply asynchronously. Keep the independent
         # watchdog armed; if it already applied, request immediate recovery too.
         raw=$(snapshot) || raw='[]'
-        if same_snapshot "$raw" "$original" "$target"; then
-            apply_scale "$original" "$old" || true
+        if same_snapshot "$raw" "$proposed"; then
+            apply_rule "$original" || true
         fi
         fail 'Hyprland rejected the preview. Automatic recovery remains armed.'
     fi
@@ -235,13 +269,13 @@ case "${1:-}" in
     verified=false
     for _ in 1 2 3 4; do
         raw=$(snapshot) || raw='[]'
-        if same_snapshot "$raw" "$original" "$target" && [[ $(other_outputs "$name" "$raw") == "$others" ]]; then
+        if same_snapshot "$raw" "$proposed" && [[ $(other_outputs "$name" "$raw") == "$others" ]]; then
             verified=true; break
         fi
         (( $(date +%s) < deadline - 3 )) || break
         sleep 0.25
     done
-    [[ $verified == true ]] || fail 'The display did not confirm the scale preview. Automatic recovery remains armed.'
+    [[ $verified == true ]] || fail 'The display did not confirm the preview. Automatic recovery remains armed.'
     status_locked
     ;;
   keep)
@@ -249,19 +283,19 @@ case "${1:-}" in
     [[ -f $STATE && ! -L $STATE ]] || fail 'There is no active display preview.'
     deadline=$(jq -er '.deadline' "$STATE")
     if (( $(date +%s) >= deadline )); then revert_locked || true; fail 'Preview expired; recovery was requested.'; fi
-    original=$(jq -ce '.original' "$STATE"); target=$(jq -er '.candidate' "$STATE")
+    original=$(jq -ce '.original' "$STATE"); proposed=$(proposed_state)
     name=$(jq -r '.name' <<< "$original"); others=$(jq -cS '.others' "$STATE")
     raw=$(snapshot) || fail 'Could not verify the display; automatic recovery remains armed.'
-    if [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! same_snapshot "$raw" "$original" "$target"; then
-        fail 'Display layout changed or scale was not applied; automatic recovery will inspect it.'
+    if [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! same_snapshot "$raw" "$proposed"; then
+        fail 'Display layout changed or the change was not applied; automatic recovery will inspect it.'
     fi
     rm -f -- "$STATE"
-    printf '{"state":"idle","message":"Scale kept for this session."}\n'
+    printf '{"state":"idle","message":"Display change kept for this session."}\n'
     ;;
   revert)
     flock -x 9
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|keep|revert' ;;
 esac
