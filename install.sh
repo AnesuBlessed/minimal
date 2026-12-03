@@ -37,7 +37,8 @@ ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
     "Building native components" "Setting up your desktop" "Verifying installation")
 
 zenith_ui_render() {
-    local current=1 show_log=0 tick=0 key size rows cols line mark color i completed filled bar
+    local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
+    local done_mark pending_mark
     local -a spin=('|' '/' '-' '\')
     while :; do
         IFS= read -r current < "$ZENITH_UI_STATE" || current=1
@@ -50,11 +51,17 @@ zenith_ui_render() {
         zenith_ui_brand "$cols" "$rows" "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
         printf '\n  Your desktop, taking shape.\n\n' >&"$ZENITH_UI_TTY"
         completed=$((current - 1))
-        filled=$((completed * 24 / 7))
-        printf -v bar '%*s' "$filled" ''
-        printf '  \033[35m%s\033[0m' "${bar// /#}" >&"$ZENITH_UI_TTY"
-        printf -v bar '%*s' "$((24 - filled))" ''
-        printf '\033[2m%s\033[0m  %s / 7 stages complete\n\n' "${bar// /-}" "$completed" >&"$ZENITH_UI_TTY"
+        done_mark='o'; pending_mark='.'
+        if [[ $ZENITH_UI_UNICODE == 1 ]]; then done_mark='●'; pending_mark='·'; fi
+        printf '  ' >&"$ZENITH_UI_TTY"
+        for (( i=0; i<7; i++ )); do
+            if (( i < completed )); then
+                printf '\033[35m%s\033[0m ' "$done_mark" >&"$ZENITH_UI_TTY"
+            else
+                printf '\033[2m%s\033[0m ' "$pending_mark" >&"$ZENITH_UI_TTY"
+            fi
+        done
+        printf ' %s / 7 stages complete\n\n' "$completed" >&"$ZENITH_UI_TTY"
         for i in "${!ZENITH_UI_STAGES[@]}"; do
             # A short console shows only the active row, without overflowing.
             if (( rows < 20 && i + 1 != current )); then continue; fi
@@ -164,6 +171,9 @@ zenith_ui_finish() {
         printf '  Settings: Super+,\n' >&"$ZENITH_UI_TTY"
         if (( warning_count > 0 )); then
             printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$ZENITH_UI_TTY"
+        fi
+        if [[ ${FASTFETCH_NOTICE:-0} == 1 ]]; then
+            printf '  Fastfetch configuration was preserved; see the log and HANDOFF.md.\n' >&"$ZENITH_UI_TTY"
         fi
     else
         IFS= read -r failed_stage < "$ZENITH_UI_STATE" || failed_stage=1
@@ -385,6 +395,7 @@ for name in hypr foot zenith fastfetch; do
     fi
 done
 sudo -v || die "Administrator authentication is required to back up system configuration."
+log_info "Checking system safety, repository packages and conflicts; this can take a while..."
 if sudo test -L /var/lib/zenith; then
     die "/var/lib/zenith is a symlink; replace it with a directory before installing."
 fi
@@ -674,35 +685,54 @@ if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
     printf '[colors-dark]\nbackground=121217\nforeground=e6e1e9\n' \
         > "$CONFIG_HOME/foot/colors.ini"
 fi
-if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
-    log_warn "Preserving your Zenith Fastfetch symlink; the new theme was not installed."
-else
-mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-# A pre-existing managed copy may be user-customized. Preserve it; users can
-# opt in to upgrading it after inspection and backup (see HANDOFF.md).
-if [[ ! -e "$CONFIG_HOME/zenith/fastfetch/config.jsonc" && ! -L "$CONFIG_HOME/zenith/fastfetch/config.jsonc" ]]; then
-    cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$CONFIG_HOME/zenith/fastfetch/config.jsonc"
-else
-    log_warn "Preserving existing Zenith Fastfetch config; review HANDOFF.md to opt in to the new design."
-fi
-# fastfetch reads ~/.config/fastfetch; point it at the Zenith copy so the
-# zen logo + config actually load. If the user already has a real fastfetch
-# config directory, leave it alone and say so.
-if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
-    # Never repoint a user-owned symlink to another configuration directory.
-    if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
-        log_warn "Found your own fastfetch symlink; Zenith's fastfetch theme was NOT applied."
-    fi
-elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
-    if [[ ! -f "$CONFIG_HOME/fastfetch/config.jsonc" ]]; then
-        cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/fastfetch/" 2>/dev/null || true
+# BEGIN FASTFETCH DEPLOYMENT
+# Only byte-for-byte upstream configs can be recognized as unmodified. The
+# initial installer backup contains both directories before any replacements.
+zenith_fastfetch_config() {
+    local dir=$1 file="$1/config.jsonc" legacy
+    if [[ -L $file || ( -e $file && ! -f $file ) || -e $dir/config.json || -L $dir/config.json ]]; then
+        FASTFETCH_NOTICE=1
+        log_warn "Preserving Fastfetch config or symlink in $dir; see HANDOFF.md to activate Zenith manually."
+    elif [[ ! -e $file ]]; then
+        cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
+    elif cmp -s -- "$file" "$ROOT_DIR/fastfetch/config.jsonc"; then
+        : # Already current; do not change metadata unnecessarily.
     else
-        log_warn "Found your own ~/.config/fastfetch config; Zenith's fastfetch theme was NOT applied."
+        for legacy in "$ROOT_DIR"/fastfetch/legacy/*.jsonc; do
+            if [[ -f $legacy ]] && cmp -s -- "$file" "$legacy"; then
+                cp --remove-destination -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
+                log_info "Updated the unmodified Zenith Fastfetch config in $dir (original in install backup)."
+                return
+            fi
+        done
+        FASTFETCH_NOTICE=1
+        log_warn "Preserving custom Fastfetch config in $dir; see HANDOFF.md to activate Zenith manually."
     fi
+}
+
+FASTFETCH_NOTICE=0
+if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
+    FASTFETCH_NOTICE=1
+    log_warn "Preserving your Zenith Fastfetch symlink; see HANDOFF.md to activate Zenith manually."
 else
-    ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
+    mkdir -p "$CONFIG_HOME/zenith/fastfetch"
+    zenith_fastfetch_config "$CONFIG_HOME/zenith/fastfetch"
+    if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
+        # Never repoint a user-owned or dangling symlink.
+        if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
+            FASTFETCH_NOTICE=1
+            log_warn "Preserving your Fastfetch symlink; Zenith's theme was NOT applied. See HANDOFF.md."
+        fi
+    elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
+        zenith_fastfetch_config "$CONFIG_HOME/fastfetch"
+    elif [[ -e "$CONFIG_HOME/fastfetch" ]]; then
+        FASTFETCH_NOTICE=1
+        log_warn "Preserving your Fastfetch path; Zenith's theme was NOT applied. See HANDOFF.md."
+    else
+        ln -s "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
+    fi
 fi
-fi # non-symlink Zenith Fastfetch directory
+# END FASTFETCH DEPLOYMENT
 
 # SDDM greeter theme (login screen mirrors the lock screen)
 if [[ -d "$ROOT_DIR/sddm/silent" ]]; then

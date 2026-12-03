@@ -8,6 +8,7 @@ import fcntl
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import signal
 import struct
@@ -37,7 +38,7 @@ assert "gsettings-desktop-schemas" in installer
 assert "hyprctl setcursor Bibata-Modern-Ice 24" in (ROOT / "hypr/autostart.lua").read_text()
 
 
-def run_fixture(mode, width=100, height=32):
+def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
     with tempfile.TemporaryDirectory(prefix="zenith-installer-test-") as tmp:
         tmp = Path(tmp)
         (tmp / "bin").mkdir()
@@ -46,7 +47,7 @@ def run_fixture(mode, width=100, height=32):
         sudo.chmod(0o755)
         env = os.environ.copy()
         env.update(HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm-256color",
-                   LANG="C.UTF-8", SUDO_TRACE=str(tmp / "sudo-trace"),
+                   LANG=locale, LC_ALL=locale, SUDO_TRACE=str(tmp / "sudo-trace"),
                    PATH=str(tmp / "bin") + ":" + env["PATH"])
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
@@ -69,6 +70,7 @@ printf '\033]0;unsafe-title\007\n'
 sudo -v
 sleep 1.3
 zenith_ui_stage 7
+FASTFETCH_NOTICE=1
 echo '[WARN] fixture warning'
 if [[ $MODE == failure ]]; then echo '[ERROR] fixture failure'; exit 23; fi
 if [[ $MODE == interrupt ]]; then sleep 10; fi
@@ -103,6 +105,12 @@ sleep .4
         text = output.decode("utf-8", errors="replace")
         assert "\x1b[?1049h" in text and "\x1b[?1049l" in text
         assert "Installing desktop packages" in text
+        clean = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
+        assert "#" not in clean, "hash progress bar returned"
+        if locale == "C":
+            assert "o o . . . . .  2 / 7 stages complete" in clean
+        else:
+            assert "● ● · · · · ·  2 / 7 stages complete" in clean
         assert toggled and "[L] Hide log" in text, "live log toggle did not respond"
         if height >= 30:
             assert "fixture output only in private log" in text, "log view did not show output"
@@ -116,6 +124,7 @@ sleep .4
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
         if mode == "success":
             assert rc == 0 and "Zenith installation complete" in text and "1 warning(s)" in text
+            assert "Fastfetch configuration was preserved" in text
         elif mode == "failure":
             assert rc == 23 and "Installation stopped (exit 23)" in text and "fixture failure" in text
             assert "Stage: Verifying installation" in text
@@ -123,10 +132,52 @@ sleep .4
             assert rc == 130 and "Installation stopped (exit 130)" in text, (rc, text[-1000:])
 
 
+def test_preflight_feedback():
+    # Run the real post-confirmation fragment with a fake sudo prompt and a
+    # slow package resolver. No privileged or package command is invoked.
+    fragment = installer.split('sudo -v || die "Administrator authentication is required to back up system configuration."', 1)[1]
+    fragment = 'sudo -v || die "Administrator authentication is required to back up system configuration."' + fragment.split('if (( ${#REPO_MISSING[@]} > 0 )); then', 1)[0]
+    program = r'''
+set -euo pipefail
+sudo() { if [[ $1 == -v ]]; then read -r -p "Password: " answer; [[ $answer == ok ]]; else return 1; fi; }
+die() { echo "$*"; exit 1; }
+log_info() { echo "$*"; }
+pacman() { :; }
+zenith_resolve_repo_packages() { sleep 1; echo RESOLVED; }
+eval "$PREFLIGHT"
+'''
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(["bash", "-c", program], stdin=slave, stdout=slave, stderr=slave,
+                            env={**os.environ, "PREFLIGHT": fragment})
+    output = b""
+    try:
+        while b"Password: " not in output:
+            assert select.select([master], [], [], 3)[0], "password prompt not visible"
+            output += os.read(master, 4096)
+        os.write(master, b"ok\n")
+        deadline = time.monotonic() + .6
+        while b"this can take a while" not in output and time.monotonic() < deadline:
+            if select.select([master], [], [], .1)[0]:
+                output += os.read(master, 4096)
+        assert b"this can take a while" in output, "no immediate preflight feedback"
+        assert b"RESOLVED" not in output, "feedback appeared after slow resolver"
+        assert proc.wait(timeout=3) == 0
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(master)
+        os.close(slave)
+
+
+test_preflight_feedback()
+
+
 for mode in ("success", "failure", "interrupt"):
     run_fixture(mode)
 run_fixture("success", 50, 20)
 run_fixture("success", 40, 15)
+run_fixture("success", 40, 15, "C")
 # Non-terminal use must leave presentation and redirection disabled.
 result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; zenith_ui_start || echo plain-fallback'],
                         env={**os.environ, "UI_SOURCE": UI_SOURCE}, capture_output=True, text=True)

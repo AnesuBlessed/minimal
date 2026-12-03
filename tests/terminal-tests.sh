@@ -64,22 +64,63 @@ TERM_NAME=fastfetch TERM_PROGRAM=$'evil\033[31m' NO_COLOR=1 COLUMNS=100 bash "$r
 ! grep -Fq $'\033' "$tmp/untrusted"
 MEM_USED=35 DISK_USED=96 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" >/dev/null
 # Exercise the actual installer block without installing anything system-wide.
-awk '/^if \[\[ -L "\$CONFIG_HOME\/zenith\/fastfetch"/ {capture=1} /^# SDDM greeter/ {capture=0} capture {print}' "$root/install.sh" > "$tmp/install-fastfetch.sh"
+sed -n '/^# BEGIN FASTFETCH DEPLOYMENT$/,/^# END FASTFETCH DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fastfetch.sh"
 [[ -s $tmp/install-fastfetch.sh ]]
 mkdir -p "$tmp/config/zenith/fastfetch" "$tmp/custom-fastfetch"
 printf 'user config\n' > "$tmp/config/zenith/fastfetch/config.jsonc"
 ln -s "$tmp/custom-fastfetch" "$tmp/config/fastfetch"
-CONFIG_HOME="$tmp/config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 grep -qx 'user config' "$tmp/config/zenith/fastfetch/config.jsonc"
 [[ $(readlink "$tmp/config/fastfetch") == "$tmp/custom-fastfetch" ]]
 mkdir -p "$tmp/new-config/zenith"
-CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 cmp "$root/fastfetch/config.jsonc" "$tmp/new-config/zenith/fastfetch/config.jsonc"
 [[ -L $tmp/new-config/fastfetch ]]
 mkdir -p "$tmp/link-config/zenith"
 ln -s "$tmp/custom-fastfetch" "$tmp/link-config/zenith/fastfetch"
-CONFIG_HOME="$tmp/link-config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/link-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 [[ $(readlink "$tmp/link-config/zenith/fastfetch") == "$tmp/custom-fastfetch" && ! -e $tmp/link-config/fastfetch ]]
+
+# Every shipped historical config can be migrated, in either location.
+for legacy in "$root"/fastfetch/legacy/*.jsonc; do
+    name=${legacy##*/}
+    cfg="$tmp/migration-$name"
+    mkdir -p "$cfg/zenith/fastfetch" "$cfg/fastfetch"
+    cp "$legacy" "$cfg/zenith/fastfetch/config.jsonc"
+    cp "$legacy" "$cfg/fastfetch/config.jsonc"
+    CONFIG_HOME="$cfg" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
+    cmp "$root/fastfetch/config.jsonc" "$cfg/zenith/fastfetch/config.jsonc"
+    cmp "$root/fastfetch/config.jsonc" "$cfg/fastfetch/config.jsonc"
+done
+# Typical older install: the standard directory is a managed symlink.
+mkdir -p "$tmp/managed-link/zenith/fastfetch"
+cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/managed-link/zenith/fastfetch/config.jsonc"
+ln -s "$tmp/managed-link/zenith/fastfetch" "$tmp/managed-link/fastfetch"
+CONFIG_HOME="$tmp/managed-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
+[[ -L $tmp/managed-link/fastfetch ]]
+cmp "$root/fastfetch/config.jsonc" "$tmp/managed-link/fastfetch/config.jsonc"
+# Existing backup is made before the deployment block and copies both paths.
+grep -q 'cp -a -- "$CONFIG_HOME/$name" "$backup/config/$name"' "$root/install.sh"
+[[ $(grep -n '^# BEGIN FASTFETCH DEPLOYMENT$' "$root/install.sh" | cut -d: -f1) -gt $(grep -n 'cp -a -- "$CONFIG_HOME/$name" "$backup/config/$name"' "$root/install.sh" | cut -d: -f1) ]]
+# A changed byte, config.json, or file symlink means user-owned; never follow.
+mkdir -p "$tmp/owned/zenith/fastfetch" "$tmp/owned/fastfetch"
+cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/owned/zenith/fastfetch/config.jsonc"
+printf 'customization\n' >> "$tmp/owned/zenith/fastfetch/config.jsonc"
+printf 'alternate config\n' > "$tmp/owned/fastfetch/config.json"
+cp "$tmp/owned/zenith/fastfetch/config.jsonc" "$tmp/before"
+CONFIG_HOME="$tmp/owned" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+cmp "$tmp/before" "$tmp/owned/zenith/fastfetch/config.jsonc"
+[[ ! -e $tmp/owned/fastfetch/config.jsonc ]]
+mkdir -p "$tmp/file-link/zenith/fastfetch"
+cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/target"
+ln -s "$tmp/target" "$tmp/file-link/zenith/fastfetch/config.jsonc"
+CONFIG_HOME="$tmp/file-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+[[ -L $tmp/file-link/zenith/fastfetch/config.jsonc ]]
+cmp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/target"
+# An arbitrary file at the Fastfetch path must not be removed either.
+mkdir -p "$tmp/path-file/zenith"; printf 'mine\n' > "$tmp/path-file/fastfetch"
+CONFIG_HOME="$tmp/path-file" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+grep -qx mine "$tmp/path-file/fastfetch"
 
 # The prompt must preserve user hooks, return failure status and not execute a
 # directory name containing command substitutions when Bash expands the prompt.
