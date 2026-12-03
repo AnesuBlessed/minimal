@@ -14,6 +14,9 @@ Rectangle {
     property var displays: []
     property string placementAnchor: ""
     property string placementAlignment: "center"
+    property string coordinateDisplay: ""
+    property string coordinateX: "0"
+    property string coordinateY: "0"
     readonly property var placementTargets: (displays || []).filter(item =>
         item && item.name && item.name !== display?.name)
     property bool snapshotValid: true
@@ -70,7 +73,13 @@ Rectangle {
         if (!targets.some(item => item.name === placementAnchor))
             placementAnchor = targets.length ? targets[0].name : ""
     }
-    onDisplayChanged: { syncMode(); syncPlacementAnchor() }
+    onDisplayChanged: {
+        syncMode(); syncPlacementAnchor()
+        if (display && coordinateDisplay !== display.name) {
+            coordinateDisplay = display.name
+            coordinateX = String(display.x); coordinateY = String(display.y)
+        } else if (!display) coordinateDisplay = ""
+    }
     onDisplaysChanged: syncPlacementAnchor()
     function startPlacement(side: string): void {
         if (!display || !snapshotValid || previewing || !placementAnchor
@@ -418,6 +427,27 @@ Rectangle {
             }
         }
         Text {
+            visible: root.display !== null && root.placementTargets.length > 0
+            Layout.fillWidth: true
+            text: "Or enter exact logical coordinates; displays must remain connected without overlap."
+            wrapMode: Text.WordWrap; color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+        }
+        Flow {
+            visible: root.display !== null && root.placementTargets.length > 0
+            Layout.fillWidth: true; implicitHeight: childrenRect.height; spacing: Theme.space1
+            CoordinateInput { label: "X"; value: root.coordinateX; onEdited: value => root.coordinateX = value }
+            CoordinateInput { label: "Y"; value: root.coordinateY; onEdited: value => root.coordinateY = value }
+            ActionButton {
+                label: "Preview position"
+                enabled: root.active && root.snapshotValid && !root.previewing && !root.inFlight
+                    && /^-?(0|[1-9][0-9]{0,5})$/.test(root.coordinateX)
+                    && /^-?(0|[1-9][0-9]{0,5})$/.test(root.coordinateY)
+                    && Math.abs(Number(root.coordinateX)) <= 100000 && Math.abs(Number(root.coordinateY)) <= 100000
+                onActivated: root.run("preview-position", [root.display.name, root.coordinateX, root.coordinateY])
+            }
+        }
+        Text {
             text: "Resolution & refresh rate"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
@@ -531,6 +561,32 @@ Rectangle {
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(9, false)
             wrapMode: Text.WordWrap
+        }
+    }
+
+    component CoordinateInput: Rectangle {
+        id: coordinate
+        property string label: ""
+        property string value: "0"
+        signal edited(string value)
+        width: 104; height: 30; radius: Theme.radiusSmall
+        color: Qt.alpha(Theme.surfaceContainerLow, 0.7)
+        border.width: 1; border.color: coordinateField.activeFocus ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.5)
+        Text {
+            anchors.left: parent.left; anchors.leftMargin: Theme.space2; anchors.verticalCenter: parent.verticalCenter
+            text: coordinate.label; color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+        }
+        TextInput {
+            id: coordinateField
+            anchors.left: parent.left; anchors.leftMargin: 25; anchors.right: parent.right; anchors.rightMargin: Theme.space2
+            anchors.verticalCenter: parent.verticalCenter
+            text: coordinate.value; selectByMouse: true
+            validator: IntValidator { bottom: -100000; top: 100000 }
+            color: Theme.surfaceText; font.family: Config.appearance.monoFontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            Accessible.name: coordinate.label + " display position"
+            onTextEdited: coordinate.edited(text)
         }
     }
 

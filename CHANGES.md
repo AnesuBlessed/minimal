@@ -478,3 +478,17 @@ supported Linux machine.
   rewritten. Zenith's shell initiates restoration once per session.
 - Simulated display transactions and syntax tests pass; real compositor, QML,
   hardware, hotplug and recovery behavior remain unverified.
+
+### Multi-display restoration and expanded output controls
+
+- Added identity-matched automatic layouts for multiple displays, including
+  mirrored and disabled outputs, startup and debounced hotplug restoration,
+  migration of single-display preferences and retention of dock layouts.
+  Restoration uses individually guarded previews and stops on unsafe/stale
+  changes; it may stop partway rather than force an unsafe intermediate layout.
+- Expanded mirror/disable previews to multiple outputs, protected mirror sources
+  and connected layout geometry, and added guarded enable/extend fallback for
+  outputs previously managed elsewhere. Added exact logical coordinates to the
+  arrangement controls. Personal Hyprland configuration remains untouched.
+- Automated Hyprland doubles and QML syntax checks do not replace live desktop,
+  display, hotplug, accessibility and workspace-movement testing.

@@ -4,23 +4,22 @@ Work is being delivered one feature at a time. Automated or simulated checks do
 not replace testing on the user's Hyprland desktop. The user plans to test the
 changes together later; live checks are intentionally deferred until then.
 
-## In progress: Zenith display manager
+## Zenith display manager
 
-Inspired by Station's multi-monitor concept, but implemented in Zenith; the
-Omarchy plugin is not installed or required.
+Zenith implements its own display controls without an Omarchy plugin. Active
+output overview, scale/mode/orientation and relative or exact-coordinate
+placement use timed previews. Mirror and disable controls support multiple
+outputs and can restore externally disabled or mirrored outputs using a guarded
+fallback. Opt-in saved layouts support extended, mirrored and disabled outputs,
+identity-checked startup and hotplug restore, and confirmed-change updates.
+Recovery is best effort: unsafe, stale or individually unreachable layouts are
+not forced, and a multi-step restore can stop partway. Output identity fields
+must be present; resolution changes require an 8-bit format. Personal monitor
+configuration is not rewritten.
 
-- **Implemented, live testing pending:** active-output overview, Island
-  selection, scale/mode/orientation/edge-placement previews, drag-to-suggest,
-  manual presets, and opt-in automatic restoration for a single identifiable
-  display at login. Confirmed changes update the automatic profile. A two-output
-  extended layout supports guarded mirror/disable and session restoration.
-  Display previews use an independent 20-second watchdog; external changes can
-  prevent a stale rollback. Personal monitor configuration is not rewritten.
-- **Still to do:** automatic persistence for multiple outputs, mirroring and
-  disabled states; managing outputs already disabled or mirrored outside Zenith;
-  hotplug restoration; free-form arrangement; and real Hyprland/QML hardware
-  testing (including workspace movement and recovery). Mode previews require a reported
-  8-bit format. No Station/Omarchy plugin is installed.
+Automated mocked display transactions and QML syntax checks cover these paths.
+Live Hyprland/QML testing, hardware behavior and workspace movement remain for
+the user's desktop.
 
 ## Remaining requested work
 

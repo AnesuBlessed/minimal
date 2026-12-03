@@ -55,13 +55,13 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: root.enabledAuto ? "Enabled for " + root.displayName + ". Kept display changes are saved automatically and restored at login when the same display is the only connected output."
-                : "Opt in to save kept settings and restore them at login. Currently supports one connected display with a manufacturer, model and serial number."
+            text: root.enabledAuto ? "Enabled for " + root.displayName + ". Kept display changes are saved and matching layouts are restored at login or hotplug."
+                : "Opt in to save kept settings and restore matching layouts at login or hotplug. Connected displays need manufacturer, model and serial information."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: "The restored settings override monitor rules for this session; your configuration files are not changed. Multi-display, mirror and disabled states are not restored automatically."
+            text: "Restores use guarded steps and stop if the topology, identity, mode or layout is unsafe. Personal monitor configuration is not changed."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
         Text {
