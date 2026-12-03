@@ -416,7 +416,7 @@ PanelWindow {
 
             Rectangle {
                 anchors.fill: parent
-                radius: 6
+                radius: Zn.radiusMedium
                 color: Zn.bg
                 antialiasing: true
                 border.width: delegateItem.isCurrent ? 3 : 1
@@ -434,7 +434,7 @@ PanelWindow {
                 Rectangle {
                     id: coverMask
                     anchors.fill: parent
-                    radius: 6
+                    radius: Zn.radiusMedium
                     antialiasing: true
                     visible: false
                 }
@@ -486,7 +486,7 @@ PanelWindow {
 
                 Rectangle {
                     anchors.fill: parent
-                    radius: 6
+                    radius: Zn.radiusMedium
                     color: "transparent"
                     antialiasing: true
                     border.width: delegateItem.isCurrent ? 3 : 1

@@ -104,7 +104,7 @@ Item {
                 Layout.preferredWidth: recordingHeaderText.implicitWidth
                     + Theme.space4 * 2
                 Layout.preferredHeight: 30
-                radius: 15
+                radius: Theme.radiusSmall
                 color: Qt.alpha(Theme.error, 0.14)
 
                 Text {
@@ -255,7 +255,7 @@ Item {
                                     required property var modelData
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 30
-                                    radius: 15
+                                    radius: Theme.radiusSmall
                                     color: root.screenshotOutputMode === modelData.value
                                         ? Theme.primaryContainer
                                         : outputHover.hovered
@@ -427,7 +427,7 @@ Item {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 48
-                        radius: 24
+                        radius: Theme.radiusMedium
                         color: CaptureService.recording
                             ? Qt.alpha(Theme.error, recordHover.hovered ? 0.34 : 0.26)
                             : recordHover.hovered

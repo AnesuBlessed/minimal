@@ -28,8 +28,8 @@ window {
        Positive insets it from the right edge. */
     x-offset:                    32px;
     y-offset:                    36px;
-    border:                      2px;
-    border-radius:               1.2em;
+    border:                      1px;
+    border-radius:               8px;
     border-color:                @main-br;
     background-color:            @main-bg;
 }
@@ -52,7 +52,7 @@ wallbox {
     expand:                      false;
     orientation:                 horizontal;
     background-color:            transparent;
-    border-radius:               0.8em;
+    border-radius:               6px;
     children:                    [ "wallframe" , "inputbar" ];
 }
 
@@ -63,7 +63,7 @@ wallframe {
     expand:                      false;
     background-color:            transparent;
     background-image:            url("~/.cache/zenith/wall.clipboard.frame.png", both);
-    border-radius:               0.8em 0em 0em 0.8em;
+    border-radius:               6px 0px 0px 6px;
 }
 
 inputbar {
@@ -71,7 +71,7 @@ inputbar {
     padding:                     0em;
     children:                    [ "entry", "button-wipe" ];
     background-color:            @main-ex;
-    border-radius:               0em 0.8em 0.8em 0em;
+    border-radius:               0px 6px 6px 0px;
     expand:                      true;
 }
 
@@ -124,7 +124,7 @@ element {
     cursor:                      pointer;
     background-color:            @main-ex;
     text-color:                  @main-fg;
-    border-radius:               0.6em;
+    border-radius:               6px;
 }
 
 element-icon {

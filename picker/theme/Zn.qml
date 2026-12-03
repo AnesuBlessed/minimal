@@ -37,6 +37,12 @@ QtObject {
     property real settingsDuration: 0.9
     property bool settingsReducedMotion: false
     property bool settingsTargetAll: false
+    property string settingsCornerStyle: "balanced"
+    readonly property real cornerScale: settingsCornerStyle === "subtle" ? 0.72
+        : settingsCornerStyle === "round" ? 1.22 : 1
+    readonly property int radiusSmall: Math.round(6 * cornerScale)
+    readonly property int radiusMedium: Math.round(8 * cornerScale)
+    readonly property int radiusLarge: Math.round(10 * cornerScale)
     // Flat picker symlink recorded by `wallpaper set`, so active-card
     // comparisons match the paths FolderListModel exposes. The raw canonical
     // path remains in state/current_wallpaper for every other consumer.
@@ -108,6 +114,9 @@ QtObject {
         try {
             const parsed = JSON.parse(raw || "{}")
             const wallpaper = parsed?.wallpaper || {}
+            const cornerStyle = parsed?.appearance?.cornerStyle
+            settingsCornerStyle = ["subtle", "balanced", "round"].includes(cornerStyle)
+                ? cornerStyle : "balanced"
             settingsTransition = validTransitions.includes(wallpaper.transition)
                 ? wallpaper.transition : "fade"
             const duration = Number(wallpaper.transitionDuration)

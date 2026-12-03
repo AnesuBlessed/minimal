@@ -216,7 +216,7 @@ Item {
                                 : root.section === "idle"
                                     ? "Screen rest and system sleep"
                                 : root.section === "displays"
-                                    ? "Placement and display policy"
+                                    ? "Display overview and Island routing"
                                 : root.section === "notifications"
                                     ? "Interruption and local history"
                                 : root.section === "media"
@@ -231,6 +231,63 @@ Item {
                             color: Theme.surfaceVariantText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        }
+                    }
+                }
+
+                // Confirmation stays visible while switching Settings sections;
+                // the independent watchdog remains responsible if Settings closes.
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: displayControl.previewing
+                    implicitHeight: previewBannerBody.implicitHeight + Theme.space2 * 2
+                    radius: Theme.radiusMedium
+                    color: Qt.alpha(Theme.warning, 0.12)
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.warning, 0.5)
+                    ColumnLayout {
+                        id: previewBannerBody
+                        anchors.fill: parent
+                        anchors.margins: Theme.space2
+                        spacing: Theme.space1
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Keep " + (displayControl.preview.name || "display") + " at "
+                                + displayControl.previewDescription
+                                + "? Reverts in " + displayControl.preview.seconds + " s."
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            wrapMode: Text.WordWrap
+                        }
+                        Text {
+                            visible: displayControl.message.length > 0
+                            Layout.fillWidth: true
+                            text: displayControl.message
+                            textFormat: Text.PlainText
+                            color: Theme.error
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            wrapMode: Text.WordWrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Item { Layout.fillWidth: true }
+                            SettingsChoice {
+                                compact: true
+                                label: "Revert"
+                                available: !displayControl.inFlight
+                                onActivated: displayControl.run("revert", [])
+                            }
+                            SettingsChoice {
+                                compact: true
+                                label: "Keep for session"
+                                selected: true
+                                available: !displayControl.inFlight
+                                    && Number(displayControl.preview.seconds) > 0
+                                onActivated: displayControl.run("keep", [])
+                            }
                         }
                     }
                 }
@@ -538,6 +595,32 @@ Item {
                             Layout.fillWidth: true
                             spacing: Theme.space2
 
+                            DisplayOverview {
+                                id: displayOverview
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                            }
+
+                            DisplayScaleControl {
+                                id: displayControl
+                                Layout.fillWidth: true
+                                active: root.visible && (root.section === "displays" || previewing)
+                                display: displayOverview.selected
+                                displays: displayOverview.displays
+                                snapshotValid: displayOverview.errorMessage.length === 0
+                                onDisplayRefreshRequested: displayOverview.refresh()
+                            }
+
+                            DisplayProfileControl {
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                                display: displayOverview.selected
+                                snapshotValid: displayOverview.errorMessage.length === 0
+                                previewing: displayControl.previewing
+                                controllerBusy: displayControl.inFlight
+                                onPreviewRequested: name => displayControl.run("preview-profile", [name])
+                            }
+
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Island placement"
@@ -563,44 +646,6 @@ Item {
                                         selected: Config.displays.islandPolicy === "primary"
                                         onActivated: HyprlandService
                                             .setIslandPolicy("primary")
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: "Primary display"
-                                detail: !HyprlandService.primaryPreferenceAvailable
-                                    ? Config.displays.primaryMonitor
-                                        + " is disconnected · using "
-                                        + HyprlandService.primaryMonitorName
-                                    : "Active primary · "
-                                        + HyprlandService.primaryMonitorName
-                                inlineLayout: true
-                                contentHeight: 36
-                                RowLayout {
-                                    anchors.fill: parent
-                                    spacing: Theme.space1
-                                    Item { Layout.fillWidth: true }
-                                    SettingsChoice {
-                                        compact: true
-                                        label: "Automatic"
-                                        selected: Config.displays.primaryMonitor
-                                            === "auto"
-                                        onActivated: HyprlandService
-                                            .setPrimaryMonitor("auto")
-                                    }
-                                    Repeater {
-                                        model: HyprlandService.connectedMonitors
-                                        delegate: SettingsChoice {
-                                            required property var modelData
-                                            compact: true
-                                            label: modelData.name
-                                            selected: Config.displays.primaryMonitor
-                                                === modelData.name
-                                            onActivated: HyprlandService
-                                                .setPrimaryMonitor(modelData.name)
-                                        }
                                     }
                                 }
                             }
@@ -1464,7 +1509,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Corner character"
-                                detail: "Affects shared cards, controls, and expanded surfaces"
+                                detail: "Affects shell cards and wallpaper picker corners"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -2397,7 +2442,7 @@ Item {
                 visible: !integration.managed
                 Layout.preferredWidth: 58
                 Layout.preferredHeight: 24
-                radius: 12
+                radius: Theme.radiusSmall
                 color: Theme.surfaceContainerHigh
                 Text {
                     anchors.centerIn: parent

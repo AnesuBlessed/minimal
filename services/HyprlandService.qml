@@ -275,7 +275,7 @@ QtObject {
             }
             const topologyEvents = [
                 "monitoradded", "monitoraddedv2", "monitorremoved",
-                "monitorremovedv2"
+                "monitorremovedv2", "configreloaded"
             ]
             if (topologyEvents.indexOf(event.name) !== -1) {
                 root.topologyChanged()

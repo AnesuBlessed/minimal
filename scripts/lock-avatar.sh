@@ -11,9 +11,9 @@ command -v magick >/dev/null 2>&1 || exit 0
 
 DST="${XDG_CACHE_HOME:-$HOME/.cache}/zenith/avatar.png"
 mkdir -p "$(dirname "$DST")" 2>/dev/null || exit 0
-TMP="${DST}.tmp.$$"
+TMP=$(mktemp "${DST}.tmp.XXXXXX") || exit 0
 magick "$SRC" -auto-orient -resize 256x256^ -gravity center -extent 256x256 \
-    "$TMP" 2>/dev/null || {
+    "png:$TMP" 2>/dev/null || {
     rm -f "$TMP" 2>/dev/null || true
     exit 0
 }
@@ -24,6 +24,14 @@ mv -f "$TMP" "$DST" || {
 
 # The SDDM greeter cannot read $HOME; /var/lib/zenith is user-writable on a
 # normal Zenith install, so mirror the override there when possible.
-SHARED="/var/lib/zenith/avatar.png"
-[ -w "$SHARED" ] && cp -f "$DST" "$SHARED" 2>/dev/null || true
+SHARED="${ZENITH_SHARED_DIR:-/var/lib/zenith}/avatar.png"
+SHARED_DIR=$(dirname "$SHARED")
+if [ -d "$SHARED_DIR" ] && [ -w "$SHARED_DIR" ]; then
+    SHARED_TMP=$(mktemp "${SHARED}.tmp.XXXXXX") || exit 0
+    if cp "$DST" "$SHARED_TMP" 2>/dev/null && chmod a+r "$SHARED_TMP" 2>/dev/null; then
+        mv -f "$SHARED_TMP" "$SHARED" 2>/dev/null || rm -f "$SHARED_TMP"
+    else
+        rm -f "$SHARED_TMP" 2>/dev/null || true
+    fi
+fi
 exit 0

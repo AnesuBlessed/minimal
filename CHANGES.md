@@ -278,3 +278,134 @@ supported Linux machine.
   relative dashboard times. QML parsing and shell tests do not verify rendering,
   actual Wayland input regions, event arbitration, screen readers or live
   desktop interaction; those require a real Hyprland/Quickshell session.
+
+### Lock-screen and corner styling
+
+- Refined hyprlock with a compact, bordered authentication panel, a subtly
+  rounded avatar and password field, a separator, an Enter hint, and clearer
+  checking/failure feedback. Retained the wallpaper background, weather,
+  notification hold and existing power actions. Hyprlock/PAM still owns the
+  actual authentication; the arrow is an indicator, not a submit control.
+- The lock clock now reads the shell's 12/24-hour preference. Corrected power
+  hover hitbox calculations for scaled and rotated monitors and preserve the
+  locker's exit status after cleanup. Avatar override conversion explicitly
+  writes PNG and publishes the SDDM copy by atomic rename using private temp
+  files. These operations remain best-effort and do not block locking.
+- Reduced shared shell surface radii and aligned the standalone picker, Rofi,
+  Hyprland window corners, and Zenith SDDM/hyprlock defaults. The picker reads
+  the shell Corner character setting; separate external configs remain fixed,
+  and third-party application interiors are not controlled by Zenith. Circular
+  indicators, controls and the growing notification bead remain circular.
+- Added isolated tests for clock preference, mock scaled/rotated monitor
+  geometry, avatar publication, lock failure cleanup, picker settings and the
+  corner tokens. Real hyprlock authentication, compositor scaling, SDDM, Rofi
+  and the final appearance still require live desktop testing.
+
+### Display overview (first display-management step)
+
+- Added a Station-inspired, Zenith-native read-only monitor map and selectable
+  output list under Settings → Displays. It uses Hyprland's live snapshot to
+  show physical mode, scaled/rotated logical layout, orientation, position,
+  and, when reported, mirror source. The selected output can be made the
+  existing Zenith Island primary, or automatic routing can be restored.
+- The view refreshes on entry, topology/configuration events, or request; failed
+  refreshes mark prior results stale and block selecting them as primary. No
+  monitor rules or display modes are written. No Omarchy plugin is installed.
+- Added isolated JavaScript coverage for scale, rotation, negative coordinates,
+  mirroring, malformed data, and selection on refresh/hotplug. Rendering, input,
+  and actual multi-monitor behavior still require a live Hyprland session.
+
+### Display scale preview
+
+- The Settings display view now offers session-only scale changes for the
+  selected active output. Confirmation is explicit; an independent 20-second
+  watchdog is armed before applying the change and can restore it if the shell
+  closes. Keep verifies the live output and never writes user configuration.
+- Inputs, current mode and geometry are validated; 10-bit output depth is
+  preserved when reported. Mirroring, fractional logical pixels, overlap and
+  disconnected adjoining outputs are refused instead of silently rearranging
+  monitors. A changed external topology is not overwritten by rollback.
+- Added Hyprland-double tests for confirmation, expiry, detached recovery,
+  rejection, hotplug conflicts, multiple displays and invalid input. These
+  tests do not establish real compositor behavior; live verification of
+  scaling, recovery and application interactions is still required.
+
+### Display mode preview
+
+- Added a keyboard-selectable, scrollable list of the active display's reported
+  resolution/refresh modes. Selection is staged before preview; the shared
+  session-only Keep/Revert workflow now handles mode and scale changes. Its
+  confirmation remains visible while navigating other Settings sections.
+- The helper independently verifies that a mode is advertised, validates its
+  geometry, preserves existing independent watchdog and stale-topology guards,
+  and requires a reported 8-bit format for mode edits. Old in-flight scale
+  previews remain recoverable across an update. No monitor config is written.
+- Extended compositor-double and model tests; live mode switches, focus and
+  rollback remain unverified on physical Hyprland outputs.
+
+### Display orientation preview
+
+- Added 0, 90, 180 and 270 degree orientation previews to the selected display.
+  Existing output flips are preserved rather than toggled. The shared session-
+  only confirmation banner and independent watchdog cover orientation changes.
+- Reuse the layout checks for scaled/rotated geometry, refusing changes that
+  introduce overlaps, break existing output adjacency, or involve mirroring.
+  No persistent monitor settings are written. Simulated tests cover normal
+  and flipped displays, confirmation, recovery, and geometry conflicts; live
+  compositor behavior and physical monitor rotation remain unverified.
+
+### Display arrangement preview
+
+- Added centered left/right/above/below placement relative to another active
+  display in Settings. The selected output alone moves in logical coordinates;
+  Keep/Revert and the independent session-only watchdog remain in control.
+- The helper validates connector names, scale and rotation, bounding positions,
+  and every active output; it rejects overlap, disconnected graphs, mirrored
+  outputs and layouts with more than 16 active outputs. It does not rewrite
+  personal monitor configuration or move other outputs.
+- Added isolated placement tests for negative coordinates, scaling, rotation,
+  hotplug/conflicts, timeout rollback, three-output connectivity and invalid
+  input. Drag-and-drop, persistence and live hardware testing remain open.
+- Added ROADMAP.md to track completed, pending and hardware-deferred work.
+
+### Manually restorable display presets
+
+- Added one private, versioned preset per output under Zenith's state directory.
+  Save the current output after confirming it, then explicitly preview the
+  preset later with the same independent Keep/Revert watchdog. Presets do not
+  auto-apply and do not modify personal Hyprland monitor files.
+- Version checks, private permissions, connector/mode/geometry validation,
+  output identity comparison, profile locking, atomic replacement and
+  compare-before-replace guard the data; stale UI confirmations cannot replace
+  or remove a changed preset. Existing unknown or symlinked files
+  are refused. Position changes validate the whole connected layout. If the
+  compositor reports no make/model/serial, connector matching cannot prove the
+  physical monitor is unchanged.
+- Added isolated tests for save, replacement, removal, invalid data, concurrent
+  writers, profile-lock release, identity mismatch and safe preview/revert.
+  Actual persistence and recovery on Hyprland hardware remain unverified.
+
+### Display edge alignment
+
+- Added keyboard-accessible start, center and end alignment for relative display
+  placement; the existing direction buttons still start guarded previews. Start
+  and end mean top/bottom for side-by-side or left/right for stacked displays.
+- The whole-layout check now uses the proposed dimensions, scale and rotation
+  as well as the proposed position, including when restoring a saved preset.
+- Mock tests cover directions, unequal sizes, rotated/scaled logical dimensions,
+  unsafe input, overlap and recovery. Live multi-monitor testing remains open.
+
+### Checkout update tool
+
+- Added `scripts/update.sh --check`, `--apply` and `--rebuild`: fetch/inspect
+  the current branch's upstream, reject dirty or diverged checkouts, build the
+  target commit before fast-forwarding, and retain a backup of existing native
+  binaries and commit IDs. Rebuild uses the current commit without fetching Git
+  upstream; Cargo may still need to download dependencies.
+- Updates do not rerun the installer, install packages or replace personal and
+  system configuration. Copied configuration is not automatically deployed.
+  Individual binaries are replaced atomically, not as one global transaction.
+- Local Git repository tests use fake compilers to exercise confirmation, clean
+  tree and fast-forward requirements, failed builds, symlink refusal, backups,
+  publication and rebuild without a reachable Git remote. Real native builds and desktop upgrades have
+  not been verified by these tests.

@@ -5,6 +5,9 @@
 
 ---
 
+See [ROADMAP.md](ROADMAP.md) for the current feature-by-feature progress and
+remaining work.
+
 ## ⚡ Core Philosophy
 
 1. **One implementation per action.** Wallpaper changes, palette generation, launcher crops and theme consumers are owned by `zenith-native` (Rust). QML never shells out to ad-hoc helpers for theming.
@@ -55,8 +58,10 @@ Shortcuts marked "managed" in **Settings → Shortcuts** are written to
 `SUPER + L` (or `SUPER + ALT + L`, or closing the lid) runs `scripts/lock.sh`,
 which takes an atomic `flock` guard, refreshes the shared status snapshot, then
 launches `hyprlock` without inheriting the guard. The surface is palette-driven:
-two-tone clock, date, circular avatar, greeting, password pill, a weather
-cluster and a four-button power tab.
+two-tone clock, date, softly rounded avatar and authentication panel, a weather
+cluster and a four-button power tab. The clock follows the Island's 12/24-hour
+setting. Authentication still belongs to hyprlock; the arrow is a visual hint,
+not a clickable unlock button.
 
 The background is the current wallpaper, not a solid colour or stock image. The
 native transaction cover-crops it to the monitor (no stretching), blurs it
@@ -74,13 +79,27 @@ wallpaper unless `~/.config/zenith/avatar.png` exists; both the native
 transaction and `lock-avatar.sh` honour that override. The power tab polls
 `lock-hover.sh` every 150ms, which watches the pointer with
 `hyprctl cursorpos` and renders the hovered glyph in the palette's `warning`
-tone with a 2px lift, because hyprlock 0.9.7 has no `onhover` colour. The
-pointer stays visible (`hide_cursor = false`) so that hover can be aimed. Text
-is Noto Sans with JetBrainsMono Nerd Font glyphs;
+tone with a 2px lift, because hyprlock 0.9.7 has no `onhover` colour. Its
+monitor lookup accounts for output scale and rotation. The pointer stays visible
+(`hide_cursor = false`) so that hover can be aimed. Text is Noto Sans with
+JetBrainsMono Nerd Font glyphs;
 glyphs are padded inside Pango markup because Hyprgraphics sizes textures to
 Pango's logical advance, which is narrower than Nerd Font ink.
 
 ---
+
+### Surface corners
+
+Zenith's shared shell cards and controls use small, softly rounded corners;
+**Settings → Appearance → Corner character** still offers subtle, balanced and
+round variations, and the wallpaper picker follows that choice. Hyprland windows,
+Rofi, the Zenith greeter and hyprlock use matching fixed default radii; changing
+the shell setting does not live-update those external configs. Circular gauges,
+status dots, toggle knobs and the notification's growing bead intentionally
+remain circular. Third-party applications control their own internal styling.
+Hyprland and hyprlock configurations and the SDDM theme are copied at install
+time, so existing installations need those copies redeployed to see the new
+defaults; back up local customizations before replacing them.
 
 ## 🛠️ Directory layout
 
@@ -147,6 +166,53 @@ configuration parsing; Rofi settings in those configs do not apply to this
 launcher or the Super+Tab window view. Restart or reload Hyprland after an
 upgrade to apply the restored shortcut. Wallpaper crop alignment across
 independent processes, outputs and scales is not globally atomic.
+
+### Display overview
+
+Open **Settings → Displays** for a visual map of the active Hyprland outputs.
+Select a monitor in the map or keyboard-accessible list to inspect its mode,
+scale, orientation and position, and use it as Zenith's primary Island display.
+**Automatic** restores automatic selection; Island placement controls whether
+that preference is used. The map refreshes on display/configuration events or
+with **Refresh**. If a refresh fails, the last result is marked as stale and
+cannot be selected as primary.
+
+This Zenith-native view is inspired by the multi-monitor concept in
+[Station](https://github.com/Yakumy/Station); it does not install the Omarchy
+plugin. **Display settings** can preview scale, orientation, resolution and
+refresh rate on the selected active output, using only modes reported by
+Hyprland. Rotation preserves an existing flipped orientation. With two or more
+active outputs, choose a reference display and edge alignment, then preview
+placing the selected one left, right, above or below it. Start aligns the top or
+left edges, center aligns their centers, and end aligns the bottom or right edges.
+Confirm
+**Keep for session** within 20 seconds or an independent watchdog attempts to
+restore the original settings even if the settings shell closes. The confirmation
+stays visible while navigating other Settings sections. The choice is temporary:
+a Hyprland config reload or a new session can restore your configured settings.
+Zenith does not write or overwrite monitor configuration.
+
+**Saved display preset** stores one manually restorable preset per connector in
+`$XDG_STATE_HOME/zenith/display-profiles.json` (normally
+`~/.local/state/zenith/display-profiles.json`), with private file permissions.
+After keeping a preview, use **Save current**; use **Preview saved** to restore
+it later through the same timed confirmation. Replacing or removing a preset
+requires confirmation. Presets do not apply automatically at login or reload,
+and Zenith does not modify your `monitors.lua`. A preset is rejected if the
+connected display identity or advertised mode no longer matches, or if applying
+it would create an unsafe layout. Identity matching uses what Hyprland reports;
+if make/model/serial are missing, connector and geometry are the available
+checks, not proof it is the same physical panel.
+
+For safety, previews refuse mirrored layouts, fractional logical pixel sizes and
+changes that overlap or disconnect adjacent outputs. Resolution and refresh
+previews require a reported 8-bit output format to avoid changing color depth.
+If another tool changes the topology during a preview, Zenith avoids overwriting
+that newer layout instead of blindly restoring its snapshot. If recovery fails, use Revert
+again or reload your existing Hyprland configuration. Disabled outputs are not
+shown. Placement currently uses centered edge controls, not drag-and-drop; it
+requires a connected, non-overlapping layout of at most 16 active outputs.
+Mirroring and enable/disable editing are not yet implemented. The preview and recovery require live testing on your hardware.
 
 ### System gauges, Wi-Fi and terminal
 
@@ -260,6 +326,35 @@ changes to reverse. Package and AUR installations are not rolled back by the
 backup. Keep the checkout at its installed location: scripts and binaries are
 referenced there, so moving or deleting it breaks the installation until you
 rerun the installer from the new location.
+
+### Updating Zenith without reinstalling
+
+From the installed Git checkout, run:
+
+```bash
+./scripts/update.sh --check           # fetch and show upstream changes
+./scripts/update.sh --apply           # confirm, build, then fast-forward
+```
+
+The updater uses the current branch's configured upstream, refuses a dirty or
+untracked working tree and refuses non-fast-forward history. `--check` only
+fetches and previews. `--apply --yes` skips the interactive confirmation. A C
+compiler and Cargo are needed for application; builds run from the exact fetched
+commit in a temporary directory before the checkout is changed. Existing native
+binaries and the old/new commit IDs are saved under
+`$XDG_STATE_HOME/zenith-backups/` (normally `~/.local/state/zenith-backups/`).
+
+The update replaces checkout files and the three Zenith binaries, **not** copied
+Hyprland/foot configuration, the SDDM theme, system services, packages, personal
+settings or monitor rules. Review release notes and manually deploy any copied
+configuration changes you want; back up customizations first. Restart Zenith or
+log back in to load new code. If publication stops after the checkout advances,
+inspect the backup and run `./scripts/update.sh --rebuild` to rebuild the current
+checkout without fetching its Git remote (Cargo may still download dependencies);
+neither rebuilding nor the backup automatically rolls back a commit.
+Individual binary replacements are atomic, but the checkout and all binaries
+are not one atomic transaction. Do not run another Git operation in the same
+checkout while an update is in progress.
 
 ### Development and verification
 

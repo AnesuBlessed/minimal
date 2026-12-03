@@ -95,7 +95,7 @@ Rectangle {
             visible: root.selected
             Layout.preferredWidth: 54
             Layout.preferredHeight: 20
-            radius: 10
+            radius: Theme.radiusSmall
             color: Qt.alpha(root.accent, Theme.dark ? 0.20 : 0.14)
             Text {
                 anchors.centerIn: parent
@@ -111,7 +111,7 @@ Rectangle {
             visible: root.informationAvailable || root.secured
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
-            radius: 15
+            radius: Theme.radiusSmall
             color: root.informationAvailable && infoHover.hovered
                 ? Theme.surfaceContainerHigh : "transparent"
             Text {
@@ -131,7 +131,7 @@ Rectangle {
         Rectangle {
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
-            radius: 15
+            radius: Theme.radiusSmall
             color: actionHover.hovered ? Qt.alpha(root.accent, 0.16) : "transparent"
             Text {
                 anchors.centerIn: parent

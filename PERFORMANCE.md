@@ -150,3 +150,45 @@ The notification hit rectangles follow the snapshots already delivered by the
 native bridge; no new polling timer or notification daemon was added. Dashboard
 notification age reuses the existing minute clock. No compositor performance
 measurements were made.
+
+### Lock and corner styling
+
+The smaller shared surface radii do not add a polling loop. The lock clock
+continues its existing update cadence and reads the local settings file; lock
+power hover retains its existing polling interval. No live GPU, frame-time or
+lock-screen measurements were made.
+
+### Display overview
+
+The display map requests a `hyprctl -j monitors` snapshot only when entered,
+a monitor/configuration event occurs while open, or Refresh is pressed. It adds
+no recurring poll. No live desktop frame-time or power measurement was made.
+
+### Display scale preview
+
+During an active scale preview, the visible Settings page polls helper status
+once per second for its countdown. The independent watchdog sleeps for 20
+seconds; neither runs a recurring poll outside a preview. No live performance
+measurements were made.
+
+Display mode previews use the same on-demand snapshot and temporary countdown
+as scale previews; the mode list is bounded and virtualized. No live timings
+were measured.
+
+Orientation previews reuse the same on-demand display snapshot and watchdog as
+scale and mode previews. No live performance measurements were made.
+
+Display arrangement computes a bounded graph of at most 16 active outputs only
+when a preview is requested. It uses the existing temporary watchdog and status
+countdown. No live desktop performance measurements were made.
+
+Saved display presets are read on entering the Displays section or changing the
+selected output. They do not add background polling or a startup service.
+No live disk, compositor or frame-time measurements were made.
+
+Edge alignment adds a small calculation only when requesting an arrangement
+preview. No live performance measurements were made.
+
+The update tool builds in a temporary directory only when explicitly requested;
+it does not add any background processes. Update build time and disk use have not
+been measured on a target machine.

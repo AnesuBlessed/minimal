@@ -21,7 +21,8 @@ hl.config({
     },
 
     decoration = {
-        rounding         = 12,
+        -- Matches Zenith's default softly rounded, rectangular surfaces.
+        rounding         = 8,
         active_opacity   = 1.0,
         inactive_opacity = 1.0,
 

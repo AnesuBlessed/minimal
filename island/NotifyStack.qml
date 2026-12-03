@@ -64,7 +64,7 @@ Item {
                 * Config.notifications.stackMax
         width: overflowText.implicitWidth + 24
         height: 22
-        radius: height / 2
+        radius: Theme.radiusSmall
         color: overflowHover.hovered ? Theme.primaryContainer : Theme.surfaceContainerHigh
         border.width: 1
         border.color: Qt.alpha(Theme.primary, 0.25)

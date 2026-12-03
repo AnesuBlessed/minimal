@@ -41,10 +41,17 @@ detect() {
     [ -n "$MONITORS" ] || { echo 0; return; }
 
     # Logical monitor under the pointer (cursorpos is in layout coordinates).
+    # hyprctl reports physical pixel dimensions but logical layout positions.
+    # Rotate the physical dimensions before dividing by output scale.
     mon=$(printf '%s' "$MONITORS" | jq -r --argjson x "$x" --argjson y "$y" '
-        .[] | select(.x <= $x and (.x + .width) > $x
-                     and .y <= $y and (.y + .height) > $y)
-        | "\(.x) \(.y) \(.width) \(.height)"' 2>/dev/null | head -n1)
+        .[] | (.scale // 1) as $scale | select($scale > 0) |
+        ((.transform // 0) as $t | if ($t == 1 or $t == 3 or $t == 5 or $t == 7)
+            then .height else .width end) as $pw |
+        ((.transform // 0) as $t | if ($t == 1 or $t == 3 or $t == 5 or $t == 7)
+            then .width else .height end) as $ph |
+        (($pw / $scale) | floor) as $w | (($ph / $scale) | floor) as $h |
+        select(.x <= $x and (.x + $w) > $x and .y <= $y and (.y + $h) > $y) |
+        "\(.x) \(.y) \($w) \($h)"' 2>/dev/null | head -n1)
     [ -n "$mon" ] || { echo 0; return; }
 
     set -- $mon

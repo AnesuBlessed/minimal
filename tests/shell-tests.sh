@@ -73,6 +73,80 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" temp) == *'70°F'* ]]
 [[ $(sh "$ROOT/scripts/lock-status.sh" hilo) == 'H 75°F  L 55°F · feels 72°F' ]]
 
+# Lock clock follows the shared 12/24-hour setting, with a safe default.
+mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
+cat > "$tmp/clockbin/date" <<'MOCK'
+#!/bin/sh
+case "$1" in
+  +%H) printf 13 ;;
+  +%I) printf 01 ;;
+  +%M) printf 05 ;;
+  *) exit 1 ;;
+esac
+MOCK
+chmod +x "$tmp/clockbin/date"
+clock_env=(env PATH="$tmp/clockbin:$PATH" XDG_CONFIG_HOME="$tmp/clockconfig")
+[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'*':05</span>'* ]]
+printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/zenith/settings.json"
+[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>1</span>'*':05</span>'*' PM</span>'* ]]
+printf 'invalid\n' > "$tmp/clockconfig/zenith/settings.json"
+[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'* ]]
+
+# Pointer hitboxes use logical dimensions on scaled and rotated monitors.
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/bin/sh
+[ "$*" = 'monitors -j' ] && printf '%s\n' "$MOCK_MONITORS"
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+export MOCK_MONITORS='[{"x":0,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":0}]'
+[[ $(ZENITH_HOVER_POS='1214,650' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(ZENITH_HOVER_POS='1214,500' sh "$ROOT/scripts/lock-hover.sh" state) == 0 ]]
+export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":1}]'
+[[ $(ZENITH_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+
+# Avatar conversion names a PNG explicitly and atomically mirrors it for SDDM.
+mkdir -p "$tmp/avatarconfig/zenith" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
+printf 'source' > "$tmp/avatarconfig/zenith/avatar.png"
+cat > "$tmp/avatarbin/magick" <<'MOCK'
+#!/bin/sh
+for arg do output=$arg; done
+case "$output" in png:*) printf 'png-image' > "${output#png:}" ;; *) exit 1 ;; esac
+MOCK
+chmod +x "$tmp/avatarbin/magick"
+env PATH="$tmp/avatarbin:$PATH" XDG_CONFIG_HOME="$tmp/avatarconfig" \
+    XDG_CACHE_HOME="$tmp/avatarcache" ZENITH_SHARED_DIR="$tmp/avatarshared" \
+    sh "$ROOT/scripts/lock-avatar.sh"
+grep -qx 'png-image' "$tmp/avatarcache/zenith/avatar.png"
+grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
+[[ -z $(find "$tmp/avatarshared" "$tmp/avatarcache" -name '*.tmp.*' -print) ]]
+
+# A failed locker is not hidden by cleanup; notification holds are released.
+mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
+cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
+for script in lock-avatar.sh lock-status.sh; do
+    printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
+done
+printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/zenith-notifyctl"
+printf '#!/bin/sh\nexit 23\n' > "$tmp/lockbin/hyprlock"
+chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/zenith-notifyctl" "$tmp/lockbin/hyprlock"
+lock_rc=0
+env PATH="$tmp/lockbin:$PATH" XDG_RUNTIME_DIR="$tmp/lockruntime" LOCK_MOCK_LOG="$tmp/lock-log" \
+    sh "$tmp/mocklock/scripts/lock.sh" || lock_rc=$?
+[[ $lock_rc == 23 ]]
+grep -q '^hold ' "$tmp/lock-log"
+grep -q '^release ' "$tmp/lock-log"
+
+# Guard the shared, modest corner values and non-pill lock input.
+grep -q '6 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
+grep -q '8 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
+grep -q '10 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
+grep -q '^  rounding = 6$' "$ROOT/hypr/hyprlock.conf"
+grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
+
+# The display helper is exercised against an isolated Hyprland double.
+bash "$ROOT/tests/display-tests.sh"
+
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
 grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
 grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
@@ -328,6 +402,126 @@ assert(Math.abs(metrics.cpuUsage - 0.2) < 0.001);
 metrics.parseMemory('MemTotal: 100 kB\nMemAvailable: 25 kB');
 assert.equal(metrics.memoryAvailable, true); assert.equal(metrics.memoryUsage, 0.75);
 metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
+// The standalone wallpaper picker follows the same persisted corner choice.
+const picker = {validTransitions:['fade','slide'], settingsCornerStyle:'balanced',
+  settingsTransition:'fade', settingsDuration:0.9, settingsReducedMotion:false,
+  settingsTargetAll:false, console};
+vm.createContext(picker);
+vm.runInContext(methods('/picker/theme/Zn.qml', 'function loadSettings(',
+  'property FileView settingsFile:'), picker);
+picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'round'}, wallpaper:{transition:'slide'}}));
+assert.equal(picker.settingsCornerStyle, 'round'); assert.equal(picker.settingsTransition, 'slide');
+picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'unexpected'}}));
+assert.equal(picker.settingsCornerStyle, 'balanced');
+// Display map: physical modes, negative positions, scale and rotation are
+// normalized without applying any compositor changes.
+const displayModel = {};
+vm.createContext(displayModel);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/panels/DisplayModel.js', 'utf8')
+  .replace(/^\.pragma library\s*/, ''), displayModel);
+const rawDisplays = [
+  {name:'eDP-1', width:1920,height:1080,scale:1.5,x:0,y:0,transform:0,refreshRate:59.94,
+    currentFormat:'XRGB2101010', availableModes:['1280x720@60Hz','1920x1080@59.94Hz',
+      '1920x1080@144Hz','1920x1080@144Hz','bogus','999999x1@60Hz']},
+  {name:'HDMI-A-1',width:1920,height:1080,scale:1.5,x:-720,y:-100,transform:1,refreshRate:144},
+  {name:'DP-2',width:1920,height:1080,scale:1,x:0,y:0,transform:0,mirrorOf:'eDP-1'},
+  {name:'bad',width:1920,height:1080,scale:0,x:0,y:0,transform:0},
+  {name:'disabled',width:1920,height:1080,scale:1,x:0,y:0,transform:0,disabled:true}
+];
+const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
+assert.equal(parsedDisplays.length, 3);
+assert.equal(parsedDisplays[0].logicalWidth, 1280);
+assert.equal(parsedDisplays[0].logicalHeight, 720);
+assert.equal(parsedDisplays[0].modeFormatSupported, false);
+assert.equal(parsedDisplays[0].availableModes.length, 3);
+assert.equal(parsedDisplays[0].availableModes[0].value, '1920x1080@144Hz');
+assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[1], parsedDisplays[0]), true);
+assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[0], parsedDisplays[0]), false);
+const modeUi = {DisplayModel: displayModel, display: parsedDisplays[0], stagedMode: '', stagedDisplayName: ''};
+vm.createContext(modeUi);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function syncMode(',
+  'onDisplayChanged:'), modeUi);
+modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '1920x1080@59.94Hz');
+modeUi.stagedMode = '1920x1080@144Hz'; modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '1920x1080@144Hz');
+modeUi.display = parsedDisplays[1]; modeUi.syncMode();
+assert.equal(modeUi.stagedMode, '');
+modeUi.displays = parsedDisplays;
+modeUi.display = parsedDisplays[0];
+modeUi.placementAnchor = '';
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function syncPlacementAnchor(',
+  'onDisplayChanged:'), modeUi);
+modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, 'HDMI-A-1');
+modeUi.display = parsedDisplays[1]; modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, 'eDP-1');
+modeUi.displays = []; modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, '');
+const placementCalls = [];
+modeUi.display = parsedDisplays[0]; modeUi.placementAnchor = 'HDMI-A-1';
+modeUi.placementAlignment = 'end'; modeUi.snapshotValid = true; modeUi.previewing = false;
+modeUi.run = (action, args) => placementCalls.push([action, ...args]);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function startPlacement(',
+  'function startMode('), modeUi);
+modeUi.startPlacement('left');
+assert.deepStrictEqual(placementCalls[0], ['preview-place', 'eDP-1', 'HDMI-A-1', 'left', 'end']);
+modeUi.startPlacement('diagonal'); assert.equal(placementCalls.length, 1);
+modeUi.previewing = true; modeUi.startPlacement('right'); assert.equal(placementCalls.length, 1);
+assert.equal(parsedDisplays[1].logicalWidth, 720);
+assert.equal(parsedDisplays[1].logicalHeight, 1280);
+assert.equal(parsedDisplays[2].mirrored, 'eDP-1');
+const bounds = displayModel.bounds(parsedDisplays);
+assert.equal(bounds.x, -720); assert.equal(bounds.y, -100);
+assert.equal(bounds.width, 2640); assert.equal(bounds.height, 1280);
+assert.equal(displayModel.orientation(7), 'Flipped 270°');
+assert.equal(displayModel.rotationTransform(0, 1), 1);
+assert.equal(displayModel.rotationTransform(4, 1), 5);
+assert.equal(displayModel.rotationTransform(7, 0), 4);
+assert.equal(displayModel.rotationTransform(8, 0), -1);
+assert.equal(displayModel.rotationTransform(0, 4), -1);
+assert.equal(displayModel.bounds([]).width, 1);
+assert.throws(() => displayModel.read('{}'));
+assert.throws(() => displayModel.read('not json'));
+const overview = {DisplayModel: displayModel, displays: [], selectedName: '',
+  loaded: false, errorMessage: ''};
+vm.createContext(overview);
+vm.runInContext(methods('/panels/DisplayOverview.qml', 'function acceptResponse(',
+  'onActiveChanged:'), overview);
+overview.acceptResponse(JSON.stringify(rawDisplays));
+assert.equal(overview.selectedName, 'eDP-1');
+overview.selectedName = 'HDMI-A-1';
+overview.acceptResponse(JSON.stringify(rawDisplays));
+assert.equal(overview.selectedName, 'HDMI-A-1');
+overview.acceptResponse('broken json');
+assert.equal(overview.selectedName, 'HDMI-A-1');
+assert(overview.errorMessage.length > 0);
+overview.acceptResponse(JSON.stringify([rawDisplays[0]]));
+assert.equal(overview.selectedName, 'eDP-1');
+assert.equal(overview.errorMessage, '');
+overview.acceptResponse('[]');
+assert.equal(overview.selectedName, '');
+// Saved-preset UI validates presentation and requires confirmation before
+// replacing or removing a saved entry.
+const profileActions = [];
+const profileUi = {selectedName:'eDP-1', saved:false, pendingConfirmation:'',
+  run(action) { profileActions.push(action); }};
+vm.createContext(profileUi);
+vm.runInContext(methods('/panels/DisplayProfileControl.qml', 'function validProfile(',
+  'function run('), profileUi);
+vm.runInContext(methods('/panels/DisplayProfileControl.qml', 'function requestSave(',
+  'onSelectedNameChanged:'), profileUi);
+assert(profileUi.validProfile({name:'eDP-1',mode:'1920x1080@60Hz', x:0,y:0,scale:1,transform:0}));
+assert(!profileUi.validProfile({name:'eDP-1',mode:'bad', x:0,y:0,scale:1,transform:0}));
+assert(!profileUi.validProfile({name:'DP-1',mode:'1920x1080@60Hz', x:0,y:0,scale:1,transform:0}));
+profileUi.requestSave(); assert.deepStrictEqual(profileActions, ['profile-save']);
+profileUi.saved = true; profileUi.requestSave();
+assert.equal(profileUi.pendingConfirmation, 'profile-save'); assert.equal(profileActions.length, 1);
+profileUi.confirm(); assert.deepStrictEqual(profileActions, ['profile-save','profile-save']);
+profileUi.requestRemove(); assert.equal(profileUi.pendingConfirmation, 'profile-delete');
+assert.equal(profileActions.length, 2); profileUi.confirm();
+assert.deepStrictEqual(profileActions, ['profile-save','profile-save','profile-delete']);
+console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
 JS
@@ -491,5 +685,7 @@ assert len(commands) == 4, commands
 assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
+
+bash "$ROOT/tests/update-tests.sh"
 
 printf 'Shell regression tests passed.\n'

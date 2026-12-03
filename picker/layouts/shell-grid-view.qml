@@ -362,7 +362,7 @@ PanelWindow {
                     Rectangle {
                         anchors.fill: parent
                         anchors.margins: 8 * main.uiScale
-                        radius: 8
+                        radius: Zn.radiusMedium
                         color: Zn.bg
                         
                         border.width: isSelected ? 3 : 1
@@ -372,7 +372,7 @@ PanelWindow {
                         Rectangle {
                             id: gridMask
                             anchors.fill: parent
-                            radius: 8
+                            radius: Zn.radiusMedium
                             antialiasing: true
                             visible: false
                         }
@@ -402,14 +402,14 @@ PanelWindow {
                         Rectangle {
                             anchors.fill: parent
                             color: "black"
-                            radius: 8
+                            radius: Zn.radiusMedium
                             antialiasing: true
                             opacity: isSelected ? 0.0 : 0.45
                         }
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: 8
+                            radius: Zn.radiusMedium
                             color: "transparent"
                             antialiasing: true
                             border.width: isSelected ? 3 : 1
@@ -514,7 +514,7 @@ PanelWindow {
                         property real w: rightPanel.width * 0.40
                         width: w
                         height: w * (9/16)
-                        radius: 12
+                        radius: Zn.radiusLarge
                         color: Zn.bg
                         border.width: 1
                         border.color: Qt.alpha(Zn.text, 0.2)
@@ -545,7 +545,7 @@ PanelWindow {
                         property real w: rightPanel.width * 0.80
                         width: w
                         height: w * (9/16)
-                        radius: 16
+                        radius: Zn.radiusLarge
                         color: Zn.bg
                         border.width: 1
                         border.color: Qt.alpha(Zn.text, 0.27)

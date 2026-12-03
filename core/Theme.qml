@@ -67,12 +67,14 @@ QtObject {
         Math.round(16 * Config.appearance.densityScale))
     readonly property int space5: Math.max(18,
         Math.round(24 * Config.appearance.densityScale))
+    // Gently rounded surfaces, not capsules. Circular controls and gauges
+    // explicitly keep their own shape. Corner Style still scales these tokens.
     readonly property int radiusSmall: Math.round(
-        8 * Config.appearance.cornerScale)
+        6 * Config.appearance.cornerScale)
     readonly property int radiusMedium: Math.round(
-        14 * Config.appearance.cornerScale)
+        8 * Config.appearance.cornerScale)
     readonly property int radiusLarge: Math.round(
-        24 * Config.appearance.cornerScale)
+        10 * Config.appearance.cornerScale)
     readonly property int textSmall: 12
     readonly property int textBody: 14
     readonly property int textTitle: 18
