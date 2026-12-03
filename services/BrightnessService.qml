@@ -18,22 +18,41 @@ QtObject {
     property int maximumRawValue: 0
     property string managedOperation: ""
     property double managedOperationAt: 0
+    property int managedTarget: -1
+    property string managedMarker: ""
+    property string lastConsumedMarker: ""
 
     readonly property real level: percentage / 100
 
     signal brightnessChanged(real level, string deviceName)
 
-    function managedOperationIsCurrent(): bool {
-        return managedOperation.length > 0
-            && Date.now() - managedOperationAt < 5000
+    function managedOperationIsCurrent(value: int): bool {
+        const age = Date.now() - managedOperationAt
+        const matches = managedOperation.length > 0 && age >= 0 && age < 3000
+            && managedTarget >= 0 && Math.abs(value - managedTarget) <= 1
+        if (matches) {
+            // Consume exactly one matching change; later manual adjustments
+            // must remain visible even while the marker file is still fresh.
+            lastConsumedMarker = managedMarker
+            managedOperation = ""
+            managedTarget = -1
+        }
+        return matches
     }
 
     function loadManagedOperation(raw: string): void {
         const parts = raw.trim().split(/\s+/)
         const timestamp = Number(parts[1])
-        managedOperation = (parts[0] === "dim" || parts[0] === "restore")
-            && Number.isFinite(timestamp) ? parts[0] : ""
-        managedOperationAt = Number.isFinite(timestamp) ? timestamp * 1000 : 0
+        const target = Number(parts[2])
+        const marker = raw.trim()
+        const valid = marker !== lastConsumedMarker && parts.length === 3
+            && (parts[0] === "dim" || parts[0] === "restore")
+            && Number.isFinite(timestamp) && Number.isInteger(target)
+            && target >= 0 && target <= 100
+        managedMarker = valid ? marker : ""
+        managedOperation = valid ? parts[0] : ""
+        managedOperationAt = valid ? timestamp * 1000 : 0
+        managedTarget = valid ? target : -1
     }
 
     function parseInfo(text): void {
@@ -60,12 +79,15 @@ QtObject {
         // The idle helper marks only its own dim/restore writes, leaving manual
         // and hardware-key brightness changes visible through the island OSD.
         if (initialized && eventsEnabled && oldPercentage !== percentage
-                && !managedOperationIsCurrent())
+                && !managedOperationIsCurrent(percentage))
             brightnessChanged(level, deviceName)
         initialized = true
     }
 
     function requestRefresh(): void {
+        // Reload before querying the device as the marker may have been
+        // created after the file watcher started (or alongside the udev event).
+        managedOperationFile.reload()
         refreshDebounce.restart()
     }
 
@@ -97,12 +119,15 @@ QtObject {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp")
             + "/zenith/idle-brightness"
         watchChanges: true
+        blockLoading: true
+        preload: true
         printErrors: false
         onLoaded: root.loadManagedOperation(text())
         onFileChanged: reload()
         onLoadFailed: {
             root.managedOperation = ""
             root.managedOperationAt = 0
+            root.managedTarget = -1
         }
     }
 

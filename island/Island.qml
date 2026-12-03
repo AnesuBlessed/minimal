@@ -196,15 +196,17 @@ PanelWindow {
                 ? Math.ceil(notificationStack.overflowItem.height) : 0
         }
     }
+    // Reserve the full hover height even at rest, so tiled windows never jump
+    // when hovering and their controls are not hidden beneath the Island. The
+    // larger expanded and transient views remain overlays; auto-hide still
+    // releases the reservation when hidden or showing an overlay-only alert.
     exclusiveZone: monitorEnabled
             && !islandController.revealOnly
             && !(Config.island.autoHide
                 && islandController.overlayWithoutReservation)
-        ? Config.island.reservedSpace
-            + (islandController.visualState === islandController.dormant
-                ? Config.island.restHeightIncrease
-                : islandController.visualState === islandController.hover
-                    ? Config.island.hoverHeightIncrease : 0)
+        ? Math.max(Config.island.reservedSpace + Config.island.restHeightIncrease,
+            Config.island.hoverHeight + Config.island.hoverHeightIncrease
+                + Math.max(0, Config.island.reservedSpace - Config.island.dormantHeight))
         : 0
 
     // A separate namespace lets Hyprland blur Glass without changing the
