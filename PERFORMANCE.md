@@ -188,3 +188,7 @@ No live disk, compositor or frame-time measurements were made.
 
 Edge alignment adds a small calculation only when requesting an arrangement
 preview. No live performance measurements were made.
+
+The update tool builds in a temporary directory only when explicitly requested;
+it does not add any background processes. Update build time and disk use have not
+been measured on a target machine.

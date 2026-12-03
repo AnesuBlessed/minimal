@@ -29,8 +29,11 @@ Omarchy plugin is not installed or required.
 1. **Lock-screen live test and refinement — deferred:** test authentication,
    power actions, geometry and scaling on the user's actual desktop. The code
    has isolated tests but no live Hyprland verification in this environment.
-2. **Safe update tool — pending:** apply updates without rerunning the full
-   installer or silently overwriting personal configuration.
+2. **Safe update tool — implemented, live testing pending:** preview and apply
+   fast-forward updates with isolated native builds and binary backups, without
+   rerunning the installer or replacing personal configuration. Copied Hyprland,
+   foot and SDDM files still require manual review/deployment; automated config
+   migration and on-device validation remain open.
 3. **Responsiveness — pending:** adapt the Island, panels and lock screen to
    smaller displays and different scales.
 4. **Backup and restore — pending:** make it easier to recover an earlier setup

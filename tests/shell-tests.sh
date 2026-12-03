@@ -686,4 +686,6 @@ assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
+bash "$ROOT/tests/update-tests.sh"
+
 printf 'Shell regression tests passed.\n'

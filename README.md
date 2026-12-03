@@ -327,6 +327,35 @@ backup. Keep the checkout at its installed location: scripts and binaries are
 referenced there, so moving or deleting it breaks the installation until you
 rerun the installer from the new location.
 
+### Updating Zenith without reinstalling
+
+From the installed Git checkout, run:
+
+```bash
+./scripts/update.sh --check           # fetch and show upstream changes
+./scripts/update.sh --apply           # confirm, build, then fast-forward
+```
+
+The updater uses the current branch's configured upstream, refuses a dirty or
+untracked working tree and refuses non-fast-forward history. `--check` only
+fetches and previews. `--apply --yes` skips the interactive confirmation. A C
+compiler and Cargo are needed for application; builds run from the exact fetched
+commit in a temporary directory before the checkout is changed. Existing native
+binaries and the old/new commit IDs are saved under
+`$XDG_STATE_HOME/zenith-backups/` (normally `~/.local/state/zenith-backups/`).
+
+The update replaces checkout files and the three Zenith binaries, **not** copied
+Hyprland/foot configuration, the SDDM theme, system services, packages, personal
+settings or monitor rules. Review release notes and manually deploy any copied
+configuration changes you want; back up customizations first. Restart Zenith or
+log back in to load new code. If publication stops after the checkout advances,
+inspect the backup and run `./scripts/update.sh --rebuild` to rebuild the current
+checkout without fetching its Git remote (Cargo may still download dependencies);
+neither rebuilding nor the backup automatically rolls back a commit.
+Individual binary replacements are atomic, but the checkout and all binaries
+are not one atomic transaction. Do not run another Git operation in the same
+checkout while an update is in progress.
+
 ### Development and verification
 
 Rust 1.88 or newer is required. The committed `native/Cargo.lock` pins the

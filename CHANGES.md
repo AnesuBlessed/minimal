@@ -394,3 +394,18 @@ supported Linux machine.
   as well as the proposed position, including when restoring a saved preset.
 - Mock tests cover directions, unequal sizes, rotated/scaled logical dimensions,
   unsafe input, overlap and recovery. Live multi-monitor testing remains open.
+
+### Checkout update tool
+
+- Added `scripts/update.sh --check`, `--apply` and `--rebuild`: fetch/inspect
+  the current branch's upstream, reject dirty or diverged checkouts, build the
+  target commit before fast-forwarding, and retain a backup of existing native
+  binaries and commit IDs. Rebuild uses the current commit without fetching Git
+  upstream; Cargo may still need to download dependencies.
+- Updates do not rerun the installer, install packages or replace personal and
+  system configuration. Copied configuration is not automatically deployed.
+  Individual binaries are replaced atomically, not as one global transaction.
+- Local Git repository tests use fake compilers to exercise confirmation, clean
+  tree and fast-forward requirements, failed builds, symlink refusal, backups,
+  publication and rebuild without a reachable Git remote. Real native builds and desktop upgrades have
+  not been verified by these tests.
