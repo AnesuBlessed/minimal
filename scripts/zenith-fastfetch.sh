@@ -7,7 +7,10 @@ set -u
 if [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} != *[Uu][Tt][Ff]*8* ]] && locale -a 2>/dev/null | grep -qi '^c\.utf-\?8$'; then
     export LC_ALL=C.UTF-8
 fi
-here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../fastfetch" && pwd -P)
+# The installed scripts directory is normally a symlink into the checkout.
+# Resolve it physically before going up, otherwise Bash's logical `..` points
+# at ~/.config/zenith/fastfetch instead of the checkout's data configuration.
+here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && cd -P -- ../fastfetch && pwd -P)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json
 if ! command -v jq >/dev/null 2>&1 || ! command -v fastfetch >/dev/null 2>&1; then
     printf 'Zenith fastfetch requires fastfetch and jq.\n' >&2; exit 1
@@ -35,7 +38,12 @@ mapfile -t data < <(jq -r '
     (r("CPU").cpu // r("CPU").name | text),
     (r("GPU") | if type == "array" and length > 0 then (.[0].name // "Unavailable") else "Unavailable" end),
     (r("Memory").used | text), (r("Memory").total | text),
-    (r("Disk")[0].bytes.used | text), (r("Disk")[0].bytes.total | text)
+    # Fastfetch versions may report used bytes directly or only total/free.
+    (r("Disk")[0].bytes | if (.used | type) == "number" then .used
+      elif (.total | type) == "number" and (.free | type) == "number"
+        and .free >= 0 and .free <= .total then .total - .free
+      else null end | text),
+    (r("Disk")[0].bytes.total | text)
   ] | .[] | clean' <<< "$json" 2>/dev/null)
 # Hex tokens are validated before being embedded in escape sequences.
 palette_mode=dark
@@ -138,37 +146,33 @@ barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
-# The approved atmospheric mark, enlarged vertically to balance the boxes.
+# Compact, curved atmospheric Z. Keep its proportions rather than stretching
+# the diagonal to fill the full height of the details. Braille is font-dependent.
 logo=(
-'          ⠗ ⠊ ⠎ ⠑'
-'       ⣠⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣦⡀'
-'     ⣠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⡀'
-'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿'
-'     ⠘⠿⠿⠿⠿⠿⠿⠿⠿⣿⣿⣿⣿⣿⣿⠿⠃'
-'                   ⣠⣿⣿⣿⣿⠟'
-'                  ⣴⣿⣿⣿⣿⠟'
-'                 ⣴⣿⣿⣿⣿⠟'
-'                ⣴⣿⣿⣿⣿⠟'
-'               ⣴⣿⣿⣿⣿⠟'
-'              ⣴⣿⣿⣿⣿⠟'
-'             ⣴⣿⣿⣿⣿⠟'
-'            ⣴⣿⣿⣿⣿⠟'
-'           ⣴⣿⣿⣿⣿⠟'
-'          ⣴⣿⣿⣿⣿⠟'
-'         ⣴⣿⣿⣿⣿⠟'
-'        ⣴⣿⣿⣿⣿⠟'
-'       ⣴⣿⣿⣿⣿⠟'
-'      ⣴⣿⣿⣿⣿⠟'
-'     ⣰⣿⣿⣿⣿⣯⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄'
-'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇'
-'     ⠙⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠟'
+'           ⠗ ⠊ ⠎ ⠑'
+'       ⣀⣤⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣤⡀'
+'     ⣰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷'
+'     ⠻⠿⠿⠿⠿⠿⠿⠿⣿⣿⣿⣿⣿⣿⠟⠋'
+'                  ⣠⣾⣿⣿⣿⡿⠋'
+'                ⣠⣾⣿⣿⣿⡿⠋'
+'              ⣠⣾⣿⣿⣿⡿⠋'
+'            ⣠⣾⣿⣿⣿⡿⠋'
+'          ⣠⣾⣿⣿⣿⡿⠋'
+'        ⣠⣾⣿⣿⣿⡿⠋'
+'      ⣠⣾⣿⣿⣿⡿⠋'
+'     ⣾⣿⣿⣿⡿⠿⠿⠿⠿⠿⠿⠿⣦⡀'
+'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇'
+'      ⠉⠛⠿⠿⠿⠿⠿⠿⠿⠿⠿⠟⠋'
 ''
 '          Z E N I T H'
 )
 if (( side )); then
     count=${#rows[@]}; (( ${#logo[@]} > count )) && count=${#logo[@]}
+    logo_offset=$(( (count - ${#logo[@]}) / 2 ))
     for ((i=0; i<count; i++)); do
-        art=${logo[i]:-}; pad=$((29-${#art})); ((pad<0)) && pad=0
+        art=''
+        (( i >= logo_offset && i - logo_offset < ${#logo[@]} )) && art=${logo[i-logo_offset]}
+        pad=$((29-${#art})); ((pad<0)) && pad=0
         printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "${rows[i]:-}"
     done
 else
