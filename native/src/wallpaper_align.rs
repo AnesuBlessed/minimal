@@ -77,6 +77,10 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     // Rescale source image to fill monitor viewport
     let screen = img.resize_to_fill(scaled_w, scaled_h, FilterType::Lanczos3);
 
+    // Center offset inside the aspect-filled canvas
+    let delta_x = (scaled_w.saturating_sub(mon.width)) / 2;
+    let delta_y = (scaled_h.saturating_sub(mon.height)) / 2;
+
     // -------------------------------------------------------------------------
     // 2. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
     //    A real preview of the whole wallpaper, fitted into the frame and
@@ -98,6 +102,48 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
         &cache_dir.join("wall.clipboard.frame.png"),
     )?;
 
+    // -------------------------------------------------------------------------
+    // 2. Dual-Pane Launcher Crop (Window: 960x420 centered on screen)
+    // -------------------------------------------------------------------------
+    let win_w = 960u32;
+    let win_h = 420u32;
+    let pane_w = 480u32; // Left half of dual-pane window
+
+    let win_x = (mon.width.saturating_sub(win_w)) / 2;
+    let win_y = (mon.height.saturating_sub(win_h)) / 2;
+
+    // Rofi's window border (2px on every side) insets the content box, so the
+    // banner element is 480x(win_h-4). Cropping exactly that size keeps the
+    // background-image 1:1 — if the crop were the full window height, rofi's
+    // "height" sizing would rescale it (~1% shrink) and shift it ~2px, breaking
+    // the seam against the desktop.
+    let pane_w = pane_w.min(screen.width()).max(1);
+    let launcher_h = win_h.saturating_sub(4).min(screen.height()).max(1);
+    // The banner background starts inside the window's 2px border (padding is 0).
+    let launcher_crop_x = (win_x + 2 + delta_x).min(screen.width().saturating_sub(pane_w));
+    let launcher_crop_y = (win_y + 2 + delta_y).min(screen.height().saturating_sub(launcher_h));
+
+    // A. 1:1 Exact crisp wallpaper slice for left banner
+    let launcher_slice = screen.crop_imm(launcher_crop_x, launcher_crop_y, pane_w, launcher_h);
+    let launcher_slice_path = cache_dir.join("wall.launcher.png");
+    stage_image(tx, &launcher_slice, &launcher_slice_path)?;
+
+    // B. Frosted Glass Vertical Rail (56px width with edge-padded Gaussian blur)
+    let rail_w = 56u32.min(screen.width()).max(1);
+    let rail_slice = blur_sharpness_respecting_size(
+        &screen.crop_imm(launcher_crop_x, launcher_crop_y, rail_w, launcher_h), 10.0);
+    
+    // Subtle dark tint for glass depth
+    let mut rail_tinted = rail_slice.to_rgba8();
+    for p in rail_tinted.pixels_mut() {
+        p[0] = ((p[0] as f32 * 0.75) + 12.0) as u8;
+        p[1] = ((p[1] as f32 * 0.75) + 16.0) as u8;
+        p[2] = ((p[2] as f32 * 0.75) + 24.0) as u8;
+    }
+    let launcher_blur_path = cache_dir.join("wall.launcher.blur.png");
+    stage_image(tx, &DynamicImage::ImageRgba8(rail_tinted), &launcher_blur_path)?;
+
+    // -------------------------------------------------------------------------
     // 5. Lock screen background: the full monitor, blurred, dimmed and
     //    vignetted. Hyprlock needs a real image file — pointing it at a state
     //    text file renders as a black screen. The whole treatment is baked in

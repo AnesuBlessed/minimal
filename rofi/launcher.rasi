@@ -59,7 +59,7 @@ dummywall {
     orientation:                 horizontal;
     children:                    [ "mode-switcher" , "inputbar" ];
     background-color:            @main-bg;
-    background-image:            @launcher-bg;
+    background-image:            url("~/.cache/zenith/wall.launcher.png", height);
     border-radius:               7px 0px 0px 7px;
 }
 
@@ -71,7 +71,7 @@ mode-switcher {
     padding:                     75px 8px;
     spacing:                     14px;
     background-color:            @main-bg;
-    background-image:            @launcher-rail;
+    background-image:            url("~/.cache/zenith/wall.launcher.blur.png", height);
     border-radius:               7px 0px 0px 7px;
 }
 
