@@ -57,7 +57,6 @@ Item {
     readonly property string settingsPreviewMode:
         settingsLoader.item ? settingsLoader.item.pillPreviewMode : ""
     readonly property bool controlCenterOpen: page === "control-center"
-    readonly property bool clipboardOpen: page === "clipboard"
     readonly property bool identityPickerOpen: page === "identity-image"
     property string identityReturnPage: "overview"
     readonly property bool insightOpen: page === "weather" || page === "calendar"
@@ -396,7 +395,7 @@ Item {
                 : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : root.insightOpen ? insightLoader
-                : root.identityPickerOpen ? identityLoader : clipboardLoader
+                : identityLoader
             visible: root.active && (currentLoader.status === Loader.Loading
                 || currentLoader.status === Loader.Error)
             Layout.fillWidth: true
@@ -418,6 +417,12 @@ Item {
             visible: root.notificationsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.notificationsOpen)
             sourceComponent: NotificationCenter {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -431,6 +436,12 @@ Item {
             visible: root.captureOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.captureOpen)
             sourceComponent: CapturePage {
                 monitor: root.monitor
                 Layout.fillWidth: true
@@ -447,6 +458,12 @@ Item {
             visible: root.sessionOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.sessionOpen)
             sourceComponent: SessionPage {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -461,6 +478,12 @@ Item {
             visible: root.settingsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.settingsOpen)
             sourceComponent: SettingsPage {
                 section: root.settingsSection
                 onSectionChanged: root.settingsSection = section
@@ -477,6 +500,12 @@ Item {
             visible: root.overviewOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.overviewOpen)
             sourceComponent: Dashboard {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -491,6 +520,12 @@ Item {
             visible: root.controlCenterOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.controlCenterOpen)
             sourceComponent: ControlCenter {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -504,6 +539,12 @@ Item {
             visible: root.insightOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.insightOpen)
             sourceComponent: InsightCenter {
                 selectedPage: root.page
                 Layout.fillWidth: true
@@ -520,6 +561,12 @@ Item {
             visible: root.identityPickerOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // The Loader owns visibility, but the loaded page also needs its
+            // own visible property to change: several pages refresh, reset
+            // confirmation state or mark notifications read in
+            // onVisibleChanged, which never fires if the item stays
+            // "visible" while its Loader is hidden.
+            onLoaded: item.visible = Qt.binding(() => root.identityPickerOpen)
             sourceComponent: WallpaperPage {
                 monitor: root.monitor
                 selectionMode: true
@@ -530,18 +577,5 @@ Item {
             }
         }
 
-        Loader {
-            asynchronous: true
-            id: clipboardLoader
-            active: root.isWarm("clipboard")
-            visible: root.clipboardOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            sourceComponent: ClipboardPage {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onCloseRequested: root.pageSelected("overview")
-            }
-        }
     }
 }

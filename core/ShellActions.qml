@@ -9,9 +9,6 @@ QtObject {
     signal controlCenterToggleRequested()
     signal controlCenterOpenRequested()
     signal controlCenterCloseRequested()
-    signal clipboardToggleRequested()
-    signal clipboardOpenRequested()
-    signal clipboardCloseRequested()
     signal notificationsToggleRequested()
     signal notificationsOpenRequested()
     signal notificationsCloseRequested()
@@ -41,25 +38,6 @@ QtObject {
         function close(): string {
             root.controlCenterCloseRequested()
             return "CONTROL_CENTER_CLOSE_SUCCESS"
-        }
-    }
-
-    property IpcHandler clipboardIpc: IpcHandler {
-        target: "clipboard"
-
-        function toggle(): string {
-            root.clipboardToggleRequested()
-            return "CLIPBOARD_TOGGLE_SUCCESS"
-        }
-
-        function open(): string {
-            root.clipboardOpenRequested()
-            return "CLIPBOARD_OPEN_SUCCESS"
-        }
-
-        function close(): string {
-            root.clipboardCloseRequested()
-            return "CLIPBOARD_CLOSE_SUCCESS"
         }
     }
 
@@ -212,11 +190,6 @@ QtObject {
         function personalize(): string {
             root.insightOpenRequested("identity-image")
             return "PERSONAL_IMAGE_OPEN_SUCCESS"
-        }
-
-        function clipboard(): string {
-            root.insightOpenRequested("clipboard")
-            return "CLIPBOARD_OPEN_SUCCESS"
         }
     }
 

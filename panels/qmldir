@@ -2,7 +2,6 @@ module Zenith.Panels
 BatteryPage 1.0 BatteryPage.qml
 CalendarPage 1.0 CalendarPage.qml
 CapturePage 1.0 CapturePage.qml
-ClipboardPage 1.0 ClipboardPage.qml
 ControlCenter 1.0 ControlCenter.qml
 Dashboard 1.0 Dashboard.qml
 DashboardCard 1.0 DashboardCard.qml

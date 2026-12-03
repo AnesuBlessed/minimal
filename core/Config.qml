@@ -343,20 +343,6 @@ QtObject {
         readonly property int positionInterval: 1000
     }
 
-    readonly property QtObject clipboard: QtObject {
-        readonly property int historyLimit: 100
-        readonly property int width: root.island.expandedWidth
-        readonly property int height: 440
-        // Presentation-only limits. These are intentionally not user settings:
-        // clipboard previews are sensitive, short-lived, and bounded.
-        readonly property int previewLimit: 12
-        readonly property int previewMaxBytes: 8 * 1024 * 1024
-        readonly property int previewMaxDimension: 4096
-        readonly property int previewMaxPixels: 16 * 1000 * 1000
-        readonly property int thumbnailWidth: 160
-        readonly property int thumbnailHeight: 100
-    }
-
     readonly property QtObject capture: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
