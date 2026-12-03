@@ -389,6 +389,15 @@ net.failSavedWifiAttempt(reasons.NoSecrets);
 assert.deepStrictEqual(needs, ['Saved']);
 assert.equal(cc.wifiCredentialNetwork, freshWifi);
 
+// Short settings sidebars scroll focused sections into view without overshooting.
+const nav = {sectionScroll: {contentY: 0, contentHeight: 400, height: 100}};
+vm.createContext(nav);
+vm.runInContext(methods('/panels/SettingsPage.qml', 'function revealSettingsSection(',
+  'function saveWeatherLocation('), nav);
+nav.revealSettingsSection(150, 30); assert.equal(nav.sectionScroll.contentY, 80);
+nav.revealSettingsSection(10, 30); assert.equal(nav.sectionScroll.contentY, 10);
+nav.revealSettingsSection(390, 30); assert.equal(nav.sectionScroll.contentY, 300);
+
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
@@ -687,5 +696,6 @@ print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
 bash "$ROOT/tests/update-tests.sh"
+bash "$ROOT/tests/backup-tests.sh"
 
 printf 'Shell regression tests passed.\n'

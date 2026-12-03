@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state" XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME/hypr" "$XDG_CONFIG_HOME/zenith" "$XDG_STATE_HOME/zenith"
+printf 'original config\n' > "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+printf 'private settings\n' > "$XDG_CONFIG_HOME/zenith/settings.json"
+printf 'saved rules\n' > "$XDG_STATE_HOME/zenith/monitors.lua"
+ln -s /some/external/target "$XDG_CONFIG_HOME/zenith/scripts"
+helper="$ROOT/scripts/backup.sh"
+output=$("$helper" create)
+id=$(sed -n 's/^Snapshot: //p' <<< "$output")
+[[ $id == snapshot-* ]]
+snap="$XDG_STATE_HOME/zenith-backups/$id"
+[[ $(stat -c %a "$snap") == 700 && -L $snap/config/zenith/scripts ]]
+[[ $(readlink "$snap/config/zenith/scripts") == /some/external/target ]]
+"$helper" list | grep -Fx "$id" >/dev/null
+"$helper" preview "$id" | grep -F 'config/hypr' >/dev/null
+printf 'new config\n' > "$XDG_CONFIG_HOME/hypr/hyprland.lua"
+if "$helper" restore "$id" config/hypr --yes >/dev/null 2>&1; then echo 'overwrote existing config without --replace' >&2; exit 1; fi
+[[ $(cat "$XDG_CONFIG_HOME/hypr/hyprland.lua") == 'new config' ]]
+if "$helper" restore "$id" config/hypr --replace </dev/null >/dev/null 2>&1; then echo 'unconfirmed restore accepted' >&2; exit 1; fi
+output=$("$helper" restore "$id" config/hypr --replace --yes)
+recovery=$(sed -n 's/^Previous item preserved at \(.*\)\/original$/\1/p' <<< "$output")
+[[ $(cat "$XDG_CONFIG_HOME/hypr/hyprland.lua") == 'original config' ]]
+[[ $(cat "$recovery/original/hyprland.lua") == 'new config' ]]
+rm "$XDG_STATE_HOME/zenith/monitors.lua"
+"$helper" restore "$id" state/monitors.lua --yes >/dev/null
+[[ $(cat "$XDG_STATE_HOME/zenith/monitors.lua") == 'saved rules' ]]
+rm -r "$XDG_CONFIG_HOME/zenith"
+"$helper" restore "$id" config/zenith --yes >/dev/null
+[[ -L $XDG_CONFIG_HOME/zenith/scripts && $(readlink "$XDG_CONFIG_HOME/zenith/scripts") == /some/external/target ]]
+if "$helper" restore "$id" config/foot --yes >/dev/null 2>&1; then echo 'missing snapshot item restored' >&2; exit 1; fi
+if "$helper" restore '../escape' config/hypr --yes >/dev/null 2>&1; then echo 'invalid snapshot accepted' >&2; exit 1; fi
+if "$helper" restore "$id" config/../../escape --yes >/dev/null 2>&1; then echo 'invalid item accepted' >&2; exit 1; fi
+# Existing symlinks are preserved as links, never dereferenced.
+printf 'outside\n' > "$tmp/outside"
+rm "$XDG_STATE_HOME/zenith/monitors.lua"; ln -s "$tmp/outside" "$XDG_STATE_HOME/zenith/monitors.lua"
+output=$("$helper" restore "$id" state/monitors.lua --replace --yes)
+recovery=$(sed -n 's/^Previous item preserved at \(.*\)\/original$/\1/p' <<< "$output")
+[[ -L $recovery/original && $(cat "$tmp/outside") == outside && $(cat "$XDG_STATE_HOME/zenith/monitors.lua") == 'saved rules' ]]
+# Existing installer backups can restore their config items (not system files).
+installid=install-20251231-123456-AbCd12
+mkdir -p "$XDG_STATE_HOME/zenith-backups/$installid"/{config,home,system}
+mkdir "$XDG_STATE_HOME/zenith-backups/$installid/config/foot"
+printf 'installer backup\n' > "$XDG_STATE_HOME/zenith-backups/$installid/config/foot/foot.ini"
+"$helper" list | grep -Fx "$installid" >/dev/null
+"$helper" preview "$installid" | grep -F 'config/foot' >/dev/null
+"$helper" restore "$installid" config/foot --yes >/dev/null
+[[ $(cat "$XDG_CONFIG_HOME/foot/foot.ini") == 'installer backup' ]]
+if "$helper" restore "$installid" state/monitors.lua --yes >/dev/null 2>&1; then echo 'missing installer state accepted' >&2; exit 1; fi
+# Symlinked backup sources or destination parents are refused.
+mv "$snap/config" "$snap/config-real"; ln -s "$snap/config-real" "$snap/config"
+if "$helper" preview "$id" >/dev/null 2>&1; then echo 'symlinked snapshot directory accepted' >&2; exit 1; fi
+rm "$snap/config"; mv "$snap/config-real" "$snap/config"
+mv "$XDG_STATE_HOME/zenith" "$XDG_STATE_HOME/zenith-real"; ln -s "$XDG_STATE_HOME/zenith-real" "$XDG_STATE_HOME/zenith"
+if "$helper" restore "$id" state/monitors.lua --replace --yes >/dev/null 2>&1; then echo 'symlinked state directory accepted' >&2; exit 1; fi
+printf 'Backup and restore tests passed.\n'

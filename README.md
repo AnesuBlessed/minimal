@@ -314,7 +314,8 @@ are copied to a timestamped directory under
 as links, not copies of their targets. The backup also records the previous
 default systemd target and service states. If key config directories are
 symlinks, installation stops rather than modifying their targets. The installer
-does not provide an automatic uninstall or restore.
+does not provide an automatic uninstall; its user configuration backups can be
+restored selectively with the backup tool described below.
 
 **Recovery:** Inspect the backup and current files first. Move current config
 paths aside, then copy the appropriate saved paths from `backup/config/` and
@@ -326,6 +327,42 @@ changes to reverse. Package and AUR installations are not rolled back by the
 backup. Keep the checkout at its installed location: scripts and binaries are
 referenced there, so moving or deleting it breaks the installation until you
 rerun the installer from the new location.
+
+### Backup and restore user settings
+
+Use the selective backup tool as your desktop user:
+
+```bash
+./scripts/backup.sh create
+./scripts/backup.sh list
+./scripts/backup.sh preview SNAPSHOT-NAME
+./scripts/backup.sh restore SNAPSHOT-NAME config/hypr
+```
+
+Snapshots contain existing Hyprland, foot, Zenith and fastfetch configuration,
+plus selected Zenith state files (monitor rules, display presets, palette and
+notification history). They are stored in a private directory under
+`$XDG_STATE_HOME/zenith-backups/`; they can contain sensitive data. Stop programs
+that may write these files before creating or restoring a snapshot: a running
+shell or compositor can otherwise change files during the copy or overwrite a
+restored setting. Snapshot creation is not an atomic snapshot of running apps.
+
+Preview lists the available items and current destinations. Restore operates on
+**one item at a time**, asks for confirmation, and refuses to replace an
+existing destination by default. To replace one, add `--replace`: the current
+item is moved intact to a uniquely named `.zenith-before-restore-*` directory
+beside the destination before the saved copy is installed. Inspect and retain
+that recovery directory until satisfied. `--yes` opts out of the prompt. Copies
+are staged on the destination filesystem, but a crash between the two renames
+can leave the destination absent; recover the previous item from the printed
+sibling directory (look for `.zenith-before-restore-*` if output was lost). Symlinks are preserved as links, not followed; check their
+targets before using them on another machine.
+
+The tool also previews and restores the **config items** in installer backups;
+it does not restore installer system files or home files. It does not restore
+packages, services, SDDM, the Git checkout, files absent from a snapshot, or
+remove newly created files. See the manual recovery instructions above for
+those cases. Restart affected programs after restoring.
 
 ### Updating Zenith without reinstalling
 

@@ -20,6 +20,12 @@ Item {
         && weatherNameDraft.trim().length <= 100
         && !WeatherService.geocoding
 
+    function revealSettingsSection(top: real, itemHeight: real): void {
+        if (top < sectionScroll.contentY) sectionScroll.contentY = Math.max(0, top)
+        else if (top + itemHeight > sectionScroll.contentY + sectionScroll.height)
+            sectionScroll.contentY = Math.max(0, Math.min(sectionScroll.contentHeight - sectionScroll.height,
+                top + itemHeight - sectionScroll.height))
+    }
     function saveWeatherLocation(): void {
         WeatherService.saveLocation(weatherNameDraft)
     }
@@ -84,85 +90,99 @@ Item {
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
             border.color: Qt.alpha(Theme.outlineVariant, 0.28)
 
-            ColumnLayout {
+            Flickable {
+                id: sectionScroll
                 anchors.fill: parent
                 anchors.margins: Theme.space2
-                spacing: Theme.space1
+                contentWidth: width
+                contentHeight: sectionList.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
 
-                Repeater {
-                    model: root.sections
-                    delegate: Rectangle {
-                        id: sectionButton
-                        required property var modelData
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 31
-                        activeFocusOnTab: true
-                        radius: Theme.radiusSmall
-                        color: root.section === modelData.id
-                            ? Qt.alpha(Theme.primaryContainer, 0.82)
-                            : sectionHover.hovered
-                                ? Qt.alpha(Theme.surfaceContainerHigh, 0.72)
-                                : "transparent"
-                        border.width: Config.island.expandedItemBordersEnabled && activeFocus ? 1 : 0
-                        border.color: Qt.alpha(Theme.primary, 0.78)
+                ColumnLayout {
+                    id: sectionList
+                    width: sectionScroll.width
+                    spacing: Theme.space1
 
-                        Keys.onReturnPressed: root.section = modelData.id
-                        Keys.onEnterPressed: root.section = modelData.id
-                        Keys.onSpacePressed: root.section = modelData.id
+                    Repeater {
+                        model: root.sections
+                        delegate: Rectangle {
+                            id: sectionButton
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 31
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.label + " settings"
+                            Accessible.description: root.section === modelData.id ? "Current section" : "Open section"
+                            onActiveFocusChanged: if (activeFocus)
+                                root.revealSettingsSection(y, height)
+                            radius: Theme.radiusSmall
+                            color: root.section === modelData.id
+                                ? Qt.alpha(Theme.primaryContainer, 0.82)
+                                : sectionHover.hovered
+                                    ? Qt.alpha(Theme.surfaceContainerHigh, 0.72)
+                                    : "transparent"
+                            border.width: activeFocus ? 1 : 0
+                            border.color: Qt.alpha(Theme.primary, 0.78)
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.space2
-                            anchors.rightMargin: Theme.space2
-                            spacing: Theme.space1
-                            Rectangle {
-                                Layout.preferredWidth: 3
-                                Layout.preferredHeight: 15
-                                radius: 2
-                                visible: root.section === modelData.id
-                                color: Theme.primary
+                            Keys.onReturnPressed: root.section = modelData.id
+                            Keys.onEnterPressed: root.section = modelData.id
+                            Keys.onSpacePressed: root.section = modelData.id
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: Theme.space2
+                                anchors.rightMargin: Theme.space2
+                                spacing: Theme.space1
+                                Rectangle {
+                                    Layout.preferredWidth: 3
+                                    Layout.preferredHeight: 15
+                                    radius: 2
+                                    visible: root.section === modelData.id
+                                    color: Theme.primary
+                                }
+                                Text {
+                                    text: modelData.icon
+                                    color: root.section === modelData.id
+                                        ? Theme.primary
+                                        : Theme.surfaceVariantText
+                                    font.family: Config.appearance.monoFontFamily
+                                    font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData.label
+                                    color: root.section === modelData.id
+                                        ? Theme.surfaceText : Theme.surfaceVariantText
+                                    font.family: Config.appearance.fontFamily
+                                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                }
                             }
-                            Text {
-                                text: modelData.icon
-                                color: root.section === modelData.id
-                                    ? Theme.primary
-                                    : Theme.surfaceVariantText
-                                font.family: Config.appearance.monoFontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
+                            HoverHandler { id: sectionHover }
+                            TapHandler {
+                                onTapped: {
+                                    sectionButton.forceActiveFocus()
+                                    root.section = modelData.id
+                                }
                             }
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.label
-                                color: root.section === modelData.id
-                                    ? Theme.surfaceText : Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                font.weight: Font.DemiBold
+                            Behavior on color {
+                                ColorAnimation { duration: Animations.fast }
                             }
-                        }
-                        HoverHandler { id: sectionHover }
-                        TapHandler {
-                            onTapped: {
-                                sectionButton.forceActiveFocus()
-                                root.section = modelData.id
-                            }
-                        }
-                        Behavior on color {
-                            ColorAnimation { duration: Animations.fast }
                         }
                     }
-                }
 
-                Item { Layout.fillHeight: true }
-
-                Text {
-                    visible: SettingsStore.errorMessage.length > 0
-                    Layout.fillWidth: true
-                    text: SettingsStore.errorMessage
-                    color: Theme.error
-                    wrapMode: Text.WordWrap
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
+                    Text {
+                        visible: SettingsStore.errorMessage.length > 0
+                        Layout.fillWidth: true
+                        text: SettingsStore.errorMessage
+                        color: Theme.error
+                        wrapMode: Text.WordWrap
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                    }
                 }
             }
         }

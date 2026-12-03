@@ -192,3 +192,8 @@ preview. No live performance measurements were made.
 The update tool builds in a temporary directory only when explicitly requested;
 it does not add any background processes. Update build time and disk use have not
 been measured on a target machine.
+
+Backup and restore run only on demand and copy selected files; required time and
+space depend on the user's configuration. The Settings sidebar uses a clipped
+scrolling viewport rather than an always-growing column. Neither change has been
+measured on a live desktop.

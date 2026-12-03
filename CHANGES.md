@@ -409,3 +409,21 @@ supported Linux machine.
   tree and fast-forward requirements, failed builds, symlink refusal, backups,
   publication and rebuild without a reachable Git remote. Real native builds and desktop upgrades have
   not been verified by these tests.
+
+### User configuration backup and restore
+
+- Added a private selective snapshot, list, preview and one-item restore tool.
+  Explicit replacement keeps the prior item in a sibling recovery directory.
+  Existing installer backups can also restore user config items. Symlinks are
+  copied as links, destinations are staged locally and no sudo/system files or
+  packages are touched. Snapshots are not a transactional view of running apps;
+  replacements are not an atomic multi-item operation.
+- Added isolated tests for previews, missing items, confirmations, preservation,
+  symlinks, installer backups and unsafe paths. Live usage is still unverified.
+
+### Settings navigation
+
+- The section sidebar now scrolls in shorter layouts and follows keyboard focus.
+  Sections have accessible names, selected-state descriptions and a focus border
+  even when decorative item borders are disabled. Other small-screen and full
+  desktop accessibility work remains pending.

@@ -34,15 +34,18 @@ Omarchy plugin is not installed or required.
    rerunning the installer or replacing personal configuration. Copied Hyprland,
    foot and SDDM files still require manual review/deployment; automated config
    migration and on-device validation remain open.
-3. **Responsiveness — pending:** adapt the Island, panels and lock screen to
-   smaller displays and different scales.
-4. **Backup and restore — pending:** make it easier to recover an earlier setup
-   with clear previews and safe handling of existing files.
+3. **Responsiveness — in progress:** Settings navigation now scrolls on shorter
+   views and keeps keyboard focus visible. Island sizing, other panels and the
+   lock screen still need adaptation and real scaled-display testing.
+4. **Backup and restore — implemented for user configuration, live testing
+   pending:** private snapshots, previews and selective restore, with existing
+   items preserved on replacement. Installer config backups are supported;
+   system files, packages, services and home files still require manual recovery.
 5. **Visual polish — pending:** review transitions, spacing, typography and
    light/dark consistency across the desktop.
-6. **Accessibility — pending:** improve keyboard navigation, focus indicators,
-   contrast and reduced-motion behavior. Some individual controls already have
-   keyboard support, but a complete review has not been performed.
+6. **Accessibility — in progress:** Settings navigation now exposes accessible
+   names and a visible keyboard focus indicator. A complete keyboard, contrast
+   and reduced-motion review across the desktop remains to be done.
 
 Each completed step should update this file with what was implemented, how it
 was checked and what still needs physical testing. No live result should be
