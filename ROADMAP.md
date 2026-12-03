@@ -17,7 +17,8 @@ not forced, and a multi-step restore can stop partway. Output identity fields
 must be present; resolution changes require an 8-bit format. Personal monitor
 configuration is not rewritten.
 
-Automated mocked display transactions and QML syntax checks cover these paths.
+Automated mocked display transactions and QML syntax checks cover these paths,
+including token-bound confirmation and interrupted-commit recovery.
 Live Hyprland/QML testing, hardware behavior and workspace movement remain for
 the user's desktop.
 

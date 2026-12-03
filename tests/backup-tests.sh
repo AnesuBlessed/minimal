@@ -11,7 +11,10 @@ printf 'saved rules\n' > "$XDG_STATE_HOME/zenith/monitors.lua"
 printf 'automatic display state\n' > "$XDG_STATE_HOME/zenith/display-auto.json"
 ln -s /some/external/target "$XDG_CONFIG_HOME/zenith/scripts"
 helper="$ROOT/scripts/backup.sh"
+mkdir -p "$XDG_STATE_HOME/zenith-backups"
+chmod 755 "$XDG_STATE_HOME/zenith-backups"
 output=$("$helper" create)
+[[ $(stat -c %a "$XDG_STATE_HOME/zenith-backups") == 700 ]]
 id=$(sed -n 's/^Snapshot: //p' <<< "$output")
 [[ $id == snapshot-* ]]
 snap="$XDG_STATE_HOME/zenith-backups/$id"

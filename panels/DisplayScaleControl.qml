@@ -17,6 +17,7 @@ Rectangle {
     property string coordinateDisplay: ""
     property string coordinateX: "0"
     property string coordinateY: "0"
+    property var observedPosition: null
     readonly property var placementTargets: (displays || []).filter(item =>
         item && item.name && item.name !== display?.name)
     property bool snapshotValid: true
@@ -75,10 +76,12 @@ Rectangle {
     }
     onDisplayChanged: {
         syncMode(); syncPlacementAnchor()
-        if (display && coordinateDisplay !== display.name) {
+        if (display && (coordinateDisplay !== display.name || !observedPosition
+                || observedPosition.x !== display.x || observedPosition.y !== display.y)) {
             coordinateDisplay = display.name
             coordinateX = String(display.x); coordinateY = String(display.y)
-        } else if (!display) coordinateDisplay = ""
+            observedPosition = { x: display.x, y: display.y }
+        } else if (!display) { coordinateDisplay = ""; observedPosition = null }
     }
     onDisplaysChanged: syncPlacementAnchor()
     function startPlacement(side: string): void {

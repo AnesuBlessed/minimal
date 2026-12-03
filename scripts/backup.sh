@@ -26,6 +26,8 @@ open_store() {
     check_parent "$state"
     mkdir -p -- "$store"
     check_parent "$store"
+    chmod 700 -- "$store" || fail 'Could not make the backup directory private.'
+    [[ $(stat -c %a "$store") == 700 ]] || fail 'Backup directory is not private.'
     [[ ! -L $store/.backup.lock ]] || fail 'Unsafe backup lock.'
     if [[ -e $store/.backup.lock ]]; then
         [[ -f $store/.backup.lock && -O $store/.backup.lock ]] || fail 'Unsafe backup lock.'

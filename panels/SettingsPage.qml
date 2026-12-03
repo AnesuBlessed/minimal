@@ -115,6 +115,7 @@ Item {
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label + " settings"
                             Accessible.description: root.section === modelData.id ? "Current section" : "Open section"
+                            Accessible.onPressAction: root.section = modelData.id
                             onActiveFocusChanged: if (activeFocus)
                                 root.revealSettingsSection(y, height)
                             radius: Theme.radiusSmall
@@ -298,7 +299,7 @@ Item {
                                 compact: true
                                 label: "Revert"
                                 available: !displayControl.inFlight
-                                onActivated: displayControl.run("revert", [])
+                                onActivated: displayControl.run("revert", [displayControl.preview.token || ""])
                             }
                             SettingsChoice {
                                 compact: true
@@ -306,7 +307,7 @@ Item {
                                 selected: true
                                 available: !displayControl.inFlight
                                     && Number(displayControl.preview.seconds) > 0
-                                onActivated: displayControl.run("keep", [])
+                                onActivated: displayControl.run("keep", [displayControl.preview.token || ""])
                             }
                         }
                     }
