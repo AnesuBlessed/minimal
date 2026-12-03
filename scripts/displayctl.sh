@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Session-only display scale, mode and orientation preview. No user configuration files are written.
+# Session-only display geometry, scale, mode and orientation preview. No user configuration files are written.
 # The detached watchdog is armed before Hyprland is changed; a session-wide
 # flock serializes preview, confirmation, recovery, and timeout.
 set -euo pipefail
@@ -88,6 +88,80 @@ geometry_safe() {
     ' <<< "$raw" >/dev/null
 }
 
+# Place the selected screen against an anchor, centered along the shared edge.
+# Only logical coordinates and a validated connector name enter the Lua rule.
+placement_proposal() {
+    local raw=$1 original=$2 anchor=$3 side=$4
+    jq -ce --arg name "$anchor" --arg side "$side" --argjson old "$original" '
+      def size($m):
+        (($m.transform == 1 or $m.transform == 3 or $m.transform == 5 or $m.transform == 7)) as $rot |
+        {w:((if $rot then $m.height else $m.width end)/$m.scale),
+         h:((if $rot then $m.width else $m.height end)/$m.scale)};
+      [ .[] | select(.name == $name and .disabled != true) ] |
+      select(length == 1) | .[0] as $a |
+      select(($a.x|type)=="number" and ($a.y|type)=="number" and
+        ($a.width|type)=="number" and ($a.height|type)=="number" and
+        ($a.scale|type)=="number" and $a.scale>=0.25 and $a.scale<=8 and
+        ($a.transform|type)=="number" and $a.transform>=0 and $a.transform<=7 and
+        ($a.transform|floor)==$a.transform and ($a.x|floor)==$a.x and ($a.y|floor)==$a.y) |
+      size($old) as $self | size($a) as $ref |
+      select($self.w>0 and $self.h>0 and $ref.w>0 and $ref.h>0 and
+        (($self.w-($self.w|round))|fabs)<0.001 and (($self.h-($self.h|round))|fabs)<0.001 and
+        (($ref.w-($ref.w|round))|fabs)<0.001 and (($ref.h-($ref.h|round))|fabs)<0.001) |
+      (if $side=="left" then {x:($a.x-$self.w), y:($a.y+(($ref.h-$self.h)/2|floor))}
+       elif $side=="right" then {x:($a.x+$ref.w), y:($a.y+(($ref.h-$self.h)/2|floor))}
+       elif $side=="above" then {x:($a.x+(($ref.w-$self.w)/2|floor)), y:($a.y-$self.h)}
+       else {x:($a.x+(($ref.w-$self.w)/2|floor)), y:($a.y+$ref.h)} end) as $p |
+      select(($p.x|fabs)<=100000 and ($p.y|fabs)<=100000 and ($p.x|floor)==$p.x and ($p.y|floor)==$p.y) |
+      $old | .x=$p.x | .y=$p.y
+    ' <<< "$raw"
+}
+
+# Validate the entire proposed layout, not just the moved pair. Every active
+# display must remain reachable through shared edges and no pair may overlap.
+# A bounded graph prevents malformed compositor replies from causing runaway work.
+placement_safe() {
+    local raw=$1 proposed=$2
+    jq -e --argjson proposed "$proposed" '
+      def box:
+        select((.name|type)=="string" and (.name|test("^[A-Za-z0-9._:-]{1,64}$")) and
+          ((.mirrorOf // "none") == "none" or (.mirrorOf // "") == "") and
+          (.x|type)=="number" and (.y|type)=="number" and (.width|type)=="number" and
+          (.height|type)=="number" and (.scale|type)=="number" and (.transform|type)=="number") |
+        select(.width>0 and .height>0 and .width<=32768 and .height<=32768 and
+          .scale>=0.25 and .scale<=8 and .transform>=0 and .transform<=7 and
+          (.transform|floor)==.transform and (.x|floor)==.x and (.y|floor)==.y and
+          (.x|fabs)<=100000 and (.y|fabs)<=100000) |
+        ((.transform==1 or .transform==3 or .transform==5 or .transform==7)) as $rot |
+        {name:.name,x:.x,y:.y,w:((if $rot then .height else .width end)/.scale),
+         h:((if $rot then .width else .height end)/.scale)} |
+        select((.w-(.w|round)|fabs)<0.001 and (.h-(.h|round)|fabs)<0.001);
+      def overlap($a;$b):
+        $a.x < $b.x+$b.w-0.5 and $a.x+$a.w > $b.x+0.5 and
+        $a.y < $b.y+$b.h-0.5 and $a.y+$a.h > $b.y+0.5;
+      def joined($a;$b):
+        (((($a.x+$a.w-$b.x)|fabs)<1 or (($b.x+$b.w-$a.x)|fabs)<1) and
+          $a.y < $b.y+$b.h-0.5 and $a.y+$a.h > $b.y+0.5) or
+        (((($a.y+$a.h-$b.y)|fabs)<1 or (($b.y+$b.h-$a.y)|fabs)<1) and
+          $a.x < $b.x+$b.w-0.5 and $a.x+$a.w > $b.x+0.5);
+      def reach($b;$seen):
+        [ $b[] | . as $node |
+          select(($seen | index($node.name)) != null or
+            any($b[]; . as $other | ($seen | index($other.name)) != null and joined($node;$other))) |
+          .name ] as $next |
+        if ($next|length)==($seen|length) then $next else reach($b;$next) end;
+      if type != "array" then error("invalid snapshot") else . end |
+      [ .[] | select(.disabled != true) | if .name == $proposed.name
+        then .x=$proposed.x | .y=$proposed.y else . end ] as $active |
+      select(($active|length)>=2 and ($active|length)<=16) |
+      [ $active[] | box ] as $b |
+      select(($b|length)==($active|length) and ([$b[].name]|unique|length)==($b|length)) |
+      (all(range(0;($b|length)) as $i | range(($i+1);($b|length)) | [$i, .];
+        overlap($b[.[0]];$b[.[1]])|not)) and
+      ((reach($b;[$b[0].name])|length)==($b|length))
+    ' <<< "$raw" >/dev/null
+}
+
 same_snapshot() {
     local raw=$1 expected=$2 name
     name=$(jq -r '.name' <<< "$expected")
@@ -157,7 +231,7 @@ status_locked() {
         jq -c --argjson now "$(date +%s)" '
           (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
           {state:"preview", name:.original.name, kind:(.kind // "scale"),
-           scale:$p.scale, mode:$p.mode, transform:$p.transform, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
+           scale:$p.scale, mode:$p.mode, transform:$p.transform, x:$p.x, y:$p.y, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
 
@@ -187,15 +261,19 @@ case "${1:-}" in
     fi
     status_locked
     ;;
-  preview|preview-mode|preview-transform)
+  preview|preview-mode|preview-transform|preview-place)
     action=$1; name=${2:-}; target=${3:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
     if [[ $action == preview ]]; then
         case "$target" in 1|1.25|1.5|1.75|2) ;; *) fail 'Unsupported scale.' ;; esac
     elif [[ $action == preview-mode ]]; then
         [[ $target =~ ^[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,3}([.][0-9]{1,5})?Hz$ ]] || fail 'Invalid display mode.'
-    else
+    elif [[ $action == preview-transform ]]; then
         [[ $target =~ ^[0-7]$ ]] || fail 'Invalid display orientation.'
+    else
+        anchor=$target; side=${4:-}
+        [[ $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ && $anchor != "$name" ]] || fail 'Invalid reference display.'
+        case "$side" in left|right|above|below) ;; *) fail 'Invalid placement direction.' ;; esac
     fi
     flock -x 9
     [[ ! -e $STATE && ! -L $STATE ]] || fail 'A display preview is already in progress.'
@@ -206,6 +284,12 @@ case "${1:-}" in
         proposed=$(jq -c --argjson scale "$target" '.scale = $scale' <<< "$original")
         jq -en --argjson o "$original" --argjson p "$proposed" '$o.scale != $p.scale' >/dev/null \
           || fail 'This display already uses that scale.'
+    elif [[ $action == preview-place ]]; then
+        kind=position
+        proposed=$(placement_proposal "$raw" "$original" "$anchor" "$side") \
+          || fail 'Reference display or its logical geometry is unavailable.'
+        jq -en --argjson o "$original" --argjson p "$proposed" '$o.x != $p.x or $o.y != $p.y' >/dev/null \
+          || fail 'This display is already in that position.'
     elif [[ $action == preview-transform ]]; then
         kind=transform
         # Rotation retains an existing flipped/unflipped state. This control
@@ -233,7 +317,11 @@ case "${1:-}" in
         ' <<< "$raw") || fail 'That mode is not available on this display.'
         if same_snapshot "$raw" "$proposed"; then fail 'This display already uses that mode.'; fi
     fi
-    geometry_safe "$raw" "$original" "$proposed" || fail 'This change would overlap or disconnect neighboring displays, or involves mirroring. No change made.'
+    if [[ $kind == position ]]; then
+        placement_safe "$raw" "$proposed" || fail 'This placement would overlap, disconnect displays, or involves mirroring. No change made.'
+    else
+        geometry_safe "$raw" "$original" "$proposed" || fail 'This change would overlap or disconnect neighboring displays, or involves mirroring. No change made.'
+    fi
     # Avoid Hyprland silently snapping an invalid fractional scale.
     jq -en --argjson p "$proposed" '
       (($p.width / $p.scale) as $w | ($p.height / $p.scale) as $h |
@@ -258,8 +346,13 @@ case "${1:-}" in
     if [[ $ready != true ]]; then rm -f -- "$STATE"; fail 'Could not start display recovery; no change made.'; fi
     # Refuse a topology change between capture and application.
     raw=$(snapshot) || { rm -f -- "$STATE"; fail 'Could not recheck displays; no change made.'; }
-    if ! same_snapshot "$raw" "$original" || [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! geometry_safe "$raw" "$original" "$proposed"; then
+    if ! same_snapshot "$raw" "$original" || [[ $(other_outputs "$name" "$raw") != "$others" ]]; then
         rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'
+    fi
+    if [[ $kind == position ]]; then
+        placement_safe "$raw" "$proposed" || { rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'; }
+    else
+        geometry_safe "$raw" "$original" "$proposed" || { rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'; }
     fi
     if [[ $kind == mode ]] && ! jq -e --arg name "$name" --arg mode "$target" '
         any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888"))
@@ -309,5 +402,5 @@ case "${1:-}" in
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION|keep|revert' ;;
 esac

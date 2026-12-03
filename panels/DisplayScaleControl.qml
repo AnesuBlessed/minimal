@@ -11,6 +11,10 @@ Rectangle {
     id: root
     property bool active: false
     property var display: null
+    property var displays: []
+    property string placementAnchor: ""
+    readonly property var placementTargets: (displays || []).filter(item =>
+        item && item.name && item.name !== display?.name)
     property bool snapshotValid: true
     property var preview: ({ state: "idle" })
     property string message: ""
@@ -26,6 +30,7 @@ Rectangle {
     readonly property bool previewing: preview.state === "preview"
     readonly property string previewDescription: preview.kind === "mode" ? String(preview.mode || "")
         : preview.kind === "transform" ? DisplayModel.orientation(Number(preview.transform))
+        : preview.kind === "position" ? "position " + preview.x + ", " + preview.y
         : String(preview.scale) + "×"
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal displayRefreshRequested()
@@ -54,7 +59,19 @@ Rectangle {
             stagedMode = current ? current.value : (entries[0]?.value || "")
         }
     }
-    onDisplayChanged: syncMode()
+    function syncPlacementAnchor(): void {
+        const targets = (displays || []).filter(item => item && item.name
+            && item.name !== display?.name)
+        if (!targets.some(item => item.name === placementAnchor))
+            placementAnchor = targets.length ? targets[0].name : ""
+    }
+    onDisplayChanged: { syncMode(); syncPlacementAnchor() }
+    onDisplaysChanged: syncPlacementAnchor()
+    function startPlacement(side: string): void {
+        if (!display || !snapshotValid || previewing || !placementAnchor
+                || !["left", "right", "above", "below"].includes(side)) return
+        run("preview-place", [display.name, placementAnchor, side])
+    }
     function startMode(): void {
         if (!display || !snapshotValid || previewing || !stagedModeDetails
                 || DisplayModel.isCurrentMode(stagedModeDetails, display)) return
@@ -255,6 +272,93 @@ Rectangle {
             }
         }
         Text {
+            text: "Arrange displays"
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(12, false)
+            font.weight: Font.DemiBold
+        }
+        Text {
+            Layout.fillWidth: true
+            text: !root.display ? "Select a display above to arrange it."
+                : root.placementTargets.length === 0 ? "Connect another active display to arrange them."
+                : "Place " + root.display.name + " beside a reference display. Edges are centered."
+            textFormat: Text.PlainText
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            wrapMode: Text.WordWrap
+        }
+        Flow {
+            visible: root.display !== null && root.placementTargets.length > 0
+            Layout.fillWidth: true
+            implicitHeight: childrenRect.height
+            spacing: Theme.space1
+            Repeater {
+                model: root.placementTargets
+                delegate: Rectangle {
+                    id: anchorChoice
+                    required property var modelData
+                    width: Math.min(160, Math.max(70, anchorLabel.implicitWidth + Theme.space3 * 2))
+                    height: 30
+                    radius: Theme.radiusSmall
+                    enabled: root.active && root.snapshotValid && !root.previewing && !root.inFlight
+                    opacity: enabled ? 1 : 0.45
+                    color: modelData.name === root.placementAnchor
+                        ? Qt.alpha(Theme.primaryContainer, 0.85)
+                        : anchorHover.hovered || activeFocus ? Theme.surfaceContainerHigh
+                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: enabled
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Use " + modelData.name + " as reference display"
+                    Text {
+                        id: anchorLabel
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space2
+                        anchors.rightMargin: Theme.space2
+                        text: modelData.name
+                        textFormat: Text.PlainText
+                        color: Theme.surfaceText
+                        font.family: Config.appearance.monoFontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    HoverHandler { id: anchorHover }
+                    TapHandler { onTapped: { anchorChoice.forceActiveFocus(); root.placementAnchor = modelData.name } }
+                    Keys.onReturnPressed: root.placementAnchor = modelData.name
+                    Keys.onEnterPressed: root.placementAnchor = modelData.name
+                    Keys.onSpacePressed: root.placementAnchor = modelData.name
+                }
+            }
+        }
+        Flow {
+            visible: root.display !== null && root.placementTargets.length > 0
+            Layout.fillWidth: true
+            implicitHeight: childrenRect.height
+            spacing: Theme.space1
+            Repeater {
+                model: [
+                    { side: "left", label: "Left of" },
+                    { side: "right", label: "Right of" },
+                    { side: "above", label: "Above" },
+                    { side: "below", label: "Below" }
+                ]
+                delegate: ActionButton {
+                    required property var modelData
+                    label: modelData.label
+                    accessibilityName: "Place " + (root.display?.name || "display")
+                        + " " + modelData.label + " " + root.placementAnchor
+                    enabled: root.active && root.snapshotValid && !root.previewing
+                        && !root.inFlight && root.placementAnchor.length > 0
+                    onActivated: root.startPlacement(modelData.side)
+                }
+            }
+        }
+        Text {
             text: "Resolution & refresh rate"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
@@ -374,6 +478,7 @@ Rectangle {
     component ActionButton: Rectangle {
         id: action
         property string label: ""
+        property string accessibilityName: ""
         signal activated()
         implicitWidth: labelText.implicitWidth + Theme.space3 * 2
         implicitHeight: 30
@@ -385,7 +490,7 @@ Rectangle {
         border.color: Theme.primary
         activeFocusOnTab: enabled
         Accessible.role: Accessible.Button
-        Accessible.name: label
+        Accessible.name: accessibilityName || label
         Text { id: labelText; anchors.centerIn: parent; text: action.label
             color: Theme.surfaceText; font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false) }

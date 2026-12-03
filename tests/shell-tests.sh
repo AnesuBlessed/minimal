@@ -447,6 +447,17 @@ modeUi.stagedMode = '1920x1080@144Hz'; modeUi.syncMode();
 assert.equal(modeUi.stagedMode, '1920x1080@144Hz');
 modeUi.display = parsedDisplays[1]; modeUi.syncMode();
 assert.equal(modeUi.stagedMode, '');
+modeUi.displays = parsedDisplays;
+modeUi.display = parsedDisplays[0];
+modeUi.placementAnchor = '';
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function syncPlacementAnchor(',
+  'onDisplayChanged:'), modeUi);
+modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, 'HDMI-A-1');
+modeUi.display = parsedDisplays[1]; modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, 'eDP-1');
+modeUi.displays = []; modeUi.syncPlacementAnchor();
+assert.equal(modeUi.placementAnchor, '');
 assert.equal(parsedDisplays[1].logicalWidth, 720);
 assert.equal(parsedDisplays[1].logicalHeight, 1280);
 assert.equal(parsedDisplays[2].mirrored, 'eDP-1');

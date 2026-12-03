@@ -20,9 +20,11 @@ case "$*" in
     scale=$(sed -n 's/.*scale = \([0-9.]*\).*/\1/p' <<< "$2")
     mode=$(sed -n 's/.*mode = "\([^"]*\)".*/\1/p' <<< "$2")
     transform=$(sed -n 's/.*transform = \([0-7]\).*/\1/p' <<< "$2")
-    jq --arg name "$name" --argjson scale "$scale" --arg mode "$mode" --argjson transform "$transform" '
+    position=$(sed -n 's/.*position = "\([^"]*\)".*/\1/p' <<< "$2")
+    x=${position%x*}; y=${position#*x}
+    jq --arg name "$name" --argjson scale "$scale" --arg mode "$mode" --argjson transform "$transform" --argjson x "$x" --argjson y "$y" '
       ($mode | capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9.]+)Hz$")) as $m |
-      map(if .name==$name then .scale=$scale | .transform=$transform | .width=($m.w|tonumber) |
+      map(if .name==$name then .scale=$scale | .transform=$transform | .x=$x | .y=$y | .width=($m.w|tonumber) |
         .height=($m.h|tonumber) | .refreshRate=($m.r|tonumber) else . end)' \
       "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
     mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -207,4 +209,57 @@ if "$helper" preview-transform eDP-1 0 >/dev/null 2>&1; then echo 'overlapping r
 set_displays "$one"
 jq '.[0].mirrorOf="DP-1"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 if "$helper" preview-transform eDP-1 1 >/dev/null 2>&1; then echo 'mirrored rotation accepted' >&2; exit 1; fi
+# Arrangement previews center the selected output on a chosen reference edge.
+two='[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"}]'
+set_displays "$two"
+[[ $("$helper" preview-place DP-1 eDP-1 left | jq -r .kind) == position ]]
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1920 ]]
+[[ $("$helper" status | jq -r .x) == -1920 ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == 1920 ]]
+"$helper" preview-place DP-1 eDP-1 above >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == -1080 ]]
+set_displays "$two"
+"$helper" preview-place DP-1 eDP-1 below >/dev/null
+token=$(jq -r .token "$state")
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == 1920 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 0 ]]
+# An external edit must not be overwritten by rollback of a placement.
+"$helper" preview-place DP-1 eDP-1 left >/dev/null
+jq '.[1].y=80' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 80 ]]
+set_displays "$two"
+if "$helper" preview-place DP-1 DP-1 left >/dev/null 2>&1; then echo 'same anchor accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-1 'eDP-1";bad()' left >/dev/null 2>&1; then echo 'unsafe anchor accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-1 eDP-1 diagonal >/dev/null 2>&1; then echo 'bad direction accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-1 eDP-1 right >/dev/null 2>&1; then echo 'unchanged position accepted' >&2; exit 1; fi
+# Scaled and rotated output dimensions use logical coordinates, not raw pixels.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1.5,"transform":1,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":720,"y":0,"scale":1.5,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"currentFormat":"XRGB8888","mirrorOf":"none"}]'
+"$helper" preview-place DP-1 eDP-1 left >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1280 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 280 ]]
+"$helper" revert >/dev/null
+# Reject overlapping and disconnected topologies with three outputs.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-2","width":1920,"height":1080,"x":3840,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]'
+if "$helper" preview-place DP-1 eDP-1 left >/dev/null 2>&1; then echo 'disconnecting placement accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-1 eDP-1 right >/dev/null 2>&1; then echo 'unchanged three-output placement accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-1 DP-2 right >/dev/null 2>&1; then echo 'disconnecting anchor placement accepted' >&2; exit 1; fi
+if "$helper" preview-place DP-2 eDP-1 right >/dev/null 2>&1; then echo 'overlapping placement accepted' >&2; exit 1; fi
+"$helper" preview-place DP-2 DP-1 below >/dev/null
+"$helper" revert >/dev/null
+# A smaller display is centered along the reference edge.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1280,"height":720,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1280x720@60Hz"],"mirrorOf":"none"}]'
+"$helper" preview-place DP-1 eDP-1 left >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1280 ]]
+[[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 180 ]]
+"$helper" revert >/dev/null
+# Malformed, duplicated or excessively large topology must fail before IPC.
+set_displays "$two"
+jq '.[1].name=.[0].name' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-place eDP-1 DP-1 left >/dev/null 2>&1; then echo 'duplicated topology accepted' >&2; exit 1; fi
+jq -n '[range(0;17) | {name:("DP-"+tostring),width:1920,height:1080,x:(.*1920),y:0,scale:1,transform:0,refreshRate:60,availableModes:["1920x1080@60Hz"],mirrorOf:"none"}]' > "$MOCK_DIR/monitors.json"
+if "$helper" preview-place DP-16 DP-0 left >/dev/null 2>&1; then echo 'oversized topology accepted' >&2; exit 1; fi
 printf 'Display transaction tests passed.\n'

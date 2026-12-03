@@ -5,6 +5,9 @@
 
 ---
 
+See [ROADMAP.md](ROADMAP.md) for the current feature-by-feature progress and
+remaining work.
+
 ## ⚡ Core Philosophy
 
 1. **One implementation per action.** Wallpaper changes, palette generation, launcher crops and theme consumers are owned by `zenith-native` (Rust). QML never shells out to ad-hoc helpers for theming.
@@ -178,7 +181,9 @@ This Zenith-native view is inspired by the multi-monitor concept in
 [Station](https://github.com/Yakumy/Station); it does not install the Omarchy
 plugin. **Display settings** can preview scale, orientation, resolution and
 refresh rate on the selected active output, using only modes reported by
-Hyprland. Rotation preserves an existing flipped orientation. Confirm
+Hyprland. Rotation preserves an existing flipped orientation. With two or more
+active outputs, choose a reference display and preview placing the selected
+one left, right, above or below it; the adjoining edges are centered. Confirm
 **Keep for session** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
 stays visible while navigating other Settings sections. The choice is temporary:
@@ -191,8 +196,9 @@ previews require a reported 8-bit output format to avoid changing color depth.
 If another tool changes the topology during a preview, Zenith avoids overwriting
 that newer layout instead of blindly restoring its snapshot. If recovery fails, use Revert
 again or reload your existing Hyprland configuration. Disabled outputs are not
-shown; positioning, mirroring and enable/disable editing are not yet
-implemented. The preview and recovery require live testing on your hardware.
+shown. Placement currently uses centered edge controls, not drag-and-drop; it
+requires a connected, non-overlapping layout of at most 16 active outputs.
+Mirroring and enable/disable editing are not yet implemented. The preview and recovery require live testing on your hardware.
 
 ### System gauges, Wi-Fi and terminal
 

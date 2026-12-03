@@ -353,3 +353,17 @@ supported Linux machine.
   No persistent monitor settings are written. Simulated tests cover normal
   and flipped displays, confirmation, recovery, and geometry conflicts; live
   compositor behavior and physical monitor rotation remain unverified.
+
+### Display arrangement preview
+
+- Added centered left/right/above/below placement relative to another active
+  display in Settings. The selected output alone moves in logical coordinates;
+  Keep/Revert and the independent session-only watchdog remain in control.
+- The helper validates connector names, scale and rotation, bounding positions,
+  and every active output; it rejects overlap, disconnected graphs, mirrored
+  outputs and layouts with more than 16 active outputs. It does not rewrite
+  personal monitor configuration or move other outputs.
+- Added isolated placement tests for negative coordinates, scaling, rotation,
+  hotplug/conflicts, timeout rollback, three-output connectivity and invalid
+  input. Drag-and-drop, persistence and live hardware testing remain open.
+- Added ROADMAP.md to track completed, pending and hardware-deferred work.

@@ -177,3 +177,7 @@ were measured.
 
 Orientation previews reuse the same on-demand display snapshot and watchdog as
 scale and mode previews. No live performance measurements were made.
+
+Display arrangement computes a bounded graph of at most 16 active outputs only
+when a preview is requested. It uses the existing temporary watchdog and status
+countdown. No live desktop performance measurements were made.

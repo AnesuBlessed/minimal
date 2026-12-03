@@ -606,6 +606,7 @@ Item {
                                 Layout.fillWidth: true
                                 active: root.visible && (root.section === "displays" || previewing)
                                 display: displayOverview.selected
+                                displays: displayOverview.displays
                                 snapshotValid: displayOverview.errorMessage.length === 0
                                 onDisplayRefreshRequested: displayOverview.refresh()
                             }
