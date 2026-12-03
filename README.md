@@ -213,7 +213,8 @@ monitor on the map: it snaps to the nearest supported edge and alignment and
 shows a suggestion. Select **Preview** to apply it temporarily, or **Cancel** to
 leave it unchanged. Start aligns the top or left edges, center aligns their
 centers, and end aligns the bottom or right edges. The directional buttons remain
-available for keyboard use. Confirm
+available for keyboard use. Exact logical X/Y coordinates can also be previewed
+for free edge alignment, subject to the same layout validation. Confirm
 **Keep** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
 stays visible while navigating other Settings sections. By default the choice is temporary: a Hyprland config reload or a new session
@@ -232,32 +233,36 @@ it would create an unsafe layout. Identity matching uses what Hyprland reports;
 if make/model/serial are missing, connector and geometry are the available
 checks, not proof it is the same physical panel.
 
-**Automatic display restore** is opt-in. With exactly one connected, active
-output whose make, model and serial are all reported, enabling it saves the
-current configuration; subsequent confirmed display changes update that saved
-state. On a new Hyprland session, Zenith checks the connector, identity and
-advertised mode and applies the saved settings after startup using a watchdog.
-This overrides your monitor rules for that session but does not edit them. The
-private data file is `~/.local/state/zenith/display-auto.json` (or under
-`$XDG_STATE_HOME`). Turning off automatic restore stops future application; it
-does not undo the current layout. Reapply your monitor config to undo it. The
-startup restore runs once per Hyprland session when Zenith starts.
-Automatic restore currently skips multi-display setups, mirrored or disabled
-states, outputs missing identity fields, and hotplug after startup.
+**Automatic display restore** is opt-in. It saves the current layout and
+subsequent confirmed changes, including mirrored and disabled outputs. Layouts
+are matched to the complete set of connectors and reported make, model and
+serial; outputs without those identity fields cannot be saved automatically.
+At startup or after hotplug, Zenith looks for an exact match and restores it in
+individually verified, watchdog-protected steps. It stops if the topology,
+identity, advertised mode, color format or geometry is unsafe. Some layouts
+cannot be reached safely one display at a time; a failed restore may leave the
+successfully applied steps in place. Your monitor configuration files are not
+edited. Data is private in `~/.local/state/zenith/display-auto.json` (or under
+`$XDG_STATE_HOME`). Turning automatic restore off stops future application, not
+the current layout. A config reload can restore your personal rules. A new dock
+topology is saved when you confirm a display change while automatic restore is
+on; up to 32 matching layouts are retained.
 
-**Mirroring & displays** can preview mirroring one output onto the other, or
-disabling an output, when exactly two connected displays are active and extended.
-The 20-second Keep/Revert watchdog applies. Disabling or mirroring may move
-workspaces and windows, which are not moved back automatically. Zenith will not
-disable the last display. The **Enable** or **Stop mirroring** buttons restore
-an output changed and kept by Zenith in the current session; they do not manage
-outputs previously disabled or mirrored in personal configuration. Use a
-Hyprland config reload for those cases. These special states are not persisted.
+**Mirroring & displays** can preview mirroring an active extended output onto
+another, or disabling it, for up to 16 connected outputs. A mirror source with
+dependent mirrors cannot be disabled; the remaining extended outputs must stay
+connected, and the last active display cannot be disabled. The 20-second
+Keep/Revert watchdog applies. Disabling or mirroring may move workspaces and
+windows, which are not moved back automatically. **Enable** or **Stop mirroring**
+can also preview restoring an output disabled or mirrored outside Zenith. Where
+there is no Zenith recovery record, it proposes an advertised mode at the right
+edge of the layout instead of guessing the previous settings. Keep confirms
+that fallback; Revert restores the prior disabled or mirrored state.
 
 Other previews reject mirrored layouts, fractional logical sizes and layouts
 that overlap or disconnect outputs. Resolution and refresh previews require a
-reported 8-bit format. Placement supports edge snapping and drag-to-suggest for
-up to 16 active outputs. External changes during a preview can prevent rollback;
+reported 8-bit format. Placement supports edge snapping, exact coordinates and
+drag-to-suggest for up to 16 active outputs. External changes during a preview can prevent rollback;
 if recovery fails, use Revert again or reload your Hyprland configuration.
 All display changes and startup recovery still require live hardware testing.
 

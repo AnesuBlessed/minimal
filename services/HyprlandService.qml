@@ -37,6 +37,7 @@ QtObject {
 
     signal contextChanged()
     signal topologyChanged()
+    signal displayHotplugged()
 
     function applicationName(toplevel): string {
         if (!toplevel)
@@ -278,6 +279,7 @@ QtObject {
                 "monitorremovedv2", "configreloaded"
             ]
             if (topologyEvents.indexOf(event.name) !== -1) {
+                if (event.name !== "configreloaded") root.displayHotplugged()
                 root.topologyChanged()
                 root.contextChanged()
             }

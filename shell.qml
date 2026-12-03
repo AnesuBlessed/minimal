@@ -13,11 +13,23 @@ ShellRoot {
         displayAutostart.running = true
     }
 
-    // Optional single-output restore is guarded and runs at most once per
-    // Hyprland session, including across shell restarts.
+    // Optional restore runs at startup and on debounced physical topology changes.
     Process {
         id: displayAutostart
         command: [Quickshell.shellDir + "/scripts/display-autostart.sh"]
+    }
+    Process {
+        id: displayHotplugRestore
+        command: [Quickshell.shellDir + "/scripts/display-autostart.sh", "--hotplug"]
+    }
+    Connections {
+        target: HyprlandService
+        function onDisplayHotplugged(): void { displayHotplugTimer.restart() }
+    }
+    Timer {
+        id: displayHotplugTimer
+        interval: 1200
+        onTriggered: if (!displayHotplugRestore.running) displayHotplugRestore.running = true
     }
 
     Variants {
