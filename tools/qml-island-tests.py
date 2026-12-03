@@ -64,6 +64,36 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     for name in ("Weather", "Calendar", "Media", "System", "Battery"):
         write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
 
+    # Harness files are written before the engine starts: Qt caches directory
+    # listings, and a file added later fails with "File name case mismatch".
+    # Bindings must follow the persisted order and availability, including an empty order.
+    write("island/DormantHarness.qml", '''
+        import QtQuick
+        import "../core"
+        import "../services"
+        IslandDormant {
+            width: 300; height: 28
+            function setOrder(items) { Config.island.restItemOrder = items }
+            function setWeather(available) { WeatherService.available = available }
+        }
+    ''')
+    # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
+    write("island/Driver.qml", '''
+        import QtQuick
+        DormantHarness {
+            Component.onCompleted: {
+                if (leftDisplayOrder[0] !== "PowerProfile" || rightDisplayOrder[0] !== "Weather") throw Error("default order")
+                setOrder(["Weather", "PowerProfile"])
+                if (leftDisplayOrder[0] !== "Weather" || rightDisplayOrder[0] !== "PowerProfile") throw Error("reordered")
+                setWeather(false)
+                if (leftDisplayOrder.length !== 0 || rightDisplayOrder[0] !== "PowerProfile") throw Error("weather unavailable")
+                setOrder([])
+                if (leftDisplayOrder.length !== 0 || rightDisplayOrder.length !== 0) throw Error("empty order")
+                passed = true
+            }
+            property bool passed: false
+        }
+    ''')
     engine = QQmlEngine()
     # Every test object stays alive (parented here) until the engine goes
     # away; deferred deletes between cases removed live objects on Qt 6.12.
@@ -94,34 +124,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         obj.setProperty("visible", False)
 
     # Bindings must follow the persisted order and availability, including an empty order.
-    write("island/DormantHarness.qml", '''
-        import QtQuick
-        import "../core"
-        import "../services"
-        IslandDormant {
-            width: 300; height: 28
-            function setOrder(items) { Config.island.restItemOrder = items }
-            function setWeather(available) { WeatherService.available = available }
-        }
-    ''')
     obj = make("island/DormantHarness.qml", {})
-    # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
-    write("island/Driver.qml", '''
-        import QtQuick
-        DormantHarness {
-            Component.onCompleted: {
-                if (leftDisplayOrder[0] !== "PowerProfile" || rightDisplayOrder[0] !== "Weather") throw Error("default order")
-                setOrder(["Weather", "PowerProfile"])
-                if (leftDisplayOrder[0] !== "Weather" || rightDisplayOrder[0] !== "PowerProfile") throw Error("reordered")
-                setWeather(false)
-                if (leftDisplayOrder.length !== 0 || rightDisplayOrder[0] !== "PowerProfile") throw Error("weather unavailable")
-                setOrder([])
-                if (leftDisplayOrder.length !== 0 || rightDisplayOrder.length !== 0) throw Error("empty order")
-                passed = true
-            }
-            property bool passed: false
-        }
-    ''')
     obj = make("island/Driver.qml", {})
     assert obj.property("passed"), "dormant item behavior"
     print("Offscreen Island binding tests passed.")
