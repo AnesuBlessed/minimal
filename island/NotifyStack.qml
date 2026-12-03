@@ -33,6 +33,14 @@ Item {
             && !(NotificationBridge.cards.length > 0
                 && Number(NotificationBridge.cards[0]?.morph || 0) < 0.62)
             ? Config.island.borderThickness : 0
+        // Keep the familiar resting content visible above the drip instead of
+        // replacing it with an empty bar. The head itself opens history.
+        IslandDormant {
+            anchors.centerIn: parent
+            width: parent.bodyWidth
+            height: parent.height
+            enabled: false
+        }
         Accessible.role: Accessible.Button
         Accessible.name: "Open notification history"
         TapHandler { onTapped: root.openHistory() }

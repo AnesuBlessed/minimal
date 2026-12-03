@@ -297,6 +297,34 @@ surface.islandController.expandedActive=false;
 surface.islandController.visualState='dormant';
 surface.reconcileNotificationSurface();
 assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
+// The visible hover area has a stable reservation; alerts and expanded views
+// do not resize tiled windows, and auto-hidden/overlay-only surfaces reserve none.
+const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+const zoneStart = islandSource.indexOf('    exclusiveZone: ');
+const zoneEnd = islandSource.indexOf('\n\n    // A separate namespace', zoneStart);
+assert(zoneStart >= 0 && zoneEnd > zoneStart);
+const zoneExpr = islandSource.slice(zoneStart + '    exclusiveZone: '.length, zoneEnd);
+const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:30,
+  restHeightIncrease:0,dormantHeight:28,hoverHeight:54,hoverHeightIncrease:0}},
+  islandController:{revealOnly:false,overlayWithoutReservation:false,visualState:'dormant'}};
+vm.createContext(zone);
+assert.equal(vm.runInContext(zoneExpr, zone), 56);
+for (const state of ['hover','expanded','notification','brightness']) {
+  zone.islandController.visualState=state;
+  assert.equal(vm.runInContext(zoneExpr, zone), 56, 'state must not resize apps');
+}
+zone.Config.island.hoverHeightIncrease=10;
+assert.equal(vm.runInContext(zoneExpr, zone), 66);
+zone.Config.island.restHeightIncrease=40;
+assert.equal(vm.runInContext(zoneExpr, zone), 70);
+zone.islandController.revealOnly=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
+zone.islandController.revealOnly=false; zone.Config.island.autoHide=true;
+zone.islandController.overlayWithoutReservation=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
+zone.islandController.overlayWithoutReservation=false; zone.monitorEnabled=false;
+assert.equal(vm.runInContext(zoneExpr, zone), 0);
+const stackSource = fs.readFileSync(process.env.ROOT + '/island/NotifyStack.qml', 'utf8');
+const head = stackSource.slice(stackSource.indexOf('id: notificationHead'), stackSource.indexOf('    Repeater {'));
+assert(head.includes('IslandDormant {') && head.includes('onTapped: root.openHistory()'));
 // Notification input regions follow actual cards, not the transparent stack.
 const geometry = {notificationInput:true, surface:{x:100, y:5, width:460},
   Config:{island:{dormantHeight:28, restHeightIncrease:0},

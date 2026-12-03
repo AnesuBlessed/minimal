@@ -27,8 +27,110 @@ require_uint() {
     fi
 }
 
+# Tag only the expected idle brightness value. The shell consumes the tag
+# once, so ordinary brightness-key changes continue to show their OSD.
+idle_mark() {
+    local action=$1 target=$2 dir tmp
+    [[ -n ${XDG_RUNTIME_DIR:-} && $target =~ ^[0-9]+$ ]] || return 0
+    dir="$XDG_RUNTIME_DIR/zenith"
+    (umask 077; mkdir -p -- "$dir") || return 0
+    tmp=$(umask 077; mktemp "$dir/.idle-brightness.XXXXXXXX") || return 0
+    if printf '%s %s %s\n' "$action" "$(date +%s)" "$target" > "$tmp"; then
+        mv -f -- "$tmp" "$dir/idle-brightness" || rm -f -- "$tmp"
+    else
+        rm -f -- "$tmp"
+    fi
+}
+
+idle_dim() {
+    local percent=$1 info old='' dir tmp
+    require_uint percent "$percent"
+    percent=$((10#$percent))
+    (( percent >= 5 && percent <= 90 )) || { echo "idlectl: invalid dim percentage" >&2; return 1; }
+    [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+    info=$(brightnessctl --machine-readable info 2>/dev/null) || info=''
+    old=$(printf '%s\n' "$info" | cut -d, -f4 | tr -d '%')
+    if [[ -n ${XDG_RUNTIME_DIR:-} && $old =~ ^[0-9]+$ ]] && (( 10#$old <= 100 )); then
+        dir="$XDG_RUNTIME_DIR/zenith"
+        if (umask 077; mkdir -p -- "$dir") && tmp=$(umask 077; mktemp "$dir/.idle-before.XXXXXXXX"); then
+            if printf '%s\n' "$((10#$old))" > "$tmp"; then
+                mv -f -- "$tmp" "$dir/idle-brightness-before" || rm -f -- "$tmp"
+            else
+                rm -f -- "$tmp"
+            fi
+        fi
+    fi
+    idle_mark dim "$percent"
+    if ! brightnessctl -s set "$percent%"; then
+        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness" "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+        return 1
+    fi
+}
+
+idle_restore() {
+    local old=''
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -f $XDG_RUNTIME_DIR/zenith/idle-brightness-before ]]; then
+        IFS= read -r old < "$XDG_RUNTIME_DIR/zenith/idle-brightness-before" || true
+        [[ $old =~ ^[0-9]+$ ]] && (( 10#$old <= 100 )) && idle_mark restore "$((10#$old))"
+        rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+    fi
+    if ! brightnessctl -r; then
+        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness"
+        return 1
+    fi
+}
+
+# Rewrite only the exact adjacent dim/restore pair emitted by older Zenith
+# versions. Other lines and personal policies, including symlinks, are left alone.
+migrate_idle_dim() {
+    local before tmp helper
+    [[ -f $CONFIG && ! -L $CONFIG ]] && grep -qF "$MARKER" "$CONFIG" || return 0
+    # Avoid rewriting a file at all unless the original generated pair exists.
+    if ! awk '
+        previous ~ /^  on-timeout = brightnessctl -s set [0-9]+%$/ && $0 == "  on-resume = brightnessctl -r" { found = 1 }
+        { previous = $0 }
+        END { exit !found }
+    ' "$CONFIG"; then return 0; fi
+    before=$(mktemp "${CONFIG}.original.XXXXXXXX") || return 1
+    tmp=$(mktemp "${CONFIG}.migrate.XXXXXXXX") || { rm -f -- "$before"; return 1; }
+    if ! cp -p -- "$CONFIG" "$before" || ! cp -p -- "$CONFIG" "$tmp"; then
+        rm -f -- "$before" "$tmp"; return 1
+    fi
+    printf -v helper '%q' "$CONFIG_HOME/zenith/scripts/idlectl.sh"
+    export ZENITH_IDLE_HELPER="$helper"
+    if ! awk '
+        /^  on-timeout = brightnessctl -s set [0-9]+%$/ {
+            original = $0
+            if (getline nextline > 0) {
+                if (nextline == "  on-resume = brightnessctl -r") {
+                    percent = original; sub(/^.* set /, "", percent); sub(/%$/, "", percent)
+                    print "  on-timeout = " ENVIRON["ZENITH_IDLE_HELPER"] " dim " percent
+                    print "  on-resume = " ENVIRON["ZENITH_IDLE_HELPER"] " restore"
+                } else { print original; print nextline }
+            } else print original
+            next
+        }
+        { print }
+    ' "$before" > "$tmp"; then
+        rm -f -- "$before" "$tmp"; return 1
+    fi
+    if [[ -L $CONFIG ]] || ! cmp -s -- "$CONFIG" "$before"; then
+        rm -f -- "$before" "$tmp"
+        echo "idlectl: configuration changed during migration; left untouched" >&2
+        return 1
+    fi
+    rm -f -- "$before"
+    if cmp -s -- "$CONFIG" "$tmp"; then
+        rm -f -- "$tmp"
+    else
+        mv -f -- "$tmp" "$CONFIG"
+        restart_idle
+    fi
+}
+
 write_config() {
-    local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6"
+    local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6" helper
+    printf -v helper '%q' "$CONFIG_HOME/zenith/scripts/idlectl.sh"
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf '%s\n' "$MARKER"
@@ -40,7 +142,7 @@ write_config() {
         printf '  after_sleep_cmd = hyprctl dispatch dpms on\n'
         printf '%s\n\n' "}"
         if (( dim > 0 )); then
-            printf 'listener {\n  timeout = %s\n  on-timeout = brightnessctl -s set %s%%\n  on-resume = brightnessctl -r\n}\n\n' "$dim" "$percent"
+            printf 'listener {\n  timeout = %s\n  on-timeout = %s dim %s\n  on-resume = %s restore\n}\n\n' "$dim" "$helper" "$percent" "$helper"
         fi
         if (( lock > 0 )); then
             printf 'listener {\n  timeout = %s\n  on-timeout = loginctl lock-session\n}\n\n' "$lock"
@@ -58,6 +160,19 @@ write_config() {
 }
 
 case "$cmd" in
+    dim)
+        idle_dim "${2:-}"
+        ;;
+
+    restore)
+        idle_restore
+        ;;
+
+    migrate)
+        migrate_idle_dim
+        echo "MANAGED=true"
+        ;;
+
     status)
         if [[ -f "$CONFIG" ]] && grep -qF "$MARKER" "$CONFIG"; then
             echo "MANAGED=true"

@@ -14,7 +14,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$ROOT" || exit 1
 
 suites=(lint rust native-clients qml installer app-theme backup bench display
-    lock-layout terminal update shell)
+    lock-layout terminal update idle shell)
 slow=(display)
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -92,6 +92,7 @@ suite_terminal() {
     bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py
 }
 suite_update() { bash tests/update-tests.sh; }
+suite_idle() { bash tests/idle-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.
     local binary="$ROOT/native/target/debug/zenith-native"
