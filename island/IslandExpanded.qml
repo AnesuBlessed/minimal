@@ -39,7 +39,12 @@ Item {
     Timer {
         id: evictionTimer
         interval: 60000
-        onTriggered: root.warmPages = ({})
+        onTriggered: {
+            // Settings is the heaviest page and the one users expect to open
+            // instantly. Keep it resident; rebuilding it cold is the only
+            // delay that is actually noticeable. Other pages still release.
+            root.warmPages = root.warmPages.settings ? { settings: true } : ({})
+        }
     }
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.
@@ -81,6 +86,9 @@ Item {
     onInsightOpenChanged: updateMetricsConsumer()
     Component.onCompleted: {
         if (root.active) root.markWarm(root.warmSlot(root.page))
+        // Build Settings while the shell is starting so the gear never shows
+        // the async Loader's "Loading…" placeholder on first open.
+        root.markWarm("settings")
         updateMetricsConsumer()
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)

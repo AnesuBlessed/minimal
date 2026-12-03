@@ -58,6 +58,13 @@ All three are pushed to `origin/main`. Verified absent from `origin/main`:
   `setsid quickshell -p /home/anesu/zenith >/tmp/opencode/shell.log 2>&1 < /dev/null &`.
   Editing a live shell can leave a half-applied tree and a distorted Island;
   restart after edits.
+- **Settings is pre-warmed and resident.** `IslandExpanded` marks `settings`
+  warm at startup and the 60 s eviction timer keeps it. The Settings page
+  builds all ten sections at once, so a cold open used to show the async
+  Loader's "Loading…" placeholder. Pre-warming removes that delay; the cost is
+  about 45 MB PSS on this machine (fresh shell ~133 MB → ~178 MB). If memory
+  becomes a problem, lazy-load sections instead of dropping the pre-warm, and
+  guard the `displayControl` reference in the display-preview banner.
 
 ## Verification done on this machine
 
