@@ -465,3 +465,16 @@ supported Linux machine.
 - Made media seeking, media player selection and weather refresh/retry available
   to keyboard and assistive-technology users. A full visual and accessibility
   audit still requires a live session.
+
+### Guarded mirror/disable and optional automatic display restore
+
+- Added two-output mirror and disable previews, timed rollback and restoration
+  of Zenith-owned session changes. External topology changes block stale replay;
+  workspace/window placement is not restored. Existing externally disabled or
+  mirrored outputs are not managed and multi-output automatic restore is pending.
+- Added opt-in single-output automatic persistence using validated private JSON,
+  stable make/model/serial matching, advertised modes, and a guarded startup
+  preview. Kept changes update the saved state; personal monitor files are not
+  rewritten. Zenith's shell initiates restoration once per session.
+- Simulated display transactions and syntax tests pass; real compositor, QML,
+  hardware, hotplug and recovery behavior remain unverified.

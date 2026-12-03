@@ -8,6 +8,7 @@ mkdir -p "$HOME" "$XDG_CONFIG_HOME/hypr" "$XDG_CONFIG_HOME/zenith" "$XDG_STATE_H
 printf 'original config\n' > "$XDG_CONFIG_HOME/hypr/hyprland.lua"
 printf 'private settings\n' > "$XDG_CONFIG_HOME/zenith/settings.json"
 printf 'saved rules\n' > "$XDG_STATE_HOME/zenith/monitors.lua"
+printf 'automatic display state\n' > "$XDG_STATE_HOME/zenith/display-auto.json"
 ln -s /some/external/target "$XDG_CONFIG_HOME/zenith/scripts"
 helper="$ROOT/scripts/backup.sh"
 output=$("$helper" create)
@@ -26,6 +27,9 @@ output=$("$helper" restore "$id" config/hypr --replace --yes)
 recovery=$(sed -n 's/^Previous item preserved at \(.*\)\/original$/\1/p' <<< "$output")
 [[ $(cat "$XDG_CONFIG_HOME/hypr/hyprland.lua") == 'original config' ]]
 [[ $(cat "$recovery/original/hyprland.lua") == 'new config' ]]
+rm "$XDG_STATE_HOME/zenith/display-auto.json"
+"$helper" restore "$id" state/display-auto.json --yes >/dev/null
+[[ $(cat "$XDG_STATE_HOME/zenith/display-auto.json") == 'automatic display state' ]]
 rm "$XDG_STATE_HOME/zenith/monitors.lua"
 "$helper" restore "$id" state/monitors.lua --yes >/dev/null
 [[ $(cat "$XDG_STATE_HOME/zenith/monitors.lua") == 'saved rules' ]]

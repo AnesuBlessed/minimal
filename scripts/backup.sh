@@ -3,16 +3,16 @@
 set -euo pipefail
 umask 077
 fail() { printf 'Backup: %s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: backup.sh create | list | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/palette.json state/notifications.json'; }
+usage() { printf '%s\n' 'Usage: backup.sh create | list | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
 config=${XDG_CONFIG_HOME:-${HOME:?HOME is required}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $config == /* && $state == /* ]] || fail 'XDG config and state directories must be absolute.'
 store="$state/zenith-backups"
-items=(config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/palette.json state/notifications.json)
+items=(config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json)
 source_path() {
     case "$1" in
         config/hypr|config/foot|config/zenith|config/fastfetch) printf '%s/%s\n' "$config" "${1#config/}" ;;
-        state/monitors.lua|state/display-profiles.json|state/palette.json|state/notifications.json) printf '%s/zenith/%s\n' "$state" "${1#state/}" ;;
+        state/monitors.lua|state/display-profiles.json|state/display-auto.json|state/palette.json|state/notifications.json) printf '%s/zenith/%s\n' "$state" "${1#state/}" ;;
         *) return 1 ;;
     esac
 }

@@ -302,7 +302,7 @@ Item {
                             }
                             SettingsChoice {
                                 compact: true
-                                label: "Keep for session"
+                                label: "Keep"
                                 selected: true
                                 available: !displayControl.inFlight
                                     && Number(displayControl.preview.seconds) > 0
@@ -633,7 +633,24 @@ Item {
                                 display: displayOverview.selected
                                 displays: displayOverview.displays
                                 snapshotValid: displayOverview.errorMessage.length === 0
-                                onDisplayRefreshRequested: displayOverview.refresh()
+                                onDisplayRefreshRequested: { displayOverview.refresh(); specialDisplays.refresh() }
+                            }
+
+                            DisplaySpecialControl {
+                                id: specialDisplays
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                                display: displayOverview.selected
+                                displays: displayOverview.displays
+                                previewing: displayControl.previewing
+                                controllerBusy: displayControl.inFlight
+                                onPreviewRequested: (action, args) => displayControl.run(action, args)
+                            }
+
+                            DisplayAutoControl {
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                                busy: displayControl.previewing || displayControl.inFlight
                             }
 
                             DisplayProfileControl {

@@ -214,11 +214,11 @@ shows a suggestion. Select **Preview** to apply it temporarily, or **Cancel** to
 leave it unchanged. Start aligns the top or left edges, center aligns their
 centers, and end aligns the bottom or right edges. The directional buttons remain
 available for keyboard use. Confirm
-**Keep for session** within 20 seconds or an independent watchdog attempts to
+**Keep** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
-stays visible while navigating other Settings sections. The choice is temporary:
-a Hyprland config reload or a new session can restore your configured settings.
-Zenith does not write or overwrite monitor configuration.
+stays visible while navigating other Settings sections. By default the choice is temporary: a Hyprland config reload or a new session
+can restore your configured settings. Zenith does not write or overwrite monitor
+configuration.
 
 **Saved display preset** stores one manually restorable preset per connector in
 `$XDG_STATE_HOME/zenith/display-profiles.json` (normally
@@ -232,15 +232,34 @@ it would create an unsafe layout. Identity matching uses what Hyprland reports;
 if make/model/serial are missing, connector and geometry are the available
 checks, not proof it is the same physical panel.
 
-For safety, previews refuse mirrored layouts, fractional logical pixel sizes and
-changes that overlap or disconnect adjacent outputs. Resolution and refresh
-previews require a reported 8-bit output format to avoid changing color depth.
-If another tool changes the topology during a preview, Zenith avoids overwriting
-that newer layout instead of blindly restoring its snapshot. If recovery fails, use Revert
-again or reload your existing Hyprland configuration. Disabled outputs are not
-shown. Placement currently uses centered edge controls, not drag-and-drop; it
-requires a connected, non-overlapping layout of at most 16 active outputs.
-Mirroring and enable/disable editing are not yet implemented. The preview and recovery require live testing on your hardware.
+**Automatic display restore** is opt-in. With exactly one connected, active
+output whose make, model and serial are all reported, enabling it saves the
+current configuration; subsequent confirmed display changes update that saved
+state. On a new Hyprland session, Zenith checks the connector, identity and
+advertised mode and applies the saved settings after startup using a watchdog.
+This overrides your monitor rules for that session but does not edit them. The
+private data file is `~/.local/state/zenith/display-auto.json` (or under
+`$XDG_STATE_HOME`). Turning off automatic restore stops future application; it
+does not undo the current layout. Reapply your monitor config to undo it. The
+startup restore runs once per Hyprland session when Zenith starts.
+Automatic restore currently skips multi-display setups, mirrored or disabled
+states, outputs missing identity fields, and hotplug after startup.
+
+**Mirroring & displays** can preview mirroring one output onto the other, or
+disabling an output, when exactly two connected displays are active and extended.
+The 20-second Keep/Revert watchdog applies. Disabling or mirroring may move
+workspaces and windows, which are not moved back automatically. Zenith will not
+disable the last display. The **Enable** or **Stop mirroring** buttons restore
+an output changed and kept by Zenith in the current session; they do not manage
+outputs previously disabled or mirrored in personal configuration. Use a
+Hyprland config reload for those cases. These special states are not persisted.
+
+Other previews reject mirrored layouts, fractional logical sizes and layouts
+that overlap or disconnect outputs. Resolution and refresh previews require a
+reported 8-bit format. Placement supports edge snapping and drag-to-suggest for
+up to 16 active outputs. External changes during a preview can prevent rollback;
+if recovery fails, use Revert again or reload your Hyprland configuration.
+All display changes and startup recovery still require live hardware testing.
 
 ### System gauges, Wi-Fi and terminal
 

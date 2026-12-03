@@ -9,21 +9,18 @@ changes together later; live checks are intentionally deferred until then.
 Inspired by Station's multi-monitor concept, but implemented in Zenith; the
 Omarchy plugin is not installed or required.
 
-- **Implemented, live testing pending:** active-output overview, Zenith Island
-  primary selection, and session-only scale, resolution/refresh, orientation and
-  relative placement previews with start, center and end edge alignment, and
-  drag-to-suggest placement on the display map.
-  Previews use a 20-second independent recovery
-  watchdog, and refuse unsafe or conflicting layouts rather than overwrite them.
-  One preset per connector can be saved in private Zenith state and manually
-  previewed in a future session; it does not alter startup monitor rules.
-  Mock display transactions and shell regressions, QML syntax parsing, and
-  installer presentation tests pass; none substitute for a live desktop test.
-- **Still to do:** safe automatic persistence of confirmed settings at login,
-  free-form arrangement beyond edge snapping, mirrored and disabled output
-  handling, and real multi-monitor testing. Arrangement does not silently
-  reposition other outputs. Mode previews require a
-  reported 8-bit output format. No feature here should install Station.
+- **Implemented, live testing pending:** active-output overview, Island
+  selection, scale/mode/orientation/edge-placement previews, drag-to-suggest,
+  manual presets, and opt-in automatic restoration for a single identifiable
+  display at login. Confirmed changes update the automatic profile. A two-output
+  extended layout supports guarded mirror/disable and session restoration.
+  Display previews use an independent 20-second watchdog; external changes can
+  prevent a stale rollback. Personal monitor configuration is not rewritten.
+- **Still to do:** automatic persistence for multiple outputs, mirroring and
+  disabled states; managing outputs already disabled or mirrored outside Zenith;
+  hotplug restoration; free-form arrangement; and real Hyprland/QML hardware
+  testing (including workspace movement and recovery). Mode previews require a reported
+  8-bit format. No Station/Omarchy plugin is installed.
 
 ## Remaining requested work
 

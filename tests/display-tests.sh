@@ -11,12 +11,22 @@ cat > "$tmp/bin/hyprctl" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 case "$*" in
-  '-j monitors') cat "$MOCK_DIR/monitors.json" ;;
+  '-j monitors') jq '[.[] | select(.disabled != true and ((.mirrorOf // "none")=="none" or (.mirrorOf // "")==""))]' "$MOCK_DIR/monitors.json" ;;
+  '-j monitors all') cat "$MOCK_DIR/monitors.json" ;;
   'eval '*)
     printf '%s\n' "$2" >> "$MOCK_DIR/calls"
     [[ ! -f "$MOCK_DIR/reject" ]] || { echo 'error'; exit 1; }
     [[ ! -f "$MOCK_DIR/ignore" ]] || { echo ok; exit 0; }
     name=$(sed -n 's/.*output = "\([^"]*\)".*/\1/p' <<< "$2")
+    if [[ $2 == *'disabled = true'* ]]; then
+        jq --arg name "$name" 'map(if .name==$name then .disabled=true else . end)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
+        mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"; echo ok; exit 0
+    fi
+    if [[ $2 == *'mirror = "'* && $2 != *'mirror = ""'* ]]; then
+        anchor=$(sed -n 's/.*mirror = "\([^"]*\)".*/\1/p' <<< "$2")
+        jq --arg name "$name" --arg anchor "$anchor" '([.[] | select(.name==$anchor) | .id][0]|tostring) as $id | map(if .name==$name then .mirrorOf=$id else . end)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
+        mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"; echo ok; exit 0
+    fi
     scale=$(sed -n 's/.*scale = \([0-9.]*\).*/\1/p' <<< "$2")
     mode=$(sed -n 's/.*mode = "\([^"]*\)".*/\1/p' <<< "$2")
     transform=$(sed -n 's/.*transform = \([0-7]\).*/\1/p' <<< "$2")
@@ -28,6 +38,10 @@ case "$*" in
         .height=($m.h|tonumber) | .refreshRate=($m.r|tonumber) else . end)' \
       "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
     mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+    if [[ $2 == *'disabled = false'* ]]; then
+        jq --arg name "$name" 'map(if .name==$name then .disabled=false | .mirrorOf="none" else . end)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
+        mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+    fi
     echo ok ;;
   *) exit 1 ;;
 esac
@@ -302,6 +316,94 @@ jq '.[1].name=.[0].name' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK
 if "$helper" preview-place eDP-1 DP-1 left >/dev/null 2>&1; then echo 'duplicated topology accepted' >&2; exit 1; fi
 jq -n '[range(0;17) | {name:("DP-"+tostring),width:1920,height:1080,x:(.*1920),y:0,scale:1,transform:0,refreshRate:60,availableModes:["1920x1080@60Hz"],mirrorOf:"none"}]' > "$MOCK_DIR/monitors.json"
 if "$helper" preview-place DP-16 DP-0 left >/dev/null 2>&1; then echo 'oversized topology accepted' >&2; exit 1; fi
+# Mirror and disable are guarded, recoverable two-output transactions.
+set_displays "$two"
+jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ $("$helper" preview-disable DP-1 | jq -r .kind) == special-disable ]]
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
+"$helper" preview-disable DP-1 >/dev/null
+"$helper" keep >/dev/null
+[[ $("$helper" special-list | jq -r '.entries[0].kind') == disable ]]
+"$helper" preview-special-restore DP-1 >/dev/null
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
+"$helper" preview-special-restore DP-1 >/dev/null
+"$helper" keep >/dev/null
+[[ $("$helper" special-list | jq '.entries|length') == 0 ]]
+"$helper" preview-mirror DP-1 eDP-1 >/dev/null
+[[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == 1 ]]
+token=$(jq -r .token "$state")
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == none ]]
+"$helper" preview-mirror DP-1 eDP-1 >/dev/null
+"$helper" keep >/dev/null
+[[ $("$helper" special-list | jq -r '.entries[0].kind') == mirror ]]
+"$helper" preview-special-restore DP-1 >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == none ]]
+if "$helper" preview-mirror DP-1 'eDP-1";bad()' >/dev/null 2>&1; then echo 'unsafe mirror anchor accepted' >&2; exit 1; fi
+set_displays "$one"
+if "$helper" preview-disable eDP-1 >/dev/null 2>&1; then echo 'last display disabled' >&2; exit 1; fi
+# A rejected special preview remains guarded and can be safely ended.
+set_displays "$two"
+jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+touch "$MOCK_DIR/reject"
+if "$helper" preview-disable DP-1 >/dev/null 2>&1; then echo 'rejected disable accepted' >&2; exit 1; fi
+rm "$MOCK_DIR/reject"
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].disabled // false' "$MOCK_DIR/monitors.json") == false ]]
+# Refuse stale recovery if another actor changed the surviving display.
+set_displays "$two"
+jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-disable DP-1 >/dev/null
+jq '.[0].scale=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
+[[ $("$helper" status | jq -r .state) == idle ]]
+# Opt-in persistence saves only confirmed changes and only a stable single output.
+set_displays "$one"
+if "$helper" auto-enable >/dev/null 2>&1; then echo 'incomplete identity accepted' >&2; exit 1; fi
+jq '.[0].make="Example" | .[0].model="Panel" | .[0].serial="ABC123"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ $("$helper" auto-enable | jq -r .enabled) == true ]]
+"$helper" preview eDP-1 1.5 >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r .profile.scale "$XDG_STATE_HOME/zenith/display-auto.json") == 1.5 ]]
+# Reverted changes are not saved.
+"$helper" preview eDP-1 2 >/dev/null
+"$helper" revert >/dev/null
+[[ $(jq -r .profile.scale "$XDG_STATE_HOME/zenith/display-auto.json") == 1.5 ]]
+# Simulate the next login loading personal defaults, then automatic startup.
+jq '.[0].scale=1' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ $("$helper" auto-probe) == eDP-1 ]]
+"$ROOT/scripts/display-autostart.sh"
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
+[[ $("$helper" status | jq -r .state) == idle ]]
+# Restarting Zenith does not reapply or overwrite a newer same-session edit.
+jq '.[0].scale=1' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$ROOT/scripts/display-autostart.sh"
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
+# A second, even disabled, output prevents automatic restore.
+jq '. + [{"name":"DP-2","disabled":true}]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ -z $("$helper" auto-probe) ]]
+if "$helper" preview-auto eDP-1 >/dev/null 2>&1; then echo 'automatic multi-output restore accepted' >&2; exit 1; fi
+jq '.[0:1]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+# A confirmation must match the transaction token.
+"$helper" preview-auto eDP-1 >/dev/null
+if "$helper" keep wrongtoken >/dev/null 2>&1; then echo 'wrong preview token accepted' >&2; exit 1; fi
+"$helper" revert >/dev/null
+# A replacement monitor with the same connector must not inherit settings.
+jq '.[0].scale=1 | .[0].serial="other"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ -z $("$helper" auto-probe) ]]
+if "$helper" preview-auto eDP-1 >/dev/null 2>&1; then echo 'stale automatic identity accepted' >&2; exit 1; fi
+[[ $("$helper" auto-disable | jq -r .enabled) == false ]]
+# Malformed storage is never sourced or overwritten.
+printf '%s\n' 'not json' > "$XDG_STATE_HOME/zenith/display-auto.json"
+if "$helper" auto-enable >/dev/null 2>&1; then echo 'malformed auto state accepted' >&2; exit 1; fi
+[[ $(cat "$XDG_STATE_HOME/zenith/display-auto.json") == 'not json' ]]
+rm "$XDG_STATE_HOME/zenith/display-auto.json"
 # Saved per-output presets are private data, never personal monitor rules.
 set_displays "$one"
 mkdir -p "$XDG_STATE_HOME/zenith"

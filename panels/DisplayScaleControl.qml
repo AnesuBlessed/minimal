@@ -33,6 +33,9 @@ Rectangle {
         : preview.kind === "transform" ? DisplayModel.orientation(Number(preview.transform))
         : preview.kind === "position" ? "position " + preview.x + ", " + preview.y
         : preview.kind === "profile" ? "saved settings"
+        : preview.kind === "special-disable" ? "disable display"
+        : preview.kind === "special-mirror" ? "mirror display"
+        : preview.kind === "special-restore" ? "restore extended display"
         : String(preview.scale) + "×"
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal displayRefreshRequested()
@@ -159,7 +162,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: root.display ? "Preview changes for " + root.display.name
-                + ". Changes last for this session only."
+                + ". Kept changes can be saved when automatic restore is enabled."
                 : "Select an active display above to preview changes."
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
