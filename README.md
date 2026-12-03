@@ -216,8 +216,9 @@ centers, and end aligns the bottom or right edges. The directional buttons remai
 available for keyboard use. Exact logical X/Y coordinates can also be previewed
 for free edge alignment, subject to the same layout validation. Confirm
 **Keep** within 20 seconds or an independent watchdog attempts to
-restore the original settings even if the settings shell closes. The confirmation
-stays visible while navigating other Settings sections. By default the choice is temporary: a Hyprland config reload or a new session
+restore the original settings even if the settings shell closes. A Keep uses
+the displayed transaction token and records a recoverable confirmation before
+updating saved data. The confirmation stays visible while navigating other Settings sections. By default the choice is temporary: a Hyprland config reload or a new session
 can restore your configured settings. Zenith does not write or overwrite monitor
 configuration.
 
@@ -238,7 +239,8 @@ subsequent confirmed changes, including mirrored and disabled outputs. Layouts
 are matched to the complete set of connectors and reported make, model and
 serial; outputs without those identity fields cannot be saved automatically.
 At startup or after hotplug, Zenith looks for an exact match and restores it in
-individually verified, watchdog-protected steps. It stops if the topology,
+individually verified, watchdog-protected steps. Transient startup errors can be
+retried, and hotplug events are queued while another restore is running. It stops if the topology,
 identity, advertised mode, color format or geometry is unsafe. Some layouts
 cannot be reached safely one display at a time; a failed restore may leave the
 successfully applied steps in place. Your monitor configuration files are not

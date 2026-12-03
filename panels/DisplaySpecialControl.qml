@@ -84,13 +84,13 @@ Rectangle {
                 delegate: TextButton {
                     required property var modelData
                     text: "Mirror on " + modelData.name
-                    enabled: root.active && root.display && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
+                    enabled: root.active && root.display && !root.display.mirrored && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
                     onClicked: root.previewRequested("preview-mirror", [root.display.name, modelData.name])
                 }
             }
             TextButton {
                 text: root.display ? "Disable " + root.display.name : "Disable display"
-                enabled: root.active && root.display && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
+                enabled: root.active && root.display && !root.display.mirrored && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
                 onClicked: root.previewRequested("preview-disable", [root.display.name])
             }
         }

@@ -492,3 +492,19 @@ supported Linux machine.
   arrangement controls. Personal Hyprland configuration remains untouched.
 - Automated Hyprland doubles and QML syntax checks do not replace live desktop,
   display, hotplug, accessibility and workspace-movement testing.
+
+### Display review and recovery hardening
+
+- Keep and Revert from Settings now carry the displayed transaction token;
+  confirmation is journaled before updating recovery records or automatic
+  profiles, allowing interrupted commits to be retried instead of rolled back.
+- Startup failures remain retryable, hotplug events queue behind in-flight
+  restoration, and saved multi-output settings are retained for mirrored and
+  disabled displays. Stale records, inactive mirror sources, dock migration,
+  saved-state size limits and exact-position refresh are handled more safely.
+- Tightened backup-store permissions, added the missing accessible press
+  actions, and expanded mocked interruption, identity, migration, startup,
+  placement, and permission tests. Qt's target-null DragHandler source uses
+  scene-space deltas; its existing canvas conversion was retained.
+- Automated and syntax checks are not live compositor, screen-reader, or
+  hardware validation.

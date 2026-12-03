@@ -12,7 +12,7 @@ cat > "$tmp/bin/hyprctl" <<'MOCK'
 set -euo pipefail
 case "$*" in
   '-j monitors') jq '[.[] | select(.disabled != true and ((.mirrorOf // "none")=="none" or (.mirrorOf // "")==""))]' "$MOCK_DIR/monitors.json" ;;
-  '-j monitors all') cat "$MOCK_DIR/monitors.json" ;;
+  '-j monitors all') [[ ! -e "$MOCK_DIR/inspect-fail" ]] || exit 1; cat "$MOCK_DIR/monitors.json" ;;
   'eval '*)
     printf '%s\n' "$2" >> "$MOCK_DIR/calls"
     [[ ! -f "$MOCK_DIR/reject" ]] || { echo 'error'; exit 1; }
@@ -53,6 +53,7 @@ exec /usr/bin/sleep "$@"
 MOCK
 chmod +x "$tmp/bin/"*
 helper="$ROOT/scripts/displayctl.sh"
+state="$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/preview.json"
 set_displays() { printf '%s\n' "$1" > "$MOCK_DIR/monitors.json"; }
 one='[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60.00Hz"],"currentFormat":"XRGB2101010","mirrorOf":"none"}]'
 set_displays "$one"
@@ -64,8 +65,17 @@ if "$helper" preview eDP-1 2 >/dev/null 2>&1; then echo 'overlapping preview acc
 [[ $("$helper" revert | jq -r .state) == idle ]]
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
 "$helper" preview eDP-1 1.25 >/dev/null
-[[ $("$helper" keep | jq -r .state) == idle ]]
+[[ $("$helper" keep "$(jq -r .token "$state")" | jq -r .state) == idle ]]
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1.25 ]]
+# A stale UI may not confirm or revert someone else's new preview.
+set_displays "$one"
+"$helper" preview eDP-1 1.5 >/dev/null
+oldtoken=$(jq -r .token "$state")
+"$helper" revert "$oldtoken" >/dev/null
+"$helper" preview eDP-1 2 >/dev/null
+if "$helper" keep "$oldtoken" >/dev/null 2>&1; then echo 'stale confirmation accepted' >&2; exit 1; fi
+if "$helper" revert "$oldtoken" >/dev/null 2>&1; then echo 'stale recovery accepted' >&2; exit 1; fi
+"$helper" revert >/dev/null
 set_displays "$one"
 "$helper" preview eDP-1 1.5 >/dev/null
 # An independent watchdog restores even if the UI disappears.
@@ -100,7 +110,7 @@ if "$helper" preview eDP-1 1.5 >/dev/null 2>&1; then echo 'disconnected layout a
 set_displays "$one"
 "$helper" preview eDP-1 1.5 >/dev/null
 jq '.deadline=0' "$state" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$state"
-if "$helper" keep >/dev/null 2>&1; then echo 'expired preview accepted' >&2; exit 1; fi
+if "$helper" keep "$(jq -r .token "$state")" >/dev/null 2>&1; then echo 'expired preview accepted' >&2; exit 1; fi
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
 # An output arriving mid-preview belongs to the newer external topology.
 "$helper" preview eDP-1 1.5 >/dev/null
@@ -152,7 +162,7 @@ set_displays "$modes"
 "$helper" revert >/dev/null
 [[ $(jq -r '.[0].refreshRate' "$MOCK_DIR/monitors.json") == 60 ]]
 "$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[0].width' "$MOCK_DIR/monitors.json") == 1280 ]]
 set_displays "$modes"
 "$helper" preview-mode eDP-1 '1280x720@60Hz' >/dev/null
@@ -190,7 +200,7 @@ grep -q 'bitdepth = 10' "$MOCK_DIR/calls"
 "$helper" revert >/dev/null
 [[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 0 ]]
 "$helper" preview-transform eDP-1 2 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 2 ]]
 set_displays "$one"
 "$helper" preview-transform eDP-1 3 >/dev/null
@@ -232,7 +242,7 @@ set_displays "$two"
 "$helper" revert >/dev/null
 [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == 1920 ]]
 "$helper" preview-place DP-1 eDP-1 above >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == -1080 ]]
 set_displays "$two"
 "$helper" preview-place DP-1 eDP-1 below >/dev/null
@@ -324,14 +334,14 @@ jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MO
 "$helper" revert >/dev/null
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
 "$helper" preview-disable DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $("$helper" special-list | jq -r '.entries[0].kind') == disable ]]
 "$helper" preview-special-restore DP-1 >/dev/null
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
 "$helper" revert >/dev/null
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
 "$helper" preview-special-restore DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $("$helper" special-list | jq '.entries|length') == 0 ]]
 "$helper" preview-mirror DP-1 eDP-1 >/dev/null
 [[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == 1 ]]
@@ -339,10 +349,10 @@ token=$(jq -r .token "$state")
 MOCK_FAST=1 "$helper" watchdog "$token"
 [[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == none ]]
 "$helper" preview-mirror DP-1 eDP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $("$helper" special-list | jq -r '.entries[0].kind') == mirror ]]
 "$helper" preview-special-restore DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == none ]]
 if "$helper" preview-mirror DP-1 'eDP-1";bad()' >/dev/null 2>&1; then echo 'unsafe mirror anchor accepted' >&2; exit 1; fi
 set_displays "$one"
@@ -355,10 +365,10 @@ if "$helper" preview-disable DP-1 >/dev/null 2>&1; then echo 'disconnecting brid
 "$helper" revert >/dev/null
 [[ $(jq -r '.[2].disabled' "$MOCK_DIR/monitors.json") == false ]]
 "$helper" preview-mirror DP-2 eDP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 if "$helper" preview-disable eDP-1 >/dev/null 2>&1; then echo 'mirror source disabled' >&2; exit 1; fi
 "$helper" preview-special-restore DP-2 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 # Externally disabled/mirrored outputs can be enabled using a guarded fallback.
 set_displays "$two"
 jq '.[0].id=1 | .[1].id=2 | .[1].disabled=true' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -367,12 +377,34 @@ jq '.[0].id=1 | .[1].id=2 | .[1].disabled=true' "$MOCK_DIR/monitors.json" > "$MO
 "$helper" revert >/dev/null
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
 "$helper" preview-special-restore DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
 jq '.[1].mirrorOf="1"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 "$helper" preview-special-restore DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == none ]]
+# Interrupted special Keep commits are finished instead of being reverted.
+set_displays "$two"
+jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-disable DP-1 >/dev/null
+token=$(jq -r .token "$state")
+jq '.phase="committing" | .automatic=false' "$state" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$state"
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
+[[ $("$helper" special-list | jq -r '.entries[0].name') == DP-1 ]]
+"$helper" preview-special-restore DP-1 >/dev/null
+token=$(jq -r .token "$state")
+jq '.phase="committing" | .automatic=false' "$state" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$state"
+rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1.json"
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == false ]]
+[[ $("$helper" special-list | jq '.entries|length') == 0 ]]
+# Stale Zenith records no longer block a new valid preview.
+"$helper" preview-disable DP-1 >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
+jq '.[1].disabled=false' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-disable DP-1 >/dev/null
+"$helper" revert >/dev/null
 # A rejected special preview remains guarded and can be safely ended.
 set_displays "$two"
 jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -395,7 +427,7 @@ if "$helper" auto-enable >/dev/null 2>&1; then echo 'incomplete identity accepte
 jq '.[0].make="Example" | .[0].model="Panel" | .[0].serial="ABC123"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 [[ $("$helper" auto-enable | jq -r .enabled) == true ]]
 "$helper" preview eDP-1 1.5 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r .profile.scale "$XDG_STATE_HOME/zenith/display-auto.json") == 1.5 ]]
 # Reverted changes are not saved.
 "$helper" preview eDP-1 2 >/dev/null
@@ -416,9 +448,32 @@ jq '. + [{"name":"DP-2","disabled":true}]' "$MOCK_DIR/monitors.json" > "$MOCK_DI
 [[ -z $("$helper" auto-probe) ]]
 if "$helper" preview-auto eDP-1 >/dev/null 2>&1; then echo 'automatic multi-output restore accepted' >&2; exit 1; fi
 jq '.[0:1]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+# Startup failures do not create the once-per-session success marker.
+marker="$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/auto-start.done"
+rm -f "$marker"
+touch "$MOCK_DIR/inspect-fail"
+if "$ROOT/scripts/display-autostart.sh" >/dev/null 2>&1; then echo 'failed inspection reported success' >&2; exit 1; fi
+[[ ! -e $marker ]]
+rm "$MOCK_DIR/inspect-fail"
+"$ROOT/scripts/display-autostart.sh"
+[[ -f $marker ]]
+# An interrupted persistence update is retried from the committed journal.
+"$helper" preview eDP-1 2 >/dev/null
+cp "$XDG_STATE_HOME/zenith/display-auto.json" "$MOCK_DIR/good-auto"
+printf 'invalid' > "$XDG_STATE_HOME/zenith/display-auto.json"
+if "$helper" keep "$(jq -r .token "$state")" >/dev/null 2>&1; then echo 'failed persistence reported success' >&2; exit 1; fi
+[[ $(jq -r .phase "$state") == committing ]]
+cp "$MOCK_DIR/good-auto" "$XDG_STATE_HOME/zenith/display-auto.json"
+[[ $("$helper" status | jq -r .state) == idle ]]
+[[ $(jq -r .profile.scale "$XDG_STATE_HOME/zenith/display-auto.json") == 2 ]]
+# Restore a known setting for following tests.
+"$helper" preview eDP-1 1.5 >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
+jq '.[0].scale=1' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 # A confirmation must match the transaction token.
 "$helper" preview-auto eDP-1 >/dev/null
 if "$helper" keep wrongtoken >/dev/null 2>&1; then echo 'wrong preview token accepted' >&2; exit 1; fi
+if "$helper" keep >/dev/null 2>&1; then echo 'missing preview token accepted' >&2; exit 1; fi
 "$helper" revert >/dev/null
 # A replacement monitor with the same connector must not inherit settings.
 jq '.[0].scale=1 | .[0].serial="other"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -429,7 +484,11 @@ if "$helper" preview-auto eDP-1 >/dev/null 2>&1; then echo 'stale automatic iden
 printf '%s\n' 'not json' > "$XDG_STATE_HOME/zenith/display-auto.json"
 if "$helper" auto-enable >/dev/null 2>&1; then echo 'malformed auto state accepted' >&2; exit 1; fi
 [[ $(cat "$XDG_STATE_HOME/zenith/display-auto.json") == 'not json' ]]
-rm "$XDG_STATE_HOME/zenith/display-auto.json"
+[[ $("$helper" auto-disable | jq -r .enabled) == false ]]
+# Valid saved data larger than the old 64 KiB limit can still be disabled.
+jq -cn '{version:2,layouts:[],padding:("x" * 70000)}' > "$XDG_STATE_HOME/zenith/display-auto.json"
+[[ $("$helper" auto-status | jq -r .enabled) == true ]]
+"$helper" auto-disable >/dev/null
 # Version-one single-display preferences upgrade without losing the undocked layout.
 set_displays "$one"
 jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -438,17 +497,30 @@ set_displays "$two"
 jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A" |
     .[1].id=2 | .[1].make="Example" | .[1].model="External" | .[1].serial="B"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 "$helper" preview DP-1 1.5 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r .version "$XDG_STATE_HOME/zenith/display-auto.json") == 2 ]]
 [[ $(jq '.layouts|length' "$XDG_STATE_HOME/zenith/display-auto.json") == 2 ]]
+jq -e 'any(.layouts[]; [.outputs[].name]==["eDP-1"]) and any(.layouts[]; [.outputs[].name]==["DP-1","eDP-1"])' "$XDG_STATE_HOME/zenith/display-auto.json" >/dev/null
 # Apply saved extended settings after compositor defaults on a matching topology.
 jq '.[1].scale=1' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 "$ROOT/scripts/display-autostart.sh" --hotplug
 [[ $(jq -r '.[1].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
 "$helper" auto-disable >/dev/null
+# An unrelated dock is preserved together with the old single-display layout.
+set_displays "$one"
+jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" auto-enable >/dev/null
+set_displays "$two"
+jq '.[0].id=1 | .[0].make="Other" | .[0].model="Dock" | .[0].serial="C" |
+    .[1].id=2 | .[1].make="Other" | .[1].model="External" | .[1].serial="D"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview DP-1 1.5 >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
+jq -e 'any(.layouts[]; .outputs|length==1 and .[0].identity[2]=="A") and any(.layouts[]; .outputs|length==2 and .[0].identity[2]=="D")' "$XDG_STATE_HOME/zenith/display-auto.json" >/dev/null
+"$helper" auto-disable >/dev/null
 # Free logical coordinates still require a connected, non-overlapping layout.
 set_displays "$two"
-"$helper" preview-position DP-1 1920 150 >/dev/null
+"$helper" preview-position DP-1 -1920 150 >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1920 ]]
 [[ $(jq -r '.[1].y' "$MOCK_DIR/monitors.json") == 150 ]]
 "$helper" revert >/dev/null
 if "$helper" preview-position DP-1 100 100 >/dev/null 2>&1; then echo 'overlapping free position accepted' >&2; exit 1; fi
@@ -459,23 +531,30 @@ jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A" |
     .[1].id=2 | .[1].make="Example" | .[1].model="External" | .[1].serial="B"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 [[ $("$helper" auto-enable | jq -r .enabled) == true ]]
 [[ $(jq -r .version "$XDG_STATE_HOME/zenith/display-auto.json") == 2 ]]
+"$helper" preview DP-1 1.5 >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 "$helper" preview-mirror DP-1 eDP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.layouts[0].outputs[] | select(.name=="DP-1") | .state' "$XDG_STATE_HOME/zenith/display-auto.json") == mirror ]]
 # Simulate a fresh session with both outputs extended; auto reapplies mirroring.
-jq '.[1].mirrorOf="none"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+jq '.[1].mirrorOf="none" | .[1].scale=1' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1.json"
 # The recorded revision must still match before any auto-initiated action.
 step=$("$helper" auto-next)
-[[ $(jq -r .action <<< "$step") == preview-mirror ]]
-if ZENITH_DISPLAY_AUTO_REVISION=$(printf '0%.0s' {1..64}) "$helper" preview-mirror DP-1 eDP-1 >/dev/null 2>&1; then echo 'stale auto revision accepted' >&2; exit 1; fi
+[[ $(jq -r .action <<< "$step") == preview-auto ]]
+if ZENITH_DISPLAY_AUTO_REVISION=$(printf '0%.0s' {1..64}) "$helper" preview-auto DP-1 >/dev/null 2>&1; then echo 'stale auto revision accepted' >&2; exit 1; fi
 "$ROOT/scripts/display-autostart.sh" --hotplug
 [[ $(jq -r '.[1].mirrorOf' "$MOCK_DIR/monitors.json") == 1 ]]
+[[ $(jq -r '.[1].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
+# A matching mirror can reconstruct its saved recovery state in a new session.
+rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1.json"
+[[ $("$helper" auto-next | jq -r .action) == done ]]
 "$helper" preview-special-restore DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
+[[ $(jq -r '.[1].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
 [[ $(jq -r '.layouts[0].outputs[] | select(.name=="DP-1") | .state' "$XDG_STATE_HOME/zenith/display-auto.json") == extended ]]
 "$helper" preview-disable DP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.layouts[0].outputs[] | select(.name=="DP-1") | .state' "$XDG_STATE_HOME/zenith/display-auto.json") == disable ]]
 jq '.[1].disabled=false' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1.json"
@@ -485,6 +564,18 @@ rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1
 jq '.[1].disabled=false | .[1].serial="replacement"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
 [[ $("$helper" auto-next | jq -r .action) == done ]]
 "$helper" auto-disable >/dev/null
+# An inactive mirror source must never count as a restored layout.
+set_displays "$two"
+jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A" |
+    .[1].id=2 | .[1].make="Example" | .[1].model="External" | .[1].serial="B" |
+    . + [.[1] | .name="DP-2" | .id=3 | .x=3840 | .serial="C"]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" auto-enable >/dev/null
+"$helper" preview-mirror DP-2 eDP-1 >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
+jq '.[0].disabled=true' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ $("$helper" auto-next | jq -r .action) != done ]]
+"$helper" auto-disable >/dev/null
+rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-2.json"
 # Saved per-output presets are private data, never personal monitor rules.
 set_displays "$one"
 mkdir -p "$XDG_STATE_HOME/zenith"
@@ -510,7 +601,7 @@ if "$helper" profile-save eDP-1 >/dev/null 2>&1; then echo 'profile changed duri
 "$helper" revert >/dev/null
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
 "$helper" preview-profile eDP-1 >/dev/null
-"$helper" keep >/dev/null
+"$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
 [[ $(HYPRLAND_INSTANCE_SIGNATURE=another-session "$helper" profile-get eDP-1 | jq -r .state) == saved ]]
 [[ $("$helper" profile-delete eDP-1 | jq -r .state) == absent ]]

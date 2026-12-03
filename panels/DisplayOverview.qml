@@ -252,6 +252,7 @@ ColumnLayout {
                     activeFocusOnTab: visible && enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview suggested display placement"
+                    Accessible.onPressAction: activate()
                     Text { anchors.centerIn: parent; text: "Preview"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false) }
@@ -278,6 +279,7 @@ ColumnLayout {
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: "Cancel suggested display placement"
+                    Accessible.onPressAction: root.placementCandidate = null
                     Text { anchors.centerIn: parent; text: "Cancel"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false) }
