@@ -1,5 +1,16 @@
-use crate::{config::*, palette, thumbs, transaction::{self, FileTransaction}, wallpaper_align};
-use std::{collections::HashSet, path::{Path, PathBuf}, process::{Command, Stdio}, thread, time::Duration};
+use crate::{
+    config::*,
+    palette, thumbs,
+    transaction::{self, FileTransaction},
+    wallpaper_align,
+};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
 
 #[derive(Clone, Debug)]
 pub struct WallpaperItem {
@@ -59,7 +70,11 @@ pub fn discover() -> Vec<WallpaperItem> {
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_else(|| "wallpaper".into());
-                items.push(WallpaperItem { path: canonical, category, stem });
+                items.push(WallpaperItem {
+                    path: canonical,
+                    category,
+                    stem,
+                });
             }
         }
     }
@@ -73,8 +88,18 @@ pub fn is_video(path: &Path) -> bool {
             .map(|e| e.to_string_lossy().to_lowercase())
             .unwrap_or_default()
             .as_str(),
-        "mp4" | "webm" | "mov" | "mkv" | "avi" | "m4v" | "gif" | "flv"
-            | "wmv" | "mpeg" | "mpg" | "3gp"
+        "mp4"
+            | "webm"
+            | "mov"
+            | "mkv"
+            | "avi"
+            | "m4v"
+            | "gif"
+            | "flv"
+            | "wmv"
+            | "mpeg"
+            | "mpg"
+            | "3gp"
     )
 }
 
@@ -178,14 +203,20 @@ fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
     // imperceptibly smoother at 60fps, so drop to 30 for them (and when the
     // user asked for reduced motion) to halve the redraw load.
     let duration_value: f64 = duration.parse().unwrap_or(0.9);
-    let fps = if reduced || duration_value >= 1.5 { "30" } else { "60" };
+    let fps = if reduced || duration_value >= 1.5 {
+        "30"
+    } else {
+        "60"
+    };
     flags.push(fps.into());
     flags
 }
 
 fn start_video(path: &Path, monitor: &str) -> Result {
     if !exists("mpvpaper") {
-        return Err(error("mpvpaper is required for video wallpapers (AUR: mpvpaper)"));
+        return Err(error(
+            "mpvpaper is required for video wallpapers (AUR: mpvpaper)",
+        ));
     }
     let _ = run("pkill", &["-x", "mpvpaper"]);
     let mut child = Command::new("mpvpaper")
@@ -218,13 +249,31 @@ fn still_for(path: &Path, still: &Path) -> Option<PathBuf> {
 }
 
 /// Apply a renderer selection without changing any derived files.
-fn apply_renderer(wall: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
+fn apply_renderer(
+    wall: &Path,
+    transition: &str,
+    duration: &str,
+    monitor: &str,
+    reduced: bool,
+) -> Result {
     if is_video(wall) {
-        return start_video(wall, if monitor.is_empty() || monitor == "all" { "ALL" } else { monitor });
+        return start_video(
+            wall,
+            if monitor.is_empty() || monitor == "all" {
+                "ALL"
+            } else {
+                monitor
+            },
+        );
     }
     ensure_daemon()?;
     let _ = run("pkill", &["-x", "mpvpaper"]);
-    let mut args: Vec<String> = vec!["img".into(), wall.to_string_lossy().into_owned(), "--resize".into(), "crop".into()];
+    let mut args: Vec<String> = vec![
+        "img".into(),
+        wall.to_string_lossy().into_owned(),
+        "--resize".into(),
+        "crop".into(),
+    ];
     args.extend(transition_flags(transition, duration, reduced));
     if !monitor.is_empty() && monitor != "all" {
         args.push("--outputs".into());
@@ -234,7 +283,11 @@ fn apply_renderer(wall: &Path, transition: &str, duration: &str, monitor: &str, 
     let (cli, _) = wallpaper_daemon();
     let output = run(cli, &borrowed)?;
     if !output.status.success() {
-        return Err(error(format!("{} rejected the wallpaper: {}", cli, String::from_utf8_lossy(&output.stderr).trim())));
+        return Err(error(format!(
+            "{} rejected the wallpaper: {}",
+            cli,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
     }
     Ok(())
 }
@@ -245,10 +298,14 @@ fn apply_renderer(wall: &Path, transition: &str, duration: &str, monitor: &str, 
 fn query_previous_image(monitor: &str) -> Option<String> {
     let video_probe = run("pgrep", &["-x", "mpvpaper"]).ok()?;
     // pgrep uses 1 for no match; execution errors are not evidence of absence.
-    if video_probe.status.code() != Some(1) { return None; }
+    if video_probe.status.code() != Some(1) {
+        return None;
+    }
     let (cli, _) = wallpaper_daemon();
     let output = run(cli, &["query"]).ok()?;
-    if !output.status.success() { return None; }
+    if !output.status.success() {
+        return None;
+    }
     parse_previous_image(&String::from_utf8_lossy(&output.stdout), monitor)
 }
 
@@ -259,14 +316,24 @@ fn parse_previous_image(query: &str, monitor: &str) -> Option<String> {
         let (output, display) = line.split_once(", currently displaying: ")?;
         // Newer daemons prefix the output with a namespace. Older ones don't.
         let name = output.split_once(", scale: ")?.0.rsplit(": ").nth(1)?;
-        if !monitor.is_empty() && monitor != "all" && name != monitor { continue; }
+        if !monitor.is_empty() && monitor != "all" && name != monitor {
+            continue;
+        }
         let path = display.strip_prefix("image: ")?;
-        if !Path::new(path).is_absolute() || !Path::new(path).is_file() { return None; }
-        if result.as_deref().is_some_and(|previous| previous != path) { return None; }
+        if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
+            return None;
+        }
+        if result.as_deref().is_some_and(|previous| previous != path) {
+            return None;
+        }
         result = Some(path.to_string());
         matches += 1;
     }
-    if matches > 0 { result } else { None }
+    if matches > 0 {
+        result
+    } else {
+        None
+    }
 }
 
 /// Called under MutationLock before every mutation. An interrupted publish is
@@ -278,7 +345,9 @@ pub fn recover_pending() -> Result {
             if !previous.is_empty() {
                 let previous_path = Path::new(&previous);
                 if !previous_path.is_file() {
-                    return Err(error(format!("Previous wallpaper missing during recovery: {previous}")));
+                    return Err(error(format!(
+                        "Previous wallpaper missing during recovery: {previous}"
+                    )));
                 }
                 apply_renderer(previous_path, "fade", "0", &monitor, true)
                     .map_err(|err| error(format!("Could not restore the previous wallpaper: {err}. Retry when the compositor is available.")))?;
@@ -296,8 +365,12 @@ pub fn publish_files(tx: &mut FileTransaction) -> Result {
     tx.prepare(None)?;
     if let Err(err) = tx.commit() {
         return match recover_pending() {
-            Ok(()) => Err(error(format!("File publication failed and was rolled back: {err}"))),
-            Err(recovery) => Err(error(format!("File publication failed: {err}; recovery is pending: {recovery}"))),
+            Ok(()) => Err(error(format!(
+                "File publication failed and was rolled back: {err}"
+            ))),
+            Err(recovery) => Err(error(format!(
+                "File publication failed: {err}; recovery is pending: {recovery}"
+            ))),
         };
     }
     Ok(())
@@ -310,12 +383,16 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     let _lock = MutationLock::acquire()?;
     recover_pending()?;
     let wall = url_to_path(path).canonicalize()?;
-    if !wall.is_file() { return Err(error(format!("Wallpaper not found: {}", path.display()))); }
+    if !wall.is_file() {
+        return Err(error(format!("Wallpaper not found: {}", path.display())));
+    }
     let wall_str = wall.to_string_lossy().to_string();
     let previous = current();
     let previous = if previous.is_empty() {
         query_previous_image(monitor).unwrap_or_default()
-    } else { previous };
+    } else {
+        previous
+    };
     let mut tx = FileTransaction::new(&state())?;
     let scratch_still = tx.scratch("video-still.png");
     let visual = still_for(&wall, &scratch_still)
@@ -325,23 +402,35 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
         let staged = tx.stage_path(&target)?;
         std::fs::copy(&visual, staged)?;
         target
-    } else { visual.clone() };
+    } else {
+        visual.clone()
+    };
     wallpaper_align::generate_alignment_crops(&mut tx, &visual)?;
-    tx.stage(&state().join("current_wallpaper_image"), format!("{}\n", published_visual.display()))?;
+    tx.stage(
+        &state().join("current_wallpaper_image"),
+        format!("{}\n", published_visual.display()),
+    )?;
     let palette = palette::regenerate_from(&mut tx, &wall)?;
     tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
     let _ = thumbs::refresh_index();
     let picker_current = thumbs::link_for(&wall).unwrap_or_else(|| wall.clone());
-    tx.stage(&cache().join("picker/.current"), format!("{}\n", picker_current.display()))?;
+    tx.stage(
+        &cache().join("picker/.current"),
+        format!("{}\n", picker_current.display()),
+    )?;
     let seed = palette["seed"].as_str().unwrap_or("#a899e6");
     tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
     tx.prepare(Some((&previous, monitor)))?;
-    let result = apply_renderer(&wall, transition, duration, monitor, reduced)
-        .and_then(|()| tx.commit());
+    let result =
+        apply_renderer(&wall, transition, duration, monitor, reduced).and_then(|()| tx.commit());
     if let Err(err) = result {
         return match recover_pending() {
-            Ok(()) => Err(error(format!("Wallpaper update failed; previous files were restored: {err}"))),
-            Err(recovery) => Err(error(format!("Wallpaper update failed: {err}; recovery is pending: {recovery}"))),
+            Ok(()) => Err(error(format!(
+                "Wallpaper update failed; previous files were restored: {err}"
+            ))),
+            Err(recovery) => Err(error(format!(
+                "Wallpaper update failed: {err}; recovery is pending: {recovery}"
+            ))),
         };
     }
 
@@ -359,17 +448,23 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
 pub fn apply_random() -> Result {
     let all = discover();
     if all.is_empty() {
-        return Err(error("No wallpapers found in ~/Pictures/Wallpapers or Zenith's wallpapers folder"));
+        return Err(error(
+            "No wallpapers found in ~/Pictures/Wallpapers or Zenith's wallpapers folder",
+        ));
     }
     // A fresh install may not have mpvpaper; never pick a video that cannot
     // be shown in that case.
     let items: Vec<WallpaperItem> = if exists("mpvpaper") {
         all
     } else {
-        all.into_iter().filter(|item| !is_video(&item.path)).collect()
+        all.into_iter()
+            .filter(|item| !is_video(&item.path))
+            .collect()
     };
     if items.is_empty() {
-        return Err(error("No image wallpapers found (install mpvpaper for video support)"));
+        return Err(error(
+            "No image wallpapers found (install mpvpaper for video support)",
+        ));
     }
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -377,7 +472,6 @@ pub fn apply_random() -> Result {
         .unwrap_or(0) as usize;
     set(&items[seed % items.len()].path, "fade", "1.0", "", false)
 }
-
 
 /// Health probe used by the shell at boot and by the retry button.
 pub fn probe() -> Result {
@@ -429,7 +523,6 @@ pub fn thumbnails(force: bool) -> Result {
     crate::thumbs::generate(force)
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,7 +533,10 @@ mod tests {
         std::fs::write(&file, b"image").unwrap();
         let p = file.to_str().unwrap();
         let query = format!("default: HDMI-A-1: 1920x1080, scale: 1, currently displaying: image: {p}\ndefault: DP-1: 1920x1080, scale: 1, currently displaying: color: 000000\n");
-        assert_eq!(parse_previous_image(&query, "HDMI-A-1"), Some(p.to_string()));
+        assert_eq!(
+            parse_previous_image(&query, "HDMI-A-1"),
+            Some(p.to_string())
+        );
         assert_eq!(parse_previous_image(&query, "all"), None);
         assert_eq!(parse_previous_image(&query, "missing"), None);
         let uniform = format!("HDMI-A-1: 1920x1080, scale: 1, currently displaying: image: {p}\nDP-1: 1920x1080, scale: 1, currently displaying: image: {p}\n");
@@ -451,9 +547,17 @@ mod tests {
 
     #[test]
     fn file_urls_decode_utf8_and_percent_encoded_bytes() {
-        assert_eq!(url_to_path(Path::new("file:///tmp/caf%C3%A9%20%E6%97%A5.png")),
-            PathBuf::from("/tmp/café 日.png"));
-        assert_eq!(url_to_path(Path::new("file:///tmp/café.png")), PathBuf::from("/tmp/café.png"));
-        assert_eq!(url_to_path(Path::new("/tmp/café.png")), PathBuf::from("/tmp/café.png"));
+        assert_eq!(
+            url_to_path(Path::new("file:///tmp/caf%C3%A9%20%E6%97%A5.png")),
+            PathBuf::from("/tmp/café 日.png")
+        );
+        assert_eq!(
+            url_to_path(Path::new("file:///tmp/café.png")),
+            PathBuf::from("/tmp/café.png")
+        );
+        assert_eq!(
+            url_to_path(Path::new("/tmp/café.png")),
+            PathBuf::from("/tmp/café.png")
+        );
     }
 }

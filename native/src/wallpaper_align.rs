@@ -63,9 +63,17 @@ pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
         .unwrap_or(1.0);
     let rotated = monitor["transform"].as_u64().is_some_and(|t| t % 2 == 1);
     if rotated {
-        MonitorGeometry { width: height, height: width, scale }
+        MonitorGeometry {
+            width: height,
+            height: width,
+            scale,
+        }
     } else {
-        MonitorGeometry { width, height, scale }
+        MonitorGeometry {
+            width,
+            height,
+            scale,
+        }
     }
 }
 
@@ -132,15 +140,14 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     // -------------------------------------------------------------------------
     let tile_w = 212u32;
     let tile_h = 120u32;
-    let fitted = img
-        .resize(tile_w, tile_h, FilterType::Lanczos3)
-        .to_rgba8();
+    let fitted = img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8();
     let mut tile = image::RgbaImage::new(tile_w, tile_h);
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
     let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;
     image::imageops::overlay(&mut tile, &fitted, tile_x as i64, tile_y as i64);
     stage_image(
-        tx, &DynamicImage::ImageRgba8(tile),
+        tx,
+        &DynamicImage::ImageRgba8(tile),
         &cache_dir.join("wall.clipboard.frame.png"),
     )?;
 
@@ -164,10 +171,15 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     // "height" sizing would rescale it (~1% shrink) and shift it ~2px, breaking
     // the seam against the desktop.
     let pane_w = mon.physical(pane_w).min(screen.width()).max(1);
-    let launcher_h = mon.physical(win_h.saturating_sub(4)).min(screen.height()).max(1);
+    let launcher_h = mon
+        .physical(win_h.saturating_sub(4))
+        .min(screen.height())
+        .max(1);
     // The banner background starts inside the window's 2px border (padding is 0).
-    let launcher_crop_x = (mon.physical(win_x + 2) + delta_x).min(screen.width().saturating_sub(pane_w));
-    let launcher_crop_y = (mon.physical(win_y + 2) + delta_y).min(screen.height().saturating_sub(launcher_h));
+    let launcher_crop_x =
+        (mon.physical(win_x + 2) + delta_x).min(screen.width().saturating_sub(pane_w));
+    let launcher_crop_y =
+        (mon.physical(win_y + 2) + delta_y).min(screen.height().saturating_sub(launcher_h));
 
     // A. 1:1 Exact crisp wallpaper slice for left banner
     let launcher_slice = screen.crop_imm(launcher_crop_x, launcher_crop_y, pane_w, launcher_h);
@@ -178,7 +190,8 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     let rail_w = mon.physical(56).min(screen.width()).max(1);
     let rail_slice = blur_sharpness_respecting_size(
         &screen.crop_imm(launcher_crop_x, launcher_crop_y, rail_w, launcher_h),
-        10.0 * mon.scale as f32);
+        10.0 * mon.scale as f32,
+    );
 
     // Subtle dark tint for glass depth
     let mut rail_tinted = rail_slice.to_rgba8();
@@ -188,7 +201,11 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
         p[2] = ((p[2] as f32 * 0.75) + 24.0) as u8;
     }
     let launcher_blur_path = cache_dir.join("wall.launcher.blur.png");
-    stage_image(tx, &DynamicImage::ImageRgba8(rail_tinted), &launcher_blur_path)?;
+    stage_image(
+        tx,
+        &DynamicImage::ImageRgba8(rail_tinted),
+        &launcher_blur_path,
+    )?;
 
     // -------------------------------------------------------------------------
     // 5. Lock screen background: the full monitor, blurred, dimmed and
@@ -198,8 +215,14 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     //    bytes) cannot drift apart, and so hyprlock only has to draw one
     //    texture: blur_passes = 0 in hyprlock.conf.
     let lock_bg = blur_sharpness_respecting_size(
-        &screen.crop_imm(0, 0, mon.width.min(screen.width()),
-            mon.height.min(screen.height())), 14.0 * mon.scale as f32);
+        &screen.crop_imm(
+            0,
+            0,
+            mon.width.min(screen.width()),
+            mon.height.min(screen.height()),
+        ),
+        14.0 * mon.scale as f32,
+    );
     let mut lock_tinted = lock_bg.to_rgba8();
     let (vw, vh) = lock_tinted.dimensions();
     let cx = vw as f32 / 2.0;
@@ -276,18 +299,41 @@ mod tests {
             { "focused": false, "width": 1280, "height": 1024, "transform": 0 },
             { "focused": true, "width": 2560, "height": 1440, "transform": 0 }
         ]);
-        assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 2560, height: 1440, scale: 1.0 });
+        assert_eq!(
+            monitor_geometry(&monitors),
+            MonitorGeometry {
+                width: 2560,
+                height: 1440,
+                scale: 1.0
+            }
+        );
     }
 
     #[test]
     fn rotated_monitors_swap_axes() {
         for transform in [1, 3, 5, 7] {
-            let monitors = json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
-            assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 1080, height: 1920, scale: 1.0 });
+            let monitors =
+                json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
+            assert_eq!(
+                monitor_geometry(&monitors),
+                MonitorGeometry {
+                    width: 1080,
+                    height: 1920,
+                    scale: 1.0
+                }
+            );
         }
         for transform in [0, 2, 4, 6] {
-            let monitors = json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
-            assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 1920, height: 1080, scale: 1.0 });
+            let monitors =
+                json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
+            assert_eq!(
+                monitor_geometry(&monitors),
+                MonitorGeometry {
+                    width: 1920,
+                    height: 1080,
+                    scale: 1.0
+                }
+            );
         }
     }
 
@@ -298,7 +344,14 @@ mod tests {
         let zero = json!([{ "focused": true, "width": 0, "height": 0 }]);
         assert_eq!(monitor_geometry(&zero), FALLBACK);
         let first = json!([{ "width": 800, "height": 600 }]);
-        assert_eq!(monitor_geometry(&first), MonitorGeometry { width: 800, height: 600, scale: 1.0 });
+        assert_eq!(
+            monitor_geometry(&first),
+            MonitorGeometry {
+                width: 800,
+                height: 600,
+                scale: 1.0
+            }
+        );
     }
 
     #[test]
@@ -307,8 +360,12 @@ mod tests {
         let mon = monitor_geometry(&monitors);
         assert_eq!((mon.logical_width(), mon.logical_height()), (1920, 1080));
         assert_eq!(mon.physical(480), 960);
-        let fractional = monitor_geometry(&json!([{ "width": 2880, "height": 1800, "scale": 1.5 }]));
-        assert_eq!((fractional.logical_width(), fractional.physical(416)), (1920, 624));
+        let fractional =
+            monitor_geometry(&json!([{ "width": 2880, "height": 1800, "scale": 1.5 }]));
+        assert_eq!(
+            (fractional.logical_width(), fractional.physical(416)),
+            (1920, 624)
+        );
         for bogus in [json!(0), json!(-1), json!(100), json!("2")] {
             let mon = monitor_geometry(&json!([{ "width": 1920, "height": 1080, "scale": bogus }]));
             assert_eq!(mon.scale, 1.0);

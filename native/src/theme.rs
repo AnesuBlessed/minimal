@@ -67,9 +67,14 @@ mod tests {
 
     #[test]
     fn scheme_is_read_from_current_and_legacy_settings() {
-        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":"scheme-vibrant"}}"#), "scheme-vibrant");
         assert_eq!(
-            scheme_from_settings(r#"{"version":1,"settings":{"wallpaper":{"scheme":"scheme-monochrome"}}}"#),
+            scheme_from_settings(r#"{"wallpaper":{"scheme":"scheme-vibrant"}}"#),
+            "scheme-vibrant"
+        );
+        assert_eq!(
+            scheme_from_settings(
+                r#"{"version":1,"settings":{"wallpaper":{"scheme":"scheme-monochrome"}}}"#
+            ),
             "scheme-monochrome"
         );
     }
@@ -78,7 +83,13 @@ mod tests {
     fn invalid_settings_use_the_default_scheme() {
         assert_eq!(scheme_from_settings("{ broken"), DEFAULT_SCHEME);
         assert_eq!(scheme_from_settings("{}"), DEFAULT_SCHEME);
-        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":42}}"#), DEFAULT_SCHEME);
-        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":"../../etc"}}"#), DEFAULT_SCHEME);
+        assert_eq!(
+            scheme_from_settings(r#"{"wallpaper":{"scheme":42}}"#),
+            DEFAULT_SCHEME
+        );
+        assert_eq!(
+            scheme_from_settings(r#"{"wallpaper":{"scheme":"../../etc"}}"#),
+            DEFAULT_SCHEME
+        );
     }
 }

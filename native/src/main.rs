@@ -70,7 +70,13 @@ fn dispatch(args: &[String]) -> Result {
                     let duration = flag(rest, "--duration").unwrap_or_else(|| "1.0".into());
                     let monitor = flag(rest, "--monitor").unwrap_or_default();
                     let reduced = rest.iter().any(|a| a == "--reduced-motion");
-                    wallpaper::set(&PathBuf::from(path), &transition, &duration, &monitor, reduced)
+                    wallpaper::set(
+                        &PathBuf::from(path),
+                        &transition,
+                        &duration,
+                        &monitor,
+                        reduced,
+                    )
                 }
                 "random" => wallpaper::apply_random(),
                 "probe" => wallpaper::probe(),
@@ -79,7 +85,7 @@ fn dispatch(args: &[String]) -> Result {
                     wallpaper::recover_pending()?;
                     println!("RECOVERY=complete");
                     Ok(())
-                },
+                }
                 "ensure" => wallpaper::ensure(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
@@ -132,8 +138,12 @@ fn dispatch(args: &[String]) -> Result {
             println!("Zenith Native Engine\n");
             println!("Usage: zenith-native <subcommand> [args]\n");
             println!("Subcommands:");
-            println!("  wallpaper list                  List discovered wallpapers (absolute paths)");
-            println!("  wallpaper list-long             List wallpapers as category<TAB>name<TAB>path");
+            println!(
+                "  wallpaper list                  List discovered wallpapers (absolute paths)"
+            );
+            println!(
+                "  wallpaper list-long             List wallpapers as category<TAB>name<TAB>path"
+            );
             println!("  wallpaper set <path> [--transition T] [--duration S] [--monitor M] [--reduced-motion]");
             println!("  wallpaper random                Apply a random wallpaper");
             println!("  wallpaper ensure                Re-apply the last wallpaper (or pick one)");

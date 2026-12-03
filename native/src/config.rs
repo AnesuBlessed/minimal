@@ -1,11 +1,10 @@
 use std::{
-    env, fs,
-    io,
     collections::HashSet,
+    env, fs, io,
+    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     time::{Duration, Instant},
-    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
 };
 
 pub type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -21,7 +20,9 @@ pub fn home() -> PathBuf {
     if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
         return PathBuf::from(home);
     }
-    extern "C" { fn geteuid() -> u32; }
+    extern "C" {
+        fn geteuid() -> u32;
+    }
     let uid = unsafe { geteuid() };
     fs::read_to_string("/etc/passwd")
         .ok()
@@ -32,8 +33,10 @@ pub fn home() -> PathBuf {
 fn passwd_home(passwd: &str, uid: u32) -> Option<PathBuf> {
     passwd.lines().find_map(|line| {
         let fields: Vec<&str> = line.split(':').collect();
-        (fields.len() >= 7 && fields[2].parse::<u32>().ok() == Some(uid) && fields[5].starts_with('/'))
-            .then(|| PathBuf::from(fields[5]))
+        (fields.len() >= 7
+            && fields[2].parse::<u32>().ok() == Some(uid)
+            && fields[5].starts_with('/'))
+        .then(|| PathBuf::from(fields[5]))
     })
 }
 
@@ -234,12 +237,18 @@ fn is_executable(path: &Path) -> bool {
 /// directories are not followed: wallpaper libraries can contain cycles.
 pub fn walk(dir: &Path) -> Vec<PathBuf> {
     fn visit(dir: &Path, seen: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
-        let Ok(canonical) = dir.canonicalize() else { return };
-        if !seen.insert(canonical) { return; }
+        let Ok(canonical) = dir.canonicalize() else {
+            return;
+        };
+        if !seen.insert(canonical) {
+            return;
+        }
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                let Ok(kind) = entry.file_type() else { continue };
+                let Ok(kind) = entry.file_type() else {
+                    continue;
+                };
                 if kind.is_dir() {
                     visit(&path, seen, files);
                 } else if kind.is_file() || (kind.is_symlink() && path.is_file()) {
@@ -260,9 +269,15 @@ impl MutationLock {
     pub fn acquire() -> Result<Self> {
         let dir = state();
         fs::create_dir_all(&dir)?;
-        let file = fs::OpenOptions::new().read(true).write(true).create(true)
-            .mode(0o600).open(dir.join("mutation.lock"))?;
-        extern "C" { fn flock(fd: i32, operation: i32) -> i32; }
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .open(dir.join("mutation.lock"))?;
+        extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
         const LOCK_EX: i32 = 2;
         if unsafe { flock(file.as_raw_fd(), LOCK_EX) } != 0 {
             return Err(io::Error::last_os_error().into());
@@ -285,7 +300,10 @@ mod tests {
     #[test]
     fn passwd_home_matches_the_uid_exactly() {
         let passwd = "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/zsh\nbob:x:10000:10000::relative:/bin/sh\n";
-        assert_eq!(super::passwd_home(passwd, 1000), Some(PathBuf::from("/home/ann")));
+        assert_eq!(
+            super::passwd_home(passwd, 1000),
+            Some(PathBuf::from("/home/ann"))
+        );
         assert_eq!(super::passwd_home(passwd, 0), Some(PathBuf::from("/root")));
         assert_eq!(super::passwd_home(passwd, 10000), None);
         assert_eq!(super::passwd_home(passwd, 42), None);
@@ -330,12 +348,18 @@ mod tests {
         fs::create_dir_all(dir.join("build")).unwrap();
         fs::write(dir.join("native/Cargo.toml"), b"[package]").unwrap();
         fs::write(dir.join("shell.qml"), b"").unwrap();
-        assert_eq!(root_from_exe(&dir.join("build/zenith-native")), Some(dir.clone()));
+        assert_eq!(
+            root_from_exe(&dir.join("build/zenith-native")),
+            Some(dir.clone())
+        );
         assert_eq!(
             root_from_exe(&dir.join("native/target/release/zenith-native")),
             Some(dir.clone())
         );
-        assert_eq!(root_from_exe(Path::new("/nonexistent/build/zenith-native")), None);
+        assert_eq!(
+            root_from_exe(Path::new("/nonexistent/build/zenith-native")),
+            None
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

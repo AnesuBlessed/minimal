@@ -51,9 +51,7 @@ fn out(line: &str) {
     use std::io::Write;
     match std::io::stdout().write_all(line.as_bytes()) {
         Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => {
-            std::process::exit(0)
-        }
+        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
         Err(_) => std::process::exit(0),
     }
 }
@@ -67,9 +65,7 @@ struct ImageSummary {
 
 impl ImageSummary {
     fn parse(text: &str) -> Option<Self> {
-        let body = text
-            .strip_prefix("[[ binary data ")?
-            .strip_suffix(" ]]")?;
+        let body = text.strip_prefix("[[ binary data ")?.strip_suffix(" ]]")?;
         let parts: Vec<&str> = body.split_whitespace().collect();
         if parts.len() != 4 {
             return None;
@@ -88,10 +84,7 @@ impl ImageSummary {
     // Dimensions first: that is what people scan for. Keep the row short so
     // the size is not elided next to the thumbnail and delete button.
     fn label(&self) -> String {
-        format!(
-            "Image · {}×{} · {}",
-            self.width, self.height, self.size
-        )
+        format!("Image · {}×{} · {}", self.width, self.height, self.size)
     }
 }
 
@@ -123,14 +116,18 @@ fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let image = image::load_from_memory(&decoded.stdout).ok()?;
-    let fitted = image.resize(THUMB_EDGE, THUMB_EDGE, FilterType::Triangle).to_rgba8();
+    let fitted = image
+        .resize(THUMB_EDGE, THUMB_EDGE, FilterType::Triangle)
+        .to_rgba8();
     let mut canvas = image::RgbaImage::new(THUMB_EDGE, THUMB_EDGE);
     let x = (THUMB_EDGE - fitted.width()) / 2;
     let y = (THUMB_EDGE - fitted.height()) / 2;
     image::imageops::overlay(&mut canvas, &fitted, x as i64, y as i64);
     // Write then rename so a concurrent render never reads a partial PNG.
     let tmp = path.with_extension("tmp");
-    canvas.save_with_format(&tmp, image::ImageFormat::Png).ok()?;
+    canvas
+        .save_with_format(&tmp, image::ImageFormat::Png)
+        .ok()?;
     std::fs::rename(&tmp, &path).ok()?;
     Some(path)
 }
@@ -230,8 +227,7 @@ pub fn clipboard_mode() -> Result {
                     let mut icon = None;
                     if let Some(summary) = ImageSummary::parse(&display_text) {
                         label = summary.label();
-                        if id.chars().all(|c| c.is_ascii_digit())
-                            && keep.len() < MAX_THUMBS {
+                        if id.chars().all(|c| c.is_ascii_digit()) && keep.len() < MAX_THUMBS {
                             keep.insert(id.clone());
                             icon = thumb_dir
                                 .as_deref()

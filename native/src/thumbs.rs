@@ -1,6 +1,10 @@
 use crate::config::*;
 use image::{imageops::FilterType, ImageEncoder};
-use std::{fs::File, io::BufWriter, path::{Path, PathBuf}};
+use std::{
+    fs::File,
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
 
 /// Thumbnail service for the wallpaper picker. Images are decoded with the same
 /// `image` crate the aligner uses, so no ImageMagick dependency is required.
