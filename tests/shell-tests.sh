@@ -1,0 +1,452 @@
+#!/usr/bin/env bash
+# Isolated behavioral tests: no real systemctl, capture tools or desktop needed.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state/zenith"
+export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state"
+export XDG_PICTURES_DIR="$tmp/pictures" XDG_VIDEOS_DIR="$tmp/videos"
+export XDG_CACHE_HOME="$tmp/cache" PATH="$tmp/bin:$PATH"
+
+cat > "$tmp/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+  *CanSuspend*) echo 's "yes"';;
+  *CanHibernate*) echo 's "challenge"';;
+  *) exit 1;;
+esac
+MOCK
+cat > "$tmp/bin/grim" <<'MOCK'
+#!/usr/bin/env bash
+printf 'image' > "${@: -1}"
+MOCK
+chmod +x "$tmp/bin/"*
+probe=$(bash "$ROOT/scripts/sessionctl.sh" probe)
+grep -qx 'SUSPEND=ready' <<< "$probe"
+grep -qx 'HIBERNATE=ready' <<< "$probe"
+sed -i 's/s "challenge"/s "no"/' "$tmp/bin/busctl"
+probe=$(bash "$ROOT/scripts/sessionctl.sh" probe)
+grep -qx 'HIBERNATE=missing' <<< "$probe"
+
+shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
+shot2=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
+[[ "$shot1" != "$shot2" && -s "$shot1" && -s "$shot2" ]]
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == 'activewindow -j' ]] && printf '%s\n' '{"mapped":true,"at":[-200,45],"size":[800,600]}'
+MOCK
+cat > "$tmp/bin/grim" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" > "$CAPTURE_ARGS"
+printf 'image' > "${@: -1}"
+MOCK
+chmod +x "$tmp/bin/hyprctl" "$tmp/bin/grim"
+export CAPTURE_ARGS="$tmp/capture-args"
+bash "$ROOT/scripts/capturectl.sh" screenshot active '' save >/dev/null
+grep -q -- '-g -200,45 800x600' "$CAPTURE_ARGS"
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo '{}'
+MOCK
+if bash "$ROOT/scripts/capturectl.sh" screenshot active '' save >/dev/null 2>&1; then
+    echo 'active capture falsely succeeded without a window' >&2; exit 1
+fi
+cat > "$tmp/bin/wl-copy" <<'MOCK'
+#!/usr/bin/env bash
+exit 1
+MOCK
+chmod +x "$tmp/bin/wl-copy"
+if bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy >/dev/null 2>&1; then
+    echo 'copy-only capture falsely succeeded after clipboard failure' >&2; exit 1
+fi
+rec1=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
+rec2=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
+[[ "$rec1" != "$rec2" && -f "$rec1" && -f "$rec2" ]]
+if bash "$ROOT/scripts/capturectl.sh" screenshot full '' invalid >/dev/null 2>&1; then
+    echo 'invalid screenshot output accepted' >&2; exit 1
+fi
+
+cat > "$tmp/state/zenith/weather.json" <<'JSON'
+{"temperatureUnit":"fahrenheit","temperature":70,"highTemperature":75,"lowTemperature":55,"apparentTemperature":72}
+JSON
+[[ $(sh "$ROOT/scripts/lock-status.sh" temp) == *'70°F'* ]]
+[[ $(sh "$ROOT/scripts/lock-status.sh" hilo) == 'H 75°F  L 55°F · feels 72°F' ]]
+
+# Foot's alpha stays in the base config, after the wallpaper-managed include.
+grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
+grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
+grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
+
+# A minimal PATH guarantees that mandatory desktop commands are unavailable.
+mkdir "$tmp/minimal"
+for c in bash find wc tr dirname grep head sed; do ln -s "$(command -v "$c")" "$tmp/minimal/$c"; done
+if PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
+    echo 'verification falsely passed with missing commands' >&2; exit 1
+fi
+grep -q 'required command(s) or build artefact(s) missing' "$tmp/check.log"
+# Managed launcher migration and generation must preserve disabled choices.
+export XDG_CONFIG_HOME="$tmp/config"
+mkdir -p "$XDG_CONFIG_HOME/hypr"
+cat > "$XDG_CONFIG_HOME/hypr/shortcuts.lua" <<'OLD'
+-- ZENITH-MANAGED-SHORTCUTS
+hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))
+bind("SUPER + V", "keep-clipboard")
+OLD
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + V", "keep-clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
+grep -Fxq 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -q 'hl.dsp.global("zenith:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+[[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
+# Older generated files omitted disabled actions rather than unbinding them.
+printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+[[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
+bash "$ROOT/scripts/shortcutctl.sh" apply '' true >/dev/null
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+
+# Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
+grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
+grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
+! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
+for layout in grid-view coverflow; do
+    grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
+done
+for layout in floating coverflow grid-view; do
+    sed -n '/id: bgImageB/,/^ *}/p' "$ROOT/picker/layouts/shell-$layout.qml" | grep -q 'sourceSize.width:'
+done
+
+# Exercise the actual QML history/queue JavaScript without a compositor.
+if command -v node >/dev/null 2>&1; then
+ROOT="$ROOT" node <<'JS'
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+function methods(path, begin, end) {
+  const text = fs.readFileSync(process.env.ROOT + path, 'utf8');
+  const start = text.indexOf(begin), stop = text.indexOf(end, start);
+  assert(start >= 0 && stop > start);
+  return text.slice(start, stop)
+    .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string)/g, 'function $1($2)')
+    .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
+}
+let saved = '';
+const now = Date.now();
+const ctx = { history: [], unread: 0, current: null, historyLoaded: false,
+  Config: {notifications: {historyLimit: 50}},
+  historyFile: {text: () => JSON.stringify({version: 1, unread: 1, history: [
+    {id: 9, timestamp: now, active: true}, {id: 8, timestamp: now - 1, active: false}
+  ]}), setText: text => { saved = text; }}, console };
+vm.createContext(ctx);
+vm.runInContext(methods('/services/NotificationService.qml', 'function markAllRead()', 'function queueExactFocus('), ctx);
+ctx.loadHistory();
+assert.equal(ctx.unread, 1);
+assert.equal(ctx.history[0].active, false);
+assert.equal(ctx.history[0].popupEligible, false);
+ctx.markAllRead();
+assert.equal(ctx.unread, 0);
+assert.equal(JSON.parse(saved).unread, 0);
+assert.equal(JSON.parse(saved).history[0].unread, false);
+const deferred = [];
+const updates = {history:[], current:null, unread:0, pendingUpdates:{}, updateScheduled:false,
+  doNotDisturb:false, NotificationUrgency:{Critical:2},
+  Config:{notifications:{allowCriticalAlerts:true,showPopups:true,historyLimit:50}},
+  HyprlandService:{identityProvenance:()=>null},
+  persistHistory(){}, presentationRequested(){}, presentationDismissRequested(){},
+  Qt:{callLater: fn => deferred.push(fn)}};
+updates.root = updates; vm.createContext(updates);
+vm.runInContext(methods('/services/NotificationService.qml', 'function plainText(', 'function markAllRead()'), updates);
+const signal = () => ({ handlers:[], connect(fn){this.handlers.push(fn)}, emit(){this.handlers.forEach(fn=>fn())} });
+const notification = {id:1, summary:'Building', body:'Starting', urgency:1, actions:[],
+  appName:'Build', appIcon:'', desktopEntry:'', image:'', closed:signal()};
+for (const name of ['summaryChanged','bodyChanged','appNameChanged','appIconChanged',
+  'desktopEntryChanged','imageChanged','urgencyChanged','actionsChanged']) notification[name]=signal();
+updates.receive(notification);
+const originalKey = updates.history[0].key, originalTime = updates.history[0].timestamp;
+notification.summary='Complete'; notification.body='Success';
+notification.summaryChanged.emit(); notification.bodyChanged.emit();
+assert.equal(deferred.length, 1); deferred.shift()();
+assert.equal(updates.history[0].title, 'Complete');
+assert.equal(updates.history[0].key, originalKey);
+assert(updates.history[0].timestamp > originalTime);
+const bridge = {Config: {appearance: {reducedMotion: false}, island: {mediaWidth: 720}, notifications: {
+  cardHeight: 74, cardGap: 8, timeout: 5000, criticalTimeout: 9000}},
+  plain: x => x, enqueue: (cmd, payload) => { bridge.sent = payload; }};
+bridge.root = bridge; vm.createContext(bridge);
+vm.runInContext(methods('/services/NotificationBridge.qml', 'function sync(entries:', 'function hold('), bridge);
+bridge.sync([{id: 2, timestamp: 2}, {id: 1, timestamp: 1}]);
+assert.deepStrictEqual(Array.from(bridge.sent.cards, card => card.id), [1, 2]);
+const calls = [];
+const surface = {presentationTarget:true, notificationSurfaceHeld:false,
+  NotificationBridge:{active:true, hold: value => calls.push('hold:'+value),
+    release: value => calls.push('release:'+value)},
+  NotificationService:{current:{critical:false}},
+  islandController:{notification:'notification', visualState:'expanded',
+    transientActive:false, expandedActive:true, dismissing:false,
+    notificationDismissing:false, showNotification() {this.visualState='notification'}}};
+vm.createContext(surface);
+vm.runInContext(methods('/island/Island.qml', 'function reconcileNotificationSurface()',
+    'onPresentationTargetChanged:'), surface);
+surface.reconcileNotificationSurface();
+assert.deepStrictEqual(calls, ['hold:surface']);
+surface.islandController.expandedActive=false;
+surface.islandController.visualState='dormant';
+surface.reconcileNotificationSurface();
+assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
+console.log('Notification history and queue JavaScript tests passed.');
+// Exercise the real selection and fallback logic without touching NetworkManager.
+const security = {Open:0, Owe:1, Unknown:2, WpaPsk:3, Wpa2Psk:4, Sae:5, WpaEap:6, Wpa2Eap:7};
+const reasons = {NoSecrets:1, WifiClientFailed:3, WifiAuthTimeout:4, WifiNetworkLost:5};
+const timer = () => ({running:false, restart(){this.running=true}, stop(){this.running=false}});
+let needs = [], failed = [], attempts = [];
+const net = {WifiSecurityType:security, ConnectionFailReason:reasons, wifiEnabled:true,
+  savedWifiAttempt:null, wifiConnectionErrorName:'', wifiConnectionError:'',
+  passwordAttemptNetwork:null, passwordAttemptPending:false, passwordAttemptStarted:false,
+  passwordAttemptSecret:'', savedWifiAttemptTimeout:timer(), passwordAttemptTimeout:timer(),
+  savedWifiNeedsPassword(n){needs.push(n.name)}, passwordConnectionFailed(n){failed.push(n.name)},
+  closeActiveWifiProfile(){}};
+net.root=net; vm.createContext(net);
+vm.runInContext(methods('/services/NetworkService.qml', 'function securityLabel(',
+  'property Timer savedWifiAttemptTimeout:'), net);
+vm.runInContext(methods('/services/NetworkService.qml', 'function connectWithPassword(',
+  'property Timer passwordAttemptTimeout:'), net);
+const savedHandlers = methods('/services/NetworkService.qml',
+  'property Connections savedWifiAttemptConnections:', 'function connectWithPassword(');
+vm.runInContext(savedHandlers.slice(savedHandlers.indexOf('function onConnectedChanged()'),
+  savedHandlers.indexOf('function onConnectionFailed(')), net);
+function wifi(name, known, sec=security.Wpa2Psk) {
+  return {name, known, security:sec, connected:false, stateChanging:false,
+    connect(){attempts.push(name+':saved')}, connectWithPsk(p){attempts.push(name+':psk:'+p)},
+    forget(){throw Error('must not forget a saved profile implicitly')}};
+}
+const savedWifi=wifi('Saved',true), freshWifi=wifi('New',false), enterprise=wifi('Office',true,security.Wpa2Eap);
+const cc = {displayedSection:'wifi', NetworkService:net, wifiCredentialNetwork:null,
+  wifiPassword:'', wifiPasswordRejected:false, wifiPasswordFlash:timer()};
+cc.root=cc; vm.createContext(cc);
+vm.runInContext(methods('/panels/ControlCenter.qml', 'function activateOption(',
+  'function clearInformationView()'), cc);
+vm.runInContext(methods('/panels/ControlCenter.qml', 'function onSavedWifiNeedsPassword(',
+  'function onPasswordConnectionSucceeded('), cc);
+net.savedWifiNeedsPassword = n => { needs.push(n.name); cc.onSavedWifiNeedsPassword(n); };
+cc.activateOption(savedWifi);
+assert.equal(cc.wifiCredentialNetwork, null);
+assert.deepStrictEqual(attempts, ['Saved:saved']);
+assert.equal(net.savedWifiAttempt, savedWifi);
+savedWifi.connected = true; net.onConnectedChanged();
+assert.equal(net.savedWifiAttempt, null);
+assert.equal(net.savedWifiAttemptTimeout.running, false);
+savedWifi.connected = false;
+cc.activateOption(savedWifi);
+net.failSavedWifiAttempt(reasons.WifiNetworkLost);
+assert.deepStrictEqual(needs, []);
+assert.equal(net.wifiConnectionError, 'Network not found');
+cc.activateOption(savedWifi); net.failSavedWifiAttempt(-1);
+assert.equal(net.wifiConnectionError, 'Connection timed out');
+assert.deepStrictEqual(needs, []);
+cc.activateOption(savedWifi);
+net.failSavedWifiAttempt(reasons.NoSecrets);
+assert.deepStrictEqual(needs, ['Saved']);
+assert.equal(net.savedWifiAttempt, null);
+assert.equal(cc.wifiCredentialNetwork, savedWifi);
+cc.activateOption(freshWifi);
+assert.equal(cc.wifiCredentialNetwork, freshWifi);
+assert.equal(attempts.length, 4);
+assert(net.connectWithPassword(freshWifi, 'longpassword'));
+assert.equal(net.passwordAttemptSecret, '');
+net.failPasswordConnection();
+assert.deepStrictEqual(failed, ['New']);
+assert.equal(net.passwordAttemptPending, false);
+cc.activateOption(enterprise);
+net.failSavedWifiAttempt(reasons.NoSecrets);
+assert.deepStrictEqual(needs, ['Saved']);
+assert.equal(net.wifiConnectionError, 'Credentials required; use network settings');
+cc.activateOption(savedWifi);
+cc.activateOption(freshWifi); // a stale saved failure must not replace the new prompt
+net.failSavedWifiAttempt(reasons.NoSecrets);
+assert.deepStrictEqual(needs, ['Saved']);
+assert.equal(cc.wifiCredentialNetwork, freshWifi);
+
+// CPU/RAM gauges should not claim zero before data is available.
+const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
+  memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
+vm.createContext(metrics);
+vm.runInContext(methods('/services/SystemService.qml', 'function parseCpu(', 'function parseUptime('), metrics);
+metrics.parseCpu('cpu 10 0 10 80 0');
+assert.equal(metrics.cpuAvailable, false);
+metrics.parseCpu('cpu 20 0 20 160 0');
+assert.equal(metrics.cpuAvailable, true);
+assert(Math.abs(metrics.cpuUsage - 0.2) < 0.001);
+metrics.parseMemory('MemTotal: 100 kB\nMemAvailable: 25 kB');
+assert.equal(metrics.memoryAvailable, true); assert.equal(metrics.memoryUsage, 0.75);
+metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
+console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
+
+JS
+else
+    echo 'Node not installed; skipping notification, Wi-Fi and metrics JavaScript tests.'
+fi
+
+# Large notification payloads use stdin instead of the per-argument size limit.
+gcc -Wall -Wextra -Werror "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
+BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
+import json, os, pathlib, socket, subprocess, threading
+root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
+runtime = root / 'notify-runtime'
+(runtime / 'zenith').mkdir(parents=True)
+server = socket.socket(socket.AF_UNIX)
+server.bind(str(runtime / 'zenith/notify.sock'))
+server.listen(1)
+received = []
+def accept():
+    client, _ = server.accept()
+    with client:
+        data = b''
+        while not data.endswith(b'\n'):
+            part = client.recv(65536)
+            if not part: break
+            data += part
+        received.append(json.loads(data))
+        client.sendall(b'{"ok":true}\n')
+thread = threading.Thread(target=accept, daemon=True); thread.start()
+payload = {'cards': [{'body': 'x' * 200000}]}
+result = subprocess.run([str(root / 'zenith-notifyctl'), 'sync', '-'],
+    input=json.dumps(payload) + '\n', capture_output=True, text=True,
+    env=dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), timeout=5)
+thread.join(1); server.close()
+assert result.returncode == 0, result.stderr
+assert received[0]['cmd'] == 'sync' and len(received[0]['cards'][0]['body']) == 200000
+print('Notification stdin transport test passed.')
+PYTEST
+
+# Optional real native-daemon test (CI passes the just-built Cargo binary).
+if [[ -n "${ZENITH_NOTIFY_TEST_BIN:-}" ]]; then
+    BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
+import fcntl, json, os, pathlib, socket, subprocess, threading, time
+root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
+runtime = root / 'engine-runtime'
+runtime.mkdir()
+env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime))
+lock = open(runtime / ('zenith-lock-%d.lock' % os.geteuid()), 'w')
+fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+process = subprocess.Popen([os.environ['ZENITH_NOTIFY_TEST_BIN'], 'notify', 'daemon'],
+                           env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+def wait(predicate, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        try:
+            value = predicate()
+            if value: return value
+        except (FileNotFoundError, json.JSONDecodeError): pass
+        time.sleep(.02)
+    raise AssertionError('notification engine condition timed out')
+def snapshot():
+    return json.loads((runtime / 'zenith/notify-state.json').read_text())
+def command(name, payload):
+    return subprocess.run([str(root / 'zenith-notifyctl'), name, '-'],
+        input=json.dumps(payload)+'\n', text=True, capture_output=True,
+        env=env, timeout=3, check=True)
+try:
+    wait(lambda: (runtime / 'zenith/notify.sock').exists())
+    # A local client trickling bytes cannot block the daemon indefinitely.
+    slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    slow.connect(str(runtime / 'zenith/notify.sock'))
+    def trickle():
+        try:
+            for _ in range(20):
+                slow.sendall(b' '); time.sleep(.1)
+        except OSError: pass
+    thread = threading.Thread(target=trickle, daemon=True); thread.start()
+    time.sleep(.1)
+    start = time.monotonic(); command('ping', {})
+    assert time.monotonic() - start < 1.5, 'slow client blocked notification engine'
+    slow.close(); thread.join(timeout=2)
+    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000}
+                               for i in range(1, 5)]})
+    state = wait(lambda: (v if (v := snapshot()).get('frozen')
+                          and len(v.get('cards', [])) == 3 else None))
+    assert state['overflow'] == 1
+    command('hold', {'source': 'hover'})
+    fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
+    time.sleep(1.2)
+    assert snapshot()['frozen'], 'releasing lock must not release hover'
+    command('release', {'source': 'hover'})
+    state = wait(lambda: (v if len((v := snapshot()).get('expired', [])) >= 3 else None))
+    assert [x['id'] for x in state['expired'][:3]] == [1, 2, 3], state
+    assert [x['id'] for x in state['cards']] == [4], state
+    assert state['cards'][0]['remaining'] > 0.8, state
+    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000}]})
+    wait(lambda: not snapshot()['expired'])
+    print('Native notification queue, hold and lock recovery tests passed.')
+finally:
+    if not lock.closed: lock.close()
+    process.terminate(); process.wait(timeout=3)
+PYTEST
+fi
+
+# Test Rofi toggle dispatch against a fake Hyprland event socket.
+gcc -Wall -Wextra -Werror "$ROOT/native/zenith-bench.c" -o "$tmp/zenith-bench"
+cat > "$tmp/bin/zenith-ctl" <<'MOCK'
+#!/usr/bin/env python3
+import json, os, socket, sys
+sock = socket.socket(socket.AF_UNIX)
+sock.connect(os.environ['MOCK_CONTROL'])
+sock.sendall(json.dumps(sys.argv[1:]).encode())
+sock.close()
+MOCK
+chmod +x "$tmp/bin/zenith-ctl"
+BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
+import json, os, pathlib, select, socket, subprocess, threading
+root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
+runtime = root / 'runtime'
+instance = runtime / 'hypr/test-instance'
+instance.mkdir(parents=True)
+events = socket.socket(socket.AF_UNIX)
+events.bind(str(instance / '.socket2.sock'))
+events.listen(1)
+control = socket.socket(socket.AF_UNIX)
+control_path = str(root / 'bench-control.sock')
+control.bind(control_path)
+control.listen(4)
+commands = []
+errors = []
+def server():
+    try:
+        for _ in range(2):
+            peer, _ = events.accept()
+            for event in ('openlayer>>rofi\n', 'closelayer>>rofi\n'):
+                client, _ = control.accept()
+                data = b''
+                while True:
+                    part = client.recv(4096)
+                    if not part: break
+                    data += part
+                client.close()
+                commands.append(json.loads(data))
+                peer.sendall(event.encode())
+            peer.close()
+    except Exception as exc:
+        errors.append(exc)
+thread = threading.Thread(target=server, daemon=True)
+thread.start()
+env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), HYPRLAND_INSTANCE_SIGNATURE='test-instance',
+           MOCK_CONTROL=control_path, ZENITH_CTL=str(root / 'bin/zenith-ctl'),
+           PATH=str(root / 'bin') + ':' + os.environ['PATH'])
+result = subprocess.run([str(root / 'zenith-bench'), 'launcher', '2'], env=env,
+                        capture_output=True, text=True, timeout=8)
+thread.join(timeout=1)
+events.close(); control.close()
+assert not errors, errors
+assert result.returncode == 0, result.stderr
+assert 'launcher   median' in result.stdout, result.stdout
+assert len(commands) == 4, commands
+assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
+print('Rofi launcher benchmark dispatch test passed.')
+PYTEST
+
+printf 'Shell regression tests passed.\n'

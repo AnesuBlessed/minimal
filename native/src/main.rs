@@ -4,6 +4,7 @@ mod notify;
 mod palette;
 mod theme;
 mod thumbs;
+mod transaction;
 mod wallpaper;
 mod wallpaper_align;
 
@@ -73,6 +74,12 @@ fn dispatch(args: &[String]) -> Result {
                 }
                 "random" => wallpaper::apply_random(),
                 "probe" => wallpaper::probe(),
+                "recover" => {
+                    let _lock = MutationLock::acquire()?;
+                    wallpaper::recover_pending()?;
+                    println!("RECOVERY=complete");
+                    Ok(())
+                },
                 "ensure" => wallpaper::ensure(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
@@ -90,8 +97,11 @@ fn dispatch(args: &[String]) -> Result {
             }
         }
         "align" => {
+            let _lock = MutationLock::acquire()?;
+            wallpaper::recover_pending()?;
             let current = wallpaper::current();
             if current.is_empty() {
+                drop(_lock);
                 wallpaper::apply_random()
             } else {
                 let visual = text(&state().join("current_wallpaper_image"));
@@ -100,10 +110,14 @@ fn dispatch(args: &[String]) -> Result {
                 } else {
                     PathBuf::from(visual)
                 };
-                wallpaper_align::generate_alignment_crops(&target)
+                let mut tx = transaction::FileTransaction::new(&state())?;
+                wallpaper_align::generate_alignment_crops(&mut tx, &target)?;
+                wallpaper::publish_files(&mut tx)
             }
         }
         "theme" => {
+            let _lock = MutationLock::acquire()?;
+            wallpaper::recover_pending()?;
             let sub = rest.first().map(String::as_str).unwrap_or("refresh");
             match sub {
                 "refresh" => theme::refresh(),
@@ -124,6 +138,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper random                Apply a random wallpaper");
             println!("  wallpaper ensure                Re-apply the last wallpaper (or pick one)");
             println!("  wallpaper probe                 Report wallpaper daemon availability");
+            println!("  wallpaper recover               Recover an interrupted wallpaper or theme update");
             println!("  wallpaper current               Print the active wallpaper path");
             println!("  wallpaper thumbs [--force]      Generate picker thumbnails");
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");

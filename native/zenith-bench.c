@@ -1,8 +1,10 @@
 /* =============================================================================
  *  ZENITH-BENCH: honest toggle latency (C)
  * =============================================================================
- *  Measures `zenith-ctl toggle <target>` from exec to the compositor reporting
- *  the layer surface, using Hyprland's event socket. Polling `hyprctl layers`
+ *  Measures dispatch to the compositor reporting a layer surface, using its
+ *  event socket. All targets use zenith-ctl; this does not measure a physical
+ *  keypress or the first displayed frame.
+ *  Polling `hyprctl layers`
  *  instead costs ~18 ms per call on low-end hardware and steals CPU from the
  *  very process being measured, which inflates latency figures badly.
  *
@@ -35,6 +37,11 @@ static double now_ms(void) {
 static int find_socket(char *out, size_t size) {
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (!runtime || !*runtime) return -1;
+    const char *signature = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    if (signature && *signature && !strchr(signature, '/')) {
+        int n = snprintf(out, size, "%s/hypr/%s/.socket2.sock", runtime, signature);
+        return n > 0 && (size_t)n < size && access(out, R_OK) == 0 ? 0 : -1;
+    }
     char base[PATH_MAX / 2];
     snprintf(base, sizeof(base), "%s/hypr", runtime);
     DIR *dir = opendir(base);
@@ -110,7 +117,7 @@ static int wait_event(int fd, const char *prefix, const char *needle,
 static void spawn_toggle(const char *ctl, const char *target) {
     pid_t pid = fork();
     if (pid == 0) {
-        execl(ctl, ctl, "toggle", target, (char *)NULL);
+        execlp(ctl, ctl, "toggle", target, (char *)NULL);
         _exit(127);
     }
     if (pid > 0) {
@@ -135,8 +142,7 @@ int main(int argc, char **argv) {
 
     const char *needle;
     if (strcmp(target, "picker") == 0) needle = "quickshell";
-    else if (strcmp(target, "launcher") == 0 || strcmp(target, "clipboard") == 0)
-        needle = "rofi";
+    else if (strcmp(target, "launcher") == 0 || strcmp(target, "clipboard") == 0) needle = "rofi";
     else { fprintf(stderr, "%s: unknown target\n", argv[0]); return 2; }
 
     const char *ctl_env = getenv("ZENITH_CTL");

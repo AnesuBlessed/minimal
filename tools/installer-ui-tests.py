@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Exercise the installer presentation in a pseudo-terminal without installing.
+
+Uses mock commands only. No sudo, packages, configuration, or system services
+are touched. This is a development test, not an installer runtime dependency.
+"""
+import fcntl
+import os
+from pathlib import Path
+import pty
+import select
+import signal
+import struct
+import subprocess
+import tempfile
+import termios
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALLER = ROOT / "install.sh"
+# Extract only the presentation block: never execute the real installer here.
+installer = INSTALLER.read_text()
+start = "# BEGIN INSTALLER PRESENTATION\n"
+end = "# END INSTALLER PRESENTATION"
+assert installer.count(start) == installer.count(end) == 1
+UI_SOURCE = installer.split(start, 1)[1].split(end, 1)[0]
+assert "source \"$ROOT_DIR/scripts/install-ui.sh\"" not in installer
+assert "bibata-cursor-theme-bin" in installer
+assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
+look = (ROOT / "hypr/looknfeel.lua").read_text()
+assert "enable_hyprcursor    = false" in look
+assert "sync_gsettings_theme = true" in look
+assert "border_size      = 1" in look
+assert "gaps_in          = 4" in look and "gaps_out         = 8" in look
+assert 'hl.env("XCURSOR_SIZE", "24")' in (ROOT / "hypr/hardware.lua").read_text()
+assert "gsettings-desktop-schemas" in installer
+assert "hyprctl setcursor Bibata-Modern-Ice 24" in (ROOT / "hypr/autostart.lua").read_text()
+
+
+def run_fixture(mode, width=100, height=32):
+    with tempfile.TemporaryDirectory(prefix="zenith-installer-test-") as tmp:
+        tmp = Path(tmp)
+        (tmp / "bin").mkdir()
+        sudo = tmp / "bin/sudo"
+        sudo.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SUDO_TRACE"\nexit 0\n')
+        sudo.chmod(0o755)
+        env = os.environ.copy()
+        env.update(HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm-256color",
+                   LANG="C.UTF-8", SUDO_TRACE=str(tmp / "sudo-trace"),
+                   PATH=str(tmp / "bin") + ":" + env["PATH"])
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+        before = termios.tcgetattr(slave)
+
+        def session():
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+        program = r'''
+set -euo pipefail
+eval "$UI_SOURCE"
+zenith_ui_start
+trap 'zenith_ui_finish "$?"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+zenith_ui_stage 3
+echo 'fixture output only in private log'
+printf '\033]0;unsafe-title\007\n'
+sudo -v
+sleep 1.3
+zenith_ui_stage 7
+echo '[WARN] fixture warning'
+if [[ $MODE == failure ]]; then echo '[ERROR] fixture failure'; exit 23; fi
+if [[ $MODE == interrupt ]]; then sleep 10; fi
+sleep .4
+'''
+        env.update(UI_SOURCE=UI_SOURCE, MODE=mode)
+        proc = subprocess.Popen(["bash", "-c", program], stdin=slave, stdout=slave,
+                                stderr=slave, env=env, preexec_fn=session)
+        output = bytearray()
+        started = time.monotonic()
+        toggled = interrupted = False
+        try:
+            while proc.poll() is None and time.monotonic() - started < 8:
+                if select.select([master], [], [], .1)[0]:
+                    output.extend(os.read(master, 65536))
+                if not toggled and b"[L] Show log" in output:
+                    os.write(master, b"l")
+                    toggled = True
+                if mode == "interrupt" and not interrupted and time.monotonic() - started > 2:
+                    os.write(master, b"\x03")
+                    interrupted = True
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                raise AssertionError("installer UI did not terminate")
+            while select.select([master], [], [], .05)[0]:
+                output.extend(os.read(master, 65536))
+            rc = proc.wait()
+            assert termios.tcgetattr(slave) == before, "terminal settings not restored"
+        finally:
+            os.close(master)
+            os.close(slave)
+        text = output.decode("utf-8", errors="replace")
+        assert "\x1b[?1049h" in text and "\x1b[?1049l" in text
+        assert "Installing desktop packages" in text
+        assert toggled and "[L] Hide log" in text, "live log toggle did not respond"
+        if height >= 30:
+            assert "fixture output only in private log" in text, "log view did not show output"
+        else:
+            assert "Enlarge the terminal" in text
+        assert (tmp / "sudo-trace").read_text().splitlines()[0] == "-n -v"
+        logs = list((tmp / "state/zenith/install-logs").glob("*.log"))
+        assert len(logs) == 1 and logs[0].stat().st_mode & 0o777 == 0o600
+        assert "fixture output only in private log" in logs[0].read_text()
+        assert "Full log:" in text
+        assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
+        if mode == "success":
+            assert rc == 0 and "Zenith installation complete" in text and "1 warning(s)" in text
+        elif mode == "failure":
+            assert rc == 23 and "Installation stopped (exit 23)" in text and "fixture failure" in text
+            assert "Stage: Verifying installation" in text
+        else:
+            assert rc == 130 and "Installation stopped (exit 130)" in text, (rc, text[-1000:])
+
+
+for mode in ("success", "failure", "interrupt"):
+    run_fixture(mode)
+run_fixture("success", 50, 20)
+run_fixture("success", 40, 15)
+# Non-terminal use must leave presentation and redirection disabled.
+result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; zenith_ui_start || echo plain-fallback'],
+                        env={**os.environ, "UI_SOURCE": UI_SOURCE}, capture_output=True, text=True)
+assert result.returncode == 0 and result.stdout.strip() == "plain-fallback"
+print("Installer presentation tests passed (success, failure, interrupt, compact and non-TTY).")

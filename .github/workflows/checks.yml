@@ -1,0 +1,23 @@
+name: Checks
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust tests
+        run: cargo test --locked --manifest-path native/Cargo.toml
+      - name: Shell syntax and isolated tests
+        run: |
+          for f in install.sh scripts/*.sh tests/*.sh; do bash -n "$f"; done
+          ZENITH_NOTIFY_TEST_BIN="$PWD/native/target/debug/zenith-native" bash tests/shell-tests.sh
+          python3 tools/installer-ui-tests.py
+      - name: Compile C clients
+        run: |
+          gcc -Wall -Wextra -Werror native/zenith-ctl.c -o /tmp/zenith-ctl
+          gcc -Wall -Wextra -Werror native/zenith-notifyctl.c -o /tmp/zenith-notifyctl
+          gcc -Wall -Wextra -Werror native/zenith-bench.c -o /tmp/zenith-bench

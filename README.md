@@ -21,7 +21,7 @@
 | Keys | Action |
 | :--- | :--- |
 | `SUPER + T` | Terminal (`foot`) |
-| `SUPER + A` | Application launcher (rofi) |
+| `SUPER + A` | Dual-pane Rofi application launcher |
 | `SUPER + Tab` | Window switcher (rofi) |
 | `SUPER + V` | Clipboard history (rofi) |
 | `SUPER + SHIFT + C` | Wipe clipboard history |
@@ -93,7 +93,7 @@ zenith/
 │   └── src/              # main.rs, notify.rs, wallpaper.rs, palette.rs, theme.rs, …
 ├── picker/               # Standalone Quickshell wallpaper picker (hyprquickpaper layout port)
 │   ├── shell.qml         # Loads layouts/<active_layout> from config.json
-│   ├── layouts/          # 14 picker layouts, themed through theme/Zn.qml
+│   ├── layouts/          # Picker layouts, themed through theme/Zn.qml
 │   └── theme/Zn.qml      # Palette bridge + native backend calls
 ├── island/               # Quickshell Dynamic Island
 ├── sddm/silent/          # Qt6 SDDM greeter themed from the same lock assets
@@ -112,7 +112,7 @@ zenith/
 ## 🚀 Installation
 
 ```bash
-git clone <this repository>
+git clone https://github.com/AnesuBlessed/zenith.git
 cd zenith
 chmod +x install.sh
 ./install.sh
@@ -120,13 +120,158 @@ chmod +x install.sh
 
 The installer:
 
-1. verifies Arch/derivative and installs the runtime packages (`swww`, `wf-recorder`,
+1. verifies Arch/derivative and installs the runtime packages (`awww`, `wf-recorder`,
    `grim`/`slurp`, `cliphist`/`wl-clipboard`, `rofi-wayland`, `quickshell`, `hyprlock`,
-   `hypridle`, `imagemagick`, `jq`, fonts, …), plus optional `mpvpaper`;
+   `hypridle`, `imagemagick`, `jq`, fonts, …), and Bibata Modern Ice cursors
+   from the AUR, plus optional `mpvpaper`;
 2. builds `build/zenith-ctl` (C) and `build/zenith-native` (Rust);
 3. deploys the Hyprland Lua modules, scripts, foot config and a default palette/settings;
 4. bootstraps the wallpaper + palette transaction when run inside Wayland;
 5. runs `scripts/check.sh` and prints the first steps.
+
+The desktop uses one-pixel window borders, tight visible gaps, and the
+24-pixel Bibata Modern Ice XCursor theme. Hyprland uses XCursor for its own
+pointer and exports it to clients; its GSettings sync updates GTK when the
+GNOME interface schema is available. Some sandboxed applications may need
+theme access configured separately. Start a new Hyprland session to apply these
+defaults after installing.
+
+### Application launcher
+
+Super+A toggles the original dual-pane Rofi launcher, with app search and
+window/run modes. Desktop entries are scanned on each open rather than read
+from Rofi's potentially stale desktop cache, so installed and removed apps
+are reflected on the next launch. This trades some launch work for freshness.
+The launcher uses its own theme with `-no-config`, avoiding extra user/system
+configuration parsing; Rofi settings in those configs do not apply to this
+launcher or the Super+Tab window view. Restart or reload Hyprland after an
+upgrade to apply the restored shortcut. Wallpaper crop alignment across
+independent processes, outputs and scales is not globally atomic.
+
+### System gauges, Wi-Fi and terminal
+
+Open the Island's System page (for example, select **Details** on the dashboard
+system card) for circular CPU, RAM, storage-used and CPU-temperature gauges,
+plus GPU gauges where sensors are available. Temperature arcs use a 0–100°C
+visual scale, not a percentage of a hardware-specific maximum; unavailable
+sensors show a dash. Storage measures the configured system storage path.
+
+Selecting a saved Wi-Fi network first asks NetworkManager to use its stored
+profile. A password prompt appears if NetworkManager reports missing credentials;
+other connection failures are shown on the network row. A saved profile does
+not necessarily contain a usable password, and enterprise authentication still
+needs an appropriate external configuration. Zenith does not silently clear
+stored secrets or change autoconnect after a failed password attempt.
+
+Foot's default background is 78% opaque, so the surface behind it (wallpaper
+when unobstructed) shows through; Hyprland applies its configured blur when
+`hardware.blur` is enabled. Palette changes continue to update terminal colors
+without overwriting the alpha setting. Restart the terminal/server after applying
+the config. Opacity and blur may reduce text contrast or GPU performance.
+
+### Notifications
+
+Zenith uses Quickshell's freedesktop notification server and the existing Island,
+not a second Drip daemon. Inspired by [Drip](https://github.com/jrnxf/drip), up
+to three liquid-style popup cards grow from the Island and each other, then
+pinch off; additional cards wait for a slot, subject to the history limit. The
+small ring shows the native engine's remaining display time, pauses with the
+notification, and drains before the card retracts into the stack. Applications
+that replace a notification can update its card in place. Hovering,
+Zenith's lock wrapper, or another Island surface can pause the stack. Tap the
+waiting badge or press Super+Shift+N for the notification center. Settings
+control DND, critical alerts, duration and history size. Standard alerts
+suppressed by DND stay in history rather than replaying when DND is turned off.
+
+History is stored under `$XDG_STATE_HOME/zenith/notifications.json` (normally
+`~/.local/state/zenith/notifications.json`), limited to the configured count;
+entries older than two days are discarded on reload. Restored entries are
+passive: live application actions cannot survive a shell restart. Popup expiry
+uses Zenith's configured durations, not an individual sender's requested timeout.
+The countdown starts after the entrance and the return animation follows expiry.
+Successful wallpaper changes are silent; failures remain reported by the picker
+or wallpaper service.
+Inline replies, markup and notification images are not advertised. Zenith's
+lock integration covers its `scripts/lock.sh`, not arbitrary external lockers;
+notification text in history is local data and should be treated as private.
+
+After installing and restarting the session, test with:
+
+```sh
+notify-send -a "Zenith test" "Hello" "This should appear in the Island"
+notify-send -u critical "Critical test" "Check the critical-alert setting"
+```
+
+Live presentation, actions, DND, lock/unlock, multi-monitor behavior and
+coexistence with another notification server still need testing on a real
+Hyprland desktop.
+
+### Installer display
+
+On an interactive UTF-8 terminal, the installer shows a Zenith pixel wordmark,
+completed stages, the current stage and an activity spinner. Press **L** to show
+or hide recent command output; captured installer output is saved to a private log under
+`${XDG_STATE_HOME:-~/.local/state}/zenith/install-logs/` and its path is shown
+when the installer exits (commands deliberately redirected to `/dev/null` remain
+suppressed). Progress counts completed stages, not elapsed time.
+A failure or interruption reports the log and any backup directory; it does not
+roll back package or system changes automatically. Review warnings in the log.
+
+Confirmation and the initial `sudo` password prompt happen before the full-screen
+view. During that view the installer's sudo calls, and nested sudo calls resolved
+through PATH, are noninteractive and cached authorization is refreshed. If that
+authorization expires, those calls fail rather than hiding a password prompt.
+For tools configured to bypass PATH or require interactive input, run `./install.sh --plain` for ordinary terminal output and
+interactive prompts. `--yes` and non-terminal runs use plain output; limited
+terminals also fall back to a simpler presentation. Do not share logs without
+reviewing them for private information.
+
+### Before installing
+
+Run the installer as your desktop user, not root. It asks for confirmation
+before making changes (`./install.sh --yes` opts in non-interactively). It uses
+`sudo` to install packages, enable and start NetworkManager and Bluetooth, enable
+SDDM, set `graphical.target`, and install the Zenith SDDM theme. It also tries
+to enable power-profiles-daemon and unblock Bluetooth. The installer deploys
+Hyprland and foot configuration, replaces Zenith's script/asset links, may add
+a prompt to `.bashrc`, and updates `~/.face.icon`. It may bootstrap an AUR helper.
+Review `install.sh` and back up your system before running it.
+
+Before deployment, existing Hyprland, foot, Zenith, and fastfetch config, plus
+`.bashrc`, `.face.icon`, the existing Zenith SDDM theme/config and shared assets,
+are copied to a timestamped directory under
+`${XDG_STATE_HOME:-~/.local/state}/zenith-backups/`. Existing symlinks are saved
+as links, not copies of their targets. The backup also records the previous
+default systemd target and service states. If key config directories are
+symlinks, installation stops rather than modifying their targets. The installer
+does not provide an automatic uninstall or restore.
+
+**Recovery:** Inspect the backup and current files first. Move current config
+paths aside, then copy the appropriate saved paths from `backup/config/` and
+`backup/home/` back to their original locations. With `sudo`, restore any saved
+SDDM files from `backup/system/` to their original paths; if a file was absent
+before installation, remove the newly installed file only after checking it.
+Use the recorded service and default-target files to decide which `systemctl`
+changes to reverse. Package and AUR installations are not rolled back by the
+backup. Keep the checkout at its installed location: scripts and binaries are
+referenced there, so moving or deleting it breaks the installation until you
+rerun the installer from the new location.
+
+### Development and verification
+
+Rust 1.88 or newer is required. The committed `native/Cargo.lock` pins the
+application's dependencies. From the repository root, run:
+
+```bash
+cargo build --locked --manifest-path native/Cargo.toml
+cargo test --locked --manifest-path native/Cargo.toml
+```
+
+Run `bash tests/shell-tests.sh` for isolated helper tests and
+`bash scripts/check.sh` for installed-system verification. The latter requires
+the desktop commands and native binaries and returns nonzero if they are
+missing. Full visual, compositor, hardware, SDDM and live suspend testing still
+requires an actual supported Linux session.
 
 Start Hyprland (or pick the session in SDDM). Wallpapers live in any of:
 `<repo>/wallpapers`, `$XDG_DATA_HOME/zenith/wallpapers`, `~/Pictures/Wallpapers`,
@@ -140,8 +285,26 @@ Start Hyprland (or pick the session in SDDM). Wallpapers live in any of:
 The picker is a pure QML port of the hyprquickpaper layouts: it reads the same
 `palette.json` as the Island, renders thumbnails generated by the Rust `image` crate
 (`zenith-native wallpaper thumbs`), and applies selections through
-`zenith-native wallpaper set`, which updates swww, the Material palette, Hyprland colours,
-foot/rofi consumers, launcher crops and the state file in one transaction.
+`zenith-native wallpaper set`, which updates the wallpaper daemon, Material palette,
+Hyprland colours, foot/rofi consumers, launcher crops and the state file. Zenith
+serializes mutations, stages and preflights all required outputs, and keeps a
+durable undo journal before switching the renderer and publishing files. An
+error triggers rollback; after an interruption the next mutation (or
+`build/zenith-native wallpaper recover`) attempts recovery. If another program
+has edited an affected file, recovery stops rather than overwriting that edit.
+Keep the pending journal at `$XDG_STATE_HOME/zenith/pending-transaction` (or
+`~/.local/state/zenith/pending-transaction`) until the conflict is resolved.
+
+Each file replacement is atomic, but the compositor and independent files are
+not a single atomic OS transaction: other applications can briefly observe a
+mixture while publication or rollback runs. Recovery needs the previous
+wallpaper file and a working compositor. On a first selection with no previously
+recorded wallpaper, Zenith attempts to use the daemon's reported static image
+when the affected outputs agree and no video renderer is running. Unknown, solid
+colour, video, or inconsistent output states cannot be restored this way. Zenith
+still records only one previous wallpaper, so it cannot reconstruct different
+pre-existing wallpapers on multiple monitors. These limits are not a guarantee
+of simultaneous changes or perfect rollback in every failure scenario.
 
 Video wallpapers are routed to `mpvpaper` when installed.
 
@@ -154,22 +317,26 @@ objects per card and cut the picker's startup CPU by about a fifth.
 
 ## 📊 Measured performance
 
-Every figure below came from `./scripts/bench.sh` on a 2-core Celeron N4000
+The following are **historical measurements of the Rofi Super+A path**,
+not measurements of the current changes. They came from `./scripts/bench.sh`
+on a 2-core Celeron N4000
 (1.1 GHz), 3.6 GB RAM, Intel UHD 600, 1366×768. Your machine will differ;
 the point is that you can re-run it instead of trusting a table.
 
 | Path | Median | Method |
 | :--- | :--- | :--- |
 | `zenith-ctl` dispatch | 0.9 ms | fork + exec + exit, 200 iterations |
-| Launcher (`SUPER + A`) | ~145 ms | exec → `openlayer` on the compositor event socket |
+| Rofi launcher (`SUPER + A`) | ~145 ms | exec → `openlayer` on the compositor event socket |
 | Clipboard (`SUPER + V`) | ~125 ms | same, text history |
 | Clipboard, first image entry | ~600 ms | one-off JPEG decode to build the thumbnail |
 | Wallpaper picker (`SUPER + W`) | ~450 ms | standalone Quickshell cold start |
 
-Latency is measured to the moment the compositor maps the layer surface, so
-it is the honest "keystroke to pixels starting" number. `rofi` itself accounts
-for almost all of the launcher figure: parsing `launcher.rasi` alone is ~29 ms
-and the window/icon-theme setup is the rest. The picker's floor is Quickshell
+The old measurement ends at the compositor layer-map event, not physical
+keypress or first displayed frame. Rofi accounts for almost all of that former
+launcher figure: parsing `launcher.rasi` alone was ~29 ms on the test machine.
+The benchmark dispatches `zenith-ctl toggle launcher`; it does not measure a
+physical keypress or first displayed frame. Current launcher latency and picker
+performance have not been measured. The picker's floor is Quickshell
 itself — an empty Quickshell configuration that maps one blank layer surface
 already costs ~300 ms here.
 

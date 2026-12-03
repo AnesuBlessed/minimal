@@ -152,6 +152,8 @@ Item {
                     border.color: Qt.alpha(Theme.outlineVariant, 0.3)
 
                     RowLayout {
+                        // Keep the delete control above the row-wide copy target.
+                        z: 1
                         anchors.fill: parent
                         anchors.leftMargin: Theme.space2
                         anchors.rightMargin: Theme.space2

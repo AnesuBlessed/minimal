@@ -1,7 +1,6 @@
 # Build outputs & cache
 build/
 target/
-native/Cargo.lock
 *.tmp*
 .cache/
 .local/

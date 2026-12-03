@@ -19,16 +19,178 @@ die()       { log_err "$*"; exit 1; }
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 [[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
-printf "%b" "$bold$blue"
-cat << "EOF"
-  ______ _____ _   _ _____ _____ _   _ 
- |___  /|  ___| \ | |_   _|_   _| | | |
-    / / | |__ |  \| | | |   | | | |_| |
-   / /  |  __|| . ` | | |   | | |  _  |
- ./ /___| |___| |\  |_| |_  | | | | | |
- \_____/\____/\_| \_/\___/  \_/ \_| |_/
-EOF
-printf "%b\n" "$reset$dim  The Zero-Bloat, Event-Driven Desktop for Hyprland$reset\n"
+# BEGIN INSTALLER PRESENTATION
+# Full-screen mode starts only after confirmation and sudo authentication.
+# A compact, original block-letter wordmark. Plain ASCII is used when UTF-8
+# or a suitably wide terminal is unavailable.
+zenith_ui_brand() {
+    local cols=$1 rows=$2 unicode=$3
+    if (( cols >= 44 && rows >= 20 )) && [[ $unicode == 1 ]]; then
+        printf '\033[1;38;5;183m\n  █████ █████ █   █ █████ █████ █   █\n     █  █     ██  █   █     █   █   █\n    █   ████  █ █ █   █     █   █████\n   █    █     █  ██   █     █   █   █\n  █████ █████ █   █ █████   █   █   █\033[0m\n'
+    else
+        printf '\033[1;35m\n  Z E N I T H\033[0m\n'
+    fi
+}
+
+ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
+    "Installing desktop packages" "Enabling system services"
+    "Building native components" "Setting up your desktop" "Verifying installation")
+
+zenith_ui_render() {
+    local current=1 show_log=0 tick=0 key size rows cols line mark color i done filled bar
+    local -a spin=('|' '/' '-' '\')
+    while :; do
+        IFS= read -r current < "$ZENITH_UI_STATE" || current=1
+        [[ $current =~ ^[1-7]$ ]] || current=1
+        size=$(stty size <&"$ZENITH_UI_TTY" 2>/dev/null) || size='24 80'
+        read -r rows cols <<< "$size"
+        [[ $cols =~ ^[0-9]+$ ]] && (( cols > 0 )) || cols=80
+        [[ $rows =~ ^[0-9]+$ ]] && (( rows > 0 )) || rows=24
+        printf '\033[H\033[2J' >&"$ZENITH_UI_TTY"
+        zenith_ui_brand "$cols" "$rows" "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
+        printf '\n  Your desktop, taking shape.\n\n' >&"$ZENITH_UI_TTY"
+        done=$((current - 1))
+        filled=$((done * 24 / 7))
+        printf -v bar '%*s' "$filled" ''
+        printf '  \033[35m%s\033[0m' "${bar// /#}" >&"$ZENITH_UI_TTY"
+        printf -v bar '%*s' "$((24 - filled))" ''
+        printf '\033[2m%s\033[0m  %s / 7 stages complete\n\n' "${bar// /-}" "$done" >&"$ZENITH_UI_TTY"
+        for i in "${!ZENITH_UI_STAGES[@]}"; do
+            # A short console shows only the active row, without overflowing.
+            if (( rows < 20 && i + 1 != current )); then continue; fi
+            if (( i + 1 < current )); then mark='+'; color='\033[32m'
+            elif (( i + 1 == current )); then mark=${spin[tick % 4]}; color='\033[1;35m'
+            else mark='.'; color='\033[2m'; fi
+            printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${ZENITH_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$ZENITH_UI_TTY"
+        done
+        if (( cols < 70 )); then
+            printf '\n  \033[2mPlease keep this window open.\033[0m\n' >&"$ZENITH_UI_TTY"
+        else
+            printf '\n  \033[2mProgress counts stages, not time. Please keep this window open.\033[0m\n' >&"$ZENITH_UI_TTY"
+        fi
+        if (( show_log )) && (( rows >= 30 )); then
+            printf '\n  Recent output (full log is saved):\n' >&"$ZENITH_UI_TTY"
+            # Strip control characters, including escape, before printing
+            # untrusted command output to the terminal. Limit each line.
+            while IFS= read -r line; do
+                printf '  \033[2m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$ZENITH_UI_TTY"
+            done < <(tr '\r' '\n' < "$ZENITH_UI_LOG" | tail -n 4 | LC_ALL=C tr -d '\000-\010\013-\037\177')
+        elif (( show_log )); then
+            printf '  Enlarge the terminal to see recent output.\n' >&"$ZENITH_UI_TTY"
+        fi
+        printf '\n  [L] %s log  |  Ctrl+C to interrupt\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$ZENITH_UI_TTY"
+        tick=$((tick + 1))
+        if (( tick % 80 == 0 )); then
+            "$ZENITH_REAL_SUDO" -n -v </dev/null >/dev/null 2>&1 || true
+        fi
+        key=''
+        if IFS= read -r -s -n 1 -t 0.25 -u "$ZENITH_UI_TTY" key; then
+            if [[ $key == [lL] ]]; then show_log=$((1 - show_log)); fi
+        fi
+    done
+}
+
+zenith_ui_start() {
+    local state_home=${XDG_STATE_HOME:-$HOME/.local/state} locale_value
+    [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || return 1
+    command -v stty >/dev/null 2>&1 || return 1
+    ZENITH_REAL_SUDO=$(command -v sudo) || return 1
+    [[ $ZENITH_REAL_SUDO == /* ]] || return 1
+    ZENITH_UI_SAVED_TTY=$(stty -g </dev/tty 2>/dev/null) || return 1
+    (umask 077; mkdir -p "$state_home/zenith/install-logs") || return 1
+    ZENITH_UI_LOG=$(umask 077; mktemp "$state_home/zenith/install-logs/install-XXXXXXXX.log") || return 1
+    ZENITH_UI_TMP=$(mktemp -d) || return 1
+    ZENITH_UI_STATE="$ZENITH_UI_TMP/stage"
+    if ! printf '1\n' > "$ZENITH_UI_STATE"; then
+        rm -rf -- "$ZENITH_UI_TMP"
+        return 1
+    fi
+    # Prevent the installer and nested AUR tools from competing with the UI
+    # for terminal input. If authentication expires, sudo fails clearly instead
+    # of waiting for a password behind the full-screen display.
+    if ! mkdir -p "$ZENITH_UI_TMP/bin"; then
+        rm -rf -- "$ZENITH_UI_TMP"
+        return 1
+    fi
+    if ! cat > "$ZENITH_UI_TMP/bin/sudo" <<'SHIM'
+#!/usr/bin/env bash
+exec "$ZENITH_REAL_SUDO" -n "$@"
+SHIM
+    then
+        rm -rf -- "$ZENITH_UI_TMP"
+        return 1
+    fi
+    if ! chmod 700 "$ZENITH_UI_TMP/bin/sudo" || ! exec {ZENITH_UI_TTY}<>/dev/tty; then
+        rm -rf -- "$ZENITH_UI_TMP"
+        return 1
+    fi
+    export ZENITH_REAL_SUDO
+    PATH="$ZENITH_UI_TMP/bin:$PATH"
+    export PATH
+    locale_value=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
+    ZENITH_UI_UNICODE=0
+    [[ ${locale_value,,} == *utf-8* || ${locale_value,,} == *utf8* ]] && ZENITH_UI_UNICODE=1
+    # The alternate screen preserves the user's earlier confirmation and prompt.
+    printf '\033[?1049h\033[?25l' >&"$ZENITH_UI_TTY"
+    exec > "$ZENITH_UI_LOG" 2>&1 < /dev/null
+    printf 'Zenith installation log\n'
+    zenith_ui_render &
+    ZENITH_UI_RENDER_PID=$!
+    return 0
+}
+
+zenith_ui_stage() {
+    local stage=$1
+    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
+        printf '%s\n' "$stage" > "$ZENITH_UI_STATE"
+    fi
+}
+
+zenith_ui_finish() {
+    local rc=$1 warning_count=0 failed_stage=1
+    trap - INT TERM
+    if [[ -n ${ZENITH_UI_RENDER_PID:-} ]]; then
+        kill "$ZENITH_UI_RENDER_PID" 2>/dev/null || true
+        wait "$ZENITH_UI_RENDER_PID" 2>/dev/null || true
+    fi
+    stty "$ZENITH_UI_SAVED_TTY" <&"$ZENITH_UI_TTY" 2>/dev/null || true
+    printf '\033[?25h\033[?1049l' >&"$ZENITH_UI_TTY"
+    warning_count=$(grep -c '\[WARN\]' "$ZENITH_UI_LOG" 2>/dev/null) || true
+    printf '\n' >&"$ZENITH_UI_TTY"
+    if (( rc == 0 )); then
+        printf '\033[1;32m  Zenith installation complete.\033[0m\n' >&"$ZENITH_UI_TTY"
+        printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$ZENITH_UI_TTY"
+        printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$ZENITH_UI_TTY"
+        printf '  Settings: Super+,\n' >&"$ZENITH_UI_TTY"
+        if (( warning_count > 0 )); then
+            printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$ZENITH_UI_TTY"
+        fi
+    else
+        IFS= read -r failed_stage < "$ZENITH_UI_STATE" || failed_stage=1
+        [[ $failed_stage =~ ^[1-7]$ ]] || failed_stage=1
+        printf '\033[1;31m  Installation stopped (exit %s).\033[0m\n' "$rc" >&"$ZENITH_UI_TTY"
+        printf '  Stage: %s\n' "${ZENITH_UI_STAGES[failed_stage - 1]}" >&"$ZENITH_UI_TTY"
+        printf '  Review the log and resolve the cause before retrying.\n' >&"$ZENITH_UI_TTY"
+        printf '  If administrator authentication expired, rerun with --plain.\n' >&"$ZENITH_UI_TTY"
+        printf '\n  Recent output:\n' >&"$ZENITH_UI_TTY"
+        tr '\r' '\n' < "$ZENITH_UI_LOG" | tail -n 8 | LC_ALL=C tr -d '\000-\010\013-\037\177' >&"$ZENITH_UI_TTY" || true
+    fi
+    if [[ -n ${backup:-} ]]; then
+        printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
+    fi
+    printf '  Full log: %s\n\n' "$(printf '%s' "$ZENITH_UI_LOG" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
+    rm -rf -- "$ZENITH_UI_TMP"
+}
+# END INSTALLER PRESENTATION
+brand_cols=0
+if [[ -t 0 && -t 1 ]]; then
+    read -r _ brand_cols < <(stty size 2>/dev/null || printf '0 0\n')
+fi
+brand_unicode=0
+brand_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
+[[ ${brand_locale,,} == *utf-8* || ${brand_locale,,} == *utf8* ]] && brand_unicode=1
+zenith_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+printf "%b\n" "$dim  The Zero-Bloat, Event-Driven Desktop for Hyprland$reset\n"
 
 # -----------------------------------------------------------------------------
 # 1. Host verification
@@ -41,9 +203,98 @@ if [[ "${ID:-}" != "arch" && ! "${ID_LIKE:-}" =~ arch ]]; then
 fi
 log_ok "Host: ${NAME:-Arch Linux}"
 
+# Installing changes system services, SDDM and existing desktop configuration.
+# Require a conscious choice before the first package or configuration change.
+assume_yes=false
+plain=false
+for arg in "$@"; do
+    case "$arg" in
+        --yes) assume_yes=true ;;
+        --plain) plain=true ;;
+        *) die "Usage: ./install.sh [--yes] [--plain]" ;;
+    esac
+done
+if ! $assume_yes; then
+    printf '%s\n' "This will install packages, enable services/SDDM, and replace desktop configuration."
+    [[ -t 0 ]] || die "Confirmation required; run interactively or pass --yes."
+    read -r -p "Back up existing configuration and continue? [y/N] " answer
+    [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] || die "Installation cancelled."
+fi
+CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+# Top-level symlinks could make deployment modify files outside the backup.
+for name in hypr foot zenith fastfetch; do
+    if [[ -L "$CONFIG_HOME/$name" && "$name" != fastfetch ]]; then
+        die "$CONFIG_HOME/$name is a symlink; back it up and replace it with a directory before installing."
+    fi
+done
+sudo -v || die "Administrator authentication is required to back up system configuration."
+if sudo test -L /var/lib/zenith; then
+    die "/var/lib/zenith is a symlink; replace it with a directory before installing."
+fi
+
+# The full-screen view is optional and starts only after explicit consent and
+# authentication. Headless/--yes/--plain installs keep the original output and
+# terminal behavior. The UI never owns installation logic or the exit status.
+if ! $plain && ! $assume_yes && [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
+    if sudo -n -v >/dev/null 2>&1; then
+        if zenith_ui_start; then
+            trap 'zenith_ui_finish "$?"' EXIT
+            trap 'exit 130' INT
+            trap 'exit 143' TERM
+        else
+            unset ZENITH_UI_STATE
+            log_warn "Full-screen installer unavailable; continuing in plain mode."
+        fi
+    else
+        log_warn "Administrator credentials cannot be cached; continuing in plain mode so prompts stay visible."
+    fi
+fi
+# Each phase checks cached credentials before noninteractive sudo can be used.
+install_stage() {
+    local stage=$1
+    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
+        zenith_ui_stage "$stage" || die "Unable to update installer display state."
+        sudo -v || die "Administrator authorization expired; rerun with --plain to authenticate."
+    fi
+}
+install_stage 1
+mkdir -p "$STATE_HOME/zenith-backups"
+backup=$(mktemp -d "$STATE_HOME/zenith-backups/install-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+mkdir -p "$backup/config" "$backup/home" "$backup/system"
+for name in hypr foot zenith fastfetch; do
+    if [[ -e "$CONFIG_HOME/$name" || -L "$CONFIG_HOME/$name" ]]; then
+        cp -a -- "$CONFIG_HOME/$name" "$backup/config/$name"
+    fi
+done
+for name in .bashrc .face.icon; do
+    if [[ -e "$HOME/$name" || -L "$HOME/$name" ]]; then
+        cp -a -- "$HOME/$name" "$backup/home/$name"
+    fi
+done
+for path in /etc/sddm.conf.d/zenith-theme.conf /usr/share/sddm/themes/zenith /usr/share/sddm/themes/silent /var/lib/zenith; do
+    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
+        sudo -v || die "Administrator authorization expired during backup; rerun with --plain."
+    fi
+    if sudo test -e "$path"; then
+        sudo cp -a -- "$path" "$backup/system/$(basename "$path")$( [[ "$path" == /var/lib/zenith ]] && printf '%s' '-assets' || true )"
+    elif [[ -n ${ZENITH_UI_STATE:-} ]]; then
+        sudo -v || die "Administrator authorization expired during backup; rerun with --plain."
+    fi
+done
+systemctl get-default > "$backup/system/default-target.txt" 2>/dev/null || true
+for service in sddm NetworkManager bluetooth power-profiles-daemon; do
+    systemctl is-enabled "$service.service" > "$backup/system/$service-enabled.txt" 2>/dev/null || true
+    systemctl is-active "$service.service" > "$backup/system/$service-active.txt" 2>/dev/null || true
+done
+log_ok "Existing configuration backed up to $backup"
+
 # -----------------------------------------------------------------------------
 # 2. AUR helper
 # -----------------------------------------------------------------------------
+install_stage 2
 AUR_HELPER=""
 if command -v paru >/dev/null 2>&1; then AUR_HELPER="paru"
 elif command -v yay >/dev/null 2>&1; then AUR_HELPER="yay"
@@ -69,7 +320,7 @@ PACKAGES=(
     # Compositor and Wayland stack
     hyprland hyprlock hypridle hyprpolkitagent
     xorg-xwayland wayland-protocols
-    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk
+    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
 
     # Desktop essentials
     foot firefox thunar gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
@@ -101,12 +352,14 @@ PACKAGES=(
 
 AUR_PACKAGES=(
     quickshell
+    bibata-cursor-theme-bin
 )
 AUR_OPTIONAL=(
     vscodium-bin
     tela-circle-icon-theme-dracula
 )
 
+install_stage 3
 log_info "Installing repository packages..."
 sudo pacman -S --needed --noconfirm --ask 4 "${PACKAGES[@]}"
 
@@ -128,6 +381,7 @@ sudo pacman -S --needed --noconfirm --ask 4 mpvpaper 2>/dev/null \
 # -----------------------------------------------------------------------------
 # 4. Services
 # -----------------------------------------------------------------------------
+install_stage 4
 log_info "Enabling system services..."
 sudo systemctl enable --now NetworkManager.service
 sudo systemctl enable --now bluetooth.service
@@ -144,6 +398,7 @@ fi
 # -----------------------------------------------------------------------------
 # 5. Native builds
 # -----------------------------------------------------------------------------
+install_stage 5
 log_info "Building native components..."
 mkdir -p "$ROOT_DIR/build"
 
@@ -156,7 +411,7 @@ gcc -O3 -Wall -Wextra "$ROOT_DIR/native/zenith-notifyctl.c" -o "$ROOT_DIR/build/
 chmod +x "$ROOT_DIR/build/zenith-notifyctl"
 
 log_info "  • zenith-native (Rust wallpaper/theme/notification engine)"
-(cd "$ROOT_DIR/native" && cargo build --release)
+(cd "$ROOT_DIR/native" && cargo build --release --locked)
 cp -f "$ROOT_DIR/native/target/release/zenith-native" "$ROOT_DIR/build/zenith-native"
 chmod +x "$ROOT_DIR/build/zenith-native"
 log_ok "Native components ready."
@@ -164,23 +419,18 @@ log_ok "Native components ready."
 # -----------------------------------------------------------------------------
 # 6. User configuration
 # -----------------------------------------------------------------------------
-CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
-STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
-
+install_stage 6
 mkdir -p "$CONFIG_HOME/hypr" "$CONFIG_HOME/foot" "$CONFIG_HOME/zenith" \
     "$CACHE_HOME/zenith" "$STATE_HOME/zenith" "$DATA_HOME/zenith"
 
+rm -f -- "$CONFIG_HOME/zenith/root"
 printf '%s\n' "$ROOT_DIR" > "$CONFIG_HOME/zenith/root"
 
-if [[ -f "$CONFIG_HOME/hypr/hyprland.lua" ]]; then
-    backup="$CONFIG_HOME/hypr/backup-$(date +%Y%m%d-%H%M%S)"
-    mkdir -p "$backup"
-    cp -f "$CONFIG_HOME/hypr/hyprland.lua" "$backup/" 2>/dev/null || true
-    log_warn "Existing Hyprland config backed up to $backup (Zenith modules are deployed)."
-fi
-cp -rf "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
+cp -rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
+# Migrate a previously generated resident launcher binding back to Rofi
+# without changing other managed bindings or disabled preferences.
+bash "$ROOT_DIR/scripts/shortcutctl.sh" migrate \
+    || log_warn "Could not migrate the managed launcher shortcut; regenerate it in Settings."
 # Hyprlock does not consistently expand $HOME inside path/cmd values.
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hyprlock.conf"
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hypridle.conf"
@@ -197,15 +447,19 @@ ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # Terminal, prompt and fastfetch
-[[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
+[[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f --remove-destination "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
 # foot.ini includes colors.ini unconditionally; seed a neutral default so foot
 # never starts with an include error. The wallpaper transaction overwrites it.
 if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
+    [[ ! -L "$CONFIG_HOME/foot/colors.ini" ]] || rm -f -- "$CONFIG_HOME/foot/colors.ini"
     printf '[colors-dark]\nbackground=121217\nforeground=e6e1e9\n' \
         > "$CONFIG_HOME/foot/colors.ini"
 fi
+if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
+    rm -f -- "$CONFIG_HOME/zenith/fastfetch"
+fi
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
+cp -rf --remove-destination "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
 # The brand banner (ZENITH heading + Gojo quote as a pre-rendered banner) ships
 # pre-rendered with the rice; fastfetch shows it via foot's sixel support.
 mkdir -p "$CACHE_HOME/zenith"
@@ -345,7 +599,7 @@ QML
             sudo cp -f "$CACHE_HOME/zenith/avatar.png" /var/lib/zenith/avatar.png
             sudo chmod 644 /var/lib/zenith/avatar.png
             # The greeter reads the user's face icon from ~/.face.icon
-            cp -f "$CACHE_HOME/zenith/avatar.png" "$HOME/.face.icon"
+            cp -f --remove-destination "$CACHE_HOME/zenith/avatar.png" "$HOME/.face.icon"
             chmod 644 "$HOME/.face.icon" >/dev/null 2>&1 || true
         else
             rm -f "$avatar_tmp" 2>/dev/null || true
@@ -360,7 +614,7 @@ fi
 # -----------------------------------------------------------------------------
 # 7. Defaults: palette, settings, theme consumers
 # -----------------------------------------------------------------------------
-if [[ -f "$ROOT_DIR/generated/palette.json" ]]; then
+if [[ -f "$ROOT_DIR/generated/palette.json" && ! -e "$STATE_HOME/zenith/palette.json" ]]; then
     cp -f "$ROOT_DIR/generated/palette.json" "$STATE_HOME/zenith/palette.json"
 fi
 # Consumers (rofi/hyprland/foot) are refreshed natively on first launch.
@@ -410,7 +664,7 @@ fi
 # -----------------------------------------------------------------------------
 log_info "Verifying core commands..."
 CORE_PAIRS=(
-    "hyprland:hyprland" "hyprlock:hyprlock" "hypridle:hypridle" "foot:foot"
+    "Hyprland:hyprland" "hyprlock:hyprlock" "hypridle:hypridle" "foot:foot"
     "rofi:rofi-wayland" "wl-copy:wl-clipboard" "cliphist:cliphist"
     "grim:grim" "slurp:slurp" "jq:jq" "magick:imagemagick"
     "hyprctl:hyprland" "awww:awww" "fastfetch:fastfetch" "ffmpeg:ffmpeg"
@@ -440,7 +694,7 @@ fi
 # -----------------------------------------------------------------------------
 # 8. Shell prompt
 # -----------------------------------------------------------------------------
-if [[ -f "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts/prompt.sh" "$HOME/.bashrc"; then
+if [[ -f "$HOME/.bashrc" && ! -L "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts/prompt.sh" "$HOME/.bashrc"; then
     printf '\n# Project Zenith prompt\n[ -f "%s/scripts/prompt.sh" ] && source "%s/scripts/prompt.sh"\n' \
         "$ROOT_DIR" "$ROOT_DIR" >> "$HOME/.bashrc"
 fi
@@ -448,8 +702,9 @@ fi
 # -----------------------------------------------------------------------------
 # 9. Verification
 # -----------------------------------------------------------------------------
+install_stage 7
 log_info "Verifying installation..."
-bash "$ROOT_DIR/scripts/check.sh" || log_warn "Verification reported missing runtime tools."
+bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
 
 printf "\n%b" "$bold$green"
 cat << "EOF"

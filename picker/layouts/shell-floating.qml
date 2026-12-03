@@ -221,6 +221,8 @@ PanelWindow {
                 opacity: bgToggle ? 1.0 : 0.0
                 Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
                 onStatusChanged: if (status === Image.Ready) main.maybeReveal()
+                sourceSize.width: Math.max(160, Screen.width / 3)
+                sourceSize.height: Math.max(90, Screen.height / 3)
             }
 
             MultiEffect {
@@ -353,6 +355,7 @@ PanelWindow {
                             id: cardMask
                             anchors.fill: parent
                             radius: cardFrame.radius
+                            antialiasing: true
                             visible: false
                         }
 

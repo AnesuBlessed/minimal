@@ -30,10 +30,12 @@ QtObject {
     signal transientDismissAnimationFinished()
     property bool mediaVisible: false
     property int hoverContentWidth: Config.island.hoverWidth
-    readonly property int notificationContentHeight: Config.island.mediaHeight
-        + Math.max(0, Math.min(Config.notifications.stackMax,
-            NotificationBridge.visibleCount) - 1)
+    readonly property int notificationContentHeight:
+        Config.island.dormantHeight + Config.island.restHeightIncrease
+        + Config.notifications.cardGap
+        + Math.min(Config.notifications.stackMax, NotificationBridge.visibleCount)
             * (Config.notifications.cardHeight + Config.notifications.cardGap)
+        + (NotificationBridge.overflow > 0 ? 24 : 0)
     property bool recordingActive: false
     property bool fullscreen: false
     property string expandedPage: "overview"
@@ -260,8 +262,13 @@ QtObject {
         transientMuted = muted
         transientDeviceName = deviceName
         transientPriority = priority
-        transientTimer.interval = duration
-        transientTimer.restart()
+        // NotificationBridge owns card expiry and hover/lock pause. A second
+        // Island timer would hide a paused or queued stack prematurely.
+        transientTimer.stop()
+        if (state !== notification) {
+            transientTimer.interval = duration
+            transientTimer.restart()
+        }
         if (directTransientOverlay)
             showSurface(reserveWorkspace)
     }
@@ -292,6 +299,10 @@ QtObject {
     }
 
     function showNotification(critical: bool): void {
+        if (notificationDismissing) {
+            notificationDismissTimer.stop()
+            notificationDismissing = false
+        }
         requestTransient(notification, 0, false, "", critical ? 70 : 45,
             critical ? Config.notifications.criticalTimeout
                 : Config.notifications.timeout, false)

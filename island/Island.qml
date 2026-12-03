@@ -23,10 +23,47 @@ PanelWindow {
     // cards suppressed by DND stay in the Notification Center but never arrive.
     readonly property var presentableNotifications:
         (NotificationService.history || []).filter(entry =>
-            !!entry?.active && (entry.critical
+            !!entry?.active && !!entry?.popupEligible && (entry.critical
                 ? Config.notifications.allowCriticalAlerts
                 : Config.notifications.showPopups
                     && !Config.notifications.doNotDisturb))
+
+    // Keep queued cards from expiring behind a higher-priority surface or an
+    // open Island page. Reconcile after state transitions have settled.
+    property bool notificationSurfaceHeld: false
+    function reconcileNotificationSurface(): void {
+        if (!presentationTarget || !NotificationBridge.active) {
+            if (notificationSurfaceHeld) {
+                notificationSurfaceHeld = false
+                NotificationBridge.release("surface")
+            }
+            return
+        }
+        if (islandController.visualState !== islandController.notification
+                && !islandController.transientActive
+                && !islandController.expandedActive
+                && !islandController.dismissing
+                && !islandController.notificationDismissing
+                && NotificationService.current)
+            islandController.showNotification(NotificationService.current.critical)
+        const blocked = islandController.visualState !== islandController.notification
+            || islandController.notificationDismissing
+        if (blocked && !notificationSurfaceHeld) {
+            notificationSurfaceHeld = true
+            NotificationBridge.hold("surface")
+        } else if (!blocked && notificationSurfaceHeld) {
+            notificationSurfaceHeld = false
+            NotificationBridge.release("surface")
+        }
+    }
+    onPresentationTargetChanged: {
+        if (presentationTarget)
+            NotificationBridge.sync(presentableNotifications)
+        Qt.callLater(reconcileNotificationSurface)
+    }
+    Component.onDestruction: if (notificationSurfaceHeld)
+        NotificationBridge.release("surface")
+
 
     IslandController {
         id: islandController
@@ -80,9 +117,10 @@ PanelWindow {
         Config.island.hoverHeight + Config.island.hoverHeightIncrease,
         Config.island.dormantHeight + Config.island.restHeightIncrease,
         Config.island.mediaHeight,
-        Config.island.mediaHeight
-            + (Config.notifications.stackMax - 1)
-                * (Config.notifications.cardHeight + Config.notifications.cardGap))
+        Config.island.dormantHeight + Config.island.restHeightIncrease
+            + Config.notifications.cardGap
+            + Config.notifications.stackMax
+                * (Config.notifications.cardHeight + Config.notifications.cardGap) + 24)
         + liveEditOffset
     color: "transparent"
     visible: monitorEnabled && islandController.shouldShow
@@ -130,6 +168,7 @@ PanelWindow {
                 : 0
         bodyWidth: islandController.targetWidth
         height: islandController.targetHeight
+        bodyVisible: islandController.visualState !== islandController.notification
         attached: Config.appearance.islandAttached
         radius: Theme.radiusLarge * (islandController.visualState
             === islandController.expanded ? Config.island.expandedScale : 1)
@@ -272,7 +311,10 @@ PanelWindow {
                 height: Config.island.mediaHeight
                 enabled: islandController.visualState === islandController.media
                 opacity: enabled ? 1 : 0
-                IslandMedia { anchors.fill: parent }
+                IslandMedia {
+                    anchors.fill: parent
+                    active: parent.enabled || parent.opacity > 0
+                }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
 
@@ -285,7 +327,10 @@ PanelWindow {
                     && !islandController.notificationDismissing
                 opacity: islandController.visualState === islandController.notification
                     && !islandController.notificationDismissing ? 1 : 0
-                NotifyStack { anchors.fill: parent }
+                NotifyStack {
+                    anchors.fill: parent
+                    onOpenHistory: islandController.openPage("notifications")
+                }
                 Behavior on opacity {
                     NumberAnimation {
                         duration: Animations.fast
@@ -458,6 +503,9 @@ PanelWindow {
 
     Connections {
         target: islandController
+        function onVisualStateChanged(): void {
+            Qt.callLater(window.reconcileNotificationSurface)
+        }
         function onTransientDismissAnimationFinished(): void {
             if (window.presentationTarget)
                 NotificationService.completeTransientDismiss()
@@ -646,16 +694,22 @@ PanelWindow {
 
     Connections {
         target: NotificationBridge
-        function onCardExpired(id, timestamp): void {
+        function onCardExpired(id, timestamp, reason): void {
             const entry = (NotificationService.history || []).find(candidate =>
                 candidate.id === id && candidate.timestamp === timestamp)
-            if (entry)
-                NotificationService.dismiss(entry)
+            if (entry?.active) {
+                if (reason === "dismissed") NotificationService.dismiss(entry)
+                else NotificationService.expire(entry)
+            }
         }
         function onActiveChanged(): void {
+            if (!window.presentationTarget) return
             if (!NotificationBridge.active
                     && islandController.visualState === islandController.notification)
                 islandController.expireTransientNotification()
+            else if (NotificationBridge.active && NotificationService.current)
+                islandController.showNotification(NotificationService.current.critical)
+            Qt.callLater(window.reconcileNotificationSurface)
         }
     }
 }

@@ -18,6 +18,8 @@ QtObject {
     property real diskTotalBytes: 0
     property real diskUsedBytes: 0
     property real uptimeSeconds: 0
+    property bool cpuAvailable: false
+    property bool memoryAvailable: false
     property bool temperatureAvailable: false
     property bool storageAvailable: false
     property bool gpuAvailable: false
@@ -64,8 +66,10 @@ QtObject {
 
     function parseCpu(text): void {
         const line = text.split("\n")[0].trim().split(/\s+/)
-        if (line.length < 6 || line[0] !== "cpu")
+        if (line.length < 6 || line[0] !== "cpu") {
+            cpuAvailable = false
             return
+        }
 
         let total = 0
         for (let index = 1; index < line.length; index++)
@@ -76,6 +80,7 @@ QtObject {
             const totalDelta = total - previousCpuTotal
             const idleDelta = idle - previousCpuIdle
             cpuUsage = Math.max(0, Math.min(1, 1 - idleDelta / totalDelta))
+            cpuAvailable = true
         }
         previousCpuTotal = total
         previousCpuIdle = idle
@@ -84,8 +89,11 @@ QtObject {
     function parseMemory(text): void {
         const totalMatch = text.match(/^MemTotal:\s+(\d+)\s+kB$/m)
         const availableMatch = text.match(/^MemAvailable:\s+(\d+)\s+kB$/m)
-        if (!totalMatch || !availableMatch)
+        if (!totalMatch || !availableMatch || Number(totalMatch[1]) <= 0) {
+            memoryAvailable = false
             return
+        }
+        memoryAvailable = true
 
         memoryTotalBytes = Number(totalMatch[1]) * 1024
         memoryUsedBytes = Math.max(0,
@@ -236,6 +244,7 @@ QtObject {
         watchChanges: false
         printErrors: true
         onLoaded: root.parseCpu(text())
+        onLoadFailed: root.cpuAvailable = false
     }
 
     property FileView memoryStats: FileView {
@@ -245,6 +254,7 @@ QtObject {
         watchChanges: false
         printErrors: true
         onLoaded: root.parseMemory(text())
+        onLoadFailed: root.memoryAvailable = false
     }
 
     property FileView uptimeStats: FileView {
@@ -305,7 +315,15 @@ QtObject {
     // Set by IslandExpanded: true while the overview Dashboard or one of the
     // insight pages is on screen. While false every metrics timer below is
     // fully dormant — /proc reads and the disk query stop entirely.
-    property bool consumerVisible: false
+    property var visibleConsumers: []
+    readonly property bool consumerVisible: visibleConsumers.length > 0
+    function setConsumerVisible(consumer, visible: bool): void {
+        const next = visibleConsumers.filter(item => item !== consumer)
+        if (visible) next.push(consumer)
+        if (next.length !== visibleConsumers.length
+                || (visible && visibleConsumers.indexOf(consumer) < 0))
+            visibleConsumers = next
+    }
 
     property Timer fastTimer: Timer {
         interval: Config.system.metricsInterval

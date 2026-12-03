@@ -5,12 +5,12 @@
 # numbers can be re-checked after any change instead of trusting a README
 # claim. Two groups:
 #
-#   * toggle latency — exec → surface mapped, for the launcher, the clipboard
-#     dropdown and the wallpaper picker (Hyprland's layer list is polled).
+#   * toggle latency — dispatch → surface mapped, for the launcher, clipboard
+#     dropdown and wallpaper picker (Hyprland event socket).
 #   * idle cost — CPU ticks, wakeups and PSS while the desktop is untouched.
 #
 # The latency pass opens and closes each surface, so run it when that flicker
-# is acceptable. Nothing here needs root and nothing is killed.
+# is acceptable. It closes matching surfaces during the latency test.
 #
 #   ./scripts/bench.sh              # latency (3 runs each) + 10s idle sample
 #   RUNS=5 IDLE=30 ./scripts/bench.sh
@@ -63,19 +63,21 @@ ensure_bench_helper() {
 
 run_latency() {
     ensure_bench_helper || return 1
-    printf '\nLatency: zenith-ctl -> layer mapped (compositor event socket)\n'
-    local target namespace
+    printf '\nLatency: dispatch client -> layer mapped (compositor event socket)\n'
+    printf 'Dispatch timing does not include the physical keypress or first frame.\n'
+    local target namespace failed=0
     for target in launcher clipboard picker; do
         case "$target" in
             launcher|clipboard) namespace=rofi ;;
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"
-        ZENITH_CTL="$CTL" "$ROOT_DIR/build/zenith-bench" "$target" "$RUNS"
+        ZENITH_CTL="$CTL" "$ROOT_DIR/build/zenith-bench" "$target" "$RUNS" || failed=1
     done
     printf '\nThe picker is a standalone Quickshell process; a bare Quickshell\n'
     printf 'window costs ~300 ms to initialise on this class of hardware, so the\n'
     printf 'picker figure includes its whole cold start.\n'
+    return "$failed"
 }
 
 run_idle() {
@@ -113,7 +115,7 @@ run_idle() {
 }
 
 case "$MODE" in
-    all)     run_latency; run_idle ;;
+    all)     result=0; run_latency || result=1; run_idle; exit "$result" ;;
     latency) run_latency ;;
     idle)    run_idle ;;
     *)       echo "usage: $0 [all|latency|idle]" >&2; exit 1 ;;

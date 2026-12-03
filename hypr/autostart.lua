@@ -4,6 +4,9 @@
 local paths = require("paths")
 
 hl.on("hyprland.start", function()
+    -- Apply the XCursor to the compositor; sync_gsettings_theme also updates GTK.
+    hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 24")
+
     -- 1. Sub-millisecond Terminal Client-Server Daemon
     hl.exec_cmd("foot --server")
 

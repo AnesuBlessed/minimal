@@ -1,4 +1,4 @@
-use crate::config::*;
+use crate::{config::*, transaction::FileTransaction};
 use image::{imageops::FilterType, DynamicImage, GenericImageView};
 use serde_json::Value;
 use std::{fs, path::Path};
@@ -51,7 +51,7 @@ fn blur_sharpness_respecting_size(image: &DynamicImage, radius: f32) -> DynamicI
         .resize_exact(w, h, FilterType::Triangle)
 }
 
-pub fn generate_alignment_crops(wall_path: &Path) -> Result {
+pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
     let mon = active_monitor();
     let cache_dir = cache();
     fs::create_dir_all(&cache_dir)?;
@@ -102,7 +102,7 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
     // A. 1:1 Exact crisp wallpaper slice for left banner
     let launcher_slice = screen.crop_imm(launcher_crop_x, launcher_crop_y, pane_w, launcher_h);
     let launcher_slice_path = cache_dir.join("wall.launcher.png");
-    save_atomic(&launcher_slice, &launcher_slice_path)?;
+    stage_image(tx, &launcher_slice, &launcher_slice_path)?;
 
     // B. Frosted Glass Vertical Rail (56px width with edge-padded Gaussian blur)
     let rail_w = 56u32.min(screen.width()).max(1);
@@ -117,7 +117,7 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
         p[2] = ((p[2] as f32 * 0.75) + 24.0) as u8;
     }
     let launcher_blur_path = cache_dir.join("wall.launcher.blur.png");
-    save_atomic(&DynamicImage::ImageRgba8(rail_tinted), &launcher_blur_path)?;
+    stage_image(tx, &DynamicImage::ImageRgba8(rail_tinted), &launcher_blur_path)?;
 
     // -------------------------------------------------------------------------
     // 3. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
@@ -135,15 +135,10 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
     let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;
     image::imageops::overlay(&mut tile, &fitted, tile_x as i64, tile_y as i64);
-    save_atomic(
-        &DynamicImage::ImageRgba8(tile),
+    stage_image(
+        tx, &DynamicImage::ImageRgba8(tile),
         &cache_dir.join("wall.clipboard.frame.png"),
     )?;
-
-    // These older clipboard backgrounds are no longer referenced by the
-    // theme; drop them so an upgrade does not leave stale art behind.
-    let _ = std::fs::remove_file(cache_dir.join("wall.clipboard.png"));
-    let _ = std::fs::remove_file(cache_dir.join("wall.clipboard.blur.png"));
 
     // 5. Lock screen background: the full monitor, blurred, dimmed and
     //    vignetted. Hyprlock needs a real image file — pointing it at a state
@@ -170,13 +165,13 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
         p[2] = (p[2] as f32 * 0.70 * v) as u8;
     }
     let lock_image = DynamicImage::ImageRgba8(lock_tinted);
-    save_atomic(&lock_image, &cache_dir.join("wall.lock.png"))?;
+    stage_image(tx, &lock_image, &cache_dir.join("wall.lock.png"))?;
 
     // SDDM greeter runs as its own user and cannot read $HOME, so mirror the
     // exact same processed background and avatar into a world-readable path.
-    let shared_dir = Path::new("/var/lib/zenith");
+    let shared_dir = shared();
     if shared_dir.is_dir() {
-        let _ = save_atomic(&lock_image, &shared_dir.join("lock-bg.png"));
+        stage_image(tx, &lock_image, &shared_dir.join("lock-bg.png"))?;
     }
 
     // A user avatar override at ~/.config/zenith/avatar.png wins over the
@@ -204,32 +199,17 @@ pub fn generate_alignment_crops(wall_path: &Path) -> Result {
         }
     };
     let avatar_path = cache_dir.join("avatar.png");
-    save_atomic(&avatar, &avatar_path)?;
+    stage_image(tx, &avatar, &avatar_path)?;
     if shared_dir.is_dir() {
-        if let Ok(bytes) = fs::read(&avatar_path) {
-            let _ = atomic(&shared_dir.join("avatar.png"), bytes);
-        }
+        stage_image(tx, &avatar, &shared_dir.join("avatar.png"))?;
     }
 
     Ok(())
 }
 
-/// Writes an image through a temp file + rename so a rofi window opened
-/// mid-transaction can never read a half-written PNG.
-pub fn save_atomic(image: &DynamicImage, path: &Path) -> Result {
-    // Temp name keeps the .png suffix: `image::save` picks the encoder from it.
-    let temp = path.with_file_name(format!(
-        "{}.tmp-{}.png",
-        path.file_stem().and_then(|s| s.to_str()).unwrap_or("crop"),
-        std::process::id()
-    ));
-    let result = (|| {
-        image.save(&temp)?;
-        fs::rename(&temp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+/// Encode into private staging; publication happens only after all outputs exist.
+fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> Result {
+    let staged = tx.stage_path(path)?;
+    image.save_with_format(staged, image::ImageFormat::Png)?;
+    Ok(())
 }

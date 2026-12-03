@@ -22,7 +22,14 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # Drip behaviour: freeze the notification stack while the screen is locked
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
 NOTIFYCTL="$SCRIPT_DIR/../build/zenith-notifyctl"
-[ -x "$NOTIFYCTL" ] && "$NOTIFYCTL" hold >/dev/null 2>&1 &
+if [ -x "$NOTIFYCTL" ]; then
+    "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+    # Always release this hold when the wrapper exits, including errors.
+    release_notifications() {
+        "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
+    }
+    trap release_notifications 0
+fi
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # labels poll this file. The watcher exits by itself when hyprlock goes away.
@@ -37,7 +44,4 @@ hyprlock 9>&-
 kill "$HOVER_PID" 2>/dev/null || true
 wait "$HOVER_PID" 2>/dev/null || true
 
-# Re-arm the stack: cards queued while locked replay now.
-if [ -x "$NOTIFYCTL" ]; then
-    "$NOTIFYCTL" release >/dev/null 2>&1
-fi
+# The exit trap releases only the lock hold; a hovered card stays held.

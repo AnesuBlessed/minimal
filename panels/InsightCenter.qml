@@ -74,6 +74,14 @@ Item {
                             }
                         }
 
+                        activeFocusOnTab: visible
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: modelData.label
+                        border.width: activeFocus ? 1 : 0
+                        border.color: Theme.primary
+                        Keys.onReturnPressed: root.pageRequested(modelData.id)
+                        Keys.onEnterPressed: root.pageRequested(modelData.id)
+                        Keys.onSpacePressed: root.pageRequested(modelData.id)
                         HoverHandler { id: tabHover }
                         TapHandler { onTapped: root.pageRequested(modelData.id) }
                         Behavior on color {
@@ -90,12 +98,13 @@ Item {
             Layout.fillHeight: true
 
             // One page is built per tab, and a page stays built for the rest
-            // of the shell's life once visited. The old StackLayout created
+            // of the shell's life once visited, until its parent is evicted. The old StackLayout created
             // Weather, Calendar, Media, System and Battery together the first
             // time any insight opened — five pages of charts and lists for
             // one that is actually on screen, which is where the long stall
             // came from on low-end hardware.
-            property var visited: ({ weather: true })
+            property var visited: ({})
+            Component.onCompleted: markVisited(root.selectedPage)
 
             function markVisited(id: string): void {
                 if (visited[id])
@@ -114,28 +123,32 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                active: pageContent.visited.weather === true
+                objectName: "page-weather"
+                active: root.selectedPage === "weather" || pageContent.visited.weather === true
                 visible: root.selectedPage === "weather"
                 sourceComponent: WeatherPage {}
             }
 
             Loader {
                 anchors.fill: parent
-                active: pageContent.visited.calendar === true
+                objectName: "page-calendar"
+                active: root.selectedPage === "calendar" || pageContent.visited.calendar === true
                 visible: root.selectedPage === "calendar"
                 sourceComponent: CalendarPage {}
             }
 
             Loader {
                 anchors.fill: parent
-                active: pageContent.visited["media-center"] === true
+                objectName: "page-media-center"
+                active: root.selectedPage === "media-center" || pageContent.visited["media-center"] === true
                 visible: root.selectedPage === "media-center"
                 sourceComponent: MediaPage {}
             }
 
             Loader {
                 anchors.fill: parent
-                active: pageContent.visited.system === true
+                objectName: "page-system"
+                active: root.selectedPage === "system" || pageContent.visited.system === true
                 visible: root.selectedPage === "system"
                 sourceComponent: SystemPage {
                     onPersonalImageRequested: root.personalImageRequested()
@@ -144,7 +157,8 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                active: pageContent.visited.battery === true
+                objectName: "page-battery"
+                active: root.selectedPage === "battery" || pageContent.visited.battery === true
                 visible: root.selectedPage === "battery"
                 sourceComponent: BatteryPage {}
             }

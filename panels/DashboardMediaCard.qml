@@ -47,7 +47,6 @@ DashboardCard {
         }
     }
 
-    HoverHandler { id: mediaHover }
 
     function formatPosition(seconds): string {
         if (!Number.isFinite(seconds) || seconds < 0)
@@ -184,9 +183,7 @@ DashboardCard {
             x: mediaRow.x + infoColumn.x + (infoColumn.width - width) / 2
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.space3 + 10
-            visible: MediaService.available && (mediaHover.hovered || opacity > 0)
-            opacity: mediaHover.hovered && MediaService.available ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+            visible: MediaService.available
         }
     }
 }

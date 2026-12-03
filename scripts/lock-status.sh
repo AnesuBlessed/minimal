@@ -67,7 +67,7 @@ case "$1" in
     # four weather widgets can never disagree. wttr.in is the fallback.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
-    T=$(jq -j '(.temperature|round|tostring) + "°C"' "$CACHE" 2>/dev/null)
+    T=$(jq -j '(.temperature|round|tostring) + (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end)' "$CACHE" 2>/dev/null)
     if [ -z "$T" ]; then
       T=$("$0" weather | awk '{print $1}' | sed 's/^+//')
     fi
@@ -87,9 +87,10 @@ case "$1" in
     [ -f "$CACHE" ] || exit 0
     # -j: no trailing newline. A newline makes hyprlock render a second,
     # empty text line, which collides with the condition line above.
-    jq -j '"H " + (.highTemperature|round|tostring) + "°C  L "
-        + (.lowTemperature|round|tostring) + "°C · feels "
-        + (.apparentTemperature|round|tostring) + "°C"' "$CACHE" 2>/dev/null
+    jq -j '(if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
+        | "H " + (.highTemperature|round|tostring) + $unit + "  L "
+        + (.lowTemperature|round|tostring) + $unit + " · feels "
+        + (.apparentTemperature|round|tostring) + $unit' "$CACHE" 2>/dev/null
     ;;
   wicon)
     # Nerd-font weather glyph stored in the Zenith weather cache

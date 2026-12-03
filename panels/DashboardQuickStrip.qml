@@ -51,13 +51,16 @@ RowLayout {
             color: quickHover.hovered
                 ? Theme.surfaceContainerHigh
                 : Qt.alpha(Theme.surfaceContainerHigh, 0.48)
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: quickHover.hovered
+            border.color: activeFocus ? Theme.primary : quickHover.hovered
                 ? Qt.alpha(modelData.accent, 0.48)
                 : Qt.alpha(Theme.outlineVariant, 0.30)
 
             GridLayout {
-                anchors.centerIn: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: Theme.space2
+                anchors.rightMargin: Theme.space2
                 columns: 2
                 rows: 2
                 columnSpacing: Theme.space1
@@ -76,7 +79,9 @@ RowLayout {
                     ]
                 }
                 Text {
+                    Layout.fillWidth: true
                     text: modelData.label
+                    elide: Text.ElideRight
                     color: Theme.surfaceText
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -87,26 +92,32 @@ RowLayout {
                     Layout.preferredHeight: 1
                 }
                 Text {
-                    Layout.preferredWidth: 60
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     text: modelData.value
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(8, false)
+                    font.pixelSize: Config.island.expandedPixelSize(10, false)
                 }
             }
 
-            HoverHandler { id: quickHover }
-            TapHandler {
-                onTapped: {
-                    if (modelData.page === "wallpaper") {
-                        Quickshell.execDetached([Quickshell.shellDir
-                            + "/build/zenith-ctl", "toggle", "picker"])
-                    } else {
-                        root.pageRequested(modelData.page)
-                    }
-                }
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: modelData.label + ": " + modelData.value
+            border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+            function activate(): void {
+                if (modelData.page === "wallpaper")
+                    Quickshell.execDetached([Quickshell.shellDir
+                        + "/build/zenith-ctl", "toggle", "picker"])
+                else
+                    root.pageRequested(modelData.page)
             }
+            Keys.onReturnPressed: activate()
+            Keys.onEnterPressed: activate()
+            Keys.onSpacePressed: activate()
+            HoverHandler { id: quickHover }
+            TapHandler { onTapped: { parent.forceActiveFocus(); parent.activate() } }
             Behavior on color { ColorAnimation { duration: Animations.fast } }
             Behavior on border.color { ColorAnimation { duration: Animations.fast } }
         }

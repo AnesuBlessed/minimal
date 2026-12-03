@@ -1,4 +1,4 @@
-use crate::config::*;
+use crate::{config::*, transaction::FileTransaction};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
@@ -224,8 +224,8 @@ pub fn extract_seed(path: &Path) -> String {
     cached_seed().unwrap_or_else(|| "#a899e6".into())
 }
 
-/// Writes every palette consumer in one transaction.
-pub fn write_palette(seed_hex: &str, scheme: &str, mode: &str) -> Result<Value> {
+/// Stage the palette and all consumers for one recoverable publication.
+pub fn write_palette(tx: &mut FileTransaction, seed_hex: &str, scheme: &str, mode: &str) -> Result<Value> {
     let seed = parse_hex(seed_hex).ok_or_else(|| error(format!("Invalid seed colour: {seed_hex}")))?;
     let document = json!({
         "mode": if mode == "light" { "light" } else { "dark" },
@@ -234,15 +234,12 @@ pub fn write_palette(seed_hex: &str, scheme: &str, mode: &str) -> Result<Value> 
         "dark": palette_for(seed, scheme, false),
         "light": palette_for(seed, scheme, true),
     });
-    atomic(&state().join("palette.json"), serde_json::to_vec_pretty(&document)?)?;
+    tx.stage(&state().join("palette.json"), serde_json::to_vec_pretty(&document)?)?;
 
     // Mirror for the greeter before consumer writes; a bad rofi/foot/hyprlock
     // target must never leave SDDM with stale colors.
-    if let Err(err) = write_sddm_palette(&document) {
-        eprintln!("zenith-native: SDDM palette mirror skipped: {err}");
-    }
-
-    write_consumers(&document)?;
+    write_sddm_palette(tx, &document)?;
+    write_consumers(tx, &document)?;
     Ok(document)
 }
 
@@ -250,7 +247,7 @@ fn token<'a>(palette: &'a Value, group: &str, key: &str) -> &'a str {
     palette[group][key].as_str().unwrap_or("#000000")
 }
 
-fn write_consumers(document: &Value) -> Result {
+fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let mode = document["mode"].as_str().unwrap_or("dark");
     let group = if mode == "light" { "light" } else { "dark" };
     let accent = token(document, group, "primary");
@@ -273,7 +270,7 @@ fn write_consumers(document: &Value) -> Result {
          }}\n",
         &accent[1..], &accent_soft[1..], &border_dark[1..], &bg[1..], &fg[1..], &surface[1..]
     );
-    atomic(&xdg("XDG_CONFIG_HOME", ".config").join("hypr/colors.lua"), lua)?;
+    tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("hypr/colors.lua"), lua)?;
 
     let foot = format!(
         "[colors-dark]\n\
@@ -301,7 +298,7 @@ fn write_consumers(document: &Value) -> Result {
         &accent[1..], &accent_soft[1..], &fg[1..], &outline[1..],
         &accent[1..], &accent_soft[1..], &fg[1..]
     );
-    atomic(&xdg("XDG_CONFIG_HOME", ".config").join("foot/colors.ini"), foot)?;
+    tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("foot/colors.ini"), foot)?;
 
     let rasi = format!(
         "/** Zenith generated palette tokens **/\n\
@@ -315,17 +312,17 @@ fn write_consumers(document: &Value) -> Result {
          }}\n",
         bg, fg, accent, surface, accent, bg
     );
-    atomic(&cache().join("theme-override.rasi"), rasi)?;
+    tx.stage(&cache().join("theme-override.rasi"), rasi)?;
 
-    splice_hyprlock(document)?;
+    splice_hyprlock(tx, document)?;
     Ok(())
 }
 
 /// Writes the shared palette component consumed by the SDDM greeter. Keeping
 /// this in /var/lib/zenith means both hyprlock (via hyprlock.conf) and SDDM
 /// follow the same generated tokens after every wallpaper change.
-fn write_sddm_palette(document: &Value) -> Result {
-    let shared = Path::new("/var/lib/zenith");
+fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
+    let shared = shared();
     if !shared.is_dir() {
         return Ok(());
     }
@@ -353,14 +350,14 @@ fn write_sddm_palette(document: &Value) -> Result {
     if fs::read_to_string(&path).is_ok_and(|existing| existing == qml) {
         return Ok(());
     }
-    atomic(&path, qml)
+    tx.stage(&path, qml)
 }
 
 /// Splices the generated palette into the managed block of hyprlock.conf so
 /// the lock screen follows the rice. Only rewrites when the marker lines are
 /// present ("manage-theme-integration.sh hyprlock enable" owns the block);
 /// an unmanaged or absent config is left untouched.
-fn splice_hyprlock(document: &Value) -> Result {
+fn splice_hyprlock(tx: &mut FileTransaction, document: &Value) -> Result {
     const BEGIN: &str = "# >>> ZENITH PALETTE";
     const END: &str = "# <<< ZENITH PALETTE";
     let conf_path = xdg("XDG_CONFIG_HOME", ".config").join("hypr/hyprlock.conf");
@@ -411,7 +408,7 @@ fn splice_hyprlock(document: &Value) -> Result {
             updated.push('\n');
         }
     }
-    atomic(&conf_path, updated)
+    tx.stage(&conf_path, updated)
 }
 
 /// "#a899e6" -> "168, 153, 230" (hyprlock's rgb()/rgba() want decimal)
@@ -430,17 +427,17 @@ fn hex_to_rgb_str(hex: &str) -> String {
 
 /// Applies the palette for an existing wallpaper file, honouring an explicit
 /// colour seed from settings when the user picked "custom colour".
-pub fn regenerate_from(path: &Path) -> Result<Value> {
-    regenerate(path, true)
+pub fn regenerate_from(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
+    regenerate(tx, path, true)
 }
 
 /// Regenerates from the wallpaper itself, ignoring a stored custom colour. Used
 /// when the user explicitly switches the theme source back to the wallpaper.
-pub fn regenerate_wallpaper(path: &Path) -> Result<Value> {
-    regenerate(path, false)
+pub fn regenerate_wallpaper(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
+    regenerate(tx, path, false)
 }
 
-fn regenerate(path: &Path, honor_color: bool) -> Result<Value> {
+fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Result<Value> {
     let settings = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
     let mut seed = extract_seed(path);
     let mut scheme = "scheme-content".to_string();
@@ -460,5 +457,5 @@ fn regenerate(path: &Path, honor_color: bool) -> Result<Value> {
         }
     }
     let mode = preferred_mode();
-    write_palette(&seed, &scheme, &mode)
+    write_palette(tx, &seed, &scheme, &mode)
 }

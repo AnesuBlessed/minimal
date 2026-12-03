@@ -1,4 +1,4 @@
-use crate::{config::*, palette, wallpaper};
+use crate::{config::*, palette, transaction::FileTransaction, wallpaper};
 use std::path::PathBuf;
 
 /// Palette entry points. All rendering lives in `palette.rs` so every consumer
@@ -9,7 +9,9 @@ pub fn refresh() -> Result {
     if current.is_empty() {
         return Err(error("No wallpaper selected yet"));
     }
-    palette::regenerate_wallpaper(&PathBuf::from(current))?;
+    let mut tx = FileTransaction::new(&state())?;
+    palette::regenerate_wallpaper(&mut tx, &PathBuf::from(current))?;
+    wallpaper::publish_files(&mut tx)?;
     reload_hyprland();
     println!("PALETTE=updated");
     Ok(())
@@ -18,7 +20,9 @@ pub fn refresh() -> Result {
 pub fn from_color(color: &str) -> Result {
     let scheme = current_scheme();
     let mode = palette::preferred_mode();
-    palette::write_palette(color, &scheme, &mode)?;
+    let mut tx = FileTransaction::new(&state())?;
+    palette::write_palette(&mut tx, color, &scheme, &mode)?;
+    wallpaper::publish_files(&mut tx)?;
     reload_hyprland();
     println!("PALETTE=updated");
     Ok(())
