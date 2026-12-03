@@ -7,7 +7,10 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 source "$ROOT/tests/lib.sh"
 tmp=$(mktemp -d)
 cleanup() {
-    [[ -f $tmp/runtime/zenith/launcher.pid ]] && kill "$(cut -d' ' -f1 "$tmp/runtime/zenith/launcher.pid")" 2>/dev/null
+    local target
+    for target in launcher clipboard; do
+        [[ -f $tmp/runtime/zenith/$target.pid ]] && kill "$(cut -d' ' -f1 "$tmp/runtime/zenith/$target.pid")" 2>/dev/null || true
+    done
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -58,6 +61,17 @@ wait_for "[[ \$(cat /proc/$pid/comm 2>/dev/null) == rofi ]]" || fail "fake rofi 
 wait_for "! kill -0 $pid 2>/dev/null" || fail "second toggle did not close the launcher"
 [[ ! -e $pid_file ]] || fail "pid file left behind after toggle-off"
 
+section "standalone clipboard launch"
+"$ctl" toggle clipboard
+wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 2 ]]' || fail "clipboard did not start"
+grep -Fq -- "-no-config -show clipboard" "$tmp/rofi.log" || fail "clipboard must use standalone Rofi"
+grep -Fq -- "-theme $tmp/root/rofi/clipboard.rasi" "$tmp/rofi.log" || fail "clipboard theme not selected"
+clipboard_pid=$(cut -d' ' -f1 "$tmp/runtime/zenith/clipboard.pid")
+wait_for "[[ \$(cat /proc/$clipboard_pid/comm 2>/dev/null) == rofi ]]" || fail "clipboard process not running"
+"$ctl" toggle clipboard
+wait_for "! kill -0 $clipboard_pid 2>/dev/null" || fail "second clipboard toggle did not close it"
+[[ ! -e $tmp/runtime/zenith/clipboard.pid ]] || fail "clipboard pid file left behind"
+
 section "zenith-ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.
 sleep 30 &
@@ -66,7 +80,7 @@ printf '%s 1\n' "$unrelated" > "$pid_file"
 "$ctl" toggle launcher
 kill -0 "$unrelated" || fail "unrelated process was signalled"
 kill "$unrelated"
-wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 2 ]]' || fail "launcher did not start after stale pid"
+wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 3 ]]' || fail "launcher did not start after stale pid"
 "$ctl" toggle launcher
 
 section "zenith-ctl unsafe runtime directory"
