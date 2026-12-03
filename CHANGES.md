@@ -300,3 +300,17 @@ supported Linux machine.
   geometry, avatar publication, lock failure cleanup, picker settings and the
   corner tokens. Real hyprlock authentication, compositor scaling, SDDM, Rofi
   and the final appearance still require live desktop testing.
+
+### Display overview (first display-management step)
+
+- Added a Station-inspired, Zenith-native read-only monitor map and selectable
+  output list under Settings → Displays. It uses Hyprland's live snapshot to
+  show physical mode, scaled/rotated logical layout, orientation, position,
+  and, when reported, mirror source. The selected output can be made the
+  existing Zenith Island primary, or automatic routing can be restored.
+- The view refreshes on entry, topology/configuration events, or request; failed
+  refreshes mark prior results stale and block selecting them as primary. No
+  monitor rules or display modes are written. No Omarchy plugin is installed.
+- Added isolated JavaScript coverage for scale, rotation, negative coordinates,
+  mirroring, malformed data, and selection on refresh/hotplug. Rendering, input,
+  and actual multi-monitor behavior still require a live Hyprland session.

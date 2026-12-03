@@ -410,6 +410,52 @@ picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'round'}, wallpaper:
 assert.equal(picker.settingsCornerStyle, 'round'); assert.equal(picker.settingsTransition, 'slide');
 picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'unexpected'}}));
 assert.equal(picker.settingsCornerStyle, 'balanced');
+// Display map: physical modes, negative positions, scale and rotation are
+// normalized without applying any compositor changes.
+const displayModel = {};
+vm.createContext(displayModel);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/panels/DisplayModel.js', 'utf8')
+  .replace(/^\.pragma library\s*/, ''), displayModel);
+const rawDisplays = [
+  {name:'eDP-1', width:1920,height:1080,scale:1.5,x:0,y:0,transform:0,refreshRate:59.94},
+  {name:'HDMI-A-1',width:1920,height:1080,scale:1.5,x:-720,y:-100,transform:1,refreshRate:144},
+  {name:'DP-2',width:1920,height:1080,scale:1,x:0,y:0,transform:0,mirrorOf:'eDP-1'},
+  {name:'bad',width:1920,height:1080,scale:0,x:0,y:0,transform:0},
+  {name:'disabled',width:1920,height:1080,scale:1,x:0,y:0,transform:0,disabled:true}
+];
+const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
+assert.equal(parsedDisplays.length, 3);
+assert.equal(parsedDisplays[0].logicalWidth, 1280);
+assert.equal(parsedDisplays[0].logicalHeight, 720);
+assert.equal(parsedDisplays[1].logicalWidth, 720);
+assert.equal(parsedDisplays[1].logicalHeight, 1280);
+assert.equal(parsedDisplays[2].mirrored, 'eDP-1');
+const bounds = displayModel.bounds(parsedDisplays);
+assert.equal(bounds.x, -720); assert.equal(bounds.y, -100);
+assert.equal(bounds.width, 2640); assert.equal(bounds.height, 1280);
+assert.equal(displayModel.orientation(7), 'Flipped 270°');
+assert.equal(displayModel.bounds([]).width, 1);
+assert.throws(() => displayModel.read('{}'));
+assert.throws(() => displayModel.read('not json'));
+const overview = {DisplayModel: displayModel, displays: [], selectedName: '',
+  loaded: false, errorMessage: ''};
+vm.createContext(overview);
+vm.runInContext(methods('/panels/DisplayOverview.qml', 'function acceptResponse(',
+  'onActiveChanged:'), overview);
+overview.acceptResponse(JSON.stringify(rawDisplays));
+assert.equal(overview.selectedName, 'eDP-1');
+overview.selectedName = 'HDMI-A-1';
+overview.acceptResponse(JSON.stringify(rawDisplays));
+assert.equal(overview.selectedName, 'HDMI-A-1');
+overview.acceptResponse('broken json');
+assert.equal(overview.selectedName, 'HDMI-A-1');
+assert(overview.errorMessage.length > 0);
+overview.acceptResponse(JSON.stringify([rawDisplays[0]]));
+assert.equal(overview.selectedName, 'eDP-1');
+assert.equal(overview.errorMessage, '');
+overview.acceptResponse('[]');
+assert.equal(overview.selectedName, '');
+console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
 JS

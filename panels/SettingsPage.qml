@@ -216,7 +216,7 @@ Item {
                                 : root.section === "idle"
                                     ? "Screen rest and system sleep"
                                 : root.section === "displays"
-                                    ? "Placement and display policy"
+                                    ? "Display overview and Island routing"
                                 : root.section === "notifications"
                                     ? "Interruption and local history"
                                 : root.section === "media"
@@ -538,6 +538,11 @@ Item {
                             Layout.fillWidth: true
                             spacing: Theme.space2
 
+                            DisplayOverview {
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                            }
+
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Island placement"
@@ -563,44 +568,6 @@ Item {
                                         selected: Config.displays.islandPolicy === "primary"
                                         onActivated: HyprlandService
                                             .setIslandPolicy("primary")
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: "Primary display"
-                                detail: !HyprlandService.primaryPreferenceAvailable
-                                    ? Config.displays.primaryMonitor
-                                        + " is disconnected · using "
-                                        + HyprlandService.primaryMonitorName
-                                    : "Active primary · "
-                                        + HyprlandService.primaryMonitorName
-                                inlineLayout: true
-                                contentHeight: 36
-                                RowLayout {
-                                    anchors.fill: parent
-                                    spacing: Theme.space1
-                                    Item { Layout.fillWidth: true }
-                                    SettingsChoice {
-                                        compact: true
-                                        label: "Automatic"
-                                        selected: Config.displays.primaryMonitor
-                                            === "auto"
-                                        onActivated: HyprlandService
-                                            .setPrimaryMonitor("auto")
-                                    }
-                                    Repeater {
-                                        model: HyprlandService.connectedMonitors
-                                        delegate: SettingsChoice {
-                                            required property var modelData
-                                            compact: true
-                                            label: modelData.name
-                                            selected: Config.displays.primaryMonitor
-                                                === modelData.name
-                                            onActivated: HyprlandService
-                                                .setPrimaryMonitor(modelData.name)
-                                        }
                                     }
                                 }
                             }

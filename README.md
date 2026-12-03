@@ -164,6 +164,22 @@ launcher or the Super+Tab window view. Restart or reload Hyprland after an
 upgrade to apply the restored shortcut. Wallpaper crop alignment across
 independent processes, outputs and scales is not globally atomic.
 
+### Display overview
+
+Open **Settings → Displays** for a visual map of the active Hyprland outputs.
+Select a monitor in the map or keyboard-accessible list to inspect its mode,
+scale, orientation and position, and use it as Zenith's primary Island display.
+**Automatic** restores automatic selection; Island placement controls whether
+that preference is used. The map refreshes on display/configuration events or
+with **Refresh**. If a refresh fails, the last result is marked as stale and
+cannot be selected as primary.
+
+This first, read-only layout view is inspired by the multi-monitor concept in
+[Station](https://github.com/Yakumy/Station); it does not install the Omarchy
+plugin. It does not change resolution, position, scale, mirroring, enablement or
+workspace assignments. Disabled outputs are not shown. Safe layout editing with
+an independent timed rollback is future work and needs real hardware testing.
+
 ### System gauges, Wi-Fi and terminal
 
 Open the Island's System page (for example, select **Details** on the dashboard

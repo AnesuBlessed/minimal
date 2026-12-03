@@ -157,3 +157,9 @@ The smaller shared surface radii do not add a polling loop. The lock clock
 continues its existing update cadence and reads the local settings file; lock
 power hover retains its existing polling interval. No live GPU, frame-time or
 lock-screen measurements were made.
+
+### Display overview
+
+The display map requests a `hyprctl -j monitors` snapshot only when entered,
+a monitor/configuration event occurs while open, or Refresh is pressed. It adds
+no recurring poll. No live desktop frame-time or power measurement was made.

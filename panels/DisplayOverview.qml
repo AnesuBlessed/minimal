@@ -1,0 +1,340 @@
+import QtQuick
+import QtQuick.Layouts
+import Quickshell.Io
+import "../core"
+import "../services"
+import "DisplayModel.js" as DisplayModel
+
+// Read-only output topology. Selection affects only Zenith's Island routing;
+// it never writes compositor monitor rules or changes the user's display mode.
+ColumnLayout {
+    id: root
+    property bool active: false
+    property var displays: []
+    property string selectedName: ""
+    property string response: ""
+    property string errorMessage: ""
+    property bool loaded: false
+    property bool pendingRefresh: false
+    property bool inFlight: false
+    readonly property var layoutBounds: DisplayModel.bounds(displays)
+    readonly property var selected: displays.find(display => display.name === selectedName) || null
+    spacing: Theme.space2
+
+    function refresh(): void {
+        if (!active) return
+        if (query.running) { pendingRefresh = true; return }
+        response = ""
+        inFlight = true
+        query.running = true
+    }
+    function acceptResponse(raw: string): void {
+        try {
+            const next = DisplayModel.read(raw)
+            displays = next
+            if (!next.some(display => display.name === selectedName))
+                selectedName = next.length ? next[0].name : ""
+            errorMessage = ""
+            loaded = true
+        } catch (error) {
+            errorMessage = "Could not read the display layout. Try Refresh."
+        }
+    }
+    onActiveChanged: if (active) refresh()
+    Component.onCompleted: if (active) refresh()
+
+    Process {
+        id: query
+        command: ["hyprctl", "-j", "monitors"]
+        stdout: StdioCollector { onStreamFinished: root.response = text }
+        onExited: code => {
+            root.inFlight = false
+            if (code === 0) root.acceptResponse(root.response)
+            else root.errorMessage = "Hyprland display information is unavailable. Try Refresh."
+            if (root.pendingRefresh) {
+                root.pendingRefresh = false
+                Qt.callLater(root.refresh)
+            }
+        }
+        // Quickshell reports a missing executable via runningChanged, not exited.
+        onRunningChanged: {
+            if (!running && root.inFlight) {
+                root.inFlight = false
+                root.pendingRefresh = false
+                root.errorMessage = "Could not start hyprctl. Try Refresh."
+            }
+        }
+    }
+    Connections {
+        target: HyprlandService
+        function onTopologyChanged(): void { if (root.active) refreshDebounce.restart() }
+    }
+    Timer { id: refreshDebounce; interval: 200; onTriggered: root.refresh() }
+
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: overviewBody.implicitHeight + Theme.space3 * 2
+        radius: Theme.radiusLarge
+        color: Qt.alpha(Theme.surfaceContainer, 0.8)
+        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+        border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+        ColumnLayout {
+            id: overviewBody
+            anchors.fill: parent
+            anchors.margins: Theme.space3
+            spacing: Theme.space2
+            RowLayout {
+                Layout.fillWidth: true
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+                    Text {
+                        text: "Display overview"
+                        color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(14, false)
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Select a display to inspect it. Layout is read-only."
+                        color: Theme.surfaceVariantText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        wrapMode: Text.WordWrap
+                    }
+                }
+                Rectangle {
+                    id: refreshButton
+                    Layout.preferredWidth: 72
+                    Layout.preferredHeight: 30
+                    radius: Theme.radiusSmall
+                    color: refreshHover.hovered || activeFocus
+                        ? Theme.surfaceContainerHigh : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Refresh display overview"
+                    Text { anchors.centerIn: parent; text: "Refresh"; color: Theme.primary
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    HoverHandler { id: refreshHover }
+                    TapHandler { onTapped: { refreshButton.forceActiveFocus(); root.refresh() } }
+                    Keys.onReturnPressed: root.refresh()
+                    Keys.onEnterPressed: root.refresh()
+                    Keys.onSpacePressed: root.refresh()
+                }
+            }
+
+            Rectangle {
+                id: canvas
+                Layout.fillWidth: true
+                Layout.preferredHeight: 146
+                radius: Theme.radiusMedium
+                color: Qt.alpha(Theme.surfaceContainerLow, 0.72)
+                border.width: 1
+                border.color: Qt.alpha(Theme.outlineVariant, 0.38)
+                clip: true
+                readonly property real fit: Math.min(Math.max(1, width - 28) / root.layoutBounds.width,
+                    Math.max(1, height - 28) / root.layoutBounds.height)
+                readonly property real originX: (width - root.layoutBounds.width * fit) / 2
+                readonly property real originY: (height - root.layoutBounds.height * fit) / 2
+                Text {
+                    anchors.centerIn: parent
+                    visible: root.displays.length === 0
+                    text: root.errorMessage || (root.loaded ? "No active displays with usable geometry" : "Loading displays…")
+                    color: Theme.surfaceVariantText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                }
+                Repeater {
+                    model: root.displays
+                    delegate: Rectangle {
+                        id: screenTile
+                        required property var modelData
+                        x: canvas.originX + (modelData.x - root.layoutBounds.x) * canvas.fit
+                        y: canvas.originY + (modelData.y - root.layoutBounds.y) * canvas.fit
+                        width: modelData.logicalWidth * canvas.fit
+                        height: modelData.logicalHeight * canvas.fit
+                        radius: Theme.radiusSmall
+                        color: modelData.name === root.selectedName
+                            ? Qt.alpha(Theme.primaryContainer, 0.9)
+                            : Qt.alpha(Theme.surfaceContainerHigh, 0.92)
+                        border.width: modelData.name === root.selectedName ? 2 : 1
+                        border.color: modelData.name === root.selectedName ? Theme.primary
+                            : Qt.alpha(Theme.outlineVariant, 0.8)
+                        z: modelData.name === root.selectedName ? 1 : 0
+                        clip: true
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Select display " + modelData.name
+                        Text {
+                            anchors.centerIn: parent
+                            width: Math.max(0, parent.width - 8)
+                            visible: parent.width >= 38 && parent.height >= 22
+                            text: modelData.name
+                            textFormat: Text.PlainText
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.monoFontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        }
+                        TapHandler { onTapped: root.selectedName = modelData.name }
+                    }
+                }
+            }
+
+            Text {
+                visible: root.errorMessage.length > 0 && root.displays.length > 0
+                Layout.fillWidth: true
+                text: root.errorMessage + " Showing the last successful result."
+                color: Theme.error
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                wrapMode: Text.WordWrap
+            }
+            // A list is always available, including for overlapping mirrored
+            // displays and tiny map tiles, and supports keyboard selection.
+            Repeater {
+                model: root.displays
+                delegate: Rectangle {
+                    id: displayRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    implicitHeight: 38
+                    radius: Theme.radiusSmall
+                    color: modelData.name === root.selectedName
+                        ? Qt.alpha(Theme.primaryContainer, 0.52)
+                        : displayHover.hovered ? Theme.surfaceContainerHigh : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Inspect display " + modelData.name
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space2
+                        anchors.rightMargin: Theme.space2
+                        Text {
+                            text: modelData.name
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.monoFontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            font.weight: Font.DemiBold
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: modelData.width + " × " + modelData.height
+                                + (modelData.refreshRate ? " · " + Math.round(modelData.refreshRate * 100) / 100 + " Hz" : "")
+                            color: Theme.surfaceVariantText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                        }
+                    }
+                    HoverHandler { id: displayHover }
+                    TapHandler { onTapped: { displayRow.forceActiveFocus(); root.selectedName = modelData.name } }
+                    Keys.onReturnPressed: root.selectedName = modelData.name
+                    Keys.onEnterPressed: root.selectedName = modelData.name
+                    Keys.onSpacePressed: root.selectedName = modelData.name
+                }
+            }
+            Text {
+                visible: root.selected !== null
+                Layout.fillWidth: true
+                text: root.selected ? (root.selected.description ? root.selected.description + "\n" : "")
+                    + "Scale " + root.selected.scale + "× · " + DisplayModel.orientation(root.selected.transform)
+                    + " · Position " + root.selected.x + ", " + root.selected.y
+                    + (root.selected.mirrored ? " · Mirrors " + root.selected.mirrored : "") : ""
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+            }
+            Text {
+                Layout.fillWidth: true
+                text: !HyprlandService.primaryPreferenceAvailable
+                    ? Config.displays.primaryMonitor + " disconnected · using " + HyprlandService.primaryMonitorName
+                    : Config.displays.primaryMonitor === "auto"
+                        ? "Automatic primary · " + (HyprlandService.primaryMonitorName || "none")
+                        : "Zenith primary · " + HyprlandService.primaryMonitorName
+                textFormat: Text.PlainText
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                wrapMode: Text.WordWrap
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "Primary-only routing follows this choice and may move the Island. Desktop layout is unchanged."
+                    color: Theme.surfaceVariantText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    wrapMode: Text.WordWrap
+                }
+                Rectangle {
+                    id: automaticButton
+                    Layout.preferredWidth: 80
+                    Layout.preferredHeight: 30
+                    visible: Config.displays.primaryMonitor !== "auto"
+                    radius: Theme.radiusSmall
+                    color: automaticHover.hovered || activeFocus
+                        ? Theme.surfaceContainerHigh : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Choose primary display automatically"
+                    Text { anchors.centerIn: parent; text: "Automatic"; color: Theme.primary
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    HoverHandler { id: automaticHover }
+                    function activate(): void {
+                        Qt.callLater(() => HyprlandService.setPrimaryMonitor("auto"))
+                    }
+                    TapHandler { onTapped: { automaticButton.forceActiveFocus(); automaticButton.activate() } }
+                    Keys.onReturnPressed: automaticButton.activate()
+                    Keys.onEnterPressed: automaticButton.activate()
+                    Keys.onSpacePressed: automaticButton.activate()
+                }
+                Rectangle {
+                    id: primaryButton
+                    Layout.preferredWidth: 120
+                    Layout.preferredHeight: 30
+                    visible: root.selected !== null && root.selectedName !== Config.displays.primaryMonitor
+                    enabled: root.errorMessage.length === 0
+                        && /^[A-Za-z0-9._:-]+$/.test(root.selectedName)
+                    opacity: enabled ? 1 : 0.5
+                    radius: Theme.radiusSmall
+                    color: primaryHover.hovered || activeFocus
+                        ? Qt.alpha(Theme.primaryContainer, 0.95)
+                        : Qt.alpha(Theme.primaryContainer, 0.65)
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Use " + root.selectedName + " as Zenith's primary display"
+                    function activate(): void {
+                        if (!root.selected || !primaryButton.enabled) return
+                        const name = root.selectedName
+                        Qt.callLater(() => HyprlandService.setPrimaryMonitor(name))
+                    }
+                    Text { anchors.centerIn: parent; text: "Use for Island"; color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    HoverHandler { id: primaryHover }
+                    TapHandler { onTapped: { primaryButton.forceActiveFocus(); primaryButton.activate() } }
+                    Keys.onReturnPressed: primaryButton.activate()
+                    Keys.onEnterPressed: primaryButton.activate()
+                    Keys.onSpacePressed: primaryButton.activate()
+                }
+            }
+        }
+    }
+}
