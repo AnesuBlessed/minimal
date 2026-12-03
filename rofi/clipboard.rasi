@@ -23,10 +23,9 @@ window {
     padding:                     0em;
     location:                    north east;
     anchor:                      north east;
-    /* On a north-east anchor rofi adds x-offset in screen space, so a
-       negative value pushes the window outward and clips its right border.
-       Positive insets it from the right edge. */
-    x-offset:                    32px;
+    /* Rofi's offset moves in screen coordinates: negative moves this
+       north-east anchored window left, insetting it from the right edge. */
+    x-offset:                    -32px;
     y-offset:                    36px;
     border:                      1px;
     border-radius:               8px;

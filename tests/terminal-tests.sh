@@ -8,6 +8,8 @@ mkdir -p "$tmp/bin" "$tmp/state/zenith"
 cat > "$tmp/bin/fastfetch" <<'MOCK'
 #!/usr/bin/env bash
 [[ $* == *'--format json'* && $* == *'/fastfetch/data.jsonc'* ]] || exit 2
+[[ $1 == --config && -f $2 ]] || exit 2
+disk_bytes=${DISK_BYTES:-'{"used":'"${DISK_USED:-96}"',"total":100}'}
 cat <<JSON
 [{"type":"OS","result":{"prettyName":"Arch Linux"}},
  {"type":"Kernel","result":{"name":"Linux","release":"6.test"}},
@@ -20,7 +22,7 @@ cat <<JSON
  {"type":"CPU","result":{"cpu":"Example CPU"}},
  {"type":"GPU","result":[{"name":"Example GPU"}]},
  {"type":"Memory","result":{"used":${MEM_USED:-35},"total":100}},
- {"type":"Disk","result":[{"bytes":{"used":${DISK_USED:-96},"total":100}}]}]
+ {"type":"Disk","result":[{"bytes":${disk_bytes}}]}]
 JSON
 MOCK
 chmod +x "$tmp/bin/fastfetch"
@@ -34,6 +36,18 @@ grep -q '1920 x 1080' "$tmp/output"
 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/plain"
 grep -q '███████░░░░░░░░░░░░░  35%' "$tmp/plain"
 grep -q '███████████████████░  96%' "$tmp/plain"
+# Newer Fastfetch reports total and free but omits bytes.used.
+DISK_BYTES='{"total":100,"free":4}' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/free-disk"
+grep -q '███████████████████░  96%' "$tmp/free-disk"
+DISK_BYTES='{"total":100,"free":120}' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/bad-disk"
+grep -q 'Disk /  Unavailable' "$tmp/bad-disk"
+# Exercise the path used by Fastfetch after installation, with only config.jsonc
+# in the managed configuration directory and the scripts directory symlinked.
+mkdir -p "$tmp/installed/zenith/fastfetch"
+ln -s "$root/scripts" "$tmp/installed/zenith/scripts"
+NO_COLOR=1 COLUMNS=100 bash "$tmp/installed/zenith/scripts/zenith-fastfetch.sh" > "$tmp/installed-output"
+grep -q 'Arch Linux' "$tmp/installed-output"
+grep -q '███████████████████░  96%' "$tmp/installed-output"
 grep -q '⠗ ⠊ ⠎ ⠑' "$tmp/output"
 grep -Fq $'\033[38;2;18;52;86m' "$tmp/output"
 grep -Fq $'\033[38;2;255;17;34m'"███████████████████" "$tmp/output"
@@ -41,6 +55,13 @@ MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > 
 grep -Fq $'\033[38;2;171;205;239m'"█████████████████" "$tmp/warning"
 NO_COLOR=1 COLUMNS=45 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/narrow"
 ! grep -Fq $'\033' "$tmp/narrow"
+# Compact art must remain within the terminal in stacked and side-by-side mode.
+for width in 30 45 76 100; do
+    NO_COLOR=1 COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/width-$width"
+    while IFS= read -r row; do (( ${#row} <= width )) || fail "terminal output overflows width $width"; done < "$tmp/width-$width"
+done
+art_rows=$(sed -n '/^logo=(/,/^)/p' "$root/scripts/zenith-fastfetch.sh" | grep -c "^'")
+(( art_rows <= 16 )) || fail 'the atmospheric Z must not be stretched vertically'
 # A light Zenith palette still yields a dark application accent unless disabled.
 cat > "$tmp/state/zenith/palette.json" <<'JSON'
 {"mode":"light","dark":{"primary":"#123456"},"light":{"primary":"#abcdef"}}
