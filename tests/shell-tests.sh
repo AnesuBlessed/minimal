@@ -389,6 +389,32 @@ net.failSavedWifiAttempt(reasons.NoSecrets);
 assert.deepStrictEqual(needs, ['Saved']);
 assert.equal(cc.wifiCredentialNetwork, freshWifi);
 
+// Core reusable controls expose labels, roles, and accessibility actions.
+for (const file of ['SettingsToggle', 'SettingsSlider', 'TextButton', 'SettingsChoice', 'DeviceOption', 'ConnectivityRow']) {
+  const source = fs.readFileSync(process.env.ROOT + '/components/' + file + '.qml', 'utf8');
+  assert(source.includes('Accessible.role:')); assert(source.includes('Accessible.name:'));
+  assert(source.includes('Accessible.onPressAction:') || source.includes('Accessible.onIncreaseAction:'));
+}
+const stepperSource = fs.readFileSync(process.env.ROOT + '/components/SettingsStepper.qml', 'utf8');
+assert(stepperSource.includes('Decrease ')); assert(stepperSource.includes('Increase '));
+// Short settings sidebars scroll focused sections into view without overshooting.
+const nav = {sectionScroll: {contentY: 0, contentHeight: 400, height: 100}};
+vm.createContext(nav);
+vm.runInContext(methods('/panels/SettingsPage.qml', 'function revealSettingsSection(',
+  'function saveWeatherLocation('), nav);
+nav.revealSettingsSection(150, 30); assert.equal(nav.sectionScroll.contentY, 80);
+nav.revealSettingsSection(10, 30); assert.equal(nav.sectionScroll.contentY, 10);
+nav.revealSettingsSection(390, 30); assert.equal(nav.sectionScroll.contentY, 300);
+
+// Media position is keyboard-accessible and does nothing without a seekable player.
+const seekCalls = [];
+const seekUi = {MediaService:{canSeek:true,duration:100,position:50,seekTo:value => seekCalls.push(value)}};
+vm.createContext(seekUi);
+vm.runInContext(methods('/panels/MediaPage.qml', 'function seekBy(', 'Accessible.onIncreaseAction:'), seekUi);
+seekUi.seekBy(5); seekUi.seekBy(-5);
+assert.deepStrictEqual(seekCalls, [0.55, 0.45]);
+seekUi.MediaService.canSeek=false; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
+seekUi.MediaService.canSeek=true; seekUi.MediaService.duration=0; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
@@ -428,6 +454,34 @@ const rawDisplays = [
   {name:'bad',width:1920,height:1080,scale:0,x:0,y:0,transform:0},
   {name:'disabled',width:1920,height:1080,scale:1,x:0,y:0,transform:0,disabled:true}
 ];
+const islandFitGeometry = {};
+vm.createContext(islandFitGeometry);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/island/IslandGeometry.js', 'utf8')
+  .replace(/^\.pragma library\s*/, ''), islandFitGeometry);
+assert.equal(islandFitGeometry.fitExpanded(1.2, 800, 500, 1600, 900), 1.2);
+assert.equal(islandFitGeometry.fitExpanded(1, 800, 500, 400, 1000), 0.5);
+assert.equal(islandFitGeometry.fitExpanded(1, 800, 500, 900, 250), 0.5);
+assert.equal(islandFitGeometry.fitExpanded(1, 800, 500, 0, 0), 1);
+assert.equal(islandFitGeometry.fitExpanded(0.8, 800, 500, 800, 500), 0.8);
+const snapLayout = [
+  {name:'A',x:0,y:0,logicalWidth:1920,logicalHeight:1080,mirrored:''},
+  {name:'B',x:1920,y:0,logicalWidth:1280,logicalHeight:720,mirrored:''}
+];
+let snap = displayModel.nearestPlacement(snapLayout, 'B', -1270, 355);
+assert.equal(snap.anchor, 'A'); assert.equal(snap.side, 'left'); assert.equal(snap.alignment, 'end');
+snap = displayModel.nearestPlacement(snapLayout, 'B', 325, -715);
+assert.equal(snap.side, 'above'); assert.equal(snap.alignment, 'center');
+assert.equal(displayModel.nearestPlacement(snapLayout, 'missing', 0, 0), null);
+assert.equal(displayModel.nearestPlacement(snapLayout, 'B', NaN, 0), null);
+assert.equal(displayModel.nearestPlacement([{...snapLayout[0],mirrored:'B'}, snapLayout[1]], 'B', 0, 0), null);
+assert.equal(displayModel.nearestPlacement([snapLayout[0], {...snapLayout[1],mirrored:'A'}], 'B', 0, 0), null);
+const rotatedSnap = [
+  {name:'A',x:0,y:0,logicalWidth:720,logicalHeight:1280,mirrored:''},
+  {name:'B',x:720,y:0,logicalWidth:1280,logicalHeight:720,mirrored:''}
+];
+snap = displayModel.nearestPlacement(rotatedSnap, 'B', -1270, 555);
+assert.equal(snap.side, 'left'); assert.equal(snap.alignment, 'end');
+assert.equal(snap.x, -1280); assert.equal(snap.y, 560);
 const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
 assert.equal(parsedDisplays.length, 3);
 assert.equal(parsedDisplays[0].logicalWidth, 1280);
@@ -687,5 +741,7 @@ print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
 bash "$ROOT/tests/update-tests.sh"
+bash "$ROOT/tests/backup-tests.sh"
+bash "$ROOT/tests/lock-layout-tests.sh"
 
 printf 'Shell regression tests passed.\n'

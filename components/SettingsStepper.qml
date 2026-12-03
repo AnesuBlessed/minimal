@@ -11,6 +11,7 @@ RowLayout {
     property real stepSize: 1
     property string suffix: ""
     property bool available: true
+    property string accessibleName: "Value"
     signal adjusted(real value)
 
     enabled: available
@@ -29,6 +30,7 @@ RowLayout {
         Layout.preferredHeight: 26
         compact: true
         text: "−"
+        accessibleName: "Decrease " + root.accessibleName
         enabled: root.available && root.value > root.from
         opacity: enabled ? 1 : 0.36
         onClicked: root.adjusted(root.bounded(root.value - root.stepSize))
@@ -41,7 +43,7 @@ RowLayout {
         color: valueInput.activeFocus
             ? Qt.alpha(Theme.primaryContainer, 0.42)
             : Qt.alpha(Theme.surfaceContainerHigh, 0.72)
-        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+        border.width: valueInput.activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
         border.color: valueInput.activeFocus
             ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.54)
 
@@ -51,6 +53,8 @@ RowLayout {
 
             TextInput {
                 id: valueInput
+                Accessible.name: root.accessibleName
+                Accessible.description: "Value from " + root.from + " to " + root.to + root.suffix
                 property bool cancelEdit: false
                 Layout.preferredWidth: Math.max(12, implicitWidth)
                 color: Theme.primary
@@ -131,6 +135,7 @@ RowLayout {
         Layout.preferredHeight: 26
         compact: true
         text: "+"
+        accessibleName: "Increase " + root.accessibleName
         enabled: root.available && root.value < root.to
         opacity: enabled ? 1 : 0.36
         onClicked: root.adjusted(root.bounded(root.value + root.stepSize))

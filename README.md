@@ -72,6 +72,16 @@ vignette from 1.0 at the centre to 0.60 at the corners, then writes
 the wallpaper into black fog. The greeter reads the same bytes from
 `/var/lib/zenith/lock-bg.png`, so both screens show the same softened rice.
 
+For the marked Zenith lock layout, `lock.sh` fits a temporary copy to the
+smallest connected logical screen and respects Zenith's reduced-motion setting.
+The installed `hyprlock.conf` is never rewritten. If display detection fails,
+the config is unmarked or includes another config, or its geometry cannot be
+safely parsed, the launcher falls back to the normal Hyprlock configuration.
+The same scale adjusts the power-tab hover hitboxes. Very small screens may
+have small text; layout, authentication and power actions still need testing on
+your hardware. Existing installations need the marked lock configuration
+redeployed (after backing up customizations) to use this behavior.
+
 Weather widgets read
 one Open-Meteo snapshot (wttr.in is the fallback), so the icon, temperature,
 condition and hi/lo always agree. The avatar is a square centre-crop of the
@@ -167,6 +177,21 @@ launcher or the Super+Tab window view. Restart or reload Hyprland after an
 upgrade to apply the restored shortcut. Wallpaper crop alignment across
 independent processes, outputs and scales is not globally atomic.
 
+### Keyboard and accessibility
+
+Settings navigation and its shared toggles, sliders and steppers are reachable
+by keyboard and expose labels and actions to assistive technology. Shared
+connectivity rows expose their details button separately; weather refresh and
+media seeking also support keyboard interaction. These improvements do
+not yet cover every desktop control, and screen-reader behavior needs live testing.
+
+### Small displays
+
+Expanded Island pages fit within the screen's logical dimensions, reducing the
+chosen Island scale only when needed. At very small sizes this can make text
+smaller; it does not yet adapt every resting or notification surface.
+Screen scaling and interaction still need testing on a real Hyprland desktop.
+
 ### Display overview
 
 Open **Settings → Displays** for a visual map of the active Hyprland outputs.
@@ -183,14 +208,17 @@ plugin. **Display settings** can preview scale, orientation, resolution and
 refresh rate on the selected active output, using only modes reported by
 Hyprland. Rotation preserves an existing flipped orientation. With two or more
 active outputs, choose a reference display and edge alignment, then preview
-placing the selected one left, right, above or below it. Start aligns the top or
-left edges, center aligns their centers, and end aligns the bottom or right edges.
-Confirm
-**Keep for session** within 20 seconds or an independent watchdog attempts to
+placing the selected one left, right, above or below it. You can also drag a
+monitor on the map: it snaps to the nearest supported edge and alignment and
+shows a suggestion. Select **Preview** to apply it temporarily, or **Cancel** to
+leave it unchanged. Start aligns the top or left edges, center aligns their
+centers, and end aligns the bottom or right edges. The directional buttons remain
+available for keyboard use. Confirm
+**Keep** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
-stays visible while navigating other Settings sections. The choice is temporary:
-a Hyprland config reload or a new session can restore your configured settings.
-Zenith does not write or overwrite monitor configuration.
+stays visible while navigating other Settings sections. By default the choice is temporary: a Hyprland config reload or a new session
+can restore your configured settings. Zenith does not write or overwrite monitor
+configuration.
 
 **Saved display preset** stores one manually restorable preset per connector in
 `$XDG_STATE_HOME/zenith/display-profiles.json` (normally
@@ -204,15 +232,34 @@ it would create an unsafe layout. Identity matching uses what Hyprland reports;
 if make/model/serial are missing, connector and geometry are the available
 checks, not proof it is the same physical panel.
 
-For safety, previews refuse mirrored layouts, fractional logical pixel sizes and
-changes that overlap or disconnect adjacent outputs. Resolution and refresh
-previews require a reported 8-bit output format to avoid changing color depth.
-If another tool changes the topology during a preview, Zenith avoids overwriting
-that newer layout instead of blindly restoring its snapshot. If recovery fails, use Revert
-again or reload your existing Hyprland configuration. Disabled outputs are not
-shown. Placement currently uses centered edge controls, not drag-and-drop; it
-requires a connected, non-overlapping layout of at most 16 active outputs.
-Mirroring and enable/disable editing are not yet implemented. The preview and recovery require live testing on your hardware.
+**Automatic display restore** is opt-in. With exactly one connected, active
+output whose make, model and serial are all reported, enabling it saves the
+current configuration; subsequent confirmed display changes update that saved
+state. On a new Hyprland session, Zenith checks the connector, identity and
+advertised mode and applies the saved settings after startup using a watchdog.
+This overrides your monitor rules for that session but does not edit them. The
+private data file is `~/.local/state/zenith/display-auto.json` (or under
+`$XDG_STATE_HOME`). Turning off automatic restore stops future application; it
+does not undo the current layout. Reapply your monitor config to undo it. The
+startup restore runs once per Hyprland session when Zenith starts.
+Automatic restore currently skips multi-display setups, mirrored or disabled
+states, outputs missing identity fields, and hotplug after startup.
+
+**Mirroring & displays** can preview mirroring one output onto the other, or
+disabling an output, when exactly two connected displays are active and extended.
+The 20-second Keep/Revert watchdog applies. Disabling or mirroring may move
+workspaces and windows, which are not moved back automatically. Zenith will not
+disable the last display. The **Enable** or **Stop mirroring** buttons restore
+an output changed and kept by Zenith in the current session; they do not manage
+outputs previously disabled or mirrored in personal configuration. Use a
+Hyprland config reload for those cases. These special states are not persisted.
+
+Other previews reject mirrored layouts, fractional logical sizes and layouts
+that overlap or disconnect outputs. Resolution and refresh previews require a
+reported 8-bit format. Placement supports edge snapping and drag-to-suggest for
+up to 16 active outputs. External changes during a preview can prevent rollback;
+if recovery fails, use Revert again or reload your Hyprland configuration.
+All display changes and startup recovery still require live hardware testing.
 
 ### System gauges, Wi-Fi and terminal
 
@@ -314,7 +361,8 @@ are copied to a timestamped directory under
 as links, not copies of their targets. The backup also records the previous
 default systemd target and service states. If key config directories are
 symlinks, installation stops rather than modifying their targets. The installer
-does not provide an automatic uninstall or restore.
+does not provide an automatic uninstall; its user configuration backups can be
+restored selectively with the backup tool described below.
 
 **Recovery:** Inspect the backup and current files first. Move current config
 paths aside, then copy the appropriate saved paths from `backup/config/` and
@@ -326,6 +374,42 @@ changes to reverse. Package and AUR installations are not rolled back by the
 backup. Keep the checkout at its installed location: scripts and binaries are
 referenced there, so moving or deleting it breaks the installation until you
 rerun the installer from the new location.
+
+### Backup and restore user settings
+
+Use the selective backup tool as your desktop user:
+
+```bash
+./scripts/backup.sh create
+./scripts/backup.sh list
+./scripts/backup.sh preview SNAPSHOT-NAME
+./scripts/backup.sh restore SNAPSHOT-NAME config/hypr
+```
+
+Snapshots contain existing Hyprland, foot, Zenith and fastfetch configuration,
+plus selected Zenith state files (monitor rules, display presets, palette and
+notification history). They are stored in a private directory under
+`$XDG_STATE_HOME/zenith-backups/`; they can contain sensitive data. Stop programs
+that may write these files before creating or restoring a snapshot: a running
+shell or compositor can otherwise change files during the copy or overwrite a
+restored setting. Snapshot creation is not an atomic snapshot of running apps.
+
+Preview lists the available items and current destinations. Restore operates on
+**one item at a time**, asks for confirmation, and refuses to replace an
+existing destination by default. To replace one, add `--replace`: the current
+item is moved intact to a uniquely named `.zenith-before-restore-*` directory
+beside the destination before the saved copy is installed. Inspect and retain
+that recovery directory until satisfied. `--yes` opts out of the prompt. Copies
+are staged on the destination filesystem, but a crash between the two renames
+can leave the destination absent; recover the previous item from the printed
+sibling directory (look for `.zenith-before-restore-*` if output was lost). Symlinks are preserved as links, not followed; check their
+targets before using them on another machine.
+
+The tool also previews and restores the **config items** in installer backups;
+it does not restore installer system files or home files. It does not restore
+packages, services, SDDM, the Git checkout, files absent from a snapshot, or
+remove newly created files. See the manual recovery instructions above for
+those cases. Restart affected programs after restoring.
 
 ### Updating Zenith without reinstalling
 

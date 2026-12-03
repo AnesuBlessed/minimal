@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Guarded session-only display previews and manually restorable Zenith presets.
+# Guarded display previews, manual presets and opt-in single-display restore.
 # Existing user monitor configuration files are not written.
 # The detached watchdog is armed before Hyprland is changed; a session-wide
 # flock serializes preview, confirmation, recovery, and timeout.
@@ -22,6 +22,7 @@ STATE="$DIR/preview.json"
 exec 9>"$DIR/lock"
 
 snapshot() { timeout 4 hyprctl -j monitors; }
+snapshot_all() { timeout 4 hyprctl -j monitors all; }
 # This extractor also rejects mirroring and malformed/unexpected snapshot data.
 # Output names are strictly validated before ever entering Lua source.
 extract() {
@@ -133,6 +134,46 @@ write_profile() {
     mv -f -- "$candidate" "$PROFILE_FILE"
     rm -f -- "$base"
 }
+
+# Automatic persistence is deliberately opt-in and limited to one physical
+# output with a stable EDID identity. Never execute state files as Lua.
+open_auto() {
+    open_profiles
+    AUTO_FILE="$PROFILE_DIR/display-auto.json"
+    [[ ! -L $AUTO_FILE ]] || fail 'Unsafe automatic display state.'
+    if [[ -e $AUTO_FILE ]]; then
+        [[ -f $AUTO_FILE && -O $AUTO_FILE ]] || fail 'Unsafe automatic display state.'
+        (( $(stat -c %s "$AUTO_FILE") <= 65536 )) || fail 'Automatic display state is too large.'
+        jq -e 'type=="object" and .version==1 and (.profile|type)=="object"' "$AUTO_FILE" >/dev/null \
+          || fail 'Invalid automatic display state; it was not changed.'
+    fi
+}
+strong_identity() {
+    jq -e '(.identity|type)=="array" and (.identity|length)==3 and
+      all(.identity[]; type=="string" and length>0 and length<=256)' <<< "$1" >/dev/null
+}
+write_auto() {
+    local profile=$1 temp
+    temp=$(mktemp "$PROFILE_DIR/.display-auto.XXXXXX")
+    jq -cn --argjson profile "$profile" '{version:1,profile:$profile}' > "$temp"
+    mv -f -- "$temp" "$AUTO_FILE"
+}
+# Best-effort save after a user-confirmed change; never convert auto startup
+# itself into a new confirmation or accept another monitor's identity.
+auto_save_kept() (
+    set -e
+    local raw=$1 original=$2 proposed=$3 all old
+    open_auto
+    [[ -f $AUTO_FILE ]] || exit 0
+    all=$(snapshot_all)
+    jq -e 'type=="array" and length==1' <<< "$all" >/dev/null || exit 0
+    old=$(jq -ce '.profile' "$AUTO_FILE")
+    strong_identity "$original" || exit 0
+    jq -en --argjson old "$old" --argjson orig "$original" \
+      '$old.name==$orig.name and $old.identity==$orig.identity' >/dev/null || exit 0
+    same_snapshot "$all" "$proposed" || exit 1
+    write_auto "$proposed"
+)
 
 # Validate persisted data as untrusted input. A profile can describe only the
 # currently connected connector and identity; all Lua-bound fields are bounded.
@@ -295,15 +336,120 @@ apply_rule() {
        $scale =~ ^[0-9]+([.][0-9]+)?$ && $bitdepth =~ ^(8|10)$ ]] || return 1
     command="hl.monitor({ output = \"$name\", mode = \"$mode\", position = \"${x}x${y}\", scale = $scale, transform = $transform"
     [[ $bitdepth == 10 ]] && command+=', bitdepth = 10'
+    [[ ${2:-} == clear-special ]] && command+=', disabled = false, mirror = ""'
     command+=' })'
     output=$(timeout 4 hyprctl eval "$command") || return 1
     [[ $(printf '%s' "$output" | tr -d '\r\n') == ok ]]
 }
 
+# Special output modes use `monitors all`: current Hyprland excludes mirrored
+# and disabled outputs from its ordinary monitor list. The session record allows
+# only Zenith-created changes to be restored without guessing their old rules.
+special_others() {
+    jq -cS --arg name "$2" '[.[] | select(.name!=$name) |
+      {id,name,width,height,x,y,scale,transform,mirrorOf,disabled,currentFormat,make,model,serial}]
+      | sort_by(.name)' <<< "$1"
+}
+special_target() {
+    jq -cS --arg name "$2" '[.[] | select(.name==$name) |
+      {id,name,width,height,x,y,scale,transform,refreshRate,disabled,mirrorOf,currentFormat,make,model,serial}] |
+      if length==1 then .[0] else empty end' <<< "$1"
+}
+special_matches() {
+    local raw=$1 entry=$2 target observed kind anchor aid original
+    original=$(jq -ce '.original' <<< "$entry") || return 1
+    kind=$(jq -r '.special.kind' <<< "$entry")
+    anchor=$(jq -r '.special.anchor' <<< "$entry")
+    aid=$(jq -r '.special.anchorId' <<< "$entry")
+    target=$(special_target "$raw" "$(jq -r .name <<< "$original")") || return 1
+    jq -en --argjson o "$original" --argjson t "$target" --arg kind "$kind" --arg anchor "$anchor" --arg aid "$aid" '
+      $t.name==$o.name and $t.id==$o.outputId and
+      [($t.make//""),($t.model//""),($t.serial//"")]==$o.identity and
+      (if $kind=="disable" then $t.disabled==true
+       elif $kind=="mirror" then $t.disabled!=true and (($t.mirrorOf|tostring)==$aid or $t.mirrorOf==$anchor)
+       else false end)' >/dev/null || return 1
+    observed=$(jq -c '.special.observed // null' <<< "$entry")
+    [[ $observed == null || $target == "$observed" ]]
+}
+apply_special() {
+    local kind=$1 name=$2 anchor=${3:-} output command
+    [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || return 1
+    if [[ $kind == disable ]]; then
+        command="hl.monitor({ output = \"$name\", disabled = true })"
+    elif [[ $kind == mirror && $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ && $anchor != "$name" ]]; then
+        command="hl.monitor({ output = \"$name\", mirror = \"$anchor\" })"
+    else return 1; fi
+    output=$(timeout 4 hyprctl eval "$command") || return 1
+    [[ $(printf '%s' "$output" | tr -d '\r\n') == ok ]]
+}
+# Build a proposed ordinary layout without trusting dimensions supplied by IPC
+# for an output that is currently mirrored or disabled.
+restored_layout_safe() {
+    local raw=$1 original=$2 proposed
+    proposed=$(jq -c --argjson o "$original" 'map(if .name==$o.name then
+      .disabled=false | .mirrorOf="none" | .width=$o.width | .height=$o.height |
+      .x=$o.x | .y=$o.y | .scale=$o.scale | .transform=$o.transform else . end)' <<< "$raw") || return 1
+    placement_safe "$proposed" "$original"
+}
+special_revert() {
+    local entry raw original name others action base anchor check i record temp observed expected_record
+    entry=$(cat "$STATE") || return 1
+    original=$(jq -ce '.original' <<< "$entry") || return 1
+    name=$(jq -r .name <<< "$original")
+    others=$(jq -cS .others <<< "$entry")
+    action=$(jq -r .kind <<< "$entry")
+    base=$(jq -r .special.kind <<< "$entry")
+    anchor=$(jq -r .special.anchor <<< "$entry")
+    raw=$(snapshot_all) || return 1
+    if [[ $(special_others "$raw" "$name") != "$others" ]]; then rm -f -- "$STATE"; return 0; fi
+    if [[ $action == special-restore ]]; then
+        if same_snapshot "$raw" "$original"; then
+            apply_special "$base" "$name" "$anchor" || return 1
+            # The compositor may choose different mirror geometry on reapply.
+            check=$(jq -c '.special.observed=null' <<< "$entry")
+            for i in 1 2 3 4 5; do
+                raw=$(snapshot_all) || return 1
+                if special_matches "$raw" "$check"; then
+                    # Reapplying a mirror can produce different geometry. Keep
+                    # the session record synchronized, but never overwrite an
+                    # independently modified record.
+                    record="$DIR/special-$name.json"
+                    expected_record=$(jq -cS '{original,special}' <<< "$entry") || return 1
+                    [[ -f $record && ! -L $record && -O $record ]] || return 1
+                    [[ $(jq -cS . "$record") == "$expected_record" ]] || return 1
+                    observed=$(special_target "$raw" "$name") || return 1
+                    temp=$(mktemp "$DIR/special-save.XXXXXX") || return 1
+                    jq -c --argjson observed "$observed" '.special.observed=$observed' "$record" > "$temp" || return 1
+                    mv -f -- "$temp" "$record" || return 1
+                    rm -f -- "$STATE"; return 0
+                fi
+                sleep 0.2
+            done
+            return 1
+        fi
+        # It never applied, or another actor changed it; do not overwrite.
+        rm -f -- "$STATE"; return 0
+    fi
+    if special_matches "$raw" "$entry"; then
+        restored_layout_safe "$raw" "$original" || return 1
+        apply_rule "$original" clear-special || return 1
+        for i in 1 2 3 4 5; do
+            raw=$(snapshot_all) || return 1
+            if same_snapshot "$raw" "$original"; then rm -f -- "$STATE"; return 0; fi
+            sleep 0.2
+        done
+        return 1
+    fi
+    # Never replay over an unplug, reconfiguration or a different monitor.
+    rm -f -- "$STATE"
+}
+
 # Caller holds flock. Never replay a stale snapshot over an external edit.
 revert_locked() {
     [[ -f $STATE && ! -L $STATE ]] || return 0
-    local original candidate raw others name
+    local original candidate raw others name kind
+    kind=$(jq -r '.kind // "scale"' "$STATE") || return 1
+    case "$kind" in special-disable|special-mirror|special-restore) special_revert; return $? ;; esac
     original=$(jq -ce '.original' "$STATE") || return 1
     candidate=$(proposed_state) || return 1
     others=$(jq -cS '.others' "$STATE") || return 1
@@ -335,7 +481,7 @@ status_locked() {
     if [[ -f $STATE && ! -L $STATE ]]; then
         jq -c --argjson now "$(date +%s)" '
           (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
-          {state:"preview", name:.original.name, kind:(.kind // "scale"),
+          {state:"preview", token:.token, name:.original.name, kind:(.kind // "scale"),
            scale:$p.scale, mode:$p.mode, transform:$p.transform, x:$p.x, y:$p.y, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
@@ -366,6 +512,140 @@ case "${1:-}" in
     fi
     status_locked
     ;;
+  auto-status|auto-enable|auto-disable|auto-probe)
+    action=$1
+    flock -x 9
+    [[ $action == auto-status || $action == auto-probe || ! -e $STATE ]] || fail 'Finish the current preview first.'
+    open_auto
+    case "$action" in
+      auto-enable)
+        raw=$(snapshot_all) || fail 'Could not inspect connected displays.'
+        jq -e 'type=="array" and length==1' <<< "$raw" >/dev/null \
+          || fail 'Automatic persistence currently requires exactly one connected display.'
+        name=$(jq -er '.[0].name | select(type=="string" and test("^[A-Za-z0-9._:-]{1,64}$"))' <<< "$raw") || fail 'Invalid display name.'
+        profile=$(extract "$name" "$raw") || fail 'Display is not active or its mode is unavailable.'
+        strong_identity "$profile" || fail 'Automatic persistence requires monitor make, model and serial.'
+        [[ ! -e $AUTO_FILE ]] || fail 'Automatic persistence is already enabled; disable it before replacing.'
+        write_auto "$profile" ;;
+      auto-disable) rm -f -- "$AUTO_FILE" ;;
+      auto-probe)
+        [[ -f $AUTO_FILE ]] || exit 0
+        raw=$(snapshot_all) || exit 0
+        jq -e 'type=="array" and length==1' <<< "$raw" >/dev/null || exit 0
+        profile=$(jq -ce '.profile' "$AUTO_FILE") || exit 0
+        strong_identity "$profile" || exit 0
+        name=$(jq -er '.name | select(type=="string" and test("^[A-Za-z0-9._:-]{1,64}$"))' <<< "$profile") || exit 0
+        original=$(extract "$name" "$raw") || exit 0
+        proposed=$(profile_proposal "$raw" "$original" "$profile") || exit 0
+        same_snapshot "$raw" "$proposed" && exit 0
+        printf '%s\n' "$name"; exit 0 ;;
+    esac
+    if [[ -f $AUTO_FILE ]]; then
+        jq -c '{enabled:true,name:.profile.name}' "$AUTO_FILE"
+    else printf '{"enabled":false}\n'; fi
+    ;;
+  special-list)
+    flock -x 9
+    raw=$(snapshot_all) || fail 'Could not inspect all connected displays.'
+    entries='[]'
+    shopt -s nullglob
+    for file in "$DIR"/special-*.json; do
+        [[ -f $file && ! -L $file && -O $file ]] || continue
+        entry=$(cat "$file")
+        name=$(jq -er '.original.name | select(type=="string" and test("^[A-Za-z0-9._:-]{1,64}$"))' <<< "$entry" 2>/dev/null) || continue
+        [[ $file == "$DIR/special-$name.json" ]] || continue
+        special_matches "$raw" "$entry" || continue
+        entries=$(jq -c --argjson entry "$entry" '. + [{name:$entry.original.name, kind:$entry.special.kind, anchor:$entry.special.anchor}]' <<< "$entries")
+    done
+    jq -cn --argjson entries "$entries" '{entries:$entries}'
+    ;;
+  preview-disable|preview-mirror|preview-special-restore)
+    action=$1; name=${2:-}; anchor=${3:-}
+    [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
+    if [[ $action == preview-mirror ]]; then
+        [[ $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ && $anchor != "$name" ]] || fail 'Invalid mirror reference.'
+    fi
+    flock -x 9
+    [[ ! -e $STATE && ! -L $STATE ]] || fail 'A display preview is already in progress.'
+    raw=$(snapshot_all) || fail 'Could not inspect all connected displays.'
+    jq -e 'type=="array" and length==2 and ([.[].name]|unique|length)==2' <<< "$raw" >/dev/null \
+        || fail 'This preview currently supports exactly two connected outputs.'
+    record="$DIR/special-$name.json"
+    [[ ! -L $record ]] || fail 'Unsafe display recovery record.'
+    if [[ $action == preview-special-restore ]]; then
+        [[ -f $record && -O $record ]] || fail 'No Zenith recovery record exists for this display.'
+        saved=$(cat "$record")
+        special_matches "$raw" "$saved" || fail 'Display state changed; reload Hyprland configuration to restore it.'
+        original=$(jq -ce '.original' <<< "$saved") || fail 'Invalid recovery record.'
+        [[ $(jq -r .name <<< "$original") == "$name" ]] || fail 'Invalid recovery record.'
+        # Check that the original mode is still advertised, and the restored
+        # layout is connected and non-overlapping before making any change.
+        jq -e --arg name "$name" --arg mode "$(jq -r .mode <<< "$original")" '
+          any(.[]; .name==$name and any(.availableModes[]?; .==$mode))' <<< "$raw" >/dev/null \
+          || fail 'The original mode is no longer available.'
+        restored_layout_safe "$raw" "$original" || fail 'Restoring would overlap or disconnect displays.'
+        special=$(jq -c '.special' <<< "$saved")
+        kind=special-restore
+    else
+        [[ ! -e $record ]] || fail 'A recovery record already exists for this display.'
+        jq -e 'all(.[]; .disabled!=true and ((.mirrorOf // "none")=="none" or (.mirrorOf // "")==""))' <<< "$raw" >/dev/null \
+          || fail 'Both displays must be active and extended before this preview.'
+        original=$(extract "$name" "$raw") || fail 'Display information is unavailable.'
+        output_id=$(jq -er --arg name "$name" '.[] | select(.name==$name) | .id | select(type=="number" and .>=0 and floor==.)' <<< "$raw") \
+          || fail 'Display ID is unavailable.'
+        original=$(jq -c --argjson id "$output_id" '. + {outputId:$id}' <<< "$original")
+        restored_layout_safe "$raw" "$original" || fail 'The current display layout is not safe to recover.'
+        [[ $action == preview-mirror ]] || anchor=$(jq -er --arg name "$name" '.[] | select(.name!=$name) | .name' <<< "$raw")
+        [[ $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid reference display.'
+        anchor_id=$(jq -er --arg name "$anchor" '.[] | select(.name==$name and .disabled!=true) | .id | select(type=="number" and .>=0 and floor==.)' <<< "$raw") \
+          || fail 'Reference display ID is unavailable.'
+        base=${action#preview-}; kind="special-$base"
+        special=$(jq -cn --arg kind "$base" --arg anchor "$anchor" --argjson anchorId "$anchor_id" \
+          '{kind:$kind,anchor:$anchor,anchorId:$anchorId,observed:null}')
+    fi
+    others=$(special_others "$raw" "$name") || fail 'Could not inspect neighboring displays.'
+    token=$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20 || true)
+    [[ ${#token} == 20 ]] || fail 'Could not arm display recovery.'
+    deadline=$(( $(date +%s) + 20 ))
+    temp=$(mktemp "$DIR/preview.XXXXXX")
+    jq -cn --arg token "$token" --arg kind "$kind" --argjson deadline "$deadline" --argjson original "$original" \
+      --argjson others "$others" --argjson special "$special" \
+      '{token:$token,kind:$kind,deadline:$deadline,original:$original,proposed:$original,others:$others,special:$special}' > "$temp"
+    mv -f -- "$temp" "$STATE"
+    nohup setsid "$(readlink -f -- "$0")" watchdog "$token" </dev/null >/dev/null 2>&1 9>&- &
+    ready=false
+    for _ in {1..40}; do [[ -f $DIR/ready.$token ]] && { ready=true; break; }; sleep 0.05; done
+    if [[ $ready != true ]]; then rm -f -- "$STATE"; fail 'Could not start display recovery; no change made.'; fi
+    raw=$(snapshot_all) || { rm -f -- "$STATE"; fail 'Could not recheck displays.'; }
+    entry=$(cat "$STATE")
+    if [[ $(special_others "$raw" "$name") != "$others" ]] || ! restored_layout_safe "$raw" "$original"; then
+        rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'
+    fi
+    if [[ $kind == special-restore ]]; then
+        special_matches "$raw" "$entry" || { rm -f -- "$STATE"; fail 'Display state changed; refresh and try again.'; }
+        apply_rule "$original" clear-special || fail 'Hyprland rejected restoration; recovery remains armed.'
+    else
+        same_snapshot "$raw" "$original" || { rm -f -- "$STATE"; fail 'Display state changed; refresh and try again.'; }
+        apply_special "${action#preview-}" "$name" "$anchor" || fail 'Hyprland rejected the preview; recovery remains armed.'
+    fi
+    verified=false
+    for _ in 1 2 3 4 5; do
+        raw=$(snapshot_all) || raw='[]'
+        if [[ $(special_others "$raw" "$name") == "$others" ]] && {
+            if [[ $kind == special-restore ]]; then same_snapshot "$raw" "$original"; else special_matches "$raw" "$entry"; fi
+        }; then verified=true; break; fi
+        (( $(date +%s) < deadline - 3 )) || break
+        sleep 0.2
+    done
+    [[ $verified == true ]] || fail 'Display did not confirm the preview; recovery remains armed.'
+    if [[ $kind != special-restore ]]; then
+        observed=$(special_target "$raw" "$name") || fail 'Could not verify display; recovery remains armed.'
+        temp=$(mktemp "$DIR/preview.XXXXXX")
+        jq -c --argjson observed "$observed" '.special.observed=$observed' "$STATE" > "$temp"
+        mv -f -- "$temp" "$STATE"
+    fi
+    status_locked
+    ;;
   profile-get|profile-save|profile-delete)
     action=$1; name=${2:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
@@ -392,7 +672,7 @@ case "${1:-}" in
     jq -cn --argjson profile "$profile" --arg revision "$revision" \
         '{state:(if $profile==null then "absent" else "saved" end), profile:$profile, revision:$revision}'
     ;;
-  preview|preview-mode|preview-transform|preview-place|preview-profile)
+  preview|preview-mode|preview-transform|preview-place|preview-profile|preview-auto)
     action=$1; name=${2:-}; target=${3:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
     if [[ $action == preview ]]; then
@@ -416,10 +696,19 @@ case "${1:-}" in
         proposed=$(jq -c --argjson scale "$target" '.scale = $scale' <<< "$original")
         jq -en --argjson o "$original" --argjson p "$proposed" '$o.scale != $p.scale' >/dev/null \
           || fail 'This display already uses that scale.'
-    elif [[ $action == preview-profile ]]; then
+    elif [[ $action == preview-profile || $action == preview-auto ]]; then
         kind=profile
-        open_profiles
-        profile=$(read_profile "$name")
+        if [[ $action == preview-auto ]]; then
+            all=$(snapshot_all) || fail 'Could not inspect connected displays.'
+            jq -e 'type=="array" and length==1' <<< "$all" >/dev/null || fail 'Automatic restore requires exactly one connected display.'
+            strong_identity "$original" || fail 'Display identity is incomplete.'
+            open_auto
+            [[ -f $AUTO_FILE ]] || fail 'Automatic persistence is not enabled.'
+            profile=$(jq -ce '.profile' "$AUTO_FILE") || fail 'Invalid automatic display state.'
+        else
+            open_profiles
+            profile=$(read_profile "$name")
+        fi
         flock -u 8
         exec 8>&-
         [[ $profile != null ]] || fail 'No saved profile exists for this display.'
@@ -443,7 +732,7 @@ case "${1:-}" in
     elif [[ $action == preview-transform ]]; then
         kind=transform
         # Rotation retains an existing flipped/unflipped state. This control
-        # does not silently flip displays or expose mirror/enablement editing.
+        # does not silently flip displays.
         original_transform=$(jq -r '.transform' <<< "$original")
         if (( (original_transform / 4) != (target / 4) )); then
             fail 'Changing the display flip is not supported.'
@@ -500,6 +789,11 @@ case "${1:-}" in
     if [[ $ready != true ]]; then rm -f -- "$STATE"; fail 'Could not start display recovery; no change made.'; fi
     # Refuse a topology change between capture and application.
     raw=$(snapshot) || { rm -f -- "$STATE"; fail 'Could not recheck displays; no change made.'; }
+    if [[ $action == preview-auto ]]; then
+        all=$(snapshot_all) || { rm -f -- "$STATE"; fail 'Could not recheck connected displays.'; }
+        jq -e 'type=="array" and length==1' <<< "$all" >/dev/null || { rm -f -- "$STATE"; fail 'Display topology changed.'; }
+        same_snapshot "$all" "$original" || { rm -f -- "$STATE"; fail 'Display state changed.'; }
+    fi
     if ! same_snapshot "$raw" "$original" || [[ $(other_outputs "$name" "$raw") != "$others" ]]; then
         rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'
     fi
@@ -551,21 +845,49 @@ case "${1:-}" in
   keep)
     flock -x 9
     [[ -f $STATE && ! -L $STATE ]] || fail 'There is no active display preview.'
+    if [[ -n ${2:-} && $(jq -r '.token' "$STATE") != "$2" ]]; then fail 'Preview changed; refusing confirmation.'; fi
     deadline=$(jq -er '.deadline' "$STATE")
     if (( $(date +%s) >= deadline )); then revert_locked || true; fail 'Preview expired; recovery was requested.'; fi
     original=$(jq -ce '.original' "$STATE"); proposed=$(proposed_state)
     name=$(jq -r '.name' <<< "$original"); others=$(jq -cS '.others' "$STATE")
+    kind=$(jq -r '.kind // "scale"' "$STATE")
+    case "$kind" in
+      special-disable|special-mirror|special-restore)
+        raw=$(snapshot_all) || fail 'Could not verify displays; recovery remains armed.'
+        entry=$(cat "$STATE")
+        [[ $(special_others "$raw" "$name") == "$others" ]] || fail 'Display layout changed; recovery remains armed.'
+        if [[ $kind == special-restore ]]; then
+            same_snapshot "$raw" "$original" || fail 'Display restoration was not confirmed.'
+            record="$DIR/special-$name.json"
+            [[ ! -L $record ]] || fail 'Unsafe recovery record.'
+            rm -f -- "$record"
+        else
+            special_matches "$raw" "$entry" || fail 'Display state changed; recovery remains armed.'
+            record="$DIR/special-$name.json"
+            [[ ! -e $record && ! -L $record ]] || fail 'Recovery record already exists.'
+            temp=$(mktemp "$DIR/special-save.XXXXXX")
+            jq -c '{original,special}' "$STATE" > "$temp"
+            mv -f -- "$temp" "$record"
+        fi
+        rm -f -- "$STATE"
+        printf '{"state":"idle","message":"Display change kept for this session."}\n'
+        exit 0 ;;
+    esac
     raw=$(snapshot) || fail 'Could not verify the display; automatic recovery remains armed.'
     if [[ $(other_outputs "$name" "$raw") != "$others" ]] || ! same_snapshot "$raw" "$proposed"; then
         fail 'Display layout changed or the change was not applied; automatic recovery will inspect it.'
     fi
     rm -f -- "$STATE"
-    printf '{"state":"idle","message":"Display change kept for this session."}\n'
+    if auto_save_kept "$raw" "$original" "$proposed"; then
+        printf '{"state":"idle","message":"Display change kept."}\n'
+    else
+        printf '{"state":"idle","message":"Display change kept, but automatic persistence could not be updated."}\n'
+    fi
     ;;
   revert)
     flock -x 9
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION [start|center|end]|profile-get OUTPUT|profile-save OUTPUT|profile-delete OUTPUT|preview-profile OUTPUT|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION [start|center|end]|profile-get OUTPUT|profile-save OUTPUT|profile-delete OUTPUT|preview-profile OUTPUT|special-list|preview-disable OUTPUT|preview-mirror OUTPUT ANCHOR|preview-special-restore OUTPUT|auto-status|auto-enable|auto-disable|keep|revert' ;;
 esac

@@ -1,0 +1,61 @@
+#!/bin/sh
+# Fit Zenith's known lock layout to the smallest active logical screen.
+# No configuration is edited in place; a caller can use the rendered copy.
+set -eu
+case "${1:-}" in
+  scale)
+    command -v hyprctl >/dev/null && command -v jq >/dev/null && command -v timeout >/dev/null || exit 1
+    monitors=$(timeout 2 hyprctl -j monitors all 2>/dev/null) || exit 1
+    printf '%s\n' "$monitors" | jq -er '
+      if type != "array" then error("invalid monitors") else . end |
+      [ .[] | select(.disabled != true) ] as $active |
+      select(($active|length)>0 and ($active|length)<=32) |
+      [ $active[] |
+        select((.width|type)=="number" and (.height|type)=="number" and
+          (.scale|type)=="number" and (.transform|type)=="number" and
+          .width>0 and .height>0 and .width<=32768 and .height<=32768 and
+          .scale>=0.25 and .scale<=8 and
+          .transform>=0 and .transform<=7 and (.transform|floor)==.transform) |
+        ((.transform==1 or .transform==3 or .transform==5 or .transform==7)) as $r |
+        {w:((if $r then .height else .width end)/.scale),
+         h:((if $r then .width else .height end)/.scale)} |
+        [(.w/800),(.h/650),1] | min ] |
+      select(length==($active|length)) | min | select(.>=0.25) | ((.*1000|floor)/1000)
+    ' ;;
+  render)
+    [ "$#" = 3 ] || [ "$#" = 4 ] || exit 1
+    factor=$2; input=$3; reduced=${4:-false}
+    [ "$reduced" = true ] || [ "$reduced" = false ] || exit 1
+    [ -f "$input" ] && [ ! -L "$input" ] || exit 1
+    grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V1' "$input" || exit 1
+    # A sourced config can resolve relative paths differently in a temp file.
+    if grep -Eq '^[[:space:]]*source[[:space:]]*=' "$input"; then exit 1; fi
+    awk -v factor="$factor" -v reduced="$reduced" '
+      BEGIN { if (factor !~ /^(0\.[0-9]+|1(\.0+)?)$/ || factor < 0.25 || factor > 1) exit 1; widget=0; animations=0 }
+      function round(v) { return int(v + (v < 0 ? -0.5 : 0.5)) }
+      function scaled(v, min) { v=round(v*factor); return v < min ? min : v }
+      /^[[:space:]]*animations[[:space:]]*\{/ { animations=1 }
+      animations && reduced=="true" && /^[[:space:]]*enabled[[:space:]]*=/ { print "  enabled = false"; next }
+      animations && /^[[:space:]]*\}/ { animations=0 }
+      /^[[:space:]]*(label|shape|image|input-field)[[:space:]]*\{/ { widget=1 }
+      widget && /^[[:space:]]*(position|size)[[:space:]]*=/ {
+        line=$0; sub(/^[[:space:]]*/, "", line); split(line, pair, "="); key=pair[1]; gsub(/[[:space:]]/, "", key)
+        value=pair[2]; gsub(/[[:space:]]/, "", value); n=split(value, a, ",")
+        if ((n != 1 && n != 2) || (key=="position" && n!=2)) exit 2
+        for (i=1;i<=n;i++) if (a[i] !~ /^-?[0-9]+$/) exit 2
+        min=(key=="size" ? 1 : -100000)
+        result=scaled(a[1]+0,min); if (n==2) result=result ", " scaled(a[2]+0,min)
+        print "  " key " = " result; next
+      }
+      widget && /^[[:space:]]*(font_size|rounding|border_size|outline_thickness)[[:space:]]*=/ {
+        line=$0; sub(/^[[:space:]]*/, "", line); split(line, pair, "="); key=pair[1]; gsub(/[[:space:]]/, "", key)
+        value=pair[2]; gsub(/[[:space:]]/, "", value); if (value !~ /^-?[0-9]+$/) exit 2
+        v=value+0
+        if (v>0) v=scaled(v, key=="font_size" ? 7 : 1)
+        print "  " key " = " v; next
+      }
+      { print }
+      widget && /^[[:space:]]*\}/ { widget=0 }
+    ' "$input" ;;
+  *) echo 'usage: lock-layout.sh scale | render SCALE CONFIG [true|false]' >&2; exit 1 ;;
+esac

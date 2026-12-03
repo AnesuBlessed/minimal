@@ -9,6 +9,7 @@ Item {
     property real value: 0
     property real stepSize: 1
     property bool available: true
+    property string accessibleName: "Setting"
     property bool applyOnRelease: false
     signal adjusted(real value)
 
@@ -19,6 +20,12 @@ Item {
         (visualValue - from) / range))
 
     activeFocusOnTab: available
+    Accessible.role: Accessible.Slider
+    Accessible.name: accessibleName
+    Accessible.description: (available ? "Use left and right arrows. " : "Unavailable. ")
+        + "Value " + value + ", range " + from + " to " + to
+    Accessible.onIncreaseAction: if (available) adjusted(Math.min(to, value + stepSize))
+    Accessible.onDecreaseAction: if (available) adjusted(Math.max(from, value - stepSize))
     implicitHeight: 22
     opacity: available ? 1 : 0.38
 
@@ -69,8 +76,8 @@ Item {
             root.width * root.position - width / 2))
         anchors.verticalCenter: parent.verticalCenter
         color: Theme.primary
-        border.width: Config.island.expandedItemBordersEnabled ? 2 : 0
-        border.color: Theme.surfaceContainerHigh
+        border.width: root.activeFocus || Config.island.expandedItemBordersEnabled ? 2 : 0
+        border.color: root.activeFocus ? Theme.surfaceText : Theme.surfaceContainerHigh
 
         Behavior on width { NumberAnimation { duration: Animations.fast } }
     }

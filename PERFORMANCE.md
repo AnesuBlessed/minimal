@@ -192,3 +192,17 @@ preview. No live performance measurements were made.
 The update tool builds in a temporary directory only when explicitly requested;
 it does not add any background processes. Update build time and disk use have not
 been measured on a target machine.
+
+Backup and restore run only on demand and copy selected files; required time and
+space depend on the user's configuration. The Settings sidebar uses a clipped
+scrolling viewport rather than an always-growing column. Neither change has been
+measured on a live desktop.
+
+Display-map snapping evaluates twelve candidate edge positions per reference
+output on drag release, not in a background loop. Expanded Island fit uses a
+small arithmetic calculation when screen or layout geometry changes. Live frame
+rate, latency and compositor behavior have not been measured.
+
+The responsive lock layout runs once per lock, using a bounded monitor query and
+a temporary config only when needed. The hover watcher converts the chosen scale
+to integer hitboxes once on startup. No live lock latency was measured.

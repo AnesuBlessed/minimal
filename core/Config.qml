@@ -265,7 +265,8 @@ QtObject {
     readonly property QtObject insights: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
-        readonly property int pageTransition: 220
+        readonly property int pageTransition: root.appearance.reducedMotion ? 1
+            : Math.round(220 * root.appearance.motionScale)
         readonly property int hourlyPreviewCount: 12
         readonly property int dailyPreviewCount: 7
     }

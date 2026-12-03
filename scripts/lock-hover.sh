@@ -15,6 +15,17 @@
 STATE="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
 MONITORS=
 TICK=0.15
+# Same layout scale as the temporary Hyprlock config. Convert once rather
+# than spawning arithmetic helpers for each pointer sample.
+SCALE_MILLI=$(awk -v v="${ZENITH_LOCK_LAYOUT_SCALE:-1}" 'BEGIN {
+    if (v !~ /^(0\.[0-9]+|1(\.0+)?)$/ || v < 0.25 || v > 1) v=1
+    printf "%d", v*1000+0.5
+}')
+scale_px() { echo $(( ($1 * SCALE_MILLI + 500) / 1000 )); }
+Y_TOP=$(scale_px 94); Y_BOTTOM=$(scale_px 55)
+X_259=$(scale_px 259); X_205=$(scale_px 205); X_204=$(scale_px 204)
+X_150=$(scale_px 150); X_149=$(scale_px 149); X_95=$(scale_px 95)
+X_93=$(scale_px 93); X_39=$(scale_px 39)
 
 usage() {
     echo "usage: $0 state|watch" >&2
@@ -62,11 +73,11 @@ detect() {
 
     # Hitboxes of the four 54px power labels: right offsets 205/150/95/39,
     # valign=bottom y=55, text height 39 (see hypr/hyprlock.conf).
-    if [ "$ly" -ge $((h - 94)) ] && [ "$ly" -le $((h - 55)) ]; then
-        if   [ "$lx" -ge $((w - 259)) ] && [ "$lx" -le $((w - 205)) ]; then echo 1
-        elif [ "$lx" -ge $((w - 204)) ] && [ "$lx" -le $((w - 150)) ]; then echo 2
-        elif [ "$lx" -ge $((w - 149)) ] && [ "$lx" -le $((w - 95)) ];  then echo 3
-        elif [ "$lx" -ge $((w - 93)) ]  && [ "$lx" -le $((w - 39)) ];  then echo 4
+    if [ "$ly" -ge $((h - Y_TOP)) ] && [ "$ly" -le $((h - Y_BOTTOM)) ]; then
+        if   [ "$lx" -ge $((w - X_259)) ] && [ "$lx" -le $((w - X_205)) ]; then echo 1
+        elif [ "$lx" -ge $((w - X_204)) ] && [ "$lx" -le $((w - X_150)) ]; then echo 2
+        elif [ "$lx" -ge $((w - X_149)) ] && [ "$lx" -le $((w - X_95)) ];  then echo 3
+        elif [ "$lx" -ge $((w - X_93)) ]  && [ "$lx" -le $((w - X_39)) ];  then echo 4
         else echo 0
         fi
     else

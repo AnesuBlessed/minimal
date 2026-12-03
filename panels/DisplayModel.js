@@ -78,3 +78,33 @@ function rotationTransform(current, quarterTurn) {
         return -1
     return quarterTurn + (current >= 4 ? 4 : 0)
 }
+
+// Snap a dragged tile to the nearest supported reference edge and alignment.
+// This proposes only; the helper revalidates the full topology before IPC.
+function nearestPlacement(displays, name, x, y) {
+    const selected = displays.find(d => d.name === name)
+    if (!selected || selected.mirrored || !Number.isFinite(x) || !Number.isFinite(y)) return null
+    let best = null
+    for (const anchor of displays) {
+        if (!anchor || anchor.name === name || anchor.mirrored) continue
+        for (const side of ["left", "right", "above", "below"]) {
+            for (const align of ["start", "center", "end"]) {
+                const horizontal = side === "left" || side === "right"
+                const outer = horizontal ? anchor.logicalHeight : anchor.logicalWidth
+                const inner = horizontal ? selected.logicalHeight : selected.logicalWidth
+                const offset = align === "start" ? 0 : align === "end" ? outer - inner
+                    : Math.floor((outer - inner) / 2)
+                const px = side === "left" ? anchor.x - selected.logicalWidth
+                    : side === "right" ? anchor.x + anchor.logicalWidth : anchor.x + offset
+                const py = side === "above" ? anchor.y - selected.logicalHeight
+                    : side === "below" ? anchor.y + anchor.logicalHeight : anchor.y + offset
+                if (![px, py].every(Number.isFinite)) continue
+                const distance = (px - x) ** 2 + (py - y) ** 2
+                if (!best || distance < best.distance)
+                    best = { name: name, anchor: anchor.name, side: side, alignment: align,
+                        x: px, y: py, distance: distance }
+            }
+        }
+    }
+    return best
+}

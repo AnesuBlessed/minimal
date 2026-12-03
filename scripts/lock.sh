@@ -19,17 +19,51 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 "$SCRIPT_DIR/lock-avatar.sh" >/dev/null 2>&1 || true
 "$SCRIPT_DIR/lock-status.sh" snapshot >/dev/null 2>&1 || true
 
+# On smaller logical screens, render a private temporary copy of Zenith's
+# recognized layout. If detection or rendering fails, use Hyprlock's normal
+# configured file rather than risking a broken authentication screen.
+LOCK_CONFIG=
+LOCK_TEMP=
+LOCK_SCALE=1
+if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
+        && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
+        && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
+    scale=$("$SCRIPT_DIR/lock-layout.sh" scale 2>/dev/null) || scale=1
+    source_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf"
+    settings="${XDG_CONFIG_HOME:-$HOME/.config}/zenith/settings.json"
+    reduced=false
+    if command -v jq >/dev/null 2>&1 && [ -f "$settings" ] \
+            && jq -e '.appearance.reducedMotion == true' "$settings" >/dev/null 2>&1; then
+        reduced=true
+    fi
+    case "$scale:$reduced" in
+        0.*:*|1:true)
+            LOCK_TEMP=$(umask 077; mktemp "$XDG_RUNTIME_DIR/zenith-lock-layout.XXXXXXXX.conf") || LOCK_TEMP=
+            if [ -n "$LOCK_TEMP" ] && "$SCRIPT_DIR/lock-layout.sh" render "$scale" "$source_config" "$reduced" > "$LOCK_TEMP" 2>/dev/null; then
+                LOCK_CONFIG=$LOCK_TEMP
+                LOCK_SCALE=$scale
+            else
+                [ -z "$LOCK_TEMP" ] || rm -f -- "$LOCK_TEMP"
+                LOCK_TEMP=
+            fi ;;
+    esac
+fi
+export ZENITH_LOCK_LAYOUT_SCALE="$LOCK_SCALE"
+
 # Drip behaviour: freeze the notification stack while the screen is locked
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
 NOTIFYCTL="$SCRIPT_DIR/../build/zenith-notifyctl"
 if [ -x "$NOTIFYCTL" ]; then
     "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
-    # Always release this hold when the wrapper exits, including errors.
-    release_notifications() {
-        "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
-    }
-    trap release_notifications 0
 fi
+# Always release this hold and remove a temporary layout, including on errors.
+release_lock_resources() {
+    if [ -x "$NOTIFYCTL" ]; then
+        "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
+    fi
+    [ -z "$LOCK_TEMP" ] || rm -f -- "$LOCK_TEMP"
+}
+trap release_lock_resources 0
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # labels poll this file. The watcher exits by itself when hyprlock goes away.
@@ -39,7 +73,11 @@ HOVER_PID=$!
 # Not exec: the shell must survive so it can release the stack on unlock.
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
 # the guard held by a surviving locker.
-hyprlock 9>&-
+if [ -n "$LOCK_CONFIG" ]; then
+    hyprlock --config "$LOCK_CONFIG" 9>&-
+else
+    hyprlock 9>&-
+fi
 LOCK_STATUS=$?
 
 kill "$HOVER_PID" 2>/dev/null || true

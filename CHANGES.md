@@ -409,3 +409,72 @@ supported Linux machine.
   tree and fast-forward requirements, failed builds, symlink refusal, backups,
   publication and rebuild without a reachable Git remote. Real native builds and desktop upgrades have
   not been verified by these tests.
+
+### User configuration backup and restore
+
+- Added a private selective snapshot, list, preview and one-item restore tool.
+  Explicit replacement keeps the prior item in a sibling recovery directory.
+  Existing installer backups can also restore user config items. Symlinks are
+  copied as links, destinations are staged locally and no sudo/system files or
+  packages are touched. Snapshots are not a transactional view of running apps;
+  replacements are not an atomic multi-item operation.
+- Added isolated tests for previews, missing items, confirmations, preservation,
+  symlinks, installer backups and unsafe paths. Live usage is still unverified.
+
+### Settings navigation
+
+- The section sidebar now scrolls in shorter layouts and follows keyboard focus.
+  Sections have accessible names, selected-state descriptions and a focus border
+  even when decorative item borders are disabled. Other small-screen and full
+  desktop accessibility work remains pending.
+
+### Display map placement and expanded Island fit
+
+- Dragging an active display tile suggests the nearest supported edge and
+  alignment. Preview is explicit and uses the same validation, Keep/Revert and
+  recovery watchdog as the accessible direction buttons. No rule is applied
+  merely by dragging; changing topology clears the suggestion.
+- Expanded Island pages reduce their presentation scale only as needed to fit
+  the current screen's logical dimensions and top margin, including live-edit
+  offset. User scale remains the maximum. Very small displays can produce small
+  text; resting, notification and lock surfaces still need responsive work.
+- Pure geometry and snapping tests, shell regressions and QML syntax checks do
+  not replace live pointer, screen-scaling and multi-monitor validation.
+
+### Accessible shared controls
+
+- Added screen-reader names, roles, state descriptions and actions to shared
+  settings controls and connectivity rows. Labeled Settings sliders, toggles
+  and stepper buttons, ensured focused controls remain visibly outlined when
+  decorative borders are disabled, and made connectivity details keyboard
+  reachable. Insight page transitions now follow reduced-motion and motion-speed
+  preferences. Keyboard and assistive-technology behavior needs live validation.
+
+### Responsive Zenith lock layout and accessibility
+
+- At lock time, derive a scale from all active logical monitor sizes. A temporary
+  private copy of the marked Zenith Hyprlock layout scales its numeric widget
+  geometry and disables animations when reduced motion is selected. Unsupported
+  config syntax, missing marker or unavailable monitor data fall back to normal
+  Hyprlock; the personal config and authentication commands are not rewritten.
+  Power-hover hitboxes use the same scale. Existing deployments must manually
+  review and install the marked layout to activate this feature.
+- Added isolated tests for mixed/rotated outputs, temporary config cleanup,
+  reduced motion, fallback, hitboxes, and preservation of authentication and
+  power commands. Real lock authentication and hardware behavior remain untested.
+- Made media seeking, media player selection and weather refresh/retry available
+  to keyboard and assistive-technology users. A full visual and accessibility
+  audit still requires a live session.
+
+### Guarded mirror/disable and optional automatic display restore
+
+- Added two-output mirror and disable previews, timed rollback and restoration
+  of Zenith-owned session changes. External topology changes block stale replay;
+  workspace/window placement is not restored. Existing externally disabled or
+  mirrored outputs are not managed and multi-output automatic restore is pending.
+- Added opt-in single-output automatic persistence using validated private JSON,
+  stable make/model/serial matching, advertised modes, and a guarded startup
+  preview. Kept changes update the saved state; personal monitor files are not
+  rewritten. Zenith's shell initiates restoration once per session.
+- Simulated display transactions and syntax tests pass; real compositor, QML,
+  hardware, hotplug and recovery behavior remain unverified.

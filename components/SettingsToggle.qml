@@ -6,9 +6,17 @@ Rectangle {
 
     property bool checked: false
     property bool available: true
+    property string accessibleName: "Setting"
     signal toggled(bool checked)
 
     activeFocusOnTab: available
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: accessibleName
+    Accessible.checkable: true
+    Accessible.checked: checked
+    Accessible.description: available ? "Press space to toggle" : "Unavailable"
+    Accessible.onPressAction: if (available) toggled(!checked)
+    Accessible.onToggleAction: if (available) toggled(!checked)
     implicitWidth: 38
     implicitHeight: 20
     radius: height / 2
