@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Real local Git repositories, fake compilers: no network or desktop changes.
 set -euo pipefail
+# shellcheck source=tests/lib.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

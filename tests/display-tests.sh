@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Isolated Hyprland double; never talks to the real compositor.
 set -euo pipefail
+# shellcheck source=tests/lib.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -53,6 +55,7 @@ exec /usr/bin/sleep "$@"
 MOCK
 chmod +x "$tmp/bin/"*
 helper="$ROOT/scripts/displayctl.sh"
+export ZENITH_DISPLAY_SETTLE=0
 state="$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/preview.json"
 set_displays() { printf '%s\n' "$1" > "$MOCK_DIR/monitors.json"; }
 one='[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60.00Hz"],"currentFormat":"XRGB2101010","mirrorOf":"none"}]'
@@ -548,7 +551,7 @@ if ZENITH_DISPLAY_AUTO_REVISION=$(printf '0%.0s' {1..64}) "$helper" preview-auto
 [[ $(jq -r '.[1].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
 # A matching mirror can reconstruct its saved recovery state in a new session.
 rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1.json"
-[[ $("$helper" auto-next | jq -r .action) == done ]]
+[[ $("$helper" auto-next | jq -r .action) == "done" ]]
 "$helper" preview-special-restore DP-1 >/dev/null
 "$helper" keep "$(jq -r .token "$state")" >/dev/null
 [[ $(jq -r '.[1].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
@@ -562,7 +565,7 @@ rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-1
 [[ $(jq -r '.[1].disabled' "$MOCK_DIR/monitors.json") == true ]]
 # Changed physical identities and malformed data must not be automatically applied.
 jq '.[1].disabled=false | .[1].serial="replacement"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
-[[ $("$helper" auto-next | jq -r .action) == done ]]
+[[ $("$helper" auto-next | jq -r .action) == "done" ]]
 "$helper" auto-disable >/dev/null
 # An inactive mirror source must never count as a restored layout.
 set_displays "$two"
@@ -573,7 +576,7 @@ jq '.[0].id=1 | .[0].make="Example" | .[0].model="Panel" | .[0].serial="A" |
 "$helper" preview-mirror DP-2 eDP-1 >/dev/null
 "$helper" keep "$(jq -r .token "$state")" >/dev/null
 jq '.[0].disabled=true' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
-[[ $("$helper" auto-next | jq -r .action) != done ]]
+[[ $("$helper" auto-next | jq -r .action) != "done" ]]
 "$helper" auto-disable >/dev/null
 rm -f "$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/special-DP-2.json"
 # Saved per-output presets are private data, never personal monitor rules.

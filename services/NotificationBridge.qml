@@ -19,8 +19,9 @@ Singleton {
         ? Quickshell.env("XDG_RUNTIME_DIR") + "/zenith"
         : (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache"))
             + "/zenith/notify-runtime"
-    readonly property string repoRoot: Quickshell.env("ZENITH_ROOT")
-        || Quickshell.shellDir
+    // Same root as every other service: the checkout this shell runs from,
+    // so binaries always match the QML that drives them.
+    readonly property string repoRoot: Quickshell.shellDir
     readonly property string nativeBinary: repoRoot + "/build/zenith-native"
     readonly property string clientBinary: repoRoot + "/build/zenith-notifyctl"
     readonly property string statePath: runtimeDir + "/notify-state.json"
@@ -153,16 +154,40 @@ Singleton {
                 String(expired?.reason || "expired"))
     }
 
+    // Restart a stopped daemon with exponential backoff (2 s up to 60 s), so
+    // a missing or crashing binary does not respawn every two seconds forever.
+    // A daemon that stayed up for 30 s resets the backoff.
+    property int daemonFailures: 0
+    property real daemonStartedAt: 0
+
+    function scheduleDaemonRestart(): void {
+        if (daemonRestartTimer.running)
+            return
+        if (root.daemonStartedAt > 0 && Date.now() - root.daemonStartedAt > 30000)
+            root.daemonFailures = 0
+        root.daemonFailures = Math.min(root.daemonFailures + 1, 6)
+        daemonRestartTimer.interval = Math.min(60000,
+            2000 * Math.pow(2, root.daemonFailures - 1))
+        if (root.daemonFailures === 4)
+            console.warn("Zenith notify daemon keeps stopping; retrying every",
+                daemonRestartTimer.interval / 1000, "s:", root.nativeBinary)
+        daemonRestartTimer.restart()
+    }
+
     property Process daemon: Process {
         command: [root.nativeBinary, "notify", "daemon"]
         running: true
         onExited: (exitCode, exitStatus) => {
             root.revision = -1
-            daemonRestartTimer.restart()
+            root.scheduleDaemonRestart()
         }
         // FailedToStart emits runningChanged but not exited.
-        onRunningChanged: if (!running && !daemonRestartTimer.running)
-            daemonRestartTimer.restart()
+        onRunningChanged: {
+            if (running)
+                root.daemonStartedAt = Date.now()
+            else
+                root.scheduleDaemonRestart()
+        }
     }
 
     property Timer daemonRestartTimer: Timer {

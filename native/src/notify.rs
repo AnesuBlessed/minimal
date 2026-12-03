@@ -6,13 +6,13 @@
 //! QML bridge, writes an atomic JSON snapshot, and is driven from QML by the
 //! small C client in `native/zenith-notifyctl.c`.
 
-use crate::config::{atomic, cache, error, Result};
+use crate::config::{atomic_runtime, cache, error, Result};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
     io::{self, ErrorKind, Read, Write},
-    os::{fd::AsRawFd, unix::{fs::{DirBuilderExt, MetadataExt, PermissionsExt}, net::UnixListener, net::UnixStream}},
+    os::{fd::AsRawFd, unix::{fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt}, net::UnixListener, net::UnixStream}},
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -450,25 +450,53 @@ impl Engine {
     }
 }
 
-fn parent_alive() -> bool {
-    let stat = match fs::read_to_string("/proc/self/stat") {
-        Ok(value) => value,
-        // Non-Linux or unusual procfs: let the QML Process own the lifetime.
-        Err(_) => return true,
-    };
-    let tail = match stat.rfind(')') {
-        Some(index) => &stat[index + 1..],
-        None => return true,
-    };
-    let parent = tail
-        .split_whitespace()
-        .nth(1)
-        .and_then(|value| value.parse::<u32>().ok());
+/// The parent PID from `/proc/self/stat`, or None where procfs is unusable.
+fn parent_pid() -> Option<u32> {
+    let stat = fs::read_to_string("/proc/self/stat").ok()?;
+    parse_parent_pid(&stat)
+}
 
-    match parent {
-        Some(1) | None => false,
-        Some(pid) => Path::new(&format!("/proc/{pid}")).exists(),
+fn parse_parent_pid(stat: &str) -> Option<u32> {
+    // The command name may itself contain ") ", so split after the last one.
+    let tail = &stat[stat.rfind(')')? + 1..];
+    tail.split_whitespace().nth(1)?.parse().ok()
+}
+
+/// Whether the process that started the daemon (the QML shell) still owns
+/// it. A dead parent's children are reparented, to PID 1 or to a subreaper
+/// such as `systemd --user`, so any change of parent means the shell is gone.
+/// An unknown parent leaves the lifetime to the QML Process (`quit`).
+fn parent_alive(original: Option<u32>) -> bool {
+    match (original, parent_pid()) {
+        (Some(1), _) => false,
+        (Some(start), Some(now)) => start == now,
+        _ => true,
     }
+}
+
+/// Hold an exclusive lock for the daemon's lifetime. Checking the socket and
+/// then replacing it is racy: two daemons starting together would both see
+/// no listener, and the second would unlink the first one's socket.
+fn acquire_daemon_lock(dir: &Path) -> Result<fs::File> {
+    extern "C" { fn flock(fd: i32, operation: i32) -> i32; }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(0o400000) // O_NOFOLLOW
+        .open(dir.join("notify.lock"))?;
+    // LOCK_EX | LOCK_NB
+    if unsafe { flock(file.as_raw_fd(), 2 | 4) } != 0 {
+        let err = std::io::Error::last_os_error();
+        return Err(if err.kind() == ErrorKind::WouldBlock {
+            error("notify daemon is already running")
+        } else {
+            err.into()
+        });
+    }
+    Ok(file)
 }
 
 // lock.sh holds this flock for its lifetime. Rechecking it lets a restarted
@@ -529,14 +557,53 @@ fn read_request(mut stream: &UnixStream) -> io::Result<Vec<u8>> {
     }
 }
 
+const MAX_CLIENTS_PER_TICK: usize = 32;
+
+#[derive(PartialEq, Eq, Debug)]
+enum Served {
+    Continue,
+    Quit,
+}
+
+/// Answer one client request. `quit` is acknowledged before the daemon stops,
+/// so `zenith-notifyctl quit` can report success.
+fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    let mut served = Served::Continue;
+    let response = match read_request(&stream)
+        .ok()
+        .and_then(|line| serde_json::from_slice::<Value>(&line).ok())
+    {
+        Some(request) => {
+            let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
+            if cmd == "quit" {
+                served = Served::Quit;
+                json!({ "ok": true })
+            } else {
+                engine.handle(cmd, &request)
+            }
+        }
+        None => json!({ "ok": false, "error": "invalid or oversized request" }),
+    };
+    let mut writer = stream;
+    let _ = writer.write_all(response.to_string().as_bytes());
+    let _ = writer.write_all(b"\n");
+    let _ = writer.flush();
+    served
+}
+
 /// Run the background presentation engine. Called as `zenith-native notify daemon`.
 pub fn daemon() -> Result {
     let dir = runtime_zenith_dir();
     ensure_private_dir(&dir)?;
     let sock = socket_path();
 
-    // A second shell must not take over an already running stack.
+    // A second shell must not take over an already running stack. The lock
+    // is released by the kernel however this process ends, so a socket left
+    // behind by a crash is safe to replace once the lock is ours.
+    let _lock = acquire_daemon_lock(&dir)?;
     if UnixStream::connect(&sock).is_ok() {
+        // A daemon from a release without the lock still owns the socket.
         return Err(error("notify daemon is already running"));
     }
     let _ = fs::remove_file(&sock);
@@ -557,35 +624,36 @@ pub fn daemon() -> Result {
     // notice the QML parent going away. Once a second is plenty for that and
     // removes 9 of 10 idle file reads.
     let mut last_parent_check = Instant::now();
+    let original_parent = parent_pid();
+    let mut snapshot_error_reported = false;
 
     loop {
         if last_parent_check.elapsed() >= Duration::from_secs(1) {
             last_parent_check = Instant::now();
             refresh_zenith_lock(&mut engine);
-            if !parent_alive() {
+            if !parent_alive(original_parent) {
                 break;
             }
         }
 
-        match listener.accept() {
-            Ok((stream, _)) => {
-                let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-                let response = match read_request(&stream)
-                    .ok().and_then(|line| serde_json::from_slice::<Value>(&line).ok()) {
-                    Some(request) => {
-                        let cmd = request.get("cmd").and_then(Value::as_str).unwrap_or("");
-                        if cmd == "quit" { break; }
-                        engine.handle(cmd, &request)
+        // Drain every pending client before animating: one accept per loop
+        // would add up to IDLE_TICK_MS of latency to each queued command.
+        let mut quit = false;
+        for _ in 0..MAX_CLIENTS_PER_TICK {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    if serve_client(stream, &mut engine) == Served::Quit {
+                        quit = true;
+                        break;
                     }
-                    None => json!({ "ok": false, "error": "invalid or oversized request" }),
-                };
-                let mut writer = stream;
-                let _ = writer.write_all(response.to_string().as_bytes());
-                let _ = writer.write_all(b"\n");
-                let _ = writer.flush();
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err.into()),
             }
-            Err(err) if err.kind() == ErrorKind::WouldBlock => {}
-            Err(err) => return Err(err.into()),
+        }
+        if quit {
+            break;
         }
 
         let now = Instant::now();
@@ -601,8 +669,21 @@ pub fn daemon() -> Result {
         since_snapshot += elapsed;
         if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) {
             if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
-                atomic(&target, snapshot.as_bytes())?;
-                last_snapshot = signature;
+                // A failed write (runtime directory removed, disk full) must
+                // not take the presentation engine down; retry next frame.
+                match atomic_runtime(&target, snapshot.as_bytes()) {
+                    Ok(()) => {
+                        last_snapshot = signature;
+                        snapshot_error_reported = false;
+                    }
+                    Err(err) => {
+                        if !snapshot_error_reported {
+                            eprintln!("zenith notify: snapshot write failed: {err}");
+                            snapshot_error_reported = true;
+                        }
+                        let _ = ensure_private_dir(&dir);
+                    }
+                }
             }
             since_snapshot = Duration::ZERO;
         }
@@ -769,4 +850,63 @@ mod tests {
         assert!(engine.expired.is_empty());
     }
 
+
+    fn exchange(request: &[u8], engine: &mut Engine) -> (Served, Value) {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        client.write_all(request).unwrap();
+        let served = serve_client(server, engine);
+        let mut reply = String::new();
+        client.read_to_string(&mut reply).unwrap();
+        (served, serde_json::from_str(reply.trim()).unwrap())
+    }
+
+    #[test]
+    fn quit_is_acknowledged_before_the_daemon_stops() {
+        let mut engine = Engine::default();
+        let (served, reply) = exchange(b"{\"cmd\":\"ping\"}\n", &mut engine);
+        assert_eq!(served, Served::Continue);
+        assert_eq!(reply["ok"], json!(true));
+        let (served, reply) = exchange(b"{\"cmd\":\"quit\"}\n", &mut engine);
+        assert_eq!(served, Served::Quit);
+        assert_eq!(reply["ok"], json!(true));
+    }
+
+    #[test]
+    fn malformed_and_unknown_requests_are_rejected() {
+        let mut engine = Engine::default();
+        let (served, reply) = exchange(b"{not json}\n", &mut engine);
+        assert_eq!(served, Served::Continue);
+        assert_eq!(reply["ok"], json!(false));
+        let (_, reply) = exchange(b"{\"cmd\":\"nope\"}\n", &mut engine);
+        assert_eq!(reply["ok"], json!(false));
+    }
+
+    #[test]
+    fn parent_pid_survives_spaces_and_parentheses_in_the_name() {
+        assert_eq!(parse_parent_pid("42 (zenith-native) S 4242 42 42"), Some(4242));
+        assert_eq!(parse_parent_pid("42 (a) b (c) ) R 7 42 42"), Some(7));
+        assert_eq!(parse_parent_pid("garbage"), None);
+    }
+
+    #[test]
+    fn a_changed_or_init_parent_means_the_shell_is_gone() {
+        let now = parent_pid();
+        assert!(parent_alive(now));
+        assert!(parent_alive(None));
+        assert!(!parent_alive(Some(1)));
+        // Reparenting to a subreaper changes the PID without it becoming 1.
+        assert!(!parent_alive(now.map(|pid| pid.wrapping_add(1))));
+    }
+
+    #[test]
+    fn only_one_daemon_can_hold_the_startup_lock() {
+        let dir = std::env::temp_dir().join(format!("zenith-notify-lock-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let first = acquire_daemon_lock(&dir).expect("first lock");
+        let second = acquire_daemon_lock(&dir);
+        assert!(second.unwrap_err().to_string().contains("already running"));
+        drop(first);
+        assert!(acquire_daemon_lock(&dir).is_ok());
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

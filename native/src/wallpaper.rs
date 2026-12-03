@@ -210,18 +210,7 @@ fn still_for(path: &Path, still: &Path) -> Option<PathBuf> {
     if !is_video(path) {
         return Some(path.to_path_buf());
     }
-    if !exists("ffmpeg") {
-        return None;
-    }
-    let ok = Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-ss", "1", "-i"])
-        .arg(path)
-        .args(["-vframes", "1"])
-        .arg(&still)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
-    if ok && still.is_file() {
+    if ffmpeg_frame(path, still, "1", &[]) {
         Some(still.to_path_buf())
     } else {
         None

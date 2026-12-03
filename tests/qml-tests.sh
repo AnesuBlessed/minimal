@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Static QML checks plus the PySide6 behavioral tests when available.
+#
+# A QML file missing from its directory's qmldir is "not a type" and stops the
+# whole shell from loading, as does a syntax error. These checks need no
+# compositor.
+#
+# A missing qmlformat or PySide6 is a loud skip locally and a failure under
+# ZENITH_TEST_STRICT=1 (CI).
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+# shellcheck source=tests/lib.sh
+source "$ROOT/tests/lib.sh"
+
+section "qmldir registration"
+python3 - "$ROOT" <<'PY'
+import re, sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+# Directories imported as modules: only types listed in qmldir exist.
+modules = ["components", "core", "island", "panels", "services", "picker/theme"]
+problems = []
+for module in modules:
+    directory = root / module
+    entries = {}
+    for line in (directory / "qmldir").read_text().splitlines():
+        parts = line.split()
+        if not parts or parts[0] in ("module", "#", "import", "depends", "plugin"):
+            continue
+        singleton = parts[0] == "singleton"
+        if singleton:
+            parts = parts[1:]
+        name, file = parts[0], parts[-1]
+        entries[file] = (name, singleton)
+        if not (directory / file).is_file():
+            problems.append(f"{module}/qmldir lists missing file {file}")
+        if Path(file).stem != name:
+            problems.append(f"{module}/qmldir: type {name} does not match {file}")
+    for qml in sorted(directory.glob("*.qml")):
+        is_singleton = re.search(r"^\s*pragma\s+Singleton\b", qml.read_text(), re.M) is not None
+        if qml.name not in entries:
+            problems.append(f"{module}/{qml.name} is not registered in {module}/qmldir")
+            continue
+        if entries[qml.name][1] != is_singleton:
+            want = "singleton" if is_singleton else "non-singleton"
+            problems.append(f"{module}/{qml.name}: qmldir entry must be {want}")
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+PY
+
+section "QML syntax"
+qmlformat=""
+for candidate in qmlformat /usr/lib/qt6/bin/qmlformat pyside6-qmlformat; do
+    if command -v "$candidate" >/dev/null 2>&1; then qmlformat=$(command -v "$candidate"); break; fi
+done
+if [[ -n $qmlformat ]]; then
+    failures=0
+    while IFS= read -r -d '' file; do
+        if ! LC_ALL=C.UTF-8 "$qmlformat" "$file" >/dev/null 2>"${TMPDIR:-/tmp}/zenith-qmlformat.err"; then
+            printf 'QML syntax error: %s\n' "${file#"$ROOT"/}" >&2
+            grep -v 'locale' "${TMPDIR:-/tmp}/zenith-qmlformat.err" | head -n 5 >&2 || true
+            failures=$((failures + 1))
+        fi
+    done < <(git -C "$ROOT" ls-files -z -- '*.qml' | sed -z "s|^|$ROOT/|")
+    (( failures == 0 )) || fail "$failures QML file(s) failed to parse"
+else
+    skip "qmlformat not found: QML syntax check (pip install PySide6-Essentials)"
+fi
+
+section "PySide6 behavioral tests"
+if python3 -c 'import PySide6.QtQml' >/dev/null 2>&1; then
+    LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-settings-tests.py"
+    if python3 -c 'import PySide6.QtGui' >/dev/null 2>&1; then
+        LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-island-tests.py"
+    else
+        skip "PySide6.QtGui unavailable (libGL/libEGL missing): tools/qml-island-tests.py"
+    fi
+else
+    skip "PySide6 not installed: tools/qml-settings-tests.py and tools/qml-island-tests.py"
+fi
+
+echo "QML tests passed."

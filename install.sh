@@ -37,7 +37,7 @@ ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
     "Building native components" "Setting up your desktop" "Verifying installation")
 
 zenith_ui_render() {
-    local current=1 show_log=0 tick=0 key size rows cols line mark color i done filled bar
+    local current=1 show_log=0 tick=0 key size rows cols line mark color i completed filled bar
     local -a spin=('|' '/' '-' '\')
     while :; do
         IFS= read -r current < "$ZENITH_UI_STATE" || current=1
@@ -49,12 +49,12 @@ zenith_ui_render() {
         printf '\033[H\033[2J' >&"$ZENITH_UI_TTY"
         zenith_ui_brand "$cols" "$rows" "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
         printf '\n  Your desktop, taking shape.\n\n' >&"$ZENITH_UI_TTY"
-        done=$((current - 1))
-        filled=$((done * 24 / 7))
+        completed=$((current - 1))
+        filled=$((completed * 24 / 7))
         printf -v bar '%*s' "$filled" ''
         printf '  \033[35m%s\033[0m' "${bar// /#}" >&"$ZENITH_UI_TTY"
         printf -v bar '%*s' "$((24 - filled))" ''
-        printf '\033[2m%s\033[0m  %s / 7 stages complete\n\n' "${bar// /-}" "$done" >&"$ZENITH_UI_TTY"
+        printf '\033[2m%s\033[0m  %s / 7 stages complete\n\n' "${bar// /-}" "$completed" >&"$ZENITH_UI_TTY"
         for i in "${!ZENITH_UI_STAGES[@]}"; do
             # A short console shows only the active row, without overflowing.
             if (( rows < 20 && i + 1 != current )); then continue; fi
@@ -182,6 +182,156 @@ zenith_ui_finish() {
     rm -rf -- "$ZENITH_UI_TMP"
 }
 # END INSTALLER PRESENTATION
+
+# BEGIN INSTALLER PACKAGE HELPERS
+# Package lists and pure helpers. tests/installer-tests.sh extracts this block
+# and runs it against mock pacman/systemctl; it must not perform changes.
+#
+# A repository entry may list alternatives separated by `|`; the first name
+# the configured repositories can resolve (directly or as a provision) wins.
+# Upstream Rofi gained native Wayland support in 2.0, so `rofi-wayland` may
+# be provided by `rofi` on current systems.
+PACKAGES=(
+    # Compositor and Wayland stack
+    hyprland hyprlock hypridle hyprpolkitagent
+    xorg-xwayland wayland-protocols
+    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
+
+    # Desktop essentials
+    foot firefox thunar gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
+    thunar-archive-plugin android-udev
+
+    # Shell, launcher, clipboard, capture
+    'rofi-wayland|rofi' cliphist wl-clipboard grim slurp swappy wf-recorder
+    # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
+    awww jq imagemagick libnotify fastfetch ffmpeg
+    qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
+    qt5ct qt6ct gnome-themes-extra dconf
+
+    # Audio, network, hardware
+    pipewire pipewire-pulse wireplumber playerctl
+    bluez bluez-utils networkmanager upower power-profiles-daemon
+    brightnessctl pciutils wireless_tools curl polkit
+
+    # Build toolchain
+    base-devel rust cargo gcc make pkg-config lua git
+
+    # Fonts
+    ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
+
+    # Display manager and OCR
+    # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;
+    # without it SDDM fails to build the theme and falls back to the embedded
+    # greeter. hunspell is its required runtime dependency.
+    sddm qt6-virtualkeyboard tesseract tesseract-data-eng
+)
+
+AUR_PACKAGES=(
+    quickshell
+    bibata-cursor-theme-bin
+)
+AUR_OPTIONAL=(
+    vscodium-bin
+    tela-circle-icon-theme-dracula
+)
+
+# Commands verified after installation: command:package-spec:source.
+CORE_COMMANDS=(
+    "Hyprland:hyprland:repo" "hyprctl:hyprland:repo" "hyprlock:hyprlock:repo"
+    "hypridle:hypridle:repo" "foot:foot:repo" "rofi:rofi-wayland|rofi:repo"
+    "wl-copy:wl-clipboard:repo" "cliphist:cliphist:repo" "grim:grim:repo"
+    "slurp:slurp:repo" "jq:jq:repo" "magick:imagemagick:repo" "awww:awww:repo"
+    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo"
+    "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
+    "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
+)
+
+# True when the sync databases can resolve a target (name or provision).
+zenith_repo_has() {
+    pacman -Sp --print-format '%n' -- "$1" >/dev/null 2>&1
+}
+
+# First resolvable alternative of a `a|b` spec; nonzero when none resolves.
+zenith_pick_alternative() {
+    local spec=$1 alternative
+    local -a alternatives
+    IFS='|' read -r -a alternatives <<< "$spec"
+    for alternative in "${alternatives[@]}"; do
+        if zenith_repo_has "$alternative"; then
+            printf '%s\n' "$alternative"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Split PACKAGES into REPO_TARGETS (resolvable now) and REPO_MISSING (specs
+# no repository provides; retried after the database sync, then the AUR).
+zenith_resolve_repo_packages() {
+    local spec chosen
+    REPO_TARGETS=()
+    REPO_MISSING=()
+    for spec in "${PACKAGES[@]}"; do
+        if chosen=$(zenith_pick_alternative "$spec"); then
+            REPO_TARGETS+=("$chosen")
+        else
+            REPO_MISSING+=("$spec")
+        fi
+    done
+}
+
+# Installed packages that pacman would have to remove to install the given
+# targets. Only exact package names are detected; an undetected (virtual)
+# conflict makes pacman stop rather than remove anything, because conflict
+# removal is only auto-accepted after this list has been approved.
+zenith_detect_conflicts() {
+    (( $# > 0 )) || return 0
+    local name
+    local -A wanted=() reported=()
+    for name in "$@"; do wanted[$name]=1; done
+    while IFS= read -r name; do
+        [[ -n $name && $name != None ]] || continue
+        name=${name%%[<>=]*}
+        [[ -z ${wanted[$name]:-} && -z ${reported[$name]:-} ]] || continue
+        if pacman -Qq -- "$name" >/dev/null 2>&1; then
+            reported[$name]=1
+            printf '%s\n' "$name"
+        fi
+    done < <(LC_ALL=C pacman -Si -- "$@" 2>/dev/null | awk '
+        /^Conflicts With/ { field = 1; sub(/^[^:]*:/, ""); print; next }
+        /^[^ \t]/ { field = 0 }
+        field { print }' | tr -s ' \t' '\n\n')
+}
+
+# The enabled display manager when it is not SDDM (for example gdm or
+# lightdm). `systemctl enable sddm` fails while another one owns the
+# display-manager.service alias.
+# Print the network manager that already owns the machine, if it is not
+# NetworkManager: enabling NetworkManager beside systemd-networkd or a
+# standalone iwd makes them fight over the same interfaces.
+zenith_other_network_manager() {
+    local unit
+    systemctl is-enabled --quiet NetworkManager.service 2>/dev/null && return 0
+    for unit in systemd-networkd iwd; do
+        if systemctl is-enabled --quiet "$unit.service" 2>/dev/null \
+            || systemctl is-active --quiet "$unit.service" 2>/dev/null; then
+            printf '%s\n' "$unit"
+            return 0
+        fi
+    done
+}
+
+zenith_other_display_manager() {
+    local alias target name
+    alias="${ZENITH_SYSTEMD_DIR:-/etc/systemd/system}/display-manager.service"
+    [[ -L $alias ]] || return 0
+    target=$(readlink -- "$alias") || return 0
+    name=${target##*/}
+    name=${name%.service}
+    [[ -n $name && $name != sddm ]] || return 0
+    printf '%s\n' "$name"
+}
+# END INSTALLER PACKAGE HELPERS
 brand_cols=0
 if [[ -t 0 && -t 1 ]]; then
     read -r _ brand_cols < <(stty size 2>/dev/null || printf '0 0\n')
@@ -207,15 +357,19 @@ log_ok "Host: ${NAME:-Arch Linux}"
 # Require a conscious choice before the first package or configuration change.
 assume_yes=false
 plain=false
+replace_dm=false
+usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager]"
 for arg in "$@"; do
     case "$arg" in
         --yes) assume_yes=true ;;
         --plain) plain=true ;;
-        *) die "Usage: ./install.sh [--yes] [--plain]" ;;
+        --replace-display-manager) replace_dm=true ;;
+        -h|--help) printf '%s\n' "$usage"; exit 0 ;;
+        *) die "$usage" ;;
     esac
 done
 if ! $assume_yes; then
-    printf '%s\n' "This will install packages, enable services/SDDM, and replace desktop configuration."
+    printf '%s\n' "This will upgrade the system (pacman -Syu), install packages, enable services/SDDM, and replace desktop configuration."
     [[ -t 0 ]] || die "Confirmation required; run interactively or pass --yes."
     read -r -p "Back up existing configuration and continue? [y/N] " answer
     [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] || die "Installation cancelled."
@@ -233,6 +387,40 @@ done
 sudo -v || die "Administrator authentication is required to back up system configuration."
 if sudo test -L /var/lib/zenith; then
     die "/var/lib/zenith is a symlink; replace it with a directory before installing."
+fi
+
+# -----------------------------------------------------------------------------
+# Preflight: every question is asked here, before the full-screen view starts
+# and before anything is changed.
+# -----------------------------------------------------------------------------
+command -v pacman >/dev/null 2>&1 || die "pacman is required."
+zenith_resolve_repo_packages
+if (( ${#REPO_MISSING[@]} > 0 )); then
+    log_warn "Not found in the configured repositories (retried after sync, then the AUR): ${REPO_MISSING[*]}"
+fi
+PACMAN_CONFLICT_ARGS=()
+mapfile -t conflicts < <(zenith_detect_conflicts "${REPO_TARGETS[@]}")
+if (( ${#conflicts[@]} > 0 )); then
+    log_warn "These installed packages conflict with Zenith's packages and would be removed: ${conflicts[*]}"
+    if ! $assume_yes; then
+        [[ -t 0 ]] || die "Conflicting packages need confirmation; run interactively or pass --yes."
+        read -r -p "Allow pacman to replace them? [y/N] " answer
+        [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] \
+            || die "Installation cancelled; replace or remove those packages manually first."
+    fi
+    # ALPM_QUESTION_CONFLICT_PKG: accept removal of the conflicts listed above.
+    PACMAN_CONFLICT_ARGS=(--ask 4)
+fi
+switch_dm=false
+other_dm=$(zenith_other_display_manager)
+if [[ -n $other_dm ]]; then
+    if $replace_dm; then
+        switch_dm=true
+    elif ! $assume_yes && [[ -t 0 ]]; then
+        read -r -p "$other_dm is your login screen. Replace it with Zenith's SDDM greeter? [y/N] " answer
+        [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] && switch_dm=true
+    fi
+    $switch_dm || log_warn "Keeping $other_dm as the login screen; SDDM will be installed but not enabled."
 fi
 
 # The full-screen view is optional and starts only after explicit consent and
@@ -301,99 +489,129 @@ elif command -v yay >/dev/null 2>&1; then AUR_HELPER="yay"
 fi
 
 install_yay() {
-    log_info "Bootstrapping yay..."
+    # Distributions such as CachyOS and EndeavourOS package a helper; a signed
+    # repository package beats building one from the AUR.
+    local helper
+    for helper in paru yay; do
+        if zenith_repo_has "$helper"; then
+            log_info "Installing $helper from the repositories..."
+            sudo pacman -S --needed --noconfirm "$helper"
+            AUR_HELPER=$helper
+            return
+        fi
+    done
+    log_info "Bootstrapping yay from the AUR..."
     sudo pacman -S --needed --noconfirm base-devel git
-    local tmp
+    local tmp commit
     tmp="$(mktemp -d)"
-    git clone https://aur.archlinux.org/yay-bin.git "$tmp/yay-bin"
-    (cd "$tmp/yay-bin" && makepkg -si --noconfirm)
+    git clone --quiet --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp/yay-bin"
+    # ZENITH_YAY_COMMIT pins a reviewed revision of the AUR package.
+    if [[ -n ${ZENITH_YAY_COMMIT:-} ]]; then
+        git -C "$tmp/yay-bin" fetch --quiet --depth 1 origin "$ZENITH_YAY_COMMIT"
+        git -C "$tmp/yay-bin" checkout --quiet FETCH_HEAD
+    fi
+    commit=$(git -C "$tmp/yay-bin" rev-parse HEAD)
+    # Refuse a PKGBUILD that downloads from anywhere but the upstream project.
+    grep -Eq '^[[:space:]]*source(_[a-z0-9_]+)?=.*https://github\.com/Jguer/yay/' "$tmp/yay-bin/PKGBUILD" \
+        && ! grep -E '^[[:space:]]*source' "$tmp/yay-bin/PKGBUILD" | grep -Eo 'https?://[^/"]+' | grep -vqx 'https://github.com' \
+        || { rm -rf "$tmp"; die "yay-bin PKGBUILD ($commit) has unexpected sources; install an AUR helper manually and rerun."; }
+    log_info "Building yay-bin at AUR commit $commit"
+    (cd "$tmp/yay-bin" && makepkg -si --noconfirm) || { rm -rf "$tmp"; die "Building yay failed; install paru or yay manually and rerun."; }
     rm -rf "$tmp"
     AUR_HELPER="yay"
 }
 [[ -n "$AUR_HELPER" ]] || install_yay
 log_ok "AUR helper: $AUR_HELPER"
+# --noconfirm alone still stops at yay's diff/clean menus and paru's review.
+case $AUR_HELPER in
+    yay)  AUR_FLAGS=(--needed --noconfirm --answerdiff None --answerclean None --answeredit None) ;;
+    paru) AUR_FLAGS=(--needed --noconfirm --skipreview) ;;
+esac
 
 # -----------------------------------------------------------------------------
 # 3. Packages
 # -----------------------------------------------------------------------------
-PACKAGES=(
-    # Compositor and Wayland stack
-    hyprland hyprlock hypridle hyprpolkitagent
-    xorg-xwayland wayland-protocols
-    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
-
-    # Desktop essentials
-    foot firefox thunar gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
-    thunar-archive-plugin android-udev
-
-    # Shell, launcher, clipboard, capture
-    rofi-wayland cliphist wl-clipboard grim slurp swappy wf-recorder
-    # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
-    awww jq imagemagick libnotify fastfetch ffmpeg
-    qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
-    qt5ct qt6ct gnome-themes-extra dconf
-
-    # Audio, network, hardware
-    pipewire pipewire-pulse wireplumber playerctl
-    bluez bluez-utils networkmanager upower power-profiles-daemon
-    brightnessctl pciutils wireless_tools curl polkit
-
-    # Build toolchain
-    base-devel rust cargo gcc make pkg-config lua git
-
-    # Fonts
-    ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
-
-    # Display manager and OCR
-    # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;
-    # without it SDDM fails to build the theme and falls back to the embedded
-    # greeter. hunspell is its required runtime dependency.
-    sddm qt6-virtualkeyboard tesseract tesseract-data-eng
-)
-
-AUR_PACKAGES=(
-    quickshell
-    bibata-cursor-theme-bin
-)
-AUR_OPTIONAL=(
-    vscodium-bin
-    tela-circle-icon-theme-dracula
-)
-
 install_stage 3
-log_info "Installing repository packages..."
-sudo pacman -S --needed --noconfirm --ask 4 "${PACKAGES[@]}"
+# Arch does not support partial upgrades: sync, upgrade and install together.
+log_info "Upgrading the system and installing repository packages..."
+if ! sudo pacman -Syu --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "${REPO_TARGETS[@]}"; then
+    # One bad package should not cost the whole desktop: upgrade on its own,
+    # then install one package at a time. The repair pass and verification
+    # below report anything that is still missing.
+    log_warn "The batch install failed; upgrading first, then installing packages individually."
+    sudo pacman -Syu --noconfirm || die "System upgrade failed; fix pacman (see the log above) and rerun the installer."
+    failed_packages=()
+    for pkg in "${REPO_TARGETS[@]}"; do
+        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" || failed_packages+=("$pkg")
+    done
+    (( ${#failed_packages[@]} == 0 )) || log_warn "Could not install: ${failed_packages[*]}"
+fi
+
+# Packages the stale database could not resolve: retry against the freshly
+# synced repositories, then fall back to the AUR.
+aur_fallback=()
+for spec in "${REPO_MISSING[@]}"; do
+    if pkg=$(zenith_pick_alternative "$spec"); then
+        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" \
+            || log_warn "$pkg could not be installed."
+    else
+        aur_fallback+=("${spec%%|*}")
+    fi
+done
 
 log_info "Installing AUR packages..."
-"$AUR_HELPER" -S --needed --noconfirm "${AUR_PACKAGES[@]}"
+"$AUR_HELPER" -S "${AUR_FLAGS[@]}" "${AUR_PACKAGES[@]}" "${aur_fallback[@]}"
 
 log_info "Installing optional desktop extras..."
 for pkg in "${AUR_OPTIONAL[@]}"; do
-    "$AUR_HELPER" -S --needed --noconfirm --ask 4 "$pkg" \
+    "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
         || log_warn "$pkg unavailable; its integration stays optional."
 done
 
 log_info "Installing optional video-wallpaper backend (mpvpaper)..."
-# mpvpaper ships in the CachyOS repos — plain pacman honors --ask 4, so the
-# libmpv provider prompt never blocks; the AUR helper re-asks interactively.
-sudo pacman -S --needed --noconfirm --ask 4 mpvpaper 2>/dev/null \
-    || log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
+# mpvpaper ships in the CachyOS repos; elsewhere it is optional.
+if zenith_repo_has mpvpaper; then
+    sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
+        || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
+else
+    log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
+fi
 
 # -----------------------------------------------------------------------------
 # 4. Services
 # -----------------------------------------------------------------------------
 install_stage 4
 log_info "Enabling system services..."
-sudo systemctl enable --now NetworkManager.service
-sudo systemctl enable --now bluetooth.service
+other_network=$(zenith_other_network_manager)
+if [[ -n $other_network ]]; then
+    log_warn "$other_network manages networking; NetworkManager was installed but not enabled, so the Wi-Fi panel stays inactive."
+    log_warn "To switch: sudo systemctl disable --now $other_network.service && sudo systemctl enable --now NetworkManager.service"
+else
+    sudo systemctl enable --now NetworkManager.service \
+        || log_warn "NetworkManager could not be enabled; the Wi-Fi panel stays inactive."
+fi
+sudo systemctl enable --now bluetooth.service \
+    || log_warn "bluetooth could not be enabled (no adapter?); the Bluetooth panel stays inactive."
 # Quickshell's PowerProfiles API needs the daemon; without it the island's
 # Performance profile choice is greyed out and cycling does nothing.
-sudo systemctl enable --now power-profiles-daemon.service 2>/dev/null     || log_warn "power-profiles-daemon could not be enabled (tuned may own the profile API)" 
+sudo systemctl enable --now power-profiles-daemon.service 2>/dev/null \
+    || log_warn "power-profiles-daemon could not be enabled (tuned may own the profile API)"
 # SDDM must be enabled on BIOS/MBR systems too, otherwise the machine boots
-# straight to a black console with no greeter.
+# straight to a black console with no greeter. Another enabled display
+# manager owns display-manager.service; replace it only with consent.
 if systemctl list-unit-files sddm.service >/dev/null 2>&1; then
-    sudo systemctl enable sddm.service
-    sudo systemctl set-default graphical.target
+    other_dm=$(zenith_other_display_manager)
+    if [[ -n $other_dm ]] && $switch_dm; then
+        log_info "Replacing $other_dm with SDDM..."
+        sudo systemctl disable "$other_dm.service"
+        other_dm=""
+    fi
+    if [[ -z $other_dm ]]; then
+        sudo systemctl enable sddm.service
+        sudo systemctl set-default graphical.target
+    else
+        log_warn "SDDM not enabled because $other_dm is active. To switch later: sudo systemctl disable $other_dm.service && sudo systemctl enable sddm.service"
+    fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -670,24 +888,31 @@ fi
 # targeted second pass (with the password prompt) instead of a warning.
 # -----------------------------------------------------------------------------
 log_info "Verifying core commands..."
-CORE_PAIRS=(
-    "Hyprland:hyprland" "hyprlock:hyprlock" "hypridle:hypridle" "foot:foot"
-    "rofi:rofi-wayland" "wl-copy:wl-clipboard" "cliphist:cliphist"
-    "grim:grim" "slurp:slurp" "jq:jq" "magick:imagemagick"
-    "hyprctl:hyprland" "awww:awww" "fastfetch:fastfetch" "ffmpeg:ffmpeg"
-    "notify-send:libnotify" "brightnessctl:brightnessctl" "playerctl:playerctl"
-    "wf-recorder:wf-recorder" "quickshell:quickshell"
-)
-missing=()
-for pair in "${CORE_PAIRS[@]}"; do
-    cmd="${pair%%:*}"
-    command -v "$cmd" >/dev/null 2>&1 || missing+=("${pair#*:}")
+missing_repo=()
+missing_aur=()
+for entry in "${CORE_COMMANDS[@]}"; do
+    IFS=: read -r cmd spec source <<< "$entry"
+    command -v "$cmd" >/dev/null 2>&1 && continue
+    if [[ $source == aur ]]; then
+        missing_aur+=("$spec")
+    elif pkg=$(zenith_pick_alternative "$spec"); then
+        missing_repo+=("$pkg")
+    else
+        missing_aur+=("${spec%%|*}")
+    fi
 done
-if ((${#missing[@]} > 0)); then
-    log_warn "Missing commands detected: ${missing[*]} — installing automatically..."
-    sudo pacman -S --needed --noconfirm --ask 4 "${missing[@]}" \
-        || log_warn "Repair pass failed; run './install.sh' again or install manually."
-fi
+# One package per transaction, so a single unavailable name cannot block the
+# rest of the repair.
+for pkg in "${missing_repo[@]}"; do
+    log_warn "Missing command from $pkg; installing it..."
+    sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" \
+        || log_warn "Could not install $pkg; install it manually."
+done
+for pkg in "${missing_aur[@]}"; do
+    log_warn "Missing command from AUR package $pkg; installing it..."
+    "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
+        || log_warn "Could not install $pkg from the AUR; install it manually."
+done
 log_ok "Core commands verified."
 
 # Bluetooth radios shipped soft-blocked leave the shell reporting "Radio
@@ -725,6 +950,9 @@ printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
 printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
 printf "  • Wallpapers: %bSUPER + W%b (standalone picker)\n" "$bold$green" "$reset"
 printf "  • Settings:   %bSUPER + ,%b\n\n" "$bold$green" "$reset"
+printf "  Your previous configuration was saved to:\n    %s\n" "$backup"
+printf "  Put back an item (e.g. your old Hyprland config):\n"
+printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"
 
 if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
     log_info "Run 'Hyprland' (or log in through SDDM) to start Zenith."

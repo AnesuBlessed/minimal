@@ -12,7 +12,7 @@ if command -v flock >/dev/null 2>&1; then
     flock -n 9 || exit 0
 fi
 
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # Apply a user avatar override, then refresh the status snapshot the SDDM
 # greeter also reads, so both screens show the same weather/network/battery/
 # media state.
@@ -57,6 +57,7 @@ if [ -x "$NOTIFYCTL" ]; then
     "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
 fi
 # Always release this hold and remove a temporary layout, including on errors.
+# shellcheck disable=SC2329 # invoked by the EXIT trap below
 release_lock_resources() {
     if [ -x "$NOTIFYCTL" ]; then
         "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true

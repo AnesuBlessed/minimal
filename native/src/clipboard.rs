@@ -16,11 +16,18 @@ const THUMB_EDGE: u32 = 96;
 /// entries; rows further down simply render without a thumbnail.
 const MAX_THUMBS: usize = 24;
 
-fn entry(value: &str, info: &str, icon: Option<&Path>, disabled: bool) {
-    let safe: String = value
+/// Rofi's script protocol uses NUL and 0x1f as separators; newlines end a
+/// row. Replace every control character so clipboard text cannot inject
+/// rows or row options.
+fn sanitize(value: &str) -> String {
+    value
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+        .collect()
+}
+
+fn entry(value: &str, info: &str, icon: Option<&Path>, disabled: bool) {
+    let safe = sanitize(value);
     let mut meta = String::new();
     if let Some(path) = icon {
         meta.push_str(&format!("\0icon\x1f{}", path.display()));
@@ -128,17 +135,19 @@ fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
     Some(path)
 }
 
-/// Drop thumbnails whose entries are no longer in the history.
+/// Drop thumbnails whose entries are no longer in the history, plus any
+/// temporary file left behind by an interrupted render.
 fn prune_thumbnails(dir: &Path, keep: &HashSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let Some(id) = name.strip_suffix(".png") else {
-            continue;
+        let stale = match name.strip_suffix(".png") {
+            Some(id) => !keep.contains(id),
+            None => name.ends_with(".tmp"),
         };
-        if !keep.contains(id) {
+        if stale {
             let _ = std::fs::remove_file(entry.path());
         }
     }
@@ -153,9 +162,14 @@ pub fn clipboard_mode() -> Result {
     header("use-hot-keys", "true");
     header("keep-selection", "true");
 
-    // Action 11: Ctrl+Shift+Delete (or the broom button) -> wipe immediately
+    // Action 11: Ctrl+Shift+Delete (or the broom button) -> wipe immediately.
+    // cliphist may reuse entry ids after a wipe, so drop every cached
+    // thumbnail too; otherwise a new image could show an old picture.
     if action == "11" {
         let _ = Command::new("cliphist").arg("wipe").status();
+        if let Some(dir) = thumb_dir() {
+            prune_thumbnails(&dir, &HashSet::new());
+        }
         std::process::exit(0);
     }
 
@@ -243,13 +257,79 @@ mod hex {
         data.iter().map(|b| format!("{:02x}", b)).collect()
     }
 
+    /// Decode lowercase or uppercase hex. Works on bytes, so non-ASCII input
+    /// is rejected instead of panicking on a character boundary.
     pub fn decode(s: &str) -> Result<Vec<u8>, ()> {
-        if s.len() % 2 != 0 {
+        fn nibble(byte: u8) -> Result<u8, ()> {
+            match byte {
+                b'0'..=b'9' => Ok(byte - b'0'),
+                b'a'..=b'f' => Ok(byte - b'a' + 10),
+                b'A'..=b'F' => Ok(byte - b'A' + 10),
+                _ => Err(()),
+            }
+        }
+        let bytes = s.as_bytes();
+        if bytes.len() % 2 != 0 {
             return Err(());
         }
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).map_err(|_| ()))
+        bytes
+            .chunks_exact(2)
+            .map(|pair| Ok((nibble(pair[0])? << 4) | nibble(pair[1])?))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hex_round_trips_and_rejects_bad_input() {
+        let data = b"12\tHello \xc3\xa9 \x00\xff";
+        assert_eq!(hex::decode(&hex::encode(data)).unwrap(), data.to_vec());
+        assert_eq!(hex::decode("ABcd").unwrap(), vec![0xab, 0xcd]);
+        assert!(hex::decode("abc").is_err());
+        assert!(hex::decode("zz").is_err());
+        // Multi-byte characters must not panic on a char boundary.
+        assert!(hex::decode("é0").is_err());
+        assert!(hex::decode("0é").is_err());
+        assert_eq!(hex::decode("").unwrap(), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn image_summary_parses_cliphist_preview() {
+        let summary = ImageSummary::parse("[[ binary data 449 KiB png 1280x720 ]]").unwrap();
+        assert_eq!((summary.width, summary.height), (1280, 720));
+        assert_eq!(summary.label(), "Image · 1280×720 · 449 KiB");
+        assert!(ImageSummary::parse("plain text").is_none());
+        assert!(ImageSummary::parse("[[ binary data 449 KiB png ]]").is_none());
+        assert!(ImageSummary::parse("[[ binary data 449 KiB png 1280 ]]").is_none());
+        assert!(ImageSummary::parse("[[ binary data 449 KiB png axb ]]").is_none());
+    }
+
+    #[test]
+    fn row_text_replaces_control_characters() {
+        assert_eq!(sanitize("a\0b\x1fc\nd"), "a b c d");
+        assert_eq!(sanitize("plain é"), "plain é");
+    }
+
+    #[test]
+    fn prune_keeps_only_live_thumbnails() {
+        let dir = std::env::temp_dir().join(format!("zenith-clip-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["1.png", "2.png", "3.tmp", "notes.txt"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let keep: HashSet<String> = ["2".to_string()].into_iter().collect();
+        prune_thumbnails(&dir, &keep);
+        let mut left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, vec!["2.png", "notes.txt"]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

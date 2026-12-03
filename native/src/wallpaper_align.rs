@@ -3,35 +3,77 @@ use image::{imageops::FilterType, DynamicImage, GenericImageView};
 use serde_json::Value;
 use std::{fs, path::Path};
 
+/// A monitor as it appears on screen: physical pixels plus the compositor
+/// scale. Rofi lays its windows out in logical pixels (physical / scale).
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MonitorGeometry {
     pub width: u32,
     pub height: u32,
+    pub scale: f64,
+}
+
+const FALLBACK: MonitorGeometry = MonitorGeometry {
+    width: 1920,
+    height: 1080,
+    scale: 1.0,
+};
+
+impl MonitorGeometry {
+    /// A logical length in physical pixels, at least 1.
+    fn physical(&self, logical: u32) -> u32 {
+        ((f64::from(logical) * self.scale).round() as u32).max(1)
+    }
+
+    fn logical_width(&self) -> u32 {
+        (f64::from(self.width) / self.scale).round() as u32
+    }
+
+    fn logical_height(&self) -> u32 {
+        (f64::from(self.height) / self.scale).round() as u32
+    }
+}
+
+/// Geometry of the focused monitor (or the first one) as it appears on
+/// screen. `hyprctl monitors -j` reports the mode's pixel size before
+/// rotation, so odd Wayland transforms (90°/270°, flipped or not) swap the
+/// axes; otherwise a portrait monitor would get a landscape lock background.
+pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
+    let Some(list) = monitors.as_array() else {
+        return FALLBACK;
+    };
+    let Some(monitor) = list
+        .iter()
+        .find(|m| m["focused"].as_bool() == Some(true))
+        .or_else(|| list.first())
+    else {
+        return FALLBACK;
+    };
+    let dimension = |key: &str, fallback: u32| {
+        monitor[key]
+            .as_u64()
+            .filter(|value| (1..=u64::from(u16::MAX)).contains(value))
+            .map_or(fallback, |value| value as u32)
+    };
+    let width = dimension("width", FALLBACK.width);
+    let height = dimension("height", FALLBACK.height);
+    // Hyprland accepts scales from 0.25 upwards; anything else is bogus data.
+    let scale = monitor["scale"]
+        .as_f64()
+        .filter(|value| value.is_finite() && (0.25..=8.0).contains(value))
+        .unwrap_or(1.0);
+    let rotated = monitor["transform"].as_u64().is_some_and(|t| t % 2 == 1);
+    if rotated {
+        MonitorGeometry { width: height, height: width, scale }
+    } else {
+        MonitorGeometry { width, height, scale }
+    }
 }
 
 pub fn active_monitor() -> MonitorGeometry {
-    let mut geom = MonitorGeometry {
-        width: 1920,
-        height: 1080,
-    };
-
-    if let Ok(o) = run("hyprctl", &["monitors", "-j"]) {
-        if let Ok(Value::Array(a)) = serde_json::from_slice(&o.stdout) {
-            if let Some(m) = a
-                .iter()
-                .find(|m| m["focused"].as_bool() == Some(true))
-                .or_else(|| a.first())
-            {
-                let w = m["width"].as_u64().unwrap_or(1920) as u32;
-                let h = m["height"].as_u64().unwrap_or(1080) as u32;
-
-                geom = MonitorGeometry {
-                    width: w,
-                    height: h,
-                };
-            }
-        }
-    }
-    geom
+    run("hyprctl", &["monitors", "-j"])
+        .ok()
+        .and_then(|output| serde_json::from_slice::<Value>(&output.stdout).ok())
+        .map_or(FALLBACK, |monitors| monitor_geometry(&monitors))
 }
 
 /// Generates the wallpaper-derived cache images: the clipboard header tile,
@@ -104,24 +146,28 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
 
     // -------------------------------------------------------------------------
     // 2. Dual-Pane Launcher Crop (Window: 960x420 centered on screen)
+    //    Rofi measures the window in logical pixels, the wallpaper fills the
+    //    physical ones. Place the window in logical space, then crop the
+    //    matching physical rectangle: with "height" sizing rofi draws it back
+    //    at logical size, aligned with the desktop and sharp on HiDPI.
     // -------------------------------------------------------------------------
     let win_w = 960u32;
     let win_h = 420u32;
     let pane_w = 480u32; // Left half of dual-pane window
 
-    let win_x = (mon.width.saturating_sub(win_w)) / 2;
-    let win_y = (mon.height.saturating_sub(win_h)) / 2;
+    let win_x = (mon.logical_width().saturating_sub(win_w)) / 2;
+    let win_y = (mon.logical_height().saturating_sub(win_h)) / 2;
 
     // Rofi's window border (2px on every side) insets the content box, so the
     // banner element is 480x(win_h-4). Cropping exactly that size keeps the
     // background-image 1:1 — if the crop were the full window height, rofi's
     // "height" sizing would rescale it (~1% shrink) and shift it ~2px, breaking
     // the seam against the desktop.
-    let pane_w = pane_w.min(screen.width()).max(1);
-    let launcher_h = win_h.saturating_sub(4).min(screen.height()).max(1);
+    let pane_w = mon.physical(pane_w).min(screen.width()).max(1);
+    let launcher_h = mon.physical(win_h.saturating_sub(4)).min(screen.height()).max(1);
     // The banner background starts inside the window's 2px border (padding is 0).
-    let launcher_crop_x = (win_x + 2 + delta_x).min(screen.width().saturating_sub(pane_w));
-    let launcher_crop_y = (win_y + 2 + delta_y).min(screen.height().saturating_sub(launcher_h));
+    let launcher_crop_x = (mon.physical(win_x + 2) + delta_x).min(screen.width().saturating_sub(pane_w));
+    let launcher_crop_y = (mon.physical(win_y + 2) + delta_y).min(screen.height().saturating_sub(launcher_h));
 
     // A. 1:1 Exact crisp wallpaper slice for left banner
     let launcher_slice = screen.crop_imm(launcher_crop_x, launcher_crop_y, pane_w, launcher_h);
@@ -129,10 +175,11 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     stage_image(tx, &launcher_slice, &launcher_slice_path)?;
 
     // B. Frosted Glass Vertical Rail (56px width with edge-padded Gaussian blur)
-    let rail_w = 56u32.min(screen.width()).max(1);
+    let rail_w = mon.physical(56).min(screen.width()).max(1);
     let rail_slice = blur_sharpness_respecting_size(
-        &screen.crop_imm(launcher_crop_x, launcher_crop_y, rail_w, launcher_h), 10.0);
-    
+        &screen.crop_imm(launcher_crop_x, launcher_crop_y, rail_w, launcher_h),
+        10.0 * mon.scale as f32);
+
     // Subtle dark tint for glass depth
     let mut rail_tinted = rail_slice.to_rgba8();
     for p in rail_tinted.pixels_mut() {
@@ -152,7 +199,7 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     //    texture: blur_passes = 0 in hyprlock.conf.
     let lock_bg = blur_sharpness_respecting_size(
         &screen.crop_imm(0, 0, mon.width.min(screen.width()),
-            mon.height.min(screen.height())), 14.0);
+            mon.height.min(screen.height())), 14.0 * mon.scale as f32);
     let mut lock_tinted = lock_bg.to_rgba8();
     let (vw, vh) = lock_tinted.dimensions();
     let cx = vw as f32 / 2.0;
@@ -216,4 +263,55 @@ fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> R
     let staged = tx.stage_path(path)?;
     image.save_with_format(staged, image::ImageFormat::Png)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn focused_monitor_is_preferred() {
+        let monitors = json!([
+            { "focused": false, "width": 1280, "height": 1024, "transform": 0 },
+            { "focused": true, "width": 2560, "height": 1440, "transform": 0 }
+        ]);
+        assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 2560, height: 1440, scale: 1.0 });
+    }
+
+    #[test]
+    fn rotated_monitors_swap_axes() {
+        for transform in [1, 3, 5, 7] {
+            let monitors = json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
+            assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 1080, height: 1920, scale: 1.0 });
+        }
+        for transform in [0, 2, 4, 6] {
+            let monitors = json!([{ "focused": true, "width": 1920, "height": 1080, "transform": transform }]);
+            assert_eq!(monitor_geometry(&monitors), MonitorGeometry { width: 1920, height: 1080, scale: 1.0 });
+        }
+    }
+
+    #[test]
+    fn invalid_input_falls_back_safely() {
+        assert_eq!(monitor_geometry(&json!({})), FALLBACK);
+        assert_eq!(monitor_geometry(&json!([])), FALLBACK);
+        let zero = json!([{ "focused": true, "width": 0, "height": 0 }]);
+        assert_eq!(monitor_geometry(&zero), FALLBACK);
+        let first = json!([{ "width": 800, "height": 600 }]);
+        assert_eq!(monitor_geometry(&first), MonitorGeometry { width: 800, height: 600, scale: 1.0 });
+    }
+
+    #[test]
+    fn scale_maps_logical_rofi_geometry_to_physical_pixels() {
+        let monitors = json!([{ "focused": true, "width": 3840, "height": 2160, "scale": 2.0 }]);
+        let mon = monitor_geometry(&monitors);
+        assert_eq!((mon.logical_width(), mon.logical_height()), (1920, 1080));
+        assert_eq!(mon.physical(480), 960);
+        let fractional = monitor_geometry(&json!([{ "width": 2880, "height": 1800, "scale": 1.5 }]));
+        assert_eq!((fractional.logical_width(), fractional.physical(416)), (1920, 624));
+        for bogus in [json!(0), json!(-1), json!(100), json!("2")] {
+            let mon = monitor_geometry(&json!([{ "width": 1920, "height": 1080, "scale": bogus }]));
+            assert_eq!(mon.scale, 1.0);
+        }
+    }
 }

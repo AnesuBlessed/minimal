@@ -28,20 +28,57 @@ pub fn from_color(color: &str) -> Result {
     Ok(())
 }
 
+pub const DEFAULT_SCHEME: &str = "scheme-content";
+
 pub fn current_scheme() -> String {
     let path = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
-    if let Ok(raw) = std::fs::read_to_string(path) {
-        if let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) {
-            if let Some(name) = value["wallpaper"]["scheme"].as_str() {
-                return name.to_string();
-            }
-        }
-    }
-    "scheme-content".into()
+    std::fs::read_to_string(path)
+        .map(|raw| scheme_from_settings(&raw))
+        .unwrap_or_else(|_| DEFAULT_SCHEME.into())
+}
+
+/// The palette scheme stored in `settings.json`. Accepts both the current
+/// section map and the legacy `{ "version", "settings": { ... } }` wrapper
+/// (see `core/SettingsStore.qml`). Unknown shapes use the default scheme.
+pub fn scheme_from_settings(raw: &str) -> String {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return DEFAULT_SCHEME.into();
+    };
+    let sections = if value["settings"].is_object() {
+        &value["settings"]
+    } else {
+        &value
+    };
+    sections["wallpaper"]["scheme"]
+        .as_str()
+        .filter(|name| name.starts_with("scheme-") && name.len() <= 64)
+        .unwrap_or(DEFAULT_SCHEME)
+        .to_string()
 }
 
 pub fn reload_hyprland() {
     if exists("hyprctl") {
         let _ = run("hyprctl", &["reload"]);
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scheme_is_read_from_current_and_legacy_settings() {
+        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":"scheme-vibrant"}}"#), "scheme-vibrant");
+        assert_eq!(
+            scheme_from_settings(r#"{"version":1,"settings":{"wallpaper":{"scheme":"scheme-monochrome"}}}"#),
+            "scheme-monochrome"
+        );
+    }
+
+    #[test]
+    fn invalid_settings_use_the_default_scheme() {
+        assert_eq!(scheme_from_settings("{ broken"), DEFAULT_SCHEME);
+        assert_eq!(scheme_from_settings("{}"), DEFAULT_SCHEME);
+        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":42}}"#), DEFAULT_SCHEME);
+        assert_eq!(scheme_from_settings(r#"{"wallpaper":{"scheme":"../../etc"}}"#), DEFAULT_SCHEME);
     }
 }

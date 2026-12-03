@@ -47,7 +47,7 @@ read -r accent muted warning error secondary tertiary < <(jq -r --arg preference
 color() { local v=$1; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }
 if [[ -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
     A=$(color "${accent:-}"); M=$(color "${muted:-}"); W=$(color "${warning:-}"); E=$(color "${error:-}"); S=$(color "${secondary:-}"); T=$(color "${tertiary:-}"); R=$'\033[0m'
-else A= M= W= E= S= T= R=; fi
+else A='' M='' W='' E='' S='' T='' R=''; fi
 # Keep untrusted machine data inside the frame, without control sequences.
 clip() { local v=${1:-Unavailable} n=$2; (( ${#v} > n )) && v="${v:0:n-1}…"; printf '%s' "$v"; }
 repeat() { local c=$1 n=$2 s=''; while (( n-- > 0 )); do s+=$c; done; printf '%s' "$s"; }
@@ -88,7 +88,8 @@ barline() {
     line "$label  $size"
     filled=$(( (pct*20+50)/100 )); empty=$((20-filled)); col=$A
     ((pct >= 80)) && col=$W; ((pct >= 95)) && col=$E
-    local raw="$(repeat '█' "$filled")$(repeat '░' "$empty")  ${pct}%"
+    local raw
+    raw="$(repeat '█' "$filled")$(repeat '░' "$empty")  ${pct}%"
     local pad=$((inner-2-${#raw})); ((pad<0)) && pad=0
     if (( ${#raw} > inner-2 )); then line "${pct}% used"; return; fi
     add "${M}│${R} ${col}$(repeat '█' "$filled")${M}$(repeat '░' "$empty")${R}  ${pct}%$(repeat ' ' "$pad") ${M}│${R}"

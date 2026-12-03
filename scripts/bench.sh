@@ -87,7 +87,7 @@ run_idle() {
     [[ $ticks_per_second =~ ^[1-9][0-9]*$ ]] || { echo 'bench: invalid CLK_TCK' >&2; return 1; }
     printf '\nIdle cost over %s s (leave the pointer alone)\n' "$IDLE"
     printf '%-16s %8s %10s %10s\n' process '%cpu' vol_cs pss_mb
-    local names name pid t0 t1 v0 v1 pss
+    local names name pid t1 v1 pss
     names="quickshell Hyprland zenith-native awww-daemon hypridle"
     local pids=()
     for name in $names; do

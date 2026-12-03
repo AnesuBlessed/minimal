@@ -7,6 +7,7 @@
  * prints the reply. Keeping the client in C avoids paying process startup cost
  * inside QML and gives shell scripts the same stable entry point.
  */
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +33,39 @@ static const char *socket_path(void) {
     return path;
 }
 
+/* Largest reply accepted from the daemon. Replies are small today, but a
+ * single recv() can legally return a partial message, so read until the
+ * terminating newline instead of trusting one call. */
+#define MAX_REPLY (1024 * 1024)
+
+static const char *const COMMANDS[] = {
+    "sync", "hold", "release", "clear", "dismiss", "ping", "quit", NULL
+};
+
+static int known_command(const char *command) {
+    for (size_t i = 0; COMMANDS[i] != NULL; i++)
+        if (strcmp(command, COMMANDS[i]) == 0)
+            return 1;
+    return 0;
+}
+
+static const char *skip_space(const char *text) {
+    while (*text && isspace((unsigned char)*text))
+        text++;
+    return text;
+}
+
+/* Returns 1 for "{}" with any surrounding/inner whitespace. */
+static int empty_object(const char *payload) {
+    const char *p = skip_space(payload);
+    if (*p != '{')
+        return 0;
+    p = skip_space(p + 1);
+    if (*p != '}')
+        return 0;
+    return *skip_space(p + 1) == '\0';
+}
+
 static int usage(void) {
     fprintf(stderr,
         "Usage: zenith-notifyctl <command> [json-object]\n"
@@ -44,6 +78,11 @@ int main(int argc, char **argv) {
         return usage();
 
     const char *command = argv[1];
+    /* The command is inserted into JSON verbatim, so only known names. */
+    if (!known_command(command)) {
+        fprintf(stderr, "zenith-notifyctl: unknown command '%s'\n", command);
+        return usage();
+    }
     char *input = NULL;
     size_t capacity = 0;
     const char *payload = argc > 2 ? argv[2] : "{}";
@@ -57,6 +96,7 @@ int main(int argc, char **argv) {
         if (input[length - 1] == '\n') input[--length] = '\0';
         payload = input;
     }
+    payload = skip_space(payload);
     if (payload[0] != '{') {
         fprintf(stderr, "zenith-notifyctl: payload must be a JSON object\n");
         free(input);
@@ -73,7 +113,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     int printed;
-    if (strlen(payload) == 2)
+    if (empty_object(payload))
         printed = snprintf(json, json_size, "{\"cmd\":\"%s\"}", command);
     else
         printed = snprintf(json, json_size, "{\"cmd\":\"%s\",%s",
@@ -133,14 +173,54 @@ int main(int argc, char **argv) {
     }
     free(json);
 
-    char buffer[4096];
-    ssize_t count = recv(fd, buffer, sizeof(buffer) - 1, 0);
-    close(fd);
-    if (count <= 0) {
-        fprintf(stderr, "zenith-notifyctl: daemon closed the connection\n");
+    size_t reply_capacity = 4096, reply_length = 0;
+    char *buffer = malloc(reply_capacity);
+    if (buffer == NULL) {
+        close(fd);
+        fprintf(stderr, "zenith-notifyctl: out of memory\n");
         return 1;
     }
-    buffer[count] = '\0';
+    for (;;) {
+        if (reply_length + 1 >= reply_capacity) {
+            if (reply_capacity >= MAX_REPLY) {
+                fprintf(stderr, "zenith-notifyctl: reply too large\n");
+                free(buffer);
+                close(fd);
+                return 1;
+            }
+            char *grown = realloc(buffer, reply_capacity * 2);
+            if (grown == NULL) {
+                fprintf(stderr, "zenith-notifyctl: out of memory\n");
+                free(buffer);
+                close(fd);
+                return 1;
+            }
+            buffer = grown;
+            reply_capacity *= 2;
+        }
+        ssize_t count = recv(fd, buffer + reply_length, reply_capacity - reply_length - 1, 0);
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0) {
+            perror("zenith-notifyctl: recv");
+            free(buffer);
+            close(fd);
+            return 1;
+        }
+        if (count == 0)
+            break;
+        reply_length += (size_t)count;
+        buffer[reply_length] = '\0';
+        if (memchr(buffer, '\n', reply_length) != NULL)
+            break;
+    }
+    close(fd);
+    buffer[reply_length] = '\0';
+    if (reply_length == 0) {
+        fprintf(stderr, "zenith-notifyctl: daemon closed the connection\n");
+        free(buffer);
+        return 1;
+    }
 
     /* Strip the trailing newline before echoing the response. */
     char *newline = strchr(buffer, '\n');
@@ -148,7 +228,7 @@ int main(int argc, char **argv) {
         *newline = '\0';
     printf("%s\n", buffer);
 
-    if (strstr(buffer, "\"ok\":true") == NULL)
-        return 1;
-    return 0;
+    int ok = strstr(buffer, "\"ok\":true") != NULL;
+    free(buffer);
+    return ok ? 0 : 1;
 }

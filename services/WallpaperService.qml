@@ -154,6 +154,9 @@ QtObject {
     function beginOperation(kind: string, command: var): bool {
         if (operationProcess.running)
             return false
+        // The helper reads settings.json (scheme, mode, colour source), so
+        // a change still waiting in the store's write debounce must land first.
+        SettingsStore.flush()
         operationKind = kind
         operationOutput = ""
         operationError = ""

@@ -195,14 +195,7 @@ fn video_seed(path: &Path) -> Option<String> {
         return None;
     }
     let frame = cache().join(format!("video-seed-{}.png", std::process::id()));
-    let ok = std::process::Command::new("ffmpeg")
-        .args(["-y", "-loglevel", "error", "-ss", "1", "-i"])
-        .arg(path)
-        .args(["-vframes", "1"])
-        .arg(&frame)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false);
+    let ok = ffmpeg_frame(path, &frame, "1", &[]);
     let seed = if ok {
         image::open(&frame).ok().map(|img| seed_from_image(&img))
     } else {
