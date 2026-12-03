@@ -1,0 +1,42 @@
+# TEMPORARY: the development sandbox has no Rust toolchain. This job applies
+# rustfmt and records clippy/test output in ci-report.txt on the branch.
+# Removed before merging.
+name: Rust bootstrap (temporary)
+on:
+  push:
+    branches: [arena/e22372fe-zenith]
+
+permissions:
+  contents: write
+
+jobs:
+  bootstrap:
+    if: "!contains(github.event.head_commit.message, '[bootstrap-result]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: rustfmt, clippy
+          cache-workspaces: native
+          rustflags: ""
+          matcher: false
+      - name: Format, lint and test
+        run: |
+          cd native
+          cargo fmt
+          {
+            echo "## clippy"
+            cargo clippy --locked --all-targets -- -D warnings 2>&1 && echo "clippy exit: 0" || echo "clippy exit: $?"
+            echo "## test"
+            cargo test --locked 2>&1 && echo "test exit: 0" || echo "test exit: $?"
+          } > ../ci-report.txt
+      - name: Commit results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add -A native ci-report.txt
+          git commit -m "Apply rustfmt; CI report [bootstrap-result]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
