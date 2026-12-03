@@ -456,19 +456,24 @@ if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
         > "$CONFIG_HOME/foot/colors.ini"
 fi
 if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
-    rm -f -- "$CONFIG_HOME/zenith/fastfetch"
-fi
+    log_warn "Preserving your Zenith Fastfetch symlink; the new theme was not installed."
+else
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-cp -rf --remove-destination "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
-# The brand banner (ZENITH heading + Gojo quote as a pre-rendered banner) ships
-# pre-rendered with the rice; fastfetch shows it via foot's sixel support.
-mkdir -p "$CACHE_HOME/zenith"
-cp -f "$ROOT_DIR/fastfetch/zenith-fastfetch.png" "$CACHE_HOME/zenith/zenith-fastfetch.png" 2>/dev/null || true
+# A pre-existing managed copy may be user-customized. Preserve it; users can
+# opt in to upgrading it after inspection and backup (see HANDOFF.md).
+if [[ ! -e "$CONFIG_HOME/zenith/fastfetch/config.jsonc" && ! -L "$CONFIG_HOME/zenith/fastfetch/config.jsonc" ]]; then
+    cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$CONFIG_HOME/zenith/fastfetch/config.jsonc"
+else
+    log_warn "Preserving existing Zenith Fastfetch config; review HANDOFF.md to opt in to the new design."
+fi
 # fastfetch reads ~/.config/fastfetch; point it at the Zenith copy so the
 # zen logo + config actually load. If the user already has a real fastfetch
 # config directory, leave it alone and say so.
 if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
-    ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
+    # Never repoint a user-owned symlink to another configuration directory.
+    if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
+        log_warn "Found your own fastfetch symlink; Zenith's fastfetch theme was NOT applied."
+    fi
 elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
     if [[ ! -f "$CONFIG_HOME/fastfetch/config.jsonc" ]]; then
         cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/fastfetch/" 2>/dev/null || true
@@ -478,6 +483,7 @@ elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
 else
     ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
 fi
+fi # non-symlink Zenith Fastfetch directory
 
 # SDDM greeter theme (login screen mirrors the lock screen)
 if [[ -d "$ROOT_DIR/sddm/silent" ]]; then

@@ -740,6 +740,8 @@ assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
+bash "$ROOT/tests/terminal-tests.sh"
+python3 "$ROOT/tools/terminal-prompt-tests.py"
 bash "$ROOT/tests/bench-tests.sh"
 bash "$ROOT/tests/update-tests.sh"
 bash "$ROOT/tests/backup-tests.sh"
