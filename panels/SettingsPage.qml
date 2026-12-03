@@ -539,8 +539,17 @@ Item {
                             spacing: Theme.space2
 
                             DisplayOverview {
+                                id: displayOverview
                                 Layout.fillWidth: true
                                 active: root.section === "displays" && root.visible
+                            }
+
+                            DisplayScaleControl {
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                                display: displayOverview.selected
+                                snapshotValid: displayOverview.errorMessage.length === 0
+                                onDisplayRefreshRequested: displayOverview.refresh()
                             }
 
                             SettingsCard {

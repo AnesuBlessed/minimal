@@ -5,8 +5,8 @@ import "../core"
 import "../services"
 import "DisplayModel.js" as DisplayModel
 
-// Read-only output topology. Selection affects only Zenith's Island routing;
-// it never writes compositor monitor rules or changes the user's display mode.
+// Output topology and Island routing. Display edits are owned separately by
+// DisplayScaleControl and its independently guarded session-only helper.
 ColumnLayout {
     id: root
     property bool active: false
@@ -97,7 +97,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Select a display to inspect it. Layout is read-only."
+                        text: "Select a display to inspect it or adjust its scale below."
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false)

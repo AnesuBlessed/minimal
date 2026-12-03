@@ -174,11 +174,21 @@ that preference is used. The map refreshes on display/configuration events or
 with **Refresh**. If a refresh fails, the last result is marked as stale and
 cannot be selected as primary.
 
-This first, read-only layout view is inspired by the multi-monitor concept in
+This Zenith-native view is inspired by the multi-monitor concept in
 [Station](https://github.com/Yakumy/Station); it does not install the Omarchy
-plugin. It does not change resolution, position, scale, mirroring, enablement or
-workspace assignments. Disabled outputs are not shown. Safe layout editing with
-an independent timed rollback is future work and needs real hardware testing.
+plugin. **Display scale** can preview a scale on the selected active output.
+Confirm **Keep for session** within 20 seconds or an independent watchdog
+attempts to restore the original scale even if the settings shell closes. The
+choice is temporary: a Hyprland config reload or a new session can restore your
+configured scale. Zenith does not write or overwrite monitor configuration.
+
+For safety, the first scale control refuses mirrored layouts, fractional logical
+pixel sizes and changes that overlap or disconnect adjacent outputs. If another
+tool changes the topology during a preview, Zenith avoids overwriting that newer
+layout instead of blindly restoring its snapshot. If recovery fails, use Revert
+again or reload your existing Hyprland configuration. Disabled outputs are not
+shown; resolution, positioning, mirroring and enable/disable editing are not yet
+implemented. The preview and recovery require live testing on your hardware.
 
 ### System gauges, Wi-Fi and terminal
 

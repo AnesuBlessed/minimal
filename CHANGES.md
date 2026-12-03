@@ -314,3 +314,18 @@ supported Linux machine.
 - Added isolated JavaScript coverage for scale, rotation, negative coordinates,
   mirroring, malformed data, and selection on refresh/hotplug. Rendering, input,
   and actual multi-monitor behavior still require a live Hyprland session.
+
+### Display scale preview
+
+- The Settings display view now offers session-only scale changes for the
+  selected active output. Confirmation is explicit; an independent 20-second
+  watchdog is armed before applying the change and can restore it if the shell
+  closes. Keep verifies the live output and never writes user configuration.
+- Inputs, current mode and geometry are validated; 10-bit output depth is
+  preserved when reported. Mirroring, fractional logical pixels, overlap and
+  disconnected adjoining outputs are refused instead of silently rearranging
+  monitors. A changed external topology is not overwritten by rollback.
+- Added Hyprland-double tests for confirmation, expiry, detached recovery,
+  rejection, hotplug conflicts, multiple displays and invalid input. These
+  tests do not establish real compositor behavior; live verification of
+  scaling, recovery and application interactions is still required.

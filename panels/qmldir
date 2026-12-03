@@ -11,6 +11,7 @@ DashboardMediaCard 1.0 DashboardMediaCard.qml
 DashboardQuickStrip 1.0 DashboardQuickStrip.qml
 DashboardSystemCard 1.0 DashboardSystemCard.qml
 DisplayOverview 1.0 DisplayOverview.qml
+DisplayScaleControl 1.0 DisplayScaleControl.qml
 InsightCenter 1.0 InsightCenter.qml
 MediaPage 1.0 MediaPage.qml
 NotificationCard 1.0 NotificationCard.qml

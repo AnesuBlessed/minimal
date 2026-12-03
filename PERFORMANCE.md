@@ -163,3 +163,10 @@ lock-screen measurements were made.
 The display map requests a `hyprctl -j monitors` snapshot only when entered,
 a monitor/configuration event occurs while open, or Refresh is pressed. It adds
 no recurring poll. No live desktop frame-time or power measurement was made.
+
+### Display scale preview
+
+During an active scale preview, the visible Settings page polls helper status
+once per second for its countdown. The independent watchdog sleeps for 20
+seconds; neither runs a recurring poll outside a preview. No live performance
+measurements were made.

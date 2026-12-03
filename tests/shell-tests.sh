@@ -144,6 +144,9 @@ grep -q '10 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
 grep -q '^  rounding = 6$' "$ROOT/hypr/hyprlock.conf"
 grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
 
+# The display helper is exercised against an isolated Hyprland double.
+bash "$ROOT/tests/display-tests.sh"
+
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
 grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
 grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
