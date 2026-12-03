@@ -5,4 +5,8 @@
     main-ex:            #442456E6;
     select-bg:          #F0AAAE80;
     select-fg:          #52292BE6;
+    /* Fallbacks for a palette that has not been regenerated yet. The generated
+       theme-override.rasi replaces these with the active wallpaper palette. */
+    launcher-bg:        linear-gradient(135deg, #442456, #23162D);
+    launcher-rail:      linear-gradient(180deg, #442456, #23162D);
 }

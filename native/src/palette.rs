@@ -309,8 +309,10 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              main-ex:   {}b3;\n\
              select-bg: {};\n\
              select-fg: {};\n\
+             launcher-bg:   linear-gradient(135deg, {}, {});\n\
+             launcher-rail: linear-gradient(180deg, {}, {});\n\
          }}\n",
-        bg, fg, accent, surface, accent, bg
+        bg, fg, accent, surface, accent, bg, surface, bg, surface, bg
     );
     tx.stage(&cache().join("theme-override.rasi"), rasi)?;
 
