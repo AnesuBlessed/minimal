@@ -24,12 +24,12 @@ fn encode_path(path: &Path) -> String {
         .collect()
 }
 fn decode_path(value: &str) -> Result<PathBuf> {
-    if value.len() % 2 != 0 || !value.is_ascii() {
+    let (pairs, rest) = value.as_bytes().as_chunks::<2>();
+    if !rest.is_empty() || !value.is_ascii() {
         return Err(error("Invalid transaction path"));
     }
-    let bytes = value
-        .as_bytes()
-        .chunks_exact(2)
+    let bytes = pairs
+        .iter()
         .map(|pair| {
             let hex = std::str::from_utf8(pair).map_err(|_| error("Invalid transaction path"))?;
             u8::from_str_radix(hex, 16).map_err(|_| error("Invalid transaction path"))

@@ -265,11 +265,12 @@ mod hex {
             }
         }
         let bytes = s.as_bytes();
-        if bytes.len() % 2 != 0 {
+        let (pairs, rest) = bytes.as_chunks::<2>();
+        if !rest.is_empty() {
             return Err(());
         }
-        bytes
-            .chunks_exact(2)
+        pairs
+            .iter()
             .map(|pair| Ok((nibble(pair[0])? << 4) | nibble(pair[1])?))
             .collect()
     }

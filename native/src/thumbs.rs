@@ -180,15 +180,11 @@ pub fn generate(force: bool) -> Result {
                 .unwrap_or_default();
             let still = dir.join(format!("{stem}.hq.jpg"));
             let card = dir.join(format!("{stem}.jpg"));
-            if force || !still.is_file() {
-                if !video_still(&item.path, &still) {
-                    continue;
-                }
+            if (force || !still.is_file()) && !video_still(&item.path, &still) {
+                continue;
             }
-            if force || !card.is_file() {
-                if thumbnail(&still, &card).is_ok() {
-                    generated += 1;
-                }
+            if (force || !card.is_file()) && thumbnail(&still, &card).is_ok() {
+                generated += 1;
             }
             continue;
         }

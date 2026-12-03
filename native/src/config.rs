@@ -103,6 +103,9 @@ fn compiled_root() -> PathBuf {
 /// Atomically replace `path`: write a unique sibling temporary file, flush it
 /// to disk, then rename it over the target. The temporary name keeps the full
 /// file name, so `a.json` and `a.conf` in one directory never collide.
+/// Wallpaper and palette outputs go through `transaction.rs`; this durable
+/// single-file variant is kept for other configuration writers.
+#[allow(dead_code)]
 pub fn atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result {
     replace_file(path, contents.as_ref(), true)
 }
@@ -273,6 +276,7 @@ impl MutationLock {
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .mode(0o600)
             .open(dir.join("mutation.lock"))?;
         extern "C" {
