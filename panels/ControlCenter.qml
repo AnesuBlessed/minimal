@@ -127,8 +127,11 @@ Item {
         if (displayedSection === "wifi") {
             if (option?.connected)
                 return "Connected"
-            if (option?.stateChanging)
+            if (option?.stateChanging || NetworkService.savedWifiAttempt === option)
                 return "Connecting…"
+            if (NetworkService.wifiConnectionErrorName === option?.name
+                    && NetworkService.wifiConnectionError)
+                return NetworkService.wifiConnectionError
             const strength = Math.round((option?.signalStrength || 0) * 100) + "%"
             if (option?.known)
                 return "Saved · " + strength
@@ -166,7 +169,10 @@ Item {
         else if (displayedSection === "input")
             AudioService.setInputDevice(option)
         else if (displayedSection === "wifi") {
-            if (NetworkService.supportsPassword(option) && !option.connected) {
+            if (NetworkService.requiresPassword(option)) {
+                NetworkService.clearSavedWifiAttempt()
+                if (NetworkService.passwordAttemptNetwork !== option)
+                    NetworkService.cancelPasswordConnection()
                 if (wifiCredentialNetwork === option) {
                     clearWifiCredentials()
                     return
@@ -176,6 +182,7 @@ Item {
                 wifiPassword = ""
                 wifiPasswordRejected = false
             } else {
+                clearWifiCredentials()
                 NetworkService.selectWifiNetwork(option)
             }
         }
@@ -348,6 +355,13 @@ Item {
 
     Connections {
         target: NetworkService
+        function onSavedWifiNeedsPassword(network) {
+            if (root.displayedSection !== "wifi" || !network) return
+            root.clearWifiCredentials()
+            root.wifiCredentialNetwork = network
+            root.wifiPassword = ""
+            root.wifiPasswordRejected = false
+        }
         function onPasswordConnectionSucceeded(network) {
             if (root.wifiCredentialNetwork?.name === network?.name)
                 root.clearWifiCredentials()

@@ -12,6 +12,7 @@ DashboardCard {
         || SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
 
     accent: systemAccent
+    accessibleName: "Open system overview"
     onActivated: root.pageRequested()
 
     ColumnLayout {
@@ -58,7 +59,7 @@ DashboardCard {
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
                 }
                 Text {
-                    text: SystemService.cpuPercent + "%"
+                    text: SystemService.cpuAvailable ? SystemService.cpuPercent + "%" : "—"
                     color: Theme.surfaceText
                     font.family: Config.appearance.monoFontFamily
                     font.pixelSize: Config.island.expandedPixelSize(13, false)
@@ -68,7 +69,7 @@ DashboardCard {
             LevelTrack {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 5
-                value: SystemService.cpuUsage
+                value: SystemService.cpuAvailable ? SystemService.cpuUsage : 0
                 accent: SystemService.cpuPercent >= 90 ? Theme.error : Theme.primary
             }
             RowLayout {
@@ -81,7 +82,7 @@ DashboardCard {
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
                 }
                 Text {
-                    text: SystemService.memoryPercent + "%"
+                    text: SystemService.memoryAvailable ? SystemService.memoryPercent + "%" : "—"
                     color: Theme.surfaceText
                     font.family: Config.appearance.monoFontFamily
                     font.pixelSize: Config.island.expandedPixelSize(13, false)
@@ -91,7 +92,7 @@ DashboardCard {
             LevelTrack {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 5
-                value: SystemService.memoryUsage
+                value: SystemService.memoryAvailable ? SystemService.memoryUsage : 0
                 accent: SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
             }
 

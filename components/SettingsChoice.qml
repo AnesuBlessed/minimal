@@ -22,7 +22,7 @@ Rectangle {
     color: selected ? Qt.alpha(Theme.primaryContainer, 0.92)
         : hover.hovered || activeFocus ? Theme.surfaceContainerHigh
         : Qt.alpha(Theme.surfaceContainerHigh, 0.34)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
     border.color: activeFocus ? Qt.alpha(accent, 0.82)
         : selected ? Qt.alpha(accent, 0.46) : "transparent"
 

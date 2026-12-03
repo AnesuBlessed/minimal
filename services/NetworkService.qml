@@ -24,14 +24,15 @@ QtObject {
     property bool wifiProfileSaving: false
     property bool runtimeQueryQueued: false
     property var passwordAttemptNetwork: null
-    property var passwordAttemptProfile: null
-    property var passwordProfilesDisabled: ({})
     property bool passwordAttemptPending: false
     property bool passwordAttemptStarted: false
-    property bool passwordAttemptAwaitingProfile: false
     property string passwordAttemptSecret: ""
     signal passwordConnectionFailed(var network)
     signal passwordConnectionSucceeded(var network)
+    property var savedWifiAttempt: null
+    property string wifiConnectionErrorName: ""
+    property string wifiConnectionError: ""
+    signal savedWifiNeedsPassword(var network)
 
     readonly property bool wifiAvailable: wifiDevice !== null
     readonly property bool wifiEnabled: available && Networking.wifiEnabled
@@ -157,21 +158,65 @@ QtObject {
         return true
     }
 
-    function selectWifiNetwork(network, password = ""): bool {
+    function selectWifiNetwork(network): bool {
         if (!wifiEnabled || !network || network.stateChanging)
             return false
         if (network.connected)
             return true
-        if (password && supportsPassword(network)) {
-            network.connectWithPsk(password)
-            return true
-        }
+        if (passwordAttemptPending && passwordAttemptNetwork !== network)
+            cancelPasswordConnection()
         if (requiresPassword(network))
             return false
         if (!network.known && network.security !== WifiSecurityType.Open)
             return false
+        clearSavedWifiAttempt()
+        wifiConnectionErrorName = ""
+        wifiConnectionError = ""
+        if (network.known) {
+            savedWifiAttempt = network
+            savedWifiAttemptTimeout.restart()
+        }
         network.connect()
         return true
+    }
+
+    function clearSavedWifiAttempt(): void {
+        savedWifiAttemptTimeout.stop()
+        savedWifiAttempt = null
+    }
+
+    function failSavedWifiAttempt(reason): void {
+        const network = savedWifiAttempt
+        if (!network) return
+        clearSavedWifiAttempt()
+        if (reason === ConnectionFailReason.NoSecrets && supportsPassword(network)) {
+            wifiConnectionErrorName = network.name || ""
+            wifiConnectionError = "Password required · select to retry"
+            savedWifiNeedsPassword(network)
+            return
+        }
+        wifiConnectionErrorName = network.name || ""
+        wifiConnectionError = reason === -1
+            ? "Connection timed out"
+            : reason === ConnectionFailReason.NoSecrets
+            ? "Credentials required; use network settings"
+            : reason === ConnectionFailReason.WifiNetworkLost
+                ? "Network not found"
+                : reason === ConnectionFailReason.WifiAuthTimeout
+                    ? "Authentication timed out" : "Connection failed; try again"
+    }
+
+    property Timer savedWifiAttemptTimeout: Timer {
+        interval: 25000
+        onTriggered: root.failSavedWifiAttempt(-1)
+    }
+
+    property Connections savedWifiAttemptConnections: Connections {
+        target: root.savedWifiAttempt
+        function onConnectedChanged() {
+            if (root.savedWifiAttempt?.connected) root.clearSavedWifiAttempt()
+        }
+        function onConnectionFailed(reason) { root.failSavedWifiAttempt(reason) }
     }
 
     function connectWithPassword(network, password: string): bool {
@@ -180,18 +225,13 @@ QtObject {
             return false
         if (passwordAttemptPending)
             cancelPasswordConnection()
+        clearSavedWifiAttempt()
+        wifiConnectionErrorName = ""
+        wifiConnectionError = ""
         passwordAttemptNetwork = network
-        passwordAttemptProfile = profileForNetwork(network)
         passwordAttemptSecret = password
         passwordAttemptPending = true
         passwordAttemptStarted = false
-        passwordAttemptAwaitingProfile = false
-        if (passwordAttemptProfile
-                && passwordAttemptProfile.read()?.connection?.autoconnect !== false) {
-            passwordProfilesDisabled[passwordAttemptProfile.uuid] = true
-            passwordAttemptAwaitingProfile = true
-            passwordAttemptProfile.write({ connection: { autoconnect: false } })
-        }
         passwordAttemptTimeout.restart()
         startPasswordAttemptIfReady()
         return true
@@ -199,43 +239,26 @@ QtObject {
 
     function startPasswordAttemptIfReady(): void {
         if (!passwordAttemptPending || passwordAttemptStarted
-                || passwordAttemptAwaitingProfile
                 || passwordAttemptNetwork?.stateChanging)
             return
         passwordAttemptStarted = true
+        // Quickshell/NetworkManager owns profile and secret persistence. Do not
+        // silently clear existing secrets or change a profile's autoconnect flag.
         passwordAttemptNetwork.connectWithPsk(passwordAttemptSecret)
+        passwordAttemptSecret = ""
     }
 
     function clearPasswordAttempt(): void {
         passwordAttemptTimeout.stop()
         passwordAttemptPending = false
         passwordAttemptStarted = false
-        passwordAttemptAwaitingProfile = false
         passwordAttemptSecret = ""
         passwordAttemptNetwork = null
-        passwordAttemptProfile = null
-    }
-
-    function discardPasswordAttempt(): void {
-        const network = passwordAttemptNetwork
-        if (!network || network.connected)
-            return
-        if (passwordAttemptProfile) {
-            const profile = passwordAttemptProfile
-            if (profile.read()?.connection?.autoconnect !== false) {
-                passwordProfilesDisabled[profile.uuid] = true
-                profile.write({ connection: { autoconnect: false } })
-            }
-            passwordAttemptProfile.clearSecrets()
-        } else {
-            network.forget()
-        }
     }
 
     function cancelPasswordConnection(): void {
         if (!passwordAttemptPending)
             return
-        discardPasswordAttempt()
         clearPasswordAttempt()
     }
 
@@ -243,7 +266,6 @@ QtObject {
         if (!passwordAttemptPending)
             return
         const network = passwordAttemptNetwork
-        discardPasswordAttempt()
         clearPasswordAttempt()
         passwordConnectionFailed(network)
     }
@@ -258,11 +280,6 @@ QtObject {
         function onConnectedChanged() {
             if (root.passwordAttemptPending && root.passwordAttemptNetwork?.connected) {
                 const network = root.passwordAttemptNetwork
-                const profile = root.passwordAttemptProfile
-                if (profile && root.passwordProfilesDisabled[profile.uuid]) {
-                    profile.write({ connection: { autoconnect: true } })
-                    delete root.passwordProfilesDisabled[profile.uuid]
-                }
                 root.clearPasswordAttempt()
                 root.passwordConnectionSucceeded(network)
             }
@@ -272,17 +289,6 @@ QtObject {
                 root.failPasswordConnection()
         }
         function onStateChangingChanged() { root.startPasswordAttemptIfReady() }
-    }
-
-    property Connections passwordAttemptProfileConnections: Connections {
-        target: root.passwordAttemptProfile
-        function onSettingsChanged(settings) {
-            if (root.passwordAttemptAwaitingProfile
-                    && root.passwordAttemptProfile?.read()?.connection?.autoconnect === false) {
-                root.passwordAttemptAwaitingProfile = false
-                root.startPasswordAttemptIfReady()
-            }
-        }
     }
 
     function ipv4Number(value: string): real {

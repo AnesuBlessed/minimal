@@ -3,6 +3,7 @@ import Quickshell.Io
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
+import Qt5Compat.GraphicalEffects
 import Qt.labs.folderlistmodel
 import Quickshell.Wayland
 import "../theme"
@@ -202,6 +203,8 @@ PanelWindow {
             visible: false
             opacity: bgToggle ? 1.0 : 0.0
             Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.InOutQuad } }
+            sourceSize.width: Math.max(160, Screen.width / 3)
+            sourceSize.height: Math.max(90, Screen.height / 3)
         }
 
         MultiEffect {
@@ -415,7 +418,7 @@ PanelWindow {
                 anchors.fill: parent
                 radius: 6
                 color: Zn.bg
-                clip: true
+                antialiasing: true
                 border.width: delegateItem.isCurrent ? 3 : 1
                 border.color: delegateItem.isCurrent ? Zn.accent : Qt.alpha(Zn.text, 0.13)
 
@@ -428,6 +431,14 @@ PanelWindow {
                     visible: img.status !== Image.Ready
                 }
 
+                Rectangle {
+                    id: coverMask
+                    anchors.fill: parent
+                    radius: 6
+                    antialiasing: true
+                    visible: false
+                }
+
                 Image {
                     id: img
                     anchors.fill: parent
@@ -435,6 +446,10 @@ PanelWindow {
                     asynchronous: true
                     cache: false
                     smooth: true
+                    mipmap: true
+                    layer.enabled: true
+                    layer.smooth: true
+                    layer.effect: OpacityMask { maskSource: coverMask }
 
                     // getThumbnailSource maps videos to their cached .jpg.
                     source: main.getThumbnailSource(fileName)
@@ -469,12 +484,16 @@ PanelWindow {
                     }
                 }
 
-                // VIDEO badge. Sits inside the clipped card so it inherits
-                // the rounded corners, and above the image so it isn't
-                // hidden by it. Outside cardContent equivalents like
-                // OpacityMask — nothing here wraps the image in a
-                // ShaderEffectSource, so the visible binding is honoured
-                // normally.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 6
+                    color: "transparent"
+                    antialiasing: true
+                    border.width: delegateItem.isCurrent ? 3 : 1
+                    border.color: delegateItem.isCurrent ? Zn.accent : Qt.alpha(Zn.text, 0.13)
+                }
+
+                // Badge stays outside the mask, within the rounded safe area.
                 Rectangle {
                     anchors.top: parent.top
                     anchors.left: parent.left

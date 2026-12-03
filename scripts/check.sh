@@ -73,6 +73,7 @@ for cmd in Hyprland quickshell foot rofi thunar firefox awww wl-copy cliphist gr
     fi
 done
 [[ "$missing" -eq 0 ]] || log_warn "$missing runtime command(s) still missing."
+required_failures=$missing
 
 # 6. SDDM greeter theme
 log_info "Validating SDDM greeter theme..."
@@ -164,10 +165,11 @@ fi
 # 7. Build Artefacts
 log_info "Checking compiled artefacts..."
 if [[ -x "$ZENITH_ROOT/build/zenith-native" ]]; then log_ok "build/zenith-native present"
-else log_warn "build/zenith-native missing; run ./install.sh"; fi
+else log_warn "build/zenith-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 if [[ -x "$ZENITH_ROOT/build/zenith-ctl" ]]; then log_ok "build/zenith-ctl present"
-else log_warn "build/zenith-ctl missing; run ./install.sh"; fi
+else log_warn "build/zenith-ctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 if [[ -x "$ZENITH_ROOT/build/zenith-notifyctl" ]]; then log_ok "build/zenith-notifyctl present"
-else log_warn "build/zenith-notifyctl missing; run ./install.sh"; fi
+else log_warn "build/zenith-notifyctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 
+[[ "$required_failures" -eq 0 ]] || log_fail "$required_failures required command(s) or build artefact(s) missing."
 printf "\n%bZenith verification PASSED successfully!%b\n" "$bold$green" "$reset"

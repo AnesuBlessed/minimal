@@ -17,8 +17,9 @@ configuration {
     window-format:               "{w}{t}";
     font:                        "JetBrainsMono Nerd Font 10";
     icon-theme:                  "Tela-circle-dracula";
-    drun-use-desktop-cache:      true;
-    drun-reload-desktop-cache:   false;
+    /* Rofi does not invalidate this cache when apps are installed or removed.
+       Scan the desktop entries on opening instead of showing stale results. */
+    drun-use-desktop-cache:      false;
 }
 
 @import "theme.rasi"

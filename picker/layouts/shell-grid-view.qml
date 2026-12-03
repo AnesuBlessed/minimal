@@ -367,12 +367,22 @@ PanelWindow {
                         
                         border.width: isSelected ? 3 : 1
                         border.color: isSelected ? Zn.accent : Qt.alpha(Zn.text, 0.13)
-                        clip: true
-                        
+                        antialiasing: true
+
+                        Rectangle {
+                            id: gridMask
+                            anchors.fill: parent
+                            radius: 8
+                            antialiasing: true
+                            visible: false
+                        }
+
                         Image {
                             id: gridImg
                             anchors.fill: parent
-                            anchors.margins: isSelected ? 3 : 0
+                            layer.enabled: true
+                            layer.smooth: true
+                            layer.effect: OpacityMask { maskSource: gridMask }
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             cache: true
@@ -392,7 +402,18 @@ PanelWindow {
                         Rectangle {
                             anchors.fill: parent
                             color: "black"
+                            radius: 8
+                            antialiasing: true
                             opacity: isSelected ? 0.0 : 0.45
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 8
+                            color: "transparent"
+                            antialiasing: true
+                            border.width: isSelected ? 3 : 1
+                            border.color: isSelected ? Zn.accent : Qt.alpha(Zn.text, 0.13)
                         }
 
                         Rectangle {

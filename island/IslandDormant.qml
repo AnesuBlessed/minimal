@@ -8,23 +8,26 @@ Item {
     signal powerRequested()
     signal captureRequested()
     property bool powerHovered: false
-    // PowerProfile on the left, Clock centered, Weather on the right.
-    // Inactive items (e.g. Weather with no data) are removed entirely instead
-    // of hidden, so no phantom gap pushes the cluster off-center.
+    // The editor's first slot is left of the clock; the second is right.
+    // Filter after assigning slots so an unavailable item does not move the
+    // other item to the opposite side.
     function isActive(itemId: string): bool {
         return itemId !== "Weather"
             || (Config.weather.enabled && WeatherService.available)
     }
-    readonly property var leftDisplayOrder:
-        ["PowerProfile"].filter(root.isActive)
-    readonly property var rightDisplayOrder:
-        ["Weather"].filter(root.isActive)
+    readonly property var leftDisplayOrder: Config.island.restItemOrder
+        .slice(0, 1).filter(root.isActive)
+    readonly property var rightDisplayOrder: Config.island.restItemOrder
+        .slice(1, 2).filter(root.isActive)
+    onLeftDisplayOrderChanged: powerHovered = false
+    onRightDisplayOrderChanged: powerHovered = false
     readonly property real horizontalPadding: Theme.space2
     // Each flank is sized by its own content (not a shared maximum), so the
     // whole cluster is centered and the outer gaps match on both sides.
     readonly property real naturalContentWidth: restClock.implicitWidth
         + leftItems.implicitWidth + rightItems.implicitWidth
-        + 2 * Config.island.restItemSpacing
+        + (leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
+        + (rightDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
     readonly property real availableContentWidth: Math.max(0,
         width - horizontalPadding * 2)
     readonly property real fitScale: naturalContentWidth > 0
@@ -40,7 +43,7 @@ Item {
         RowLayout {
             id: leftItems
             anchors.right: restClock.left
-            anchors.rightMargin: Config.island.restItemSpacing
+            anchors.rightMargin: root.leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0
             anchors.verticalCenter: parent.verticalCenter
             spacing: Config.island.restItemSpacing
 
@@ -61,14 +64,16 @@ Item {
 
         IslandRestItem {
             id: restClock
-            anchors.centerIn: parent
+            x: leftItems.implicitWidth
+                + (root.leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
+            anchors.verticalCenter: parent.verticalCenter
             itemId: "Clock"
         }
 
         RowLayout {
             id: rightItems
             anchors.left: restClock.right
-            anchors.leftMargin: Config.island.restItemSpacing
+            anchors.leftMargin: root.rightDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0
             anchors.verticalCenter: parent.verticalCenter
             spacing: Config.island.restItemSpacing
 

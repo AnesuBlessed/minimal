@@ -16,7 +16,7 @@ end
 local home = env("HOME", "")
 
 -- Primary: read the root path written by install.sh (always correct)
-local root_file = home .. "/.config/zenith/root"
+local root_file = env("XDG_CONFIG_HOME", home .. "/.config") .. "/zenith/root"
 local rf = io.open(root_file, "r")
 if rf then
     M.root = (rf:read("*l") or ""):gsub("%s+$", "")

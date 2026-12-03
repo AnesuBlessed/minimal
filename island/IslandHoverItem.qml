@@ -100,28 +100,45 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 spacing: Theme.space2
-                ClippingRectangle {
+                Item {
                     Layout.preferredWidth: Math.round(30
                         * Config.island.hoverIconScale)
                     Layout.preferredHeight: Layout.preferredWidth
-                    radius: Theme.radiusSmall
-                    color: Theme.primaryContainer
-                    Image {
-                        id: artworkImage
+                    ClippingRectangle {
                         anchors.fill: parent
-                        source: MediaService.artwork
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
-                        visible: status === Image.Ready
+                        radius: Theme.radiusSmall
+                        color: Theme.primaryContainer
+                        Image {
+                            id: artworkImage
+                            anchors.fill: parent
+                            source: MediaService.artwork
+                            sourceSize.width: 96
+                            sourceSize.height: 96
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectCrop
+                            visible: status === Image.Ready
+                        }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: artworkImage.status !== Image.Ready
+                            text: "󰎆"
+                            color: Theme.primaryContainerText
+                            font.family: Config.appearance.monoFontFamily
+                            font.pixelSize: Math.round(Theme.iconSmall
+                                * Config.island.hoverIconScale)
+                        }
                     }
-                    Text {
-                        anchors.centerIn: parent
-                        visible: artworkImage.status !== Image.Ready
-                        text: "󰎈"
-                        color: Theme.primaryContainerText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Math.round(Theme.iconSmall
-                            * Config.island.hoverIconScale)
+                    Rectangle {
+                        width: 10
+                        height: 10
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.rightMargin: -2
+                        anchors.bottomMargin: -2
+                        radius: width / 2
+                        color: MediaService.playing ? Theme.primary : Theme.outline
+                        border.width: 2
+                        border.color: Theme.surface
                     }
                 }
                 ColumnLayout {
@@ -139,7 +156,9 @@ Item {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: MediaService.artist
+                        text: MediaService.playing ? MediaService.artist
+                            : (MediaService.paused ? "Paused · " : "Stopped · ")
+                                + MediaService.artist
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Math.round(10

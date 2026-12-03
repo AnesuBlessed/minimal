@@ -6,6 +6,9 @@ Item {
     id: root
 
     property real bodyWidth: 200
+    // Notifications draw their own drip silhouettes inside this hit surface.
+    property bool bodyVisible: true
+    property bool plainMaterial: false
     property bool attached: false
     property real radius: Theme.radiusLarge
     property color fillColor: Qt.alpha(Theme.surfaceContainer,
@@ -16,8 +19,8 @@ Item {
     // 0 uses the established panel material; 1 is tuned for the thin resting
     // Island. Intermediate values animate through hover/expansion morphs.
     property real compactGlass: 0
-    property color materialFillColor: SurfaceMaterial.fill(fillColor,
-        compactGlass)
+    property color materialFillColor: plainMaterial ? fillColor
+        : SurfaceMaterial.fill(fillColor, compactGlass)
     property color materialOutlineColor: SurfaceMaterial.outline(outlineColor)
     readonly property real shoulderWidth: attached
         ? Math.min(22, Math.max(12, height * 0.46)) : 0
@@ -36,11 +39,11 @@ Item {
         ? edgeInset : edgeInset + cornerRadius
     readonly property real topEndX: attached
         ? width - edgeInset : width - edgeInset - cornerRadius
-    readonly property color gradientTopColor: SurfaceMaterial.glass
+    readonly property color gradientTopColor: SurfaceMaterial.glass && !plainMaterial
         ? Qt.tint(materialFillColor, Qt.alpha(
             SurfaceMaterial.compactHighlight, compactGlass * 0.16))
         : materialFillColor
-    readonly property color gradientBottomColor: SurfaceMaterial.glass
+    readonly property color gradientBottomColor: SurfaceMaterial.glass && !plainMaterial
         ? Qt.tint(materialFillColor, Qt.alpha(
             SurfaceMaterial.compactDepthEdge, 0.08 + compactGlass * 0.05))
         : materialFillColor
@@ -50,6 +53,7 @@ Item {
 
     Shape {
         id: surfaceShape
+        visible: root.bodyVisible
         anchors.fill: parent
         antialiasing: true
         preferredRendererType: Shape.CurveRenderer

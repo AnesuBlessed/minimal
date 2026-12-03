@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Shapes
 import Quickshell
 import "../core"
 import "../services"
@@ -10,6 +9,53 @@ import "../services"
 Item {
     id: root
     required property var modelData
+    Accessible.role: Accessible.Button
+    Accessible.name: String(modelData?.app || "Application") + ": "
+        + String(modelData?.title || "Notification")
+    property bool hostHasDrip: false
+
+    // Guard action buttons while a card is changing identity or moving into
+    // place, so an accidental click cannot answer the next notification.
+    readonly property string cardKey: String(modelData?.key || "")
+    property bool actionReady: false
+    property real lastGateY: 0
+    function delayActions(): void {
+        actionReady = false
+        actionGate.restart()
+    }
+    function admitAction(): bool {
+        if (!actionReady) {
+            actionGate.restart()
+            return false
+        }
+        delayActions()
+        return true
+    }
+    function activateCard(): void {
+        if (!root.entry || !root.admitAction()) return
+        if (!NotificationService.activate(root.entry))
+            NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
+    }
+    function dismissCard(): void {
+        if (root.entry && root.admitAction())
+            NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
+    }
+    onCardKeyChanged: delayActions()
+    readonly property real cardVersion: Number(modelData?.timestamp || 0)
+    onCardVersionChanged: delayActions()
+    onYChanged: {
+        if (Math.abs(y - lastGateY) >= 0.5) {
+            lastGateY = y
+            delayActions()
+        }
+    }
+    Component.onCompleted: delayActions()
+    Timer {
+        id: actionGate
+        interval: 400
+        repeat: false
+        onTriggered: root.actionReady = true
+    }
 
     readonly property var entry: {
         const id = Number(root.modelData?.id || 0)
@@ -20,13 +66,6 @@ Item {
     }
     readonly property color accent: root.modelData?.critical
         ? Theme.error : Theme.primary
-    // The popup disappears when the daemon's timeout elapses. Mirror that in a
-    // ring so the dismissal is predictable instead of sudden. The duration is
-    // the same value sent to the engine on sync; hovering freezes both (the
-    // bridge sends hold/release, and we pause the same animation).
-    readonly property int timeoutMs: root.modelData?.critical
-        ? Config.notifications.criticalTimeout : Config.notifications.timeout
-    property real timerProgress: 1
     readonly property string iconSource: {
         if (root.modelData?.image)
             return root.modelData.image
@@ -35,32 +74,87 @@ Item {
         return ""
     }
 
-    x: Number(root.modelData?.x ?? 0)
-    y: Number(root.modelData?.y ?? 0)
-    z: 100 - Number(root.modelData?.depth || 0)
-    width: Number(root.modelData?.width ?? parent.width)
-    height: Number(root.modelData?.height ?? 74)
-    opacity: Number(root.modelData?.opacity ?? 1)
-    scale: Number(root.modelData?.scale ?? 1)
-    transformOrigin: Item.TopCenter
+    // A small bead grows from the preceding surface, pinches free and
+    // expands into a pill. The same path runs backward on dismissal/expiry.
+    readonly property real morph: Math.max(0, Math.min(1, Number(modelData?.morph ?? 0)))
+    readonly property real fall: smooth(0.02, 0.60, morph)
+    readonly property real expansion: smooth(0.32, 0.88, morph)
+    readonly property real contentOpacity: smooth(0.63, 0.92, morph)
+    readonly property real remaining: Math.max(0, Math.min(1,
+        Number(modelData?.remaining ?? 1)))
+    readonly property real pillY: (-Config.notifications.cardGap - 8) * (1 - fall)
+    readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
+    function smooth(start: real, end: real, value: real): real {
+        const t = Math.max(0, Math.min(1, (value - start) / (end - start)))
+        return t * t * (3 - 2 * t)
+    }
 
-    NumberAnimation {
-        target: root
-        property: "timerProgress"
-        to: 0
-        duration: Math.max(500, root.timeoutMs)
-        running: root.visible && !NotificationBridge.frozen
+    x: Math.round((parent.width - width) / 2)
+    y: Config.island.dormantHeight + Config.island.restHeightIncrease
+        + Config.notifications.cardGap + Number(modelData?.y ?? 0)
+    z: 100 - Number(modelData?.depth || 0)
+    width: Number(modelData?.width ?? parent.width)
+    height: Number(modelData?.height ?? 74)
+
+    // Only the narrow connector is repainted; the pill is an antialiased
+    // rectangle. This avoids redrawing a full-window liquid texture.
+    Canvas {
+        id: neck
+        x: (root.width - width) / 2
+        y: -Config.notifications.cardGap - 8
+        width: 80
+        height: Config.notifications.cardGap + 34
+        visible: root.morph > 0 && root.morph < 0.62
+        antialiasing: true
+        property real progress: root.morph
+        property real dropY: root.pillY
+        property color ink: root.liquidColor
+        onProgressChanged: requestPaint()
+        onDropYChanged: requestPaint()
+        onInkChanged: requestPaint()
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.clearRect(0, 0, width, height)
+            const center = width / 2
+            const sourceY = 8
+            const endY = Math.max(sourceY + 1,
+                Config.notifications.cardGap + 8 + dropY + 12)
+            const pinch = Math.max(0, Math.min(1, (0.62 - progress) / 0.42))
+            if (pinch <= 0) return
+            const topWidth = 5 + 13 * pinch
+            const endWidth = 3 + 9 * pinch
+            const mid = (sourceY + endY) / 2
+            ctx.fillStyle = ink
+            ctx.beginPath()
+            ctx.moveTo(center - topWidth, sourceY)
+            ctx.bezierCurveTo(center - topWidth * 0.45, mid,
+                center - endWidth * 0.45, mid, center - endWidth, endY)
+            ctx.lineTo(center + endWidth, endY)
+            ctx.bezierCurveTo(center + endWidth * 0.45, mid,
+                center + topWidth * 0.45, mid, center + topWidth, sourceY)
+            ctx.closePath()
+            ctx.fill()
+        }
     }
 
     Rectangle {
         id: card
-        anchors.fill: parent
-        radius: Theme.radiusMedium
-        color: Qt.alpha(Theme.surfaceContainerHigh, 0.97)
-        border.width: 1
+        x: (root.width - width) / 2
+        y: root.pillY
+        width: 24 + (root.width - 24) * root.expansion
+        height: 24 + (root.height - 24) * root.expansion
+        radius: height / 2
+        visible: root.morph > 0
+        antialiasing: true
+        color: root.liquidColor
+        border.width: root.morph >= 0.8 && !root.hostHasDrip ? 1 : 0
         border.color: Qt.alpha(root.accent, root.modelData?.critical ? 0.55 : 0.26)
+    }
 
-        RowLayout {
+    RowLayout {
+            id: cardContent
+            opacity: root.contentOpacity
+            enabled: root.morph >= 0.92 && !root.modelData?.exiting
             anchors.fill: parent
             anchors.margins: Theme.space3
             spacing: Theme.space3
@@ -73,6 +167,7 @@ Item {
                 border.width: 1
                 border.color: Qt.alpha(root.accent, 0.30)
                 clip: true
+                TapHandler { onTapped: root.activateCard() }
 
                 Image {
                     id: cardIcon
@@ -94,37 +189,13 @@ Item {
                     font.pixelSize: Theme.iconMedium
                 }
 
-                // Countdown ring: full circle on arrival, shrinking clockwise
-                // until the daemon's timeout removes the card.
-                Shape {
-                    id: timerRing
-                    anchors.fill: parent
-                    visible: root.timerProgress > 0.001
 
-                    ShapePath {
-                        strokeColor: Qt.alpha(root.accent, 0.85)
-                        strokeWidth: 2
-                        fillColor: "transparent"
-                        capStyle: ShapePath.RoundCap
-
-                        PathAngleArc {
-                            centerX: timerRing.width / 2
-                            centerY: timerRing.height / 2
-                            // The 44px icon tile clips its children, so the ring
-                            // lives just inside its edge instead of overflowing.
-                            radiusX: timerRing.width / 2 - 2
-                            radiusY: timerRing.height / 2 - 2
-                            startAngle: -90
-                            sweepAngle: 360 * root.timerProgress
-                            moveToStart: true
-                        }
-                    }
-                }
             }
 
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 1
+                TapHandler { onTapped: root.activateCard() }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -133,6 +204,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: root.modelData?.app || "Application"
+                        textFormat: Text.PlainText
                         color: root.accent
                         elide: Text.ElideRight
                         font.family: Config.appearance.monoFontFamily
@@ -153,6 +225,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     text: root.modelData?.title || "Notification"
+                    textFormat: Text.PlainText
                     color: Theme.surfaceText
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -165,6 +238,7 @@ Item {
                     Layout.fillWidth: true
                     visible: text.length > 0
                     text: root.modelData?.body || ""
+                    textFormat: Text.PlainText
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
                     maximumLineCount: 1
@@ -173,30 +247,35 @@ Item {
                 }
             }
 
-            // Drip-style action row: every labeled action the app sent is a
-            // real button, not just the first one.
+            // The engine carries up to three labeled actions.
             Row {
                 visible: (root.modelData?.actionLabels || []).length > 0
                 spacing: Theme.space1
 
                 Repeater {
-                    model: (root.modelData?.actionLabels || []).slice(0, 2)
+                    model: (root.modelData?.actionLabels || []).slice(0, 3)
 
                     delegate: Rectangle {
                         required property string modelData
-                        readonly property int actionIndex:
-                            (root.modelData?.actionLabels || []).indexOf(modelData)
+                        required property int index
                         Layout.alignment: Qt.AlignVCenter
-                        width: actionText.implicitWidth + Theme.space3
+                        width: Math.min(70, actionText.implicitWidth + Theme.space3)
                         height: 30
                         radius: Theme.radiusSmall
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData
                         color: actionPointer.hovered ? Theme.primaryContainer
                             : Theme.surfaceContainer
 
                         Text {
                             id: actionText
-                            anchors.centerIn: parent
+                            anchors.fill: parent
+                            anchors.margins: Theme.space1
+                            horizontalAlignment: Text.AlignHCenter
+                            verticalAlignment: Text.AlignVCenter
+                            elide: Text.ElideRight
                             text: parent.modelData
+                            textFormat: Text.PlainText
                             color: actionPointer.hovered
                                 ? Theme.primaryContainerText : Theme.surfaceText
                             font.family: Config.appearance.fontFamily
@@ -207,11 +286,49 @@ Item {
                         HoverHandler { id: actionPointer }
                         TapHandler {
                             onTapped: {
-                                if (root.entry)
+                                if (root.entry && root.admitAction())
                                     NotificationService.invokeAction(root.entry,
-                                        parent.actionIndex)
+                                        parent.index)
                             }
                         }
+                    }
+                }
+            }
+
+            Canvas {
+                id: countdown
+                Layout.preferredWidth: 18
+                Layout.preferredHeight: 18
+                property real fraction: root.remaining
+                property color ringColor: root.accent
+                property bool paused: NotificationBridge.frozen
+                Accessible.role: Accessible.StaticText
+                Accessible.name: Math.round(fraction * 100) + "% notification time remaining"
+                    + (NotificationBridge.frozen ? ", paused" : "")
+                onFractionChanged: requestPaint()
+                onRingColorChanged: requestPaint()
+                onPausedChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    const radius = Math.min(width, height) / 2 - 2
+                    ctx.lineWidth = 2
+                    ctx.lineCap = "round"
+                    ctx.strokeStyle = Qt.alpha(root.accent, 0.2)
+                    ctx.beginPath()
+                    ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2)
+                    ctx.stroke()
+                    if (fraction > 0) {
+                        ctx.strokeStyle = ringColor
+                        ctx.beginPath()
+                        ctx.arc(width / 2, height / 2, radius, -Math.PI / 2,
+                            -Math.PI / 2 + 2 * Math.PI * fraction, false)
+                        ctx.stroke()
+                    }
+                    if (paused) {
+                        ctx.fillStyle = ringColor
+                        ctx.fillRect(width / 2 - 2.5, height / 2 - 2.5, 1.5, 5)
+                        ctx.fillRect(width / 2 + 1, height / 2 - 2.5, 1.5, 5)
                     }
                 }
             }
@@ -222,24 +339,14 @@ Item {
                 color: closePointer.hovered ? Theme.error : Theme.outline
                 font.pixelSize: 18
                 horizontalAlignment: Text.AlignHCenter
+                Accessible.role: Accessible.Button
+                Accessible.name: "Dismiss notification"
 
                 HoverHandler { id: closePointer }
                 TapHandler {
-                    onTapped: {
-                        if (root.entry)
-                            NotificationService.dismiss(root.entry)
-                    }
+                    onTapped: root.dismissCard()
                 }
             }
-        }
     }
 
-    TapHandler {
-        onTapped: {
-            if (!root.entry)
-                return
-            if (!NotificationService.activate(root.entry))
-                NotificationService.dismiss(root.entry)
-        }
-    }
 }

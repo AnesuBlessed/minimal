@@ -16,37 +16,45 @@ Singleton {
 
     readonly property string home: Quickshell.env("HOME") || ""
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
-        || "/tmp"
+        ? Quickshell.env("XDG_RUNTIME_DIR") + "/zenith"
+        : (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache"))
+            + "/zenith/notify-runtime"
     readonly property string repoRoot: Quickshell.env("ZENITH_ROOT")
-        || (Quickshell.shellDir + "/..")
+        || Quickshell.shellDir
     readonly property string nativeBinary: repoRoot + "/build/zenith-native"
     readonly property string clientBinary: repoRoot + "/build/zenith-notifyctl"
-    readonly property string statePath: runtimeDir + "/zenith/notify-state.json"
+    readonly property string statePath: runtimeDir + "/notify-state.json"
 
     property var cards: []
     property bool active: false
     property bool frozen: false
     property int overflow: 0
     property int revision: -1
+    property string session: ""
     readonly property int visibleCount: Math.min(root.cards.length, 3)
 
-    signal cardExpired(int id, real timestamp)
+    signal cardExpired(int id, real timestamp, string reason)
 
     property var pending: []
     property bool sending: false
+    property var currentRequest: null
+    property var latestPayload: null
+    property var heldSources: ({})
+    property bool bridgeFailed: false
 
     function enqueue(cmd: string, payload: var): void {
+        if (cmd === "sync")
+            root.pending = root.pending.filter(item => item.cmd !== "sync")
         root.pending.push({ cmd: cmd, payload: payload || {} })
         root.flush()
     }
 
     function flush(): void {
-        if (root.sending || root.pending.length === 0)
+        if (root.sending || retryTimer.running || root.pending.length === 0)
             return
-        const next = root.pending.shift()
+        root.currentRequest = root.pending.shift()
         root.sending = true
-        commandProcess.command = [root.clientBinary, next.cmd,
-            JSON.stringify(next.payload)]
+        commandProcess.command = [root.clientBinary, root.currentRequest.cmd, "-"]
         commandProcess.running = true
     }
 
@@ -61,19 +69,20 @@ Singleton {
     }
 
     // Convert service entries into the engine's wire format. Text is capped
-    // because commands travel as a single argv line.
+    // to bound notification text passed to the local presentation engine.
     function sync(entries: var): void {
-        const cards = (entries || []).map(entry => {
+        // History is newest first; display the oldest waiting item first.
+        const cards = (entries || []).slice().reverse().map(entry => {
             const actions = (entry?.actions || []).filter(action =>
                 !!action && root.plain(action.text || "").length > 0)
             return {
                 id: Number(entry?.id || 0),
                 timestamp: Number(entry?.timestamp || 0),
-                key: String(entry?.id || 0) + ":" + String(entry?.timestamp || 0),
-                app: String(entry?.appName || "Application").slice(0, 200),
-                title: String(entry?.title || "Notification").slice(0, 4000),
-                body: String(entry?.body || "").slice(0, 4000),
-                icon: String(entry?.appIcon || "").slice(0, 512),
+                key: String(entry?.key || (String(entry?.id || 0) + ":" + String(entry?.timestamp || 0))),
+                app: String(entry?.appName || "Application").slice(0, 100),
+                title: String(entry?.title || "Notification").slice(0, 256),
+                body: String(entry?.body || "").slice(0, 256),
+                icon: String(entry?.appIcon || "").slice(0, 256),
                 image: String(entry?.image || "").slice(0, 512),
                 critical: !!entry?.critical,
                 // Every labeled action becomes a card button (drip-style
@@ -85,16 +94,28 @@ Singleton {
                 width: Math.max(320, Config.island.mediaWidth - 24),
                 height: Config.notifications.cardHeight,
                 gap: Config.notifications.cardGap,
+                reducedMotion: !!Config.appearance?.reducedMotion,
                 timeout: entry?.critical
                     ? Config.notifications.criticalTimeout
                     : Config.notifications.timeout
             }
         })
-        root.enqueue("sync", { cards: cards })
+        root.latestPayload = { cards: cards }
+        root.enqueue("sync", root.latestPayload)
     }
 
-    function hold(): void { root.enqueue("hold", {}) }
-    function release(): void { root.enqueue("release", {}) }
+    function hold(source: string): void {
+        if (!source || root.heldSources[source]) return
+        root.heldSources = Object.assign({}, root.heldSources, { [source]: true })
+        root.enqueue("hold", { source: source })
+    }
+    function release(source: string): void {
+        if (!source || !root.heldSources[source]) return
+        const held = Object.assign({}, root.heldSources)
+        delete held[source]
+        root.heldSources = held
+        root.enqueue("release", { source: source })
+    }
     function clear(): void { root.enqueue("clear", {}) }
 
     function dismiss(id: int, timestamp: real): void {
@@ -109,6 +130,15 @@ Singleton {
             console.warn("Zenith notify bridge: unreadable snapshot")
             return
         }
+        const session = String(snapshot?.session || "")
+        if (session !== root.session) {
+            root.session = session
+            root.revision = -1
+            // A restarted engine starts empty, even if no history changed.
+            if (root.latestPayload) root.enqueue("sync", root.latestPayload)
+            for (const source of Object.keys(root.heldSources))
+                root.enqueue("hold", { source: source })
+        }
         const revision = Number(snapshot?.revision || 0)
         if (revision <= root.revision)
             return
@@ -119,7 +149,8 @@ Singleton {
         root.overflow = Number(snapshot?.overflow || 0)
 
         for (const expired of (snapshot?.expired || []))
-            root.cardExpired(Number(expired?.id || 0), Number(expired?.timestamp || 0))
+            root.cardExpired(Number(expired?.id || 0), Number(expired?.timestamp || 0),
+                String(expired?.reason || "expired"))
     }
 
     property Process daemon: Process {
@@ -127,10 +158,11 @@ Singleton {
         running: true
         onExited: (exitCode, exitStatus) => {
             root.revision = -1
-            if (exitCode === 0)
-                return
             daemonRestartTimer.restart()
         }
+        // FailedToStart emits runningChanged but not exited.
+        onRunningChanged: if (!running && !daemonRestartTimer.running)
+            daemonRestartTimer.restart()
     }
 
     property Timer daemonRestartTimer: Timer {
@@ -142,12 +174,57 @@ Singleton {
         }
     }
 
+    function commandFailed(): void {
+        if (!root.sending) return
+        root.sending = false
+        if (!root.bridgeFailed)
+            console.warn("Zenith notification bridge unavailable; retrying")
+        root.bridgeFailed = true
+        // Retry the newest idempotent state rather than a stale sync stream.
+        if (root.latestPayload)
+            root.pending = root.pending.filter(item => item.cmd !== "sync")
+                .concat([{ cmd: "sync", payload: root.latestPayload }])
+        if (root.currentRequest?.cmd === "dismiss") {
+            const request = root.currentRequest
+            root.pending = root.pending.filter(item => !(item.cmd === "dismiss"
+                && item.payload?.id === request.payload?.id
+                && item.payload?.timestamp === request.payload?.timestamp))
+            root.pending.push(request)
+        }
+        const source = root.currentRequest?.payload?.source
+        if (source && (root.currentRequest.cmd === "hold"
+                || root.currentRequest.cmd === "release")) {
+            root.pending = root.pending.filter(item => item.payload?.source !== source)
+            root.pending.push({ cmd: root.heldSources[source] ? "hold" : "release",
+                payload: { source: source } })
+        }
+        retryTimer.restart()
+    }
+
     property Process commandProcess: Process {
         running: false
+        stdinEnabled: true
+        stdout: StdioCollector {}
+        stderr: StdioCollector {}
+        onStarted: write(JSON.stringify(root.currentRequest.payload) + "\n")
+        onRunningChanged: if (!running && root.sending) root.commandFailed()
         onExited: (exitCode, exitStatus) => {
-            root.sending = false
-            Qt.callLater(root.flush)
+            if (exitCode !== 0 || exitStatus !== 0) {
+                root.commandFailed()
+            } else {
+                root.sending = false
+                if (root.bridgeFailed)
+                    console.info("Zenith notification bridge reconnected")
+                root.bridgeFailed = false
+                Qt.callLater(root.flush)
+            }
         }
+    }
+
+    property Timer retryTimer: Timer {
+        interval: 1000
+        repeat: false
+        onTriggered: root.flush()
     }
 
     property FileView stateFile: FileView {

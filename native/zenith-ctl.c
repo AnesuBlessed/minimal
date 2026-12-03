@@ -209,7 +209,7 @@ int main(int argc, char **argv) {
         if (strcmp(target, "launcher") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            char *args[] = {"rofi", "-show", "drun", "-theme", theme_path, NULL};
+            char *args[] = {"rofi", "-no-config", "-show", "drun", "-theme", theme_path, NULL};
             execvp("rofi", args);
         } else if (strcmp(target, "clipboard") == 0) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
@@ -237,7 +237,7 @@ int main(int argc, char **argv) {
         } else if (strcmp(target, "window") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            char *args[] = {"rofi", "-show", "window", "-theme", theme_path, NULL};
+            char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path, NULL};
             execvp("rofi", args);
         } else if (strcmp(target, "picker") == 0) {
             /* Wallpaper picker: a standalone Quickshell config with the same

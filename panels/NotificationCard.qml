@@ -10,8 +10,6 @@ Rectangle {
     required property var entry
     readonly property color accent: entry?.critical ? Theme.error : Theme.primary
     readonly property var visibleActions: NotificationService.visibleActions(entry)
-    readonly property string primaryActionText: visibleActions.length > 0
-        ? NotificationService.plainText(visibleActions[0].text) : ""
     readonly property string iconSource: {
         if (entry?.image)
             return entry.image
@@ -69,6 +67,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.entry?.appName || "Application"
+                    textFormat: Text.PlainText
                     color: root.accent
                     elide: Text.ElideRight
                     font.family: Config.appearance.monoFontFamily
@@ -87,6 +86,7 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.entry?.title || "Notification"
+                textFormat: Text.PlainText
                 color: Theme.surfaceText
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -99,6 +99,7 @@ Rectangle {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: root.entry?.body || ""
+                textFormat: Text.PlainText
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 maximumLineCount: 1
@@ -107,27 +108,38 @@ Rectangle {
             }
         }
 
-        Rectangle {
-            visible: root.primaryActionText.length > 0
-            Layout.preferredWidth: visible ? cardAction.implicitWidth + Theme.space3 : 0
-            Layout.preferredHeight: 24
-            radius: Theme.radiusSmall
-            color: actionHover.hovered ? Theme.primaryContainer
-                : Theme.surfaceContainer
-
-            Text {
-                id: cardAction
-                anchors.centerIn: parent
-                text: root.primaryActionText
-                color: actionHover.hovered
-                    ? Theme.primaryContainerText : Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                font.weight: Font.Medium
+        Row {
+            visible: root.visibleActions.length > 0
+            spacing: Theme.space1
+            Repeater {
+                model: root.visibleActions.slice(0, 3)
+                delegate: Rectangle {
+                    required property var modelData
+                    required property int index
+                    width: Math.min(70, cardAction.implicitWidth + Theme.space3)
+                    height: 24
+                    radius: Theme.radiusSmall
+                    color: actionHover.hovered ? Theme.primaryContainer
+                        : Theme.surfaceContainer
+                    Text {
+                        id: cardAction
+                        anchors.fill: parent
+                        anchors.margins: Theme.space1
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: NotificationService.plainText(parent.modelData.text)
+                        textFormat: Text.PlainText
+                        color: actionHover.hovered
+                            ? Theme.primaryContainerText : Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.weight: Font.Medium
+                    }
+                    HoverHandler { id: actionHover }
+                    TapHandler { onTapped: NotificationService.invokeAction(root.entry, parent.index) }
+                }
             }
-
-            HoverHandler { id: actionHover }
-            TapHandler { onTapped: NotificationService.invokeAction(root.entry, 0) }
         }
 
         Text {

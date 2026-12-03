@@ -23,9 +23,15 @@ DashboardCard {
         ? (MediaService.album || MediaService.identity) : ""
     property real metadataOpacity: 1
     accent: Theme.primary
+    // The media controls manage pointer clicks themselves; keep the card
+    // independently reachable by keyboard without overlaying another handler.
     interactive: false
+    keyboardInteractive: true
+    accessibleName: "Open media center"
+    onActivated: root.pageRequested()
     color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
+    border.color: activeFocus ? Theme.primary
+        : SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
     onTrackKeyChanged: metadataTransition.restart()
 
     SequentialAnimation {
@@ -47,7 +53,6 @@ DashboardCard {
         }
     }
 
-    HoverHandler { id: mediaHover }
 
     function formatPosition(seconds): string {
         if (!Number.isFinite(seconds) || seconds < 0)
@@ -184,9 +189,7 @@ DashboardCard {
             x: mediaRow.x + infoColumn.x + (infoColumn.width - width) / 2
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.space3 + 10
-            visible: MediaService.available && (mediaHover.hovered || opacity > 0)
-            opacity: mediaHover.hovered && MediaService.available ? 1 : 0
-            Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+            visible: MediaService.available
         }
     }
 }

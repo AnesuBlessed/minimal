@@ -25,7 +25,7 @@ Item {
                 font.weight: Font.DemiBold
             }
             Text {
-                text: "Live system health"
+                text: "Live system health · temperature scale 0–100°C"
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(9, false)
@@ -35,44 +35,45 @@ Item {
         GridLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            columns: 2
-            rows: 3
+            columns: 3
+            rows: 2
             columnSpacing: Theme.space3
             rowSpacing: Theme.space3
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 label: "Processor"
-                value: SystemService.cpuPercent + "%"
-                valueFontSize: Theme.textSmall
-                detail: "Current CPU load"
+                value: SystemService.cpuAvailable
+                    ? SystemService.cpuPercent + "%" : "Unavailable"
+                detail: SystemService.cpuAvailable
+                    ? "Current CPU load" : "Waiting for CPU samples"
                 icon: "󰘚"
                 level: SystemService.cpuUsage
                 accent: SystemService.cpuPercent >= 90
                     ? Theme.error : Theme.primary
             }
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 label: "Memory"
-                value: SystemService.memoryPercent + "%"
-                valueFontSize: Theme.textSmall
-                detail: SystemService.memoryLabel
+                value: SystemService.memoryAvailable
+                    ? SystemService.memoryPercent + "%" : "Unavailable"
+                detail: SystemService.memoryAvailable
+                    ? SystemService.memoryLabel : "No readable memory data"
                 icon: "󰍛"
                 level: SystemService.memoryUsage
                 accent: SystemService.memoryPercent >= 90
                     ? Theme.error : Theme.tertiary
             }
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                label: "Storage"
+                label: "Storage used"
                 value: SystemService.storageAvailable
                     ? SystemService.diskPercent + "%" : "Unavailable"
-                valueFontSize: Theme.textSmall
                 detail: SystemService.diskLabel
                 icon: "󰋊"
                 level: SystemService.diskUsage
@@ -80,15 +81,14 @@ Item {
                     ? Theme.error : Theme.secondary
             }
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 label: "CPU temperature"
                 value: SystemService.temperatureAvailable
                     ? SystemService.temperatureInt + "°C" : "Unavailable"
-                valueFontSize: Theme.textSmall
                 detail: SystemService.temperatureAvailable
-                    ? "Processor package sensor" : "No readable sensor"
+                    ? "CPU sensor · 0–100°C scale" : "No readable sensor"
                 icon: "󰔏"
                 level: SystemService.temperatureAvailable
                     ? Math.max(0, Math.min(1,
@@ -97,7 +97,7 @@ Item {
                     ? Theme.error : Theme.warning
             }
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 label: "GPU load"
@@ -109,24 +109,22 @@ Item {
                 level: SystemService.gpuUsage
                 accent: SystemService.gpuPercent >= 90
                     ? Theme.error : Theme.secondary
-                valueFontSize: Theme.textSmall
             }
 
-            SystemMetricCard {
+            SystemGauge {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 label: "GPU temperature"
                 value: SystemService.gpuTemperatureAvailable
                     ? SystemService.gpuTemperatureInt + "°C" : "Unavailable"
                 detail: SystemService.gpuTemperatureAvailable
-                    ? "Graphics edge sensor" : "No readable temperature sensor"
+                    ? "GPU sensor · 0–100°C scale" : "No readable sensor"
                 icon: "󰔏"
                 level: SystemService.gpuTemperatureAvailable
                     ? Math.max(0, Math.min(1,
                         SystemService.gpuTemperature / 100)) : 0
                 accent: SystemService.gpuTemperatureInt >= 90
                     ? Theme.error : Theme.tertiary
-                valueFontSize: Theme.textSmall
             }
         }
 
@@ -189,4 +187,112 @@ Item {
             }
         }
     }
+
+    // Kept local to the System page so the Battery page keeps its own layout.
+    // The arc is a bounded fraction of the live value, not a fabricated graph.
+    component SystemGauge: Rectangle {
+        id: gauge
+        property string label: ""
+        property string value: "Unavailable"
+        property string detail: ""
+        property string icon: ""
+        property real level: 0
+        property color accent: Theme.primary
+        readonly property real fraction: Number.isFinite(level)
+            ? Math.max(0, Math.min(1, level)) : 0
+        readonly property bool unavailable: value === "Unavailable"
+        radius: Theme.radiusLarge
+        color: Qt.alpha(Theme.surfaceContainerHigh, 0.56)
+        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+        border.color: Qt.alpha(Theme.outlineVariant, 0.36)
+        clip: true
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label + ": " + value + ", " + detail
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Theme.space1
+            spacing: 1
+            Item { Layout.fillHeight: true }
+            Item {
+                id: dial
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: Math.max(32, Math.min(68, gauge.height - 37, gauge.width - 12))
+                Layout.preferredHeight: Layout.preferredWidth
+                Canvas {
+                    id: arc
+                    anchors.fill: parent
+                    antialiasing: true
+                    property real fraction: gauge.fraction
+                    property color accent: gauge.accent
+                    property color track: Qt.alpha(Theme.outlineVariant, 0.42)
+                    property bool unavailable: gauge.unavailable
+                    onFractionChanged: requestPaint()
+                    onAccentChanged: requestPaint()
+                    onTrackChanged: requestPaint()
+                    onUnavailableChanged: requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        const start = Math.PI * 0.75
+                        const span = Math.PI * 1.5
+                        const radius = Math.max(0, width / 2 - 3)
+                        ctx.lineWidth = Math.max(2, Math.min(3, width * 0.045))
+                        ctx.lineCap = "round"
+                        ctx.strokeStyle = track
+                        ctx.beginPath()
+                        ctx.arc(width / 2, height / 2, radius, start, start + span)
+                        ctx.stroke()
+                        if (!unavailable && fraction > 0) {
+                            ctx.strokeStyle = accent
+                            ctx.beginPath()
+                            ctx.arc(width / 2, height / 2, radius, start, start + span * fraction)
+                            ctx.stroke()
+                        }
+                    }
+                }
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 1
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: gauge.icon
+                        color: gauge.accent
+                        font.family: Config.appearance.monoFontFamily
+                        font.pixelSize: Math.max(8, Math.min(12, dial.width * 0.19))
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: gauge.unavailable ? "—" : gauge.value
+                        color: Theme.surfaceText
+                        font.family: Config.appearance.monoFontFamily
+                        font.pixelSize: Math.max(9, Math.min(14, dial.width * 0.22))
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                text: gauge.label
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.weight: Font.Medium
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: gauge.height >= 105
+                text: gauge.detail
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                color: Theme.outline
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(8, false)
+            }
+            Item { Layout.fillHeight: true }
+        }
+    }
+
 }

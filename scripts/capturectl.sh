@@ -37,7 +37,7 @@ case "$cmd" in
         monitor="${3:-}"
         output="${4:-both}"
         mkdir -p "$shots_dir"
-        file="$shots_dir/Screenshot_${stamp}.png"
+        case "$output" in save|copy|both) ;; *) echo "capturectl: unknown output '$output'" >&2; exit 1 ;; esac
         args=()
         case "$mode" in
             region)
@@ -50,8 +50,15 @@ case "$cmd" in
                 ;;
             full) args=() ;;
             active)
-                mon="$(hyprctl activeworkspace -j 2>/dev/null | sed -n 's/.*"monitor": "\([^"]*\)".*/\1/p')"
-                if [[ -n "$mon" ]]; then args=(-o "$mon"); fi
+                # The focused client, not its workspace's entire monitor.
+                # Fail explicitly instead of silently capturing the wrong area.
+                geometry="$(hyprctl activewindow -j 2>/dev/null | jq -er '
+                    select(.mapped == true and (.at | type == "array") and
+                        (.size | type == "array") and (.size[0] > 0) and (.size[1] > 0)) |
+                    "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"' 2>/dev/null)" || {
+                    echo "capturectl: no focused window available" >&2; exit 1;
+                }
+                args=(-g "$geometry")
                 ;;
             *) echo "capturectl: unknown screenshot mode '$mode'" >&2; exit 1 ;;
         esac
@@ -60,7 +67,8 @@ case "$cmd" in
             mkdir -p "$cache_root"
             tmp="$cache_root/last-screenshot.png"
         else
-            tmp="$(mktemp --suffix=.png)"
+            # Reserve the destination atomically, including for simultaneous captures.
+            tmp="$(mktemp "$shots_dir/Screenshot_${stamp}_XXXXXXXX.png")"
         fi
         if ! grim "${args[@]}" "$tmp" 2>/dev/null; then
             rm -f "$tmp"
@@ -69,23 +77,23 @@ case "$cmd" in
         saved=false
         copied=false
         if [[ "$output" == "save" || "$output" == "both" ]]; then
-            mv -f "$tmp" "$file"
-            tmp="$file"
             saved=true
         fi
         if [[ "$output" == "copy" || "$output" == "both" ]]; then
             if wl-copy < "$tmp" 2>/dev/null; then copied=true; fi
         fi
-        [[ -f "$file" ]] || file="$tmp"
-        printf 'PATH=%s\nSAVED=%s\nCOPIED=%s\n' "$file" "$saved" "$copied"
-        notify "Screenshot" "$(basename "$file")"
+        if [[ "$output" == "copy" && "$copied" != true ]]; then
+            echo "capturectl: could not copy screenshot to clipboard" >&2
+            exit 1
+        fi
+        printf 'PATH=%s\nSAVED=%s\nCOPIED=%s\n' "$tmp" "$saved" "$copied"
+        notify "Screenshot" "$(basename "$tmp")"
         ;;
 
     prepare-recording)
         mode="${2:-monitor}"
         monitor="${3:-}"
         mkdir -p "$recs_dir"
-        file="$recs_dir/Recording_${stamp}.mp4"
         target="$monitor"
         region=""
         if [[ "$mode" == "region" ]]; then
@@ -99,6 +107,8 @@ case "$cmd" in
             echo "capturectl: no monitor available for recording" >&2
             exit 1
         fi
+        # Reserve a unique pathname before returning it to wf-recorder.
+        file="$(mktemp "$recs_dir/Recording_${stamp}_XXXXXXXX.mp4")"
         printf 'PATH=%s\nTARGET=%s\nREGION=%s\n' "$file" "$target" "$region"
         ;;
 

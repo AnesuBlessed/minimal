@@ -16,6 +16,8 @@ Singleton {
     property var current: null
     property var pendingExactFocus: null
     property var pendingTransientDismiss: null
+    property var pendingUpdates: ({})
+    property bool updateScheduled: false
 
     // Unread = entries that arrived but have never been seen in the
     // Notification Center. The bell and the dashboard chip light on this,
@@ -55,45 +57,113 @@ Singleton {
             return
 
         notification.tracked = true
+        const critical = notification.urgency === NotificationUrgency.Critical
+        const shouldPresent = critical ? Config.notifications.allowCriticalAlerts
+            : Config.notifications.showPopups && !doNotDisturb
         const entry = {
             id: notification.id,
             source: notification,
-            appName: notification.appName || "Application",
-            appIcon: notification.appIcon || "",
-            desktopEntry: notification.desktopEntry || "",
-            image: notification.image || "",
-            title: plainText(notification.summary) || "Notification",
-            body: plainText(notification.body),
+            appName: String(notification.appName || "Application").slice(0, 200),
+            appIcon: String(notification.appIcon || "").slice(0, 512),
+            desktopEntry: String(notification.desktopEntry || "").slice(0, 512),
+            image: String(notification.image || "").slice(0, 512),
+            title: (plainText(notification.summary) || "Notification").slice(0, 4096),
+            body: plainText(notification.body).slice(0, 4096),
             urgency: notification.urgency,
-            critical: notification.urgency === NotificationUrgency.Critical,
+            critical: critical,
+            popupEligible: shouldPresent,
             timestamp: Date.now(),
             // Preserve unlabeled `default` actions: many applications use
             // those specifically for clicking the notification body.
             actions: (notification.actions || []).filter(action => !!action),
-            active: true
+            active: true,
+            unread: true
         }
 
+        entry.key = String(entry.id) + ":" + String(entry.timestamp)
         entry.provenance = HyprlandService.identityProvenance(
             entry.desktopEntry, entry.appName)
-        history = [entry].concat(history.filter(existing => existing.id !== entry.id))
-            .slice(0, Config.notifications.historyLimit)
-        unread += 1
+        const combined = [entry].concat(history.filter(existing => existing.id !== entry.id))
+        history = combined.slice(0, Config.notifications.historyLimit)
+        // Evicted live entries must not remain tracked forever by D-Bus.
+        for (const removed of combined.slice(Config.notifications.historyLimit))
+            if (removed.active && removed.source) removed.source.dismiss()
+        unread = history.filter(item => item.unread).length
         persistHistory()
-        notification.closed.connect(reason => markClosed(entry.id, entry.timestamp))
+        // Quickshell updates the existing object for replaces_id; it does not
+        // emit another onNotification. Coalesce property signals into one update.
+        const schedule = () => root.scheduleSourceUpdate(entry.id)
+        notification.summaryChanged.connect(schedule)
+        notification.bodyChanged.connect(schedule)
+        notification.appNameChanged.connect(schedule)
+        notification.appIconChanged.connect(schedule)
+        notification.desktopEntryChanged.connect(schedule)
+        notification.imageChanged.connect(schedule)
+        notification.urgencyChanged.connect(schedule)
+        notification.actionsChanged.connect(schedule)
+        notification.closed.connect(reason => {
+            const live = root.history.find(item => item.id === entry.id
+                && item.source === notification)
+            if (live) root.markClosed(live.id, live.timestamp)
+        })
 
-        const shouldPresent = entry.critical
-            ? Config.notifications.allowCriticalAlerts
-            : Config.notifications.showPopups && !doNotDisturb
         if (shouldPresent) {
             current = entry
             presentationRequested(entry.critical)
         }
     }
 
+    function scheduleSourceUpdate(id: int): void {
+        pendingUpdates[String(id)] = true
+        if (updateScheduled) return
+        updateScheduled = true
+        Qt.callLater(flushSourceUpdates)
+    }
+
+    function flushSourceUpdates(): void {
+        const ids = pendingUpdates
+        pendingUpdates = ({})
+        updateScheduled = false
+        let newest = null
+        history = history.map(old => {
+            if (!ids[String(old.id)] || !old.active || !old.source) return old
+            const n = old.source
+            const critical = n.urgency === NotificationUrgency.Critical
+            const eligible = critical ? Config.notifications.allowCriticalAlerts
+                : Config.notifications.showPopups && !doNotDisturb
+            const updated = Object.assign({}, old, {
+                appName: String(n.appName || "Application").slice(0, 200),
+                appIcon: String(n.appIcon || "").slice(0, 512),
+                desktopEntry: String(n.desktopEntry || "").slice(0, 512),
+                image: String(n.image || "").slice(0, 512),
+                title: (plainText(n.summary) || "Notification").slice(0, 4096),
+                body: plainText(n.body).slice(0, 4096),
+                urgency: n.urgency, critical: critical, popupEligible: eligible,
+                actions: (n.actions || []).filter(action => !!action),
+                timestamp: Math.max(Date.now(), old.timestamp + 1), unread: true
+            })
+            updated.provenance = HyprlandService.identityProvenance(
+                updated.desktopEntry, updated.appName)
+            if (eligible && !newest) newest = updated
+            return updated
+        })
+        unread = history.filter(entry => entry.unread).length
+        persistHistory()
+        if (newest) {
+            current = newest
+            presentationRequested(newest.critical)
+        } else if (current && ids[String(current.id)]) {
+            current = history.find(entry => entry.active && entry.popupEligible) || null
+            if (!current) presentationDismissRequested()
+        }
+    }
+
     function markAllRead(): void {
         if (unread === 0)
             return
+        history = history.map(entry => Object.assign({}, entry, { unread: false }))
         unread = 0
+        persistHistory()
     }
 
     function serializeEntry(entry): var {
@@ -110,7 +180,8 @@ Singleton {
             critical: !!entry.critical,
             timestamp: entry.timestamp,
             provenance: entry.provenance || null,
-            active: !!entry.active
+            active: !!entry.active,
+            unread: !!entry.unread
         }
     }
 
@@ -137,10 +208,14 @@ Singleton {
             // list (actions cannot survive a reload) and drop entries older
             // than two days so stale rows never resurface as popups.
             const cutoff = Date.now() - 2 * 24 * 60 * 60 * 1000
+            const legacyUnread = Math.max(0, Number(parsed.unread || 0))
             history = parsed.history.filter(entry => Number(entry.timestamp) >= cutoff)
-                .map(entry => Object.assign({}, entry, { source: null, actions: [] }))
-            unread = Math.min(Number(parsed.unread || 0), history.filter(
-                entry => entry.active).length)
+                .slice(0, Config.notifications.historyLimit)
+                .map((entry, index) => Object.assign({}, entry, {
+                    source: null, actions: [], active: false, popupEligible: false,
+                    unread: entry.unread === undefined ? index < legacyUnread : !!entry.unread
+                }))
+            unread = history.filter(entry => entry.unread).length
         }
         historyLoaded = true
     }
@@ -153,8 +228,11 @@ Singleton {
         })
         persistHistory()
         if (current?.id === id && current?.timestamp === timestamp) {
-            current = null
-            presentationDismissRequested()
+            current = history.find(entry => entry.active && entry.popupEligible && (entry.critical
+                ? Config.notifications.allowCriticalAlerts
+                : Config.notifications.showPopups && !doNotDisturb)) || null
+            if (!current)
+                presentationDismissRequested()
         }
     }
 
@@ -163,6 +241,12 @@ Singleton {
             return
         if (entry.source)
             entry.source.dismiss()
+        markClosed(entry.id, entry.timestamp)
+    }
+
+    function expire(entry): void {
+        if (!entry) return
+        if (entry.source) entry.source.expire()
         markClosed(entry.id, entry.timestamp)
     }
 
@@ -232,10 +316,14 @@ Singleton {
             entry.source.dismiss()
         history = history.filter(existing => existing.id !== entry.id
             || existing.timestamp !== entry.timestamp)
+        unread = history.filter(item => item.unread).length
         persistHistory()
         if (current?.id === entry.id && current?.timestamp === entry.timestamp) {
-            current = null
-            presentationDismissRequested()
+            current = history.find(item => item.active && item.popupEligible && (item.critical
+                ? Config.notifications.allowCriticalAlerts
+                : Config.notifications.showPopups && !doNotDisturb)) || null
+            if (!current)
+                presentationDismissRequested()
         }
     }
 
@@ -280,31 +368,34 @@ Singleton {
         setDoNotDisturb(!doNotDisturb)
     }
 
+    // Suppressed cards remain in history but must not replay later just
+    // because the user switches DND or alerts back on.
+    function suppressPopups(critical: bool): void {
+        history = history.map(entry => entry.critical === critical
+            ? Object.assign({}, entry, { popupEligible: false }) : entry)
+        if (current && current.critical === critical) {
+            current = history.find(entry => entry.active && entry.popupEligible) || null
+            if (!current)
+                presentationDismissRequested()
+        }
+    }
+
     function setDoNotDisturb(enabled: bool): void {
         SettingsStore.setNotificationToggle("doNotDisturb", enabled)
+        if (enabled) suppressPopups(false)
         preferencesChanged()
-        if (enabled && current) {
-            current = null
-            presentationDismissRequested()
-        }
     }
 
     function setShowPopups(enabled: bool): void {
         SettingsStore.setNotificationToggle("showPopups", enabled)
+        if (!enabled) suppressPopups(false)
         preferencesChanged()
-        if (!enabled && current && !currentCritical) {
-            current = null
-            presentationDismissRequested()
-        }
     }
 
     function setAllowCriticalAlerts(enabled: bool): void {
         SettingsStore.setNotificationToggle("allowCriticalAlerts", enabled)
+        if (!enabled) suppressPopups(true)
         preferencesChanged()
-        if (!enabled && currentCritical) {
-            current = null
-            presentationDismissRequested()
-        }
     }
 
     function setDuration(key: string, milliseconds: real): void {
@@ -313,14 +404,19 @@ Singleton {
     }
 
     function setHistoryLimit(limit: real): void {
-        if (SettingsStore.setNotificationHistoryLimit(limit))
+        if (SettingsStore.setNotificationHistoryLimit(limit)) {
             history = history.slice(0, Math.round(Math.max(20,
                 Math.min(100, limit))))
+            unread = history.filter(entry => entry.unread).length
+            persistHistory()
+        }
     }
 
     function resetPreferences(): void {
         SettingsStore.resetNotifications()
         history = history.slice(0, 50)
+        unread = history.filter(entry => entry.unread).length
+        persistHistory()
         preferencesChanged()
     }
 
@@ -342,6 +438,7 @@ Singleton {
         path: StandardPaths.writableLocation(
             StandardPaths.GenericStateLocation) + "/zenith/notifications.json"
         watchChanges: false
+        blockLoading: true
         blockWrites: true
         atomicWrites: true
         printErrors: false

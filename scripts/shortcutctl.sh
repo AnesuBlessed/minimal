@@ -6,6 +6,7 @@
 #    status [configPath]                  -> MANAGED=true|false
 #    apply  [configPath] <9 booleans>     -> MANAGED=true
 #    remove [configPath]                  -> MANAGED=false
+#    migrate                              -> update an old managed launcher bind
 #  Writes ~/.config/hypr/shortcuts.lua, which keybinds.lua loads with pcall.
 # =============================================================================
 set -euo pipefail
@@ -33,7 +34,7 @@ Commands=(
 
 case "$cmd" in
     status)
-        if [[ -f "$TARGET" ]] && grep -qF "$MARKER" "$TARGET"; then
+        if [[ -f "$TARGET" ]] && grep -qF -- "$MARKER" "$TARGET"; then
             echo "MANAGED=true"
         else
             echo "MANAGED=false"
@@ -60,21 +61,37 @@ case "$cmd" in
                 enabled="${values[$index]:-true}"
                 if [[ "$enabled" == "true" ]]; then
                     printf 'bind("%s", %s)\n' "${Combos[$index]}" "${Commands[$index]}"
+                else
+                    # keybinds.lua installs defaults first; explicitly remove
+                    # disabled managed bindings using normalized Hyprland syntax.
+                    combo=${Combos[$index]// /}
+                    printf 'pcall(hl.unbind, "%s")\n' "$combo"
                 fi
             done
         } > "$TARGET"
         echo "MANAGED=true"
         ;;
 
+    migrate)
+        # Migrate only Zenith-generated files, preserving all other bindings.
+        if [[ -f "$TARGET" && ! -L "$TARGET" ]] && grep -qF -- "$MARKER" "$TARGET"; then
+            sed -i 's|^hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))$|bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")|' "$TARGET"
+            if ! grep -qF '" toggle launcher")' "$TARGET" \
+                    && ! grep -qF 'pcall(hl.unbind, "SUPER+A")' "$TARGET"; then
+                printf 'pcall(hl.unbind, "SUPER+A")\n' >> "$TARGET"
+            fi
+        fi
+        ;;
+
     remove)
-        if [[ -f "$TARGET" ]] && grep -qF "$MARKER" "$TARGET"; then
+        if [[ -f "$TARGET" ]] && grep -qF -- "$MARKER" "$TARGET"; then
             rm -f "$TARGET"
         fi
         echo "MANAGED=false"
         ;;
 
     *)
-        echo "Usage: shortcutctl.sh {status|apply|remove} [configPath] [booleans...]" >&2
+        echo "Usage: shortcutctl.sh {status|apply|remove|migrate} [configPath] [booleans...]" >&2
         exit 1
         ;;
 esac

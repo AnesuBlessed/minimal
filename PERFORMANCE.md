@@ -1,14 +1,45 @@
 # Performance plan
 
+## Super+A dual-pane launcher study
+
+Status: **original Rofi launcher restored; changes not yet benchmarked in a
+live desktop.** Super+A runs `zenith-ctl toggle launcher`; Super+Tab uses the
+window view of the same theme. The 960×420 dual-pane theme retains drun,
+window, run, icons and wallpaper crops. No extra launcher or binding is used.
+
+Rofi's desktop cache with reload disabled skips directory scans and can leave
+installed/removed apps stale. The theme now disables that cache, scanning on
+each open. This correctness-first choice may add startup cost. `-no-config`
+skips additional system/user Rofi configuration parsing while retaining the
+explicit theme and its configuration; user Rofi config overrides therefore do
+not apply to these two views. This avoids redundant parsing but has not been
+timed. Rofi still initializes the configured modes, including PATH scanning.
+See [Rofi startup](https://github.com/davatorium/rofi/blob/next/source/rofi.c)
+and [drun cache](https://github.com/davatorium/rofi/blob/next/source/modes/drun.c).
+
+Picker grid and coverflow use antialiased rounded image masks, and coverflow
+uses mipmapping for its skewed/scaled cards. Both background buffers in all
+layouts use bounded source sizes. Masks add GPU texture/effect work, so the
+speed/quality tradeoff needs measurement on the target hardware. Crops remain
+individually published, not globally atomic across processes and outputs.
+
+Benchmark cold and warm launcher opens, post-install/removal app freshness,
+large app lists, picker selection and scrolling, GPU/memory use, and multiple
+scales on a real desktop. `RUNS=10 ./scripts/bench.sh latency` measures
+zenith-ctl invocation to Hyprland's `openlayer` event, not keypress, first
+painted frame or input readiness. The generic `rofi` namespace can match an
+unrelated surface; the benchmark opens and closes surfaces. No live Hyprland,
+Rofi or Quickshell environment was available for visual or timing verification.
+
 This document is the working plan for latency, idle cost and robustness. It is
 ordered by user-visible impact per unit of risk, not by how interesting the
 change is. Every figure comes from `./scripts/bench.sh` on the reference
 machine (2-core Celeron N4000, 3.6 GB RAM, Intel UHD 600, 1366×768, Qt 6.12.1);
 re-run it after any change instead of trusting this table.
 
-## Where the time actually goes
+## Historical Rofi baseline: where the time went
 
-| Path | Now | Dominated by |
+| Path | Historical | Dominated by |
 | :--- | ---: | :--- |
 | `zenith-ctl` dispatch | 0.9 ms | fork + exec + exit |
 | Launcher (`SUPER + A`) | ~145 ms | rofi process start + theme parse (~29 ms) + icon theme |
@@ -19,8 +50,9 @@ re-run it after any change instead of trusting this table.
 | Idle CPU | 2.3 % of one CPU | Hyprland compositing (1.1 %), quickshell timers (1.2 %) |
 | Idle RAM | ~70 MB shell, ~31 MB compositor | QML object graphs + Qt scene-graph textures |
 
-The three spawn-a-process paths (launcher, clipboard, picker) are the ones that
-cannot be tuned below ~100 ms, because the floor is process startup. Tuning QML
+The historical launcher, clipboard and picker all spawned processes. Their
+startup cost was material on the reference machine; there is no universal
+100 ms floor, and the launcher takes that path by default. Tuning QML
 across them buys single-digit milliseconds. To make the rice feel instant, the
 UI has to already be resident.
 
@@ -37,10 +69,11 @@ UI has to already be resident.
   Weather, Calendar, Media, System and Battery on the first insight open. Each
   tab now has its own Loader; a page is built when first selected and stays
   built for the session.
-- **Notification countdown.** Popups show a ring around the app icon that
-  sweeps for the same timeout the engine uses, and pauses when the stack is
-  hovered. The delegate model is now an index (`cards.length`), so the daemon's
-  per-frame snapshot rewrites no longer destroy and recreate every card.
+- **Notification delegates.** The delegate model uses an index (`cards.length`),
+  so the daemon's snapshot rewrites no longer destroy and recreate every card.
+  The countdown ring now reads the engine's actual remaining visible time;
+  entrance/retraction and waiting overflow do not spend the countdown. Snapshots
+  still update during the countdown, including while the card is stationary.
 - **Hovering no longer kills a notification on release.** The engine measured
   wall-clock age, so a hovered card expired the instant the pointer left. Age
   now accumulates only while the stack is not frozen.
@@ -53,15 +86,11 @@ UI has to already be resident.
 
 ## Phase 2 — remove the process starts (the real win)
 
-Expected result: launcher and clipboard under ~30 ms; picker under ~80 ms.
+The following are unmeasured ideas, not latency guarantees.
 
-1. **Resident launcher.** Build the launcher as a Quickshell layer surface that
-   lives for the session, hidden until summoned. A Rust subcommand
-   (`zenith-native apps`) scans `$XDG_DATA_DIRS/applications` into a cache
-   (name, exec, icon, keywords, mime types) and watches for changes. QML renders
-   the list; Enter launches through the existing session dispatcher. This
-   removes rofi from the hot path entirely, including its 29 ms theme parse.
-   Keep the rofi theme file for users who prefer it, behind a config switch.
+1. **Launcher.** Keep the original Rofi implementation and profile its existing
+   modes, icon loading and startup on the target system. A resident replacement
+   or second launcher is not part of the requested design.
 2. **Clipboard presentation.** Reuse the Island `ClipboardPage` data model for a
    top-right overlay (32 px gap, same wallpaper crop) so `SUPER + V` does not
    start rofi. Keep `cliphist` as the store; thumbnails already come from the
@@ -73,8 +102,7 @@ Expected result: launcher and clipboard under ~30 ms; picker under ~80 ms.
    process, which buys latency at the cost of RAM — explicitly a trade, not a
    free win.
 
-Phase 2 is feature work, not tuning: new Rust index, new overlay surfaces, new
-input routing. It is the only path to a "massive" change in the numbers above.
+The remaining overlay ideas are unimplemented feature work, not measured tuning.
 
 ## Phase 3 — page and notification smoothness
 
@@ -88,7 +116,7 @@ input routing. It is the only path to a "massive" change in the numbers above.
    section into a component behind a Loader. The Island section alone is a third
    of the file.
 3. **Notification motion in QML.** The Rust engine currently writes a JSON
-   snapshot every 32 ms while a card springs, and QML reloads the file. Keep the
+   snapshot every 32 ms while a card morphs or counts down, and QML reloads the file. Keep the
    engine as the source of truth for cards and expiry, but animate `y`/`opacity`
    with QML springs on card add/remove. That removes the 31 Hz file rewrite,
    JSON parse and property storm, and lets the daemon sleep at 100 ms whenever
@@ -107,3 +135,18 @@ input routing. It is the only path to a "massive" change in the numbers above.
   while the island is dormant, if a `Process` runs on a repeating short timer,
   or if an `Image` decodes without a `sourceSize` bound.
 - Log every accepted change here with before/after numbers on this hardware.
+
+### Circular System page gauges
+
+The System insight uses small Canvas arcs that repaint on metric/color changes;
+it reuses the existing visible-consumer sampling and keeps no chart history.
+Foot now uses a translucent background and Hyprland's existing blur when
+enabled; this can increase compositor GPU work. No on-device measurements were
+made for either change.
+
+### Notification and dashboard interaction pass
+
+The notification hit rectangles follow the snapshots already delivered by the
+native bridge; no new polling timer or notification daemon was added. Dashboard
+notification age reuses the existing minute clock. No compositor performance
+measurements were made.

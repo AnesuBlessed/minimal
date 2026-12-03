@@ -27,6 +27,28 @@ Rectangle {
                 Layout.preferredWidth: modelData === "toggle" ? 34 : 26
                 Layout.preferredHeight: 30
                 opacity: enabledAction ? 1 : 0.35
+                activeFocusOnTab: enabledAction
+                Accessible.role: Accessible.Button
+                Accessible.name: modelData === "previous" ? "Previous track"
+                    : modelData === "next" ? "Next track"
+                    : MediaService.playing ? "Pause" : "Play"
+                function activate(): void {
+                    if (!enabledAction) return
+                    if (modelData === "previous") MediaService.previous()
+                    else if (modelData === "next") MediaService.next()
+                    else MediaService.togglePlaying()
+                }
+                Keys.onReturnPressed: activate()
+                Keys.onEnterPressed: activate()
+                Keys.onSpacePressed: activate()
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: mediaPointer.containsMouse || parent.activeFocus
+                        ? Qt.alpha(Theme.primaryContainer, 0.6) : "transparent"
+                    border.width: parent.activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                }
 
                 Text {
                     anchors.centerIn: parent
@@ -38,13 +60,12 @@ Rectangle {
                     font.pixelSize: Config.island.expandedPixelSize(17, true)
                 }
                 MouseArea {
+                    id: mediaPointer
                     anchors.fill: parent
                     enabled: enabledAction
-                    onClicked: {
-                        if (modelData === "previous") MediaService.previous()
-                        else if (modelData === "next") MediaService.next()
-                        else MediaService.togglePlaying()
-                    }
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { parent.forceActiveFocus(); parent.activate() }
                 }
             }
         }

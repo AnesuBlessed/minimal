@@ -6,9 +6,9 @@ local hardware = require("hardware")
 
 hl.config({
     general = {
-        gaps_in          = 6,
-        gaps_out         = 10,
-        border_size      = 2,
+        gaps_in          = 4,
+        gaps_out         = 8,
+        border_size      = 1,
 
         col = {
             active_border   = { colors = { colors.accent, colors.surface }, angle = 45 },
@@ -66,7 +66,8 @@ hl.config({
 
     cursor = {
         no_hardware_cursors  = false,
-        enable_hyprcursor    = true,
+        -- Bibata is an XCursor theme; use it for compositor and clients alike.
+        enable_hyprcursor    = false,
         sync_gsettings_theme = true,
     },
 })

@@ -1,0 +1,280 @@
+# Changes made during this conversation
+
+This records the repository changes made after the initial review of commit
+`30184c332c0a3a8b5badc99370ce081bac3eab15`. The review itself changed no files.
+
+
+## Drip-inspired Zenith notifications
+
+- Studied [Drip](https://github.com/jrnxf/drip) at commit
+  `32d5aaf30222791ab73645b4c9fd41c588c79362` (MIT). Its macOS notch cards,
+  bounded visible stack, waiting overflow, lock/hover pause and deliberate
+  action presses informed this work. Zenith keeps its own Linux D-Bus server,
+  Island and Rust presentation engine; no Drip source or macOS dependencies
+  were imported, and Drip's scripting/agent hooks are not implemented.
+- `native/src/notify.rs`, `services/NotificationBridge.qml`,
+  `island/NotifyStack.qml`, `island/Island.qml` and
+  `island/IslandController.qml`: FIFO visible stack, overflow waits instead of
+  expiring unseen, clickable waiting badge, independent named pause reasons,
+  no competing Island timeout, pause when obscured, in-place application
+  replacement updates, coalesced bridge sync,
+  retries and daemon-session resynchronization. Expirations are retained until
+  acknowledged. A restarted engine checks Zenith's lock-wrapper flock.
+- `native/zenith-notifyctl.c`: notification payloads can use stdin, avoiding
+  per-argument limits; bounded daemon reads with an overall deadline and
+  client socket timeouts.
+  `scripts/lock.sh` holds/releases the lock reason synchronously.
+- `services/NotificationService.qml` and the notification cards: blocking
+  initial history load, persistent per-entry unread state, no replay of DND
+  suppressed or restored history, expiry rather than dismiss close reason,
+  bounded plain text, three action buttons in history and a short action safety
+  gate during card motion/replacement. Existing settings, D-Bus actions and
+  verified window focus remain in place.
+- Added Rust queue/pause/expiry tests, QML-method and stdin transport tests, an
+  optional socket/lock integration test and a CI invocation using the built
+  daemon. These are not a live compositor, real-app or visual test. The lock
+  recovery applies to Zenith's own `lock.sh`/flock path, not every external
+  locker. Media/image-rich notifications, inline replies and agent approvals
+  are not implemented; live behavior, competing notification servers and
+  multiple monitors still need validation.
+
+## Original launcher restored and picker smoothing
+
+- Removed the previously added resident launcher and Super+Shift+A fallback;
+  Super+A again toggles the original dual-pane Rofi launcher. Managed generated
+  configs migrate back while disabled bindings and user-owned configs are kept.
+  The earlier managed marker and disabled-unbind fixes remain.
+- Disabled Rofi's stale desktop-entry cache and skipped extra Rofi config
+  parsing for the launcher/window views. App freshness takes priority over a
+  potentially faster stale cache; there is no measured speedup yet.
+- Grid and coverflow thumbnails now use antialiased rounded masks and visible
+  border overlays; coverflow uses mipmaps for transformed cards. Floating masks
+  are antialiased and both background buffers are decode-size bounded.
+- Restored Rofi dispatch in the latency benchmark and updated regression tests.
+  Picker edges and runtime speed still require real desktop validation. The
+  resident implementation and its wallpaper barrier were removed; independent
+  wallpaper publications still cannot be globally atomic across processes.
+
+## Launcher performance study
+
+- `PERFORMANCE.md`: documented the existing dual-pane launch path, candidate
+  approaches, resident-shell tradeoffs, compatibility risks and measurement
+  gates. This study makes no launcher performance change.
+
+## Window styling, cursor and installer consolidation
+
+- `hypr/looknfeel.lua`: one-pixel borders, 4px inner and 8px outer gaps;
+  retains the existing palette-driven borders and window rounding.
+- `hypr/hardware.lua`, `hypr/autostart.lua` and `install.sh`: install and select
+  Bibata Modern Ice XCursor at 24px, with Hyprland XCursor mode and GTK
+  GSettings synchronization. Sandboxed clients may require additional access;
+  desktop cursor rendering still needs a live-session check.
+- `install.sh`: moved the installer presentation into the main installer and
+  removed `scripts/install-ui.sh`. Updated the existing pseudo-terminal tests to
+  extract that presentation without running installation.
+
+## Installer presentation
+
+- `install.sh`: added an original Zenith pixel
+  wordmark and an interactive terminal presentation with seven real stages,
+  spinner, optional recent output and a private full log. Consent and initial
+  sudo authentication remain outside the full-screen view. When it is active,
+  sudo uses cached, noninteractive authorization (also for nested commands
+  that resolve sudo on PATH)
+  and expiration fails rather than waiting for a hidden password prompt.
+- `--plain`, `--yes` and non-TTY use retain the ordinary installer output;
+  full-screen mode restores terminal settings and shows the log and backup
+  paths on success, failure or interruption. Failure does not imply rollback.
+- `tools/installer-ui-tests.py`: pseudo-terminal tests exercise log toggling,
+  output sanitization, private logs, sudo shim, failure, interruption, compact
+  terminals and the non-TTY fallback using mocks. No system install is run.
+
+## Island media visual update
+
+- `island/IslandMedia.qml`: refreshed the compact media presentation with a
+  tonal wash, framed artwork and fallback, playback-state badge, clearer track
+  hierarchy, player name and a timed progress row. Artwork decoding is bounded
+  and the source is released after the presentation fades out.
+- `island/IslandHoverItem.qml`: matched the artwork fallback and playback-state
+  treatment in the hover view without changing its configurable geometry.
+- The updated QML has been syntax-parsed, but its final appearance and behaviour
+  still need checking on a live Hyprland/Quickshell desktop.
+
+## Island, usability and recovery follow-up
+
+- `island/IslandDormant.qml`: applies the resting item editor's order and visibility,
+  removes empty spacing and centers the actual content cluster.
+- `island/IslandExpanded.qml` and `panels/InsightCenter.qml`: show a loading/error
+  message during asynchronous page creation, open a directly selected insight
+  without also building Weather, keep visited pages warm for 60 seconds after
+  closing, and remove noisy load logging. Island navigation and insight tabs gain
+  keyboard activation and accessible names; the System image edit action now
+  opens its picker.
+- `services/SystemService.qml`: tracks visible metric consumers per Island rather
+  than allowing the last monitor to overwrite a shared visibility binding.
+- `components/MediaTransport.qml`, `panels/DashboardMediaCard.qml`, and
+  `panels/DashboardQuickStrip.qml`: visible media controls, keyboard activation,
+  focus feedback and accessible labels; larger, elided quick-status values.
+  Shared choice, toggle and text-button focus rings stay visible when decorative
+  borders are disabled.
+- `island/NotifyCard.qml`: preserves action indices even when labels are repeated,
+  presents up to three actions, constrains long labels and removes the inaccurate
+  locally simulated countdown. `panels/ClipboardPage.qml` places the delete hit
+  target above the copy target.
+- `scripts/capturectl.sh`: active-window capture uses the focused window geometry
+  rather than the entire monitor, and copy-only requests fail if the clipboard
+  operation fails. Shell regression tests cover both cases.
+- `native/src/wallpaper.rs`: for the first wallpaper selection, attempts to journal
+  a known static wallpaper from the daemon when all affected outputs agree, with
+  conservative checks for unavailable files and video. Unknown states and distinct
+  per-output states remain limitations; this does not create global atomicity.
+  Parser and mock-renderer rollback tests cover the supported case.
+- Qt's QML formatter parsed the modified QML files; an optional offscreen binding
+  test is provided in `tools/qml-island-tests.py` (requires PySide6 and system Qt
+  runtime dependencies). The offscreen test and live desktop interactions could
+  not be run in the sandbox because graphics runtime libraries are absent.
+
+## Safety and installation
+
+- `install.sh`: requires explicit confirmation (or `--yes`), backs up existing
+  user configuration, SDDM theme/config/shared assets, and records systemd
+  service/default-target state before installation. It refuses key directory
+  symlinks instead of modifying their targets, replaces destination links safely,
+  preserves an existing palette, uses the locked Rust build, and stops if final
+  verification fails. It also checks the actual `Hyprland` executable name.
+- `scripts/check.sh`: missing required commands or native binaries now produce
+  a nonzero exit status instead of an unconditional success message.
+- `README.md`: explains installer effects, backups, recovery, the retained
+  checkout requirement, build/test commands, and wallpaper recovery limits.
+
+## Wallpaper and theme updates
+
+- `native/src/transaction.rs`: stages generated files, preflights destination
+  writes, preserves old files/symlinks and modes in a durable undo journal,
+  serializes publication through the existing mutation lock, rolls back failed
+  or interrupted publication, and refuses to overwrite unrelated external edits
+  during recovery. Per-file renames are atomic; this is **not** an atomic
+  multi-file/compositor switch.
+- `native/src/wallpaper.rs`, `wallpaper_align.rs`, `palette.rs`, `theme.rs`,
+  `main.rs` and `config.rs`: stage wallpaper stills, crops, palettes, consumer
+  configs, shared greeter assets and state before changing the renderer. Failed
+  changes restore files and attempt to restore the recorded previous wallpaper;
+  the next mutation or `wallpaper recover` retries interrupted recovery. Theme
+  and alignment changes use the same journal. Video startup is checked and the
+  all-output argument uses mpvpaper's `ALL` form.
+- Important limits: independent readers can observe intermediate file versions;
+  the compositor cannot join the filesystem transaction; renderer recovery
+  requires the old file and a working compositor. There is no guaranteed
+  previous display on a first selection, and the single saved wallpaper cannot
+  restore distinct prior wallpapers for multiple outputs. A conflicting external
+  edit requires manual resolution; do not delete the pending journal blindly.
+- `native/src/config.rs` and `wallpaper.rs`: wallpaper discovery no longer
+  follows directory-symlink cycles, and `file://` decoding preserves UTF-8 and
+  percent-encoded bytes.
+- `hypr/paths.lua`: reads the installer root file from `XDG_CONFIG_HOME` when set.
+
+## Desktop behavior
+
+- `native/src/notify.rs`, `native/zenith-notifyctl.c`, and
+  `services/NotificationBridge.qml`: publish a new revision for changed
+  animation snapshots, distinguish restarted daemon sessions, bound socket read
+  waits, and use a private, ownership-checked notification directory instead of
+  a shared `/tmp/zenith` fallback. The QML bridge also resolves the shell root
+  correctly when `ZENITH_ROOT` is absent.
+- `scripts/sessionctl.sh`: uses logind's `CanSuspend`/`CanHibernate` responses
+  instead of unsupported `systemctl` verbs, including authorization challenges.
+- `scripts/capturectl.sh` and `services/CaptureService.qml`: atomically reserve
+  unique screenshot and recording filenames, reject invalid screenshot output
+  modes, and tell `wf-recorder` to use its reserved recording path without an
+  overwrite prompt.
+- `services/WeatherService.qml` and `scripts/lock-status.sh`: store and check
+  the weather temperature unit and display cached Fahrenheit values as °F.
+
+## Developer experience and tests
+
+- `.gitignore`, `native/Cargo.toml`, and `native/Cargo.lock`: track locked Rust
+  application dependencies and declare Rust 1.88 as the minimum version.
+- `.github/workflows/checks.yml`: runs locked Rust tests, shell syntax and
+  regression tests, and compiles the C clients on pushes and pull requests.
+- `tests/shell-tests.sh`: tests logind probing, capture name uniqueness, weather
+  units, and verification failure using isolated directories and mock commands.
+- Rust unit tests cover notification revisions and hover expiry, private runtime
+  directory handling, wallpaper URL decoding, symlink-cycle discovery, journal
+  rollback and recovery conflicts. `native/tests/wallpaper_transaction.rs` tests
+  renderer failure and preflight failure using a mock daemon and isolated XDG
+  and greeter directories, with the real image crate when run through Cargo.
+
+## Validation performed here
+
+Shell regression and syntax checks, and strict C client compilation, were run
+in the sandbox. Rust unit tests and the wallpaper integration test also passed
+in an isolated harness using the actual project sources, real serde dependencies,
+and a **stubbed image crate** because the sandbox cannot download crates.io
+archives. The complete locked Rust suite with the real image crate and live
+Hyprland, SDDM, hardware and compositor tests still need to run in CI or on a
+supported Linux machine.
+
+### Liquid notification presentation and silent wallpaper success
+
+- Replaced the shared rectangular popup background and slide/fade cards with an
+  Island head, bead-to-pill growth, a narrowing curved liquid neck, pinch-off,
+  and reverse retraction on timeout or the card close button. New cards feed
+  from the preceding visible surface; queued cards wait for a visible slot.
+- The small circular ring reads the native engine's remaining visible lifetime,
+  not an independent QML timer. The countdown begins after entrance; hover,
+  lock, and other Island surfaces pause it. Expiry is acknowledged to the
+  existing service after retraction; normal history and actions remain there.
+  Reduced motion shortens the morphs. External application withdrawal or
+  action invocation may still remove a popup without a retraction.
+- Removed the routine successful wallpaper `notify-send` while retaining the
+  command's status output and existing UI/error paths. A mocked notifier test
+  checks that a successful transaction does not notify.
+- Native clock/queue/replacement tests, mocked wallpaper transactions, shell
+  and QML parser checks run without a desktop; they cannot establish how the
+  liquid shape or pointer interaction looks and behaves on Hyprland/Quickshell.
+  Real-compositor testing remains necessary.
+
+### Saved Wi-Fi, circular system gauges and terminal glass
+
+- Corrected the Wi-Fi row to connect a remembered NetworkManager profile first,
+  rather than automatically opening a password input for all secured networks.
+  `NoSecrets` opens the PSK input for supported Wi-Fi types; other failure and
+  timeout reasons are reported without pretending a password is always needed.
+  A saved profile can exist without saved credentials. Removed the previous
+  implicit secret clearing, profile deletion and autoconnect modification on
+  failed/cancelled password attempts. Quickshell/NetworkManager still controls
+  storage of a newly submitted password and an already-started connection.
+- Reworked the existing System insight page into six circular gauges for CPU,
+  memory, storage used, CPU temperature, GPU load and GPU temperature, with
+  explicit unavailable states. Temperature arcs are a visual 0–100°C scale,
+  not a reading of hardware thermal limits. Existing sampling and detailed
+  device information are retained; CPU/memory availability is tracked.
+- Set Foot background alpha to 0.78 in the main config, after the generated
+  palette include, so wallpaper palette regeneration does not reset opacity.
+  Existing Hyprland window blur handles the translucent area when enabled;
+  other windows, rather than wallpaper, will show through when behind Foot.
+- Added mock-driven tests of the actual QML JavaScript Wi-Fi paths and metric
+  parsers, and configuration checks for Foot alpha. These are not live
+  NetworkManager, Foot, Hyprland, rendering or GPU-performance tests.
+
+### Island interaction and notification refinements
+
+- Replaced the notification overlay's single rectangular input region with
+  separate head, settled-card and overflow hit rectangles. Transparent gaps
+  and sides no longer deliberately intercept pointer input, and notification
+  geometry stops resizing through the drip entrance so it is not clipped while
+  the surface expands. The head now opens notification history. The hit regions
+  are rectangular approximations, not per-pixel liquid-shape masks.
+- Routed popup-body activation through the existing settled-action gate and
+  limited it to the icon/text areas, preventing a body action from competing
+  with a close or named-action button. A body with no default action now uses
+  the native dismissal path, preserving the retract animation. The countdown
+  ring indicates a paused stack and exposes its state to accessibility tools.
+- Added keyboard focus, focus outlines, Enter/Space activation and accessible
+  names to dashboard cards including media. The dashboard's CPU/RAM summary
+  shows unavailable rather than a misleading initial zero; notification age
+  now updates with the existing shared clock instead of staying stale.
+- Added isolated tests for popup hit-region geometry, the action gate and
+  relative dashboard times. QML parsing and shell tests do not verify rendering,
+  actual Wayland input regions, event arbitration, screen readers or live
+  desktop interaction; those require a real Hyprland/Quickshell session.

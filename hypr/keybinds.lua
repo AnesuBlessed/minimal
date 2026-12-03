@@ -99,7 +99,7 @@ hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 -- Terminal (Foot)
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("foot"))
 
--- App Launcher (0ms Dual-Pane Rofi via C zenith-ctl)
+-- Original dual-pane Rofi launcher.
 hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(zenith_ctl .. " toggle launcher"))
 hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(zenith_ctl .. " toggle window"))
 

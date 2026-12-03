@@ -11,15 +11,11 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
-    // Pages are destroyed when their Loader goes inactive, so switching tabs
-    // used to rebuild the whole page (Settings: ~450 ms on this hardware).
-    // While the island is expanded, a page that has been opened once stays
-    // built for the rest of that session, making every later switch instant.
-    // Collapsing the island clears the set, so idle RAM does not accumulate.
+    // Retain visited pages briefly across a collapse, then release them. This
+    // makes accidental closes and quick reopens cheap without pinning them all day.
     property var warmPages: ({})
     function markWarm(id: string): void {
-        if (warmPages[id])
-            return
+        if (warmPages[id]) return
         const next = Object.assign({}, warmPages)
         next[id] = true
         warmPages = next
@@ -29,23 +25,21 @@ Item {
             || which === "media-center" || which === "system"
             || which === "battery" ? "insight" : which
     }
-    function isWarm(id: string): bool {
-        // Dormant: keep only the page that is currently selected, exactly as
-        // before. Expanded: keep every page visited during this session.
-        return root.active ? warmPages[id] === true : root.page === id
-    }
-    onPageChanged: root.markWarm(root.warmSlot(page))
+    function isWarm(id: string): bool { return warmPages[id] === true }
+    onPageChanged: if (active) markWarm(warmSlot(page))
     onActiveChanged: {
-        if (root.active) {
-            // One assignment: clearing and re-marking separately would make
-            // the current Loader inactive for a frame and rebuild the page.
-            const current = root.warmSlot(root.page)
-            const next = ({})
-            next[current] = true
-            warmPages = next
+        if (active) {
+            evictionTimer.stop()
+            markWarm(warmSlot(page))
         } else {
-            warmPages = ({})
+            evictionTimer.restart()
         }
+        updateMetricsConsumer()
+    }
+    Timer {
+        id: evictionTimer
+        interval: 60000
+        onTriggered: root.warmPages = ({})
     }
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.
@@ -80,15 +74,19 @@ Item {
     signal pageSelected(string selectedPage)
     signal dismissRequested(bool forceDormant)
 
-    // Wake the SystemService metrics timers only while a page that shows
-    // them is actually on screen. `active` matters: page stays "overview"
-    // even while the island is dormant, so omitting it left the 1s/2s/30s
-    // /proc and disk timers running behind a closed surface all day.
-    Component.onCompleted: {
-        SystemService.consumerVisible = Qt.binding(
-            () => root.active && (root.overviewOpen || root.insightOpen))
-        root.markWarm(root.warmSlot(root.page))
+    // More than one monitor can host an Island. Register each instance instead
+    // of letting the last-created one overwrite a singleton binding.
+    function updateMetricsConsumer(): void {
+        SystemService.setConsumerVisible(root,
+            root.active && (root.overviewOpen || root.insightOpen))
     }
+    onOverviewOpenChanged: updateMetricsConsumer()
+    onInsightOpenChanged: updateMetricsConsumer()
+    Component.onCompleted: {
+        if (root.active) root.markWarm(root.warmSlot(root.page))
+        updateMetricsConsumer()
+    }
+    Component.onDestruction: SystemService.setConsumerVisible(root, false)
 
     function openIdentityPicker(): void {
         if (identityPickerOpen) {
@@ -133,6 +131,15 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Theme.space2
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Session"
+                    Accessible.description: "Open session"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
+                    Keys.onEnterPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
+                    Keys.onSpacePressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -159,6 +166,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Capture"
+                    Accessible.description: "Open capture"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
+                    Keys.onEnterPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
+                    Keys.onSpacePressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -186,6 +202,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Notifications"
+                    Accessible.description: "Open notifications"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
+                    Keys.onEnterPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
+                    Keys.onSpacePressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -213,6 +238,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Controls"
+                    Accessible.description: "Open controls"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
+                    Keys.onEnterPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
+                    Keys.onSpacePressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -239,6 +273,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Overview"
+                    Accessible.description: "Open overview"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected("overview")
+                    Keys.onEnterPressed: root.pageSelected("overview")
+                    Keys.onSpacePressed: root.pageSelected("overview")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -264,6 +307,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Insights"
+                    Accessible.description: "Open insights"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
+                    Keys.onEnterPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
+                    Keys.onSpacePressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -289,6 +341,15 @@ Item {
                 }
 
                 Rectangle {
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Settings"
+                    Accessible.description: "Open settings"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    Keys.onReturnPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
+                    Keys.onEnterPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
+                    Keys.onSpacePressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
                     Layout.preferredWidth: 34
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
@@ -328,19 +389,33 @@ Item {
             }
         }
 
-        // Every page below is lazy: the Loader only builds the component
-        // tree while its page is open. Idle RAM and startup time drop by
-        // the combined weight of the unloaded pages; the cost is one frame
-        // of build time on a page's first open. The overview Dashboard is
-        // the resting page, so it still loads immediately.
+        // Keep a visible status in the same layout cell until asynchronous
+        // construction completes (or if a component cannot be created).
+        Text {
+            readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
+                : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
+                : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
+                : root.controlCenterOpen ? controlCenterLoader : root.insightOpen ? insightLoader
+                : root.identityPickerOpen ? identityLoader : clipboardLoader
+            visible: root.active && (currentLoader.status === Loader.Loading
+                || currentLoader.status === Loader.Error)
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: currentLoader.status === Loader.Error ? "Unable to load this page" : "Loading…"
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+        }
+
+        // Pages are loaded on demand and retained briefly after closing.
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: notificationsLoader
             active: root.isWarm("notifications")
-            visible: root.notificationsOpen
+            visible: root.notificationsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: NotificationCenter {
@@ -351,11 +426,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: captureLoader
             active: root.isWarm("capture")
-            visible: root.captureOpen
+            visible: root.captureOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: CapturePage {
@@ -369,12 +442,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: sessionLoader
             active: root.isWarm("session")
-            visible: root.sessionOpen
+            visible: root.sessionOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: SessionPage {
@@ -386,12 +456,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: settingsLoader
             active: root.isWarm("settings")
-            visible: root.settingsOpen
+            visible: root.settingsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: SettingsPage {
@@ -405,11 +472,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: overviewLoader
             active: root.isWarm("overview")
-            visible: root.overviewOpen
+            visible: root.overviewOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: Dashboard {
@@ -421,12 +486,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
             id: controlCenterLoader
             active: root.isWarm("control-center")
-            visible: root.controlCenterOpen
+            visible: root.controlCenterOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: ControlCenter {
@@ -437,11 +499,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: insightLoader
             active: root.isWarm("insight")
-            visible: root.insightOpen
+            visible: root.insightOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: InsightCenter {
@@ -449,16 +509,15 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 onPageRequested: page => root.pageSelected(page)
+                onPersonalImageRequested: root.openIdentityPicker()
             }
         }
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: identityLoader
             active: root.isWarm("identity-image")
-            visible: root.identityPickerOpen
+            visible: root.identityPickerOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: WallpaperPage {
@@ -473,11 +532,9 @@ Item {
 
         Loader {
             asynchronous: true
-            onLoaded: console.log("PERF ready", Date.now())
-            onVisibleChanged: if (visible) console.log("PERF shown", Date.now())
-            onActiveChanged: if (active) console.log("PERF active", Date.now())
+            id: clipboardLoader
             active: root.isWarm("clipboard")
-            visible: root.clipboardOpen
+            visible: root.clipboardOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
             sourceComponent: ClipboardPage {

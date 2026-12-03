@@ -11,6 +11,16 @@ set -euo pipefail
 cmd="${1:-}"
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# logind returns yes, no, challenge or na; challenge means the action can
+# succeed after interactive authorization, so it should remain available.
+can_sleep() {
+    local reply
+    have busctl || return 1
+    reply=$(busctl --system call org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager "$1" 2>/dev/null) || return 1
+    [[ "$reply" == 's "yes"' || "$reply" == 's "challenge"' ]]
+}
+
 play_sound() {
     local helper="${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/power-sound.sh"
     if [[ -x "$helper" ]]; then "$helper" "$1" >/dev/null 2>&1 || true; fi
@@ -20,8 +30,8 @@ case "$cmd" in
     probe)
         if have hyprlock || have loginctl; then echo "LOCK=ready"; else echo "LOCK=missing"; fi
         if have hyprctl; then echo "LOGOUT=ready"; else echo "LOGOUT=missing"; fi
-        if have systemctl && systemctl can-suspend >/dev/null 2>&1; then echo "SUSPEND=ready"; else echo "SUSPEND=missing"; fi
-        if have systemctl && systemctl can-hibernate >/dev/null 2>&1; then echo "HIBERNATE=ready"; else echo "HIBERNATE=missing"; fi
+        if have systemctl && can_sleep CanSuspend; then echo "SUSPEND=ready"; else echo "SUSPEND=missing"; fi
+        if have systemctl && can_sleep CanHibernate; then echo "HIBERNATE=ready"; else echo "HIBERNATE=missing"; fi
         if have systemctl; then echo "REBOOT=ready"; echo "SHUTDOWN=ready"; else echo "REBOOT=missing"; echo "SHUTDOWN=missing"; fi
         ;;
 

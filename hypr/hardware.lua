@@ -18,9 +18,9 @@ hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
 hl.env("QT_AUTO_SCREEN_SCALE_FACTOR", "1")
 
--- Cursor Defaults
+-- Cursor defaults: Bibata Modern Ice provides the usual XCursor shapes.
+hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")
 hl.env("XCURSOR_SIZE", "24")
-hl.env("HYPRCURSOR_SIZE", "24")
 
 -- Input Devices (Touchpad, Gestures, Mouse)
 hl.config({
