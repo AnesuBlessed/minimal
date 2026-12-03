@@ -213,6 +213,12 @@ grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 section "rofi and picker"
 grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
+# Preserve the previously corrected standalone clipboard anchor and inset.
+# These guard theme values, not actual compositor placement or monitor choice.
+grep -Eq '^    location:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
+grep -Eq '^    anchor:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
+grep -Eq '^    x-offset:[[:space:]]+32px;' "$ROOT/rofi/clipboard.rasi"
+grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 ! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
@@ -297,8 +303,8 @@ surface.islandController.expandedActive=false;
 surface.islandController.visualState='dormant';
 surface.reconcileNotificationSurface();
 assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
-// The visible hover area has a stable reservation; alerts and expanded views
-// do not resize tiled windows, and auto-hidden/overlay-only surfaces reserve none.
+// The resting reservation is restored; hover may overlay apps. User height
+// adjustments follow the active compact state, and auto-hide releases space.
 const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // A separate namespace', zoneStart);
@@ -308,15 +314,20 @@ const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:
   restHeightIncrease:0,dormantHeight:28,hoverHeight:54,hoverHeightIncrease:0}},
   islandController:{revealOnly:false,overlayWithoutReservation:false,visualState:'dormant'}};
 vm.createContext(zone);
-assert.equal(vm.runInContext(zoneExpr, zone), 56);
+zone.islandController.dormant='dormant'; zone.islandController.hover='hover';
+assert.equal(vm.runInContext(zoneExpr, zone), 30);
 for (const state of ['hover','expanded','notification','brightness']) {
   zone.islandController.visualState=state;
-  assert.equal(vm.runInContext(zoneExpr, zone), 56, 'state must not resize apps');
+  assert.equal(vm.runInContext(zoneExpr, zone), 30);
 }
 zone.Config.island.hoverHeightIncrease=10;
-assert.equal(vm.runInContext(zoneExpr, zone), 66);
-zone.Config.island.restHeightIncrease=40;
-assert.equal(vm.runInContext(zoneExpr, zone), 70);
+zone.islandController.visualState='hover';
+assert.equal(vm.runInContext(zoneExpr, zone), 40);
+zone.Config.island.restHeightIncrease=20;
+zone.islandController.visualState='dormant';
+assert.equal(vm.runInContext(zoneExpr, zone), 50);
+zone.islandController.visualState='expanded';
+assert.equal(vm.runInContext(zoneExpr, zone), 30);
 zone.islandController.revealOnly=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
 zone.islandController.revealOnly=false; zone.Config.island.autoHide=true;
 zone.islandController.overlayWithoutReservation=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
