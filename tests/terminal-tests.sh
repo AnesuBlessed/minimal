@@ -64,6 +64,10 @@ mkdir -p "$tmp/new-config/zenith"
 CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 cmp "$root/fastfetch/config.jsonc" "$tmp/new-config/zenith/fastfetch/config.jsonc"
 [[ -L $tmp/new-config/fastfetch ]]
+mkdir -p "$tmp/link-config/zenith"
+ln -s "$tmp/custom-fastfetch" "$tmp/link-config/zenith/fastfetch"
+CONFIG_HOME="$tmp/link-config" ROOT_DIR="$root" bash -c 'log_warn() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+[[ $(readlink "$tmp/link-config/zenith/fastfetch") == "$tmp/custom-fastfetch" && ! -e $tmp/link-config/fastfetch ]]
 
 # The prompt must preserve user hooks, return failure status and not execute a
 # directory name containing command substitutions when Bash expands the prompt.

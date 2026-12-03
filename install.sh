@@ -456,8 +456,8 @@ if [[ ! -f "$CONFIG_HOME/foot/colors.ini" ]]; then
         > "$CONFIG_HOME/foot/colors.ini"
 fi
 if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
-    rm -f -- "$CONFIG_HOME/zenith/fastfetch"
-fi
+    log_warn "Preserving your Zenith Fastfetch symlink; the new theme was not installed."
+else
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
 # A pre-existing managed copy may be user-customized. Preserve it; users can
 # opt in to upgrading it after inspection and backup (see HANDOFF.md).
@@ -483,6 +483,7 @@ elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
 else
     ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
 fi
+fi # non-symlink Zenith Fastfetch directory
 
 # SDDM greeter theme (login screen mirrors the lock screen)
 if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
