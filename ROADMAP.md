@@ -27,9 +27,12 @@ Omarchy plugin is not installed or required.
 
 ## Remaining requested work
 
-1. **Lock-screen live test and refinement — deferred:** test authentication,
-   power actions, geometry and scaling on the user's actual desktop. The code
-   has isolated tests but no live Hyprland verification in this environment.
+1. **Lock-screen responsiveness — implemented for Zenith's marked layout,
+   live testing pending:** a temporary layout scales to the smallest connected
+   logical screen and follows reduced-motion settings. The original config is
+   untouched and unrecognized layouts fall back to normal Hyprlock. Test real
+   authentication, power actions, monitor hotplug, geometry and scaling on the
+   user's desktop; non-Zenith layouts are not modified.
 2. **Safe update tool — implemented, live testing pending:** preview and apply
    fast-forward updates with isolated native builds and binary backups, without
    rerunning the installer or replacing personal configuration. Copied Hyprland,
@@ -37,8 +40,9 @@ Omarchy plugin is not installed or required.
    migration and on-device validation remain open.
 3. **Responsiveness — in progress:** expanded Island pages fit the screen's
    logical dimensions, and Settings navigation scrolls and keeps keyboard focus
-   visible. Resting/notification surfaces, the lock screen and very small or
-   scaled displays still need adaptation and real desktop testing.
+   visible. The marked Zenith lock layout now scales for smaller screens;
+   resting/notification surfaces and very small or scaled displays still need
+   adaptation and real desktop testing.
 4. **Backup and restore — implemented for user configuration, live testing
    pending:** private snapshots, previews and selective restore, with existing
    items preserved on replacement. Installer config backups are supported;
@@ -47,7 +51,8 @@ Omarchy plugin is not installed or required.
    light/dark consistency across the desktop.
 6. **Accessibility — in progress:** Settings navigation and shared toggle,
    slider, stepper, choice and connectivity controls expose names/actions and
-   keyboard focus. A complete screen-reader, keyboard, contrast and reduced-
+   keyboard focus; media seeking and weather refresh are keyboard accessible.
+   A complete screen-reader, keyboard, contrast and reduced-
    motion review across the desktop remains to be done on a live system.
 
 Each completed step should update this file with what was implemented, how it

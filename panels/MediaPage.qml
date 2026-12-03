@@ -74,12 +74,20 @@ Item {
                 Item { Layout.fillWidth: true }
                 Text {
                     visible: MediaService.playerCount > 1
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Switch media player"
+                    Accessible.onPressAction: MediaService.selectNextPlayer()
+                    Keys.onReturnPressed: MediaService.selectNextPlayer()
+                    Keys.onEnterPressed: MediaService.selectNextPlayer()
+                    Keys.onSpacePressed: MediaService.selectNextPlayer()
                     text: "󰒭"
-                    color: nextPlayerHover.hovered ? Theme.primary : Theme.surfaceVariantText
+                    color: nextPlayerHover.hovered || activeFocus ? Theme.primary : Theme.surfaceVariantText
+                    font.underline: activeFocus
                     font.family: Config.appearance.monoFontFamily
                     font.pixelSize: Config.island.expandedPixelSize(16, true)
                     HoverHandler { id: nextPlayerHover }
-                    TapHandler { onTapped: MediaService.selectNextPlayer() }
+                    TapHandler { onTapped: { parent.forceActiveFocus(); MediaService.selectNextPlayer() } }
                 }
             }
 
@@ -158,8 +166,31 @@ Item {
 
                     Item { Layout.preferredHeight: Theme.space2 }
                     Item {
+                        id: seekControl
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 14
+                        Layout.preferredHeight: 18
+                        activeFocusOnTab: MediaService.canSeek && MediaService.duration > 0
+                        Accessible.role: Accessible.Slider
+                        Accessible.name: "Playback position"
+                        Accessible.description: root.formatPosition(MediaService.position)
+                            + " of " + root.formatPosition(MediaService.duration)
+                        function seekBy(seconds: real): void {
+                            if (MediaService.canSeek && MediaService.duration > 0)
+                                MediaService.seekTo((MediaService.position + seconds) / MediaService.duration)
+                        }
+                        Accessible.onIncreaseAction: seekBy(5)
+                        Accessible.onDecreaseAction: seekBy(-5)
+                        Keys.onRightPressed: seekBy(5)
+                        Keys.onLeftPressed: seekBy(-5)
+                        Keys.onHomePressed: if (MediaService.canSeek) MediaService.seekTo(0)
+                        Keys.onEndPressed: if (MediaService.canSeek) MediaService.seekTo(1)
+                        Rectangle {
+                            anchors.fill: parent
+                            color: "transparent"
+                            radius: Theme.radiusSmall
+                            border.width: seekControl.activeFocus ? 1 : 0
+                            border.color: Theme.primary
+                        }
                         LevelTrack {
                             anchors.left: parent.left
                             anchors.right: parent.right
@@ -170,8 +201,10 @@ Item {
                         }
                         TapHandler {
                             enabled: MediaService.canSeek
-                            onTapped: eventPoint => MediaService.seekTo(
-                                eventPoint.position.x / parent.width)
+                            onTapped: eventPoint => {
+                                seekControl.forceActiveFocus()
+                                MediaService.seekTo(eventPoint.position.x / seekControl.width)
+                            }
                         }
                     }
                     RowLayout {

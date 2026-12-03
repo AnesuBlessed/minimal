@@ -406,6 +406,15 @@ nav.revealSettingsSection(150, 30); assert.equal(nav.sectionScroll.contentY, 80)
 nav.revealSettingsSection(10, 30); assert.equal(nav.sectionScroll.contentY, 10);
 nav.revealSettingsSection(390, 30); assert.equal(nav.sectionScroll.contentY, 300);
 
+// Media position is keyboard-accessible and does nothing without a seekable player.
+const seekCalls = [];
+const seekUi = {MediaService:{canSeek:true,duration:100,position:50,seekTo:value => seekCalls.push(value)}};
+vm.createContext(seekUi);
+vm.runInContext(methods('/panels/MediaPage.qml', 'function seekBy(', 'Accessible.onIncreaseAction:'), seekUi);
+seekUi.seekBy(5); seekUi.seekBy(-5);
+assert.deepStrictEqual(seekCalls, [0.55, 0.45]);
+seekUi.MediaService.canSeek=false; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
+seekUi.MediaService.canSeek=true; seekUi.MediaService.duration=0; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
@@ -733,5 +742,6 @@ PYTEST
 
 bash "$ROOT/tests/update-tests.sh"
 bash "$ROOT/tests/backup-tests.sh"
+bash "$ROOT/tests/lock-layout-tests.sh"
 
 printf 'Shell regression tests passed.\n'

@@ -109,14 +109,23 @@ Item {
                             font.pixelSize: Config.island.expandedPixelSize(8, false)
                         }
                         Text {
+                            id: refreshForecast
                             Layout.alignment: Qt.AlignRight
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Refresh weather"
+                            Accessible.onPressAction: WeatherService.refresh()
+                            Keys.onReturnPressed: WeatherService.refresh()
+                            Keys.onEnterPressed: WeatherService.refresh()
+                            Keys.onSpacePressed: WeatherService.refresh()
                             text: "󰑐  Refresh"
-                            color: refreshHover.hovered ? Theme.primary
+                            color: refreshHover.hovered || activeFocus ? Theme.primary
                                 : Theme.surfaceVariantText
+                            font.underline: activeFocus
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(9, false)
                             HoverHandler { id: refreshHover }
-                            TapHandler { onTapped: WeatherService.refresh() }
+                            TapHandler { onTapped: { refreshForecast.forceActiveFocus(); WeatherService.refresh() } }
                         }
                     }
                 }
@@ -373,14 +382,23 @@ Item {
         Text {
             visible: !WeatherService.loading
             Layout.alignment: Qt.AlignHCenter
+            id: retryForecast
+            activeFocusOnTab: visible && WeatherService.configured
+            Accessible.role: Accessible.Button
+            Accessible.name: "Retry weather forecast"
+            Accessible.onPressAction: if (WeatherService.configured) WeatherService.refresh()
+            Keys.onReturnPressed: if (WeatherService.configured) WeatherService.refresh()
+            Keys.onEnterPressed: if (WeatherService.configured) WeatherService.refresh()
+            Keys.onSpacePressed: if (WeatherService.configured) WeatherService.refresh()
             text: WeatherService.configured
                 ? "Retry forecast" : "Configure a location in Dashboard settings"
             color: Theme.primary
+            font.underline: activeFocus
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false)
             TapHandler {
                 enabled: WeatherService.configured
-                onTapped: WeatherService.refresh()
+                onTapped: { retryForecast.forceActiveFocus(); WeatherService.refresh() }
             }
         }
     }

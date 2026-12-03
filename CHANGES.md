@@ -449,3 +449,19 @@ supported Linux machine.
   decorative borders are disabled, and made connectivity details keyboard
   reachable. Insight page transitions now follow reduced-motion and motion-speed
   preferences. Keyboard and assistive-technology behavior needs live validation.
+
+### Responsive Zenith lock layout and accessibility
+
+- At lock time, derive a scale from all active logical monitor sizes. A temporary
+  private copy of the marked Zenith Hyprlock layout scales its numeric widget
+  geometry and disables animations when reduced motion is selected. Unsupported
+  config syntax, missing marker or unavailable monitor data fall back to normal
+  Hyprlock; the personal config and authentication commands are not rewritten.
+  Power-hover hitboxes use the same scale. Existing deployments must manually
+  review and install the marked layout to activate this feature.
+- Added isolated tests for mixed/rotated outputs, temporary config cleanup,
+  reduced motion, fallback, hitboxes, and preservation of authentication and
+  power commands. Real lock authentication and hardware behavior remain untested.
+- Made media seeking, media player selection and weather refresh/retry available
+  to keyboard and assistive-technology users. A full visual and accessibility
+  audit still requires a live session.

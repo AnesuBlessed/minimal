@@ -202,3 +202,7 @@ Display-map snapping evaluates twelve candidate edge positions per reference
 output on drag release, not in a background loop. Expanded Island fit uses a
 small arithmetic calculation when screen or layout geometry changes. Live frame
 rate, latency and compositor behavior have not been measured.
+
+The responsive lock layout runs once per lock, using a bounded monitor query and
+a temporary config only when needed. The hover watcher converts the chosen scale
+to integer hitboxes once on startup. No live lock latency was measured.

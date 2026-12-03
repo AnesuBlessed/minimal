@@ -72,6 +72,16 @@ vignette from 1.0 at the centre to 0.60 at the corners, then writes
 the wallpaper into black fog. The greeter reads the same bytes from
 `/var/lib/zenith/lock-bg.png`, so both screens show the same softened rice.
 
+For the marked Zenith lock layout, `lock.sh` fits a temporary copy to the
+smallest connected logical screen and respects Zenith's reduced-motion setting.
+The installed `hyprlock.conf` is never rewritten. If display detection fails,
+the config is unmarked or includes another config, or its geometry cannot be
+safely parsed, the launcher falls back to the normal Hyprlock configuration.
+The same scale adjusts the power-tab hover hitboxes. Very small screens may
+have small text; layout, authentication and power actions still need testing on
+your hardware. Existing installations need the marked lock configuration
+redeployed (after backing up customizations) to use this behavior.
+
 Weather widgets read
 one Open-Meteo snapshot (wttr.in is the fallback), so the icon, temperature,
 condition and hi/lo always agree. The avatar is a square centre-crop of the
@@ -171,14 +181,15 @@ independent processes, outputs and scales is not globally atomic.
 
 Settings navigation and its shared toggles, sliders and steppers are reachable
 by keyboard and expose labels and actions to assistive technology. Shared
-connectivity rows expose their details button separately. These improvements do
+connectivity rows expose their details button separately; weather refresh and
+media seeking also support keyboard interaction. These improvements do
 not yet cover every desktop control, and screen-reader behavior needs live testing.
 
 ### Small displays
 
 Expanded Island pages fit within the screen's logical dimensions, reducing the
 chosen Island scale only when needed. At very small sizes this can make text
-smaller; it does not yet adapt every resting, notification or lock-screen surface.
+smaller; it does not yet adapt every resting or notification surface.
 Screen scaling and interaction still need testing on a real Hyprland desktop.
 
 ### Display overview
