@@ -199,6 +199,49 @@ surface.islandController.expandedActive=false;
 surface.islandController.visualState='dormant';
 surface.reconcileNotificationSurface();
 assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
+// Notification input regions follow actual cards, not the transparent stack.
+const geometry = {notificationInput:true, surface:{x:100, y:5, width:460},
+  Config:{island:{dormantHeight:28, restHeightIncrease:0},
+    notifications:{cardGap:8, stackMax:3}},
+  NotificationBridge:{cards:[
+    {width:436,height:74,y:0,morph:1},
+    {width:436,height:74,y:82,morph:0.5},
+    {width:436,height:74,y:164,morph:1,exiting:true}]}};
+vm.createContext(geometry);
+vm.runInContext(methods('/island/Island.qml', 'function notificationRegions()',
+  'readonly property real notificationHeadHeight:'), geometry);
+let regions = geometry.notificationRegions();
+assert.equal(regions.length, 3);
+assert.equal(regions[0].x, 112); assert.equal(regions[0].y, 41);
+assert.equal(regions[0].width, 436); assert.equal(regions[0].height, 74);
+assert.equal(regions[1].width, 0); assert.equal(regions[2].width, 0);
+geometry.surface.x=200; geometry.surface.y=7;
+assert.equal(geometry.notificationRegions()[0].x, 212);
+assert.equal(geometry.notificationRegions()[0].y, 43);
+geometry.notificationInput=false; assert.equal(geometry.notificationRegions().length, 0);
+
+// All popup body and close interactions must go through the same action gate.
+const cardCalls = [];
+const card = {entry:{id:9, timestamp:20}, ready:false,
+  admitAction(){return this.ready},
+  NotificationService:{activate(){cardCalls.push('activate'); return false}},
+  NotificationBridge:{dismiss(id, timestamp){cardCalls.push('dismiss:'+id+':'+timestamp)}}};
+card.root=card; vm.createContext(card);
+vm.runInContext(methods('/island/NotifyCard.qml', 'function activateCard()',
+  'onCardKeyChanged:'), card);
+card.activateCard(); card.dismissCard(); assert.equal(cardCalls.length, 0);
+card.ready=true; card.activateCard();
+assert.deepStrictEqual(cardCalls, ['activate','dismiss:9:20']);
+card.dismissCard(); assert.equal(cardCalls[2], 'dismiss:9:20');
+card.NotificationService.activate = () => { cardCalls.push('handled'); return true; };
+card.activateCard(); assert.deepStrictEqual(cardCalls.slice(-1), ['handled']);
+// Relative dashboard time follows the shared minute clock.
+const dashboard = {}; vm.createContext(dashboard);
+vm.runInContext(methods('/panels/DashboardHeroRow.qml', 'function timeAgo(',
+  '    DashboardCard {'), dashboard);
+assert.equal(dashboard.timeAgo(60000, new Date(60000)), 'Now');
+assert.equal(dashboard.timeAgo(60000, new Date(181000)), '2m');
+assert.equal(dashboard.timeAgo(60000, new Date(7260000)), '2h');
 console.log('Notification history and queue JavaScript tests passed.');
 // Exercise the real selection and fallback logic without touching NetworkManager.
 const security = {Open:0, Owe:1, Unknown:2, WpaPsk:3, Wpa2Psk:4, Sae:5, WpaEap:6, Wpa2Eap:7};

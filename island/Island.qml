@@ -124,8 +124,67 @@ PanelWindow {
         + liveEditOffset
     color: "transparent"
     visible: monitorEnabled && islandController.shouldShow
+    // Notification cards are separate surfaces visually. Do not let the
+    // invisible space beside or between them intercept clicks or freeze time.
+    readonly property bool notificationInput: islandController.visualState
+        === islandController.notification && !islandController.notificationDismissing
+    readonly property var notificationInputRects: notificationRegions()
+    function notificationRegions(): var {
+        if (!notificationInput) return []
+        const centerX = surface.x + surface.width / 2
+        const top = surface.y + Config.island.dormantHeight
+            + Config.island.restHeightIncrease + Config.notifications.cardGap
+        return (NotificationBridge.cards || []).slice(0, Config.notifications.stackMax)
+            .map(card => {
+                const usable = Number(card?.morph || 0) >= 0.92 && !card?.exiting
+                const w = Math.max(0, Number(card?.width || 0))
+                return { x: Math.round(centerX - w / 2),
+                    y: Math.round(top + Number(card?.y || 0)),
+                    width: usable ? Math.ceil(w) : 0,
+                    height: usable ? Math.ceil(Number(card?.height || 0)) : 0 }
+            })
+    }
+    readonly property real notificationHeadHeight: Config.island.dormantHeight
+        + Config.island.restHeightIncrease
+    readonly property real notificationHeadWidth: Math.min(Config.island.mediaWidth,
+        Math.max(Config.island.dormantWidth, Config.island.restMinimumWidth))
+        + (Config.appearance.islandAttached
+            ? 2 * Math.min(22, Math.max(12, notificationHeadHeight * 0.46)) : 0)
     mask: Region {
-        item: islandController.revealOnly ? revealTarget : surface
+        item: window.notificationInput ? null
+            : islandController.revealOnly ? revealTarget : surface
+        Region {
+            x: Math.round(surface.x + (surface.width - window.notificationHeadWidth) / 2)
+            y: Math.round(surface.y)
+            width: window.notificationInput ? Math.ceil(window.notificationHeadWidth) : 0
+            height: window.notificationInput ? Math.ceil(window.notificationHeadHeight) : 0
+        }
+        Region {
+            x: window.notificationInputRects[0]?.x || 0
+            y: window.notificationInputRects[0]?.y || 0
+            width: window.notificationInputRects[0]?.width || 0
+            height: window.notificationInputRects[0]?.height || 0
+        }
+        Region {
+            x: window.notificationInputRects[1]?.x || 0
+            y: window.notificationInputRects[1]?.y || 0
+            width: window.notificationInputRects[1]?.width || 0
+            height: window.notificationInputRects[1]?.height || 0
+        }
+        Region {
+            x: window.notificationInputRects[2]?.x || 0
+            y: window.notificationInputRects[2]?.y || 0
+            width: window.notificationInputRects[2]?.width || 0
+            height: window.notificationInputRects[2]?.height || 0
+        }
+        Region {
+            x: Math.round(surface.x + (surface.width - notificationStack.overflowItem.width) / 2)
+            y: Math.round(surface.y + notificationStack.overflowItem.y)
+            width: window.notificationInput && NotificationBridge.overflow > 0
+                ? Math.ceil(notificationStack.overflowItem.width) : 0
+            height: window.notificationInput && NotificationBridge.overflow > 0
+                ? Math.ceil(notificationStack.overflowItem.height) : 0
+        }
     }
     exclusiveZone: monitorEnabled
             && !islandController.revealOnly
@@ -185,6 +244,7 @@ PanelWindow {
             Qt.alpha(powerPulseColor, powerPulse * 0.82))
 
         Behavior on bodyWidth {
+            enabled: islandController.visualState !== islandController.notification
             NumberAnimation {
                 duration: Config.animations.surfaceMorph
                 easing.type: Animations.emphasizedEase
@@ -192,6 +252,7 @@ PanelWindow {
         }
         Behavior on height {
             enabled: !islandController.expandedDetailTransitionActive
+                && islandController.visualState !== islandController.notification
             NumberAnimation {
                 duration: Config.animations.surfaceMorph
                 easing.type: Animations.emphasizedEase
@@ -328,6 +389,7 @@ PanelWindow {
                 opacity: islandController.visualState === islandController.notification
                     && !islandController.notificationDismissing ? 1 : 0
                 NotifyStack {
+                    id: notificationStack
                     anchors.fill: parent
                     onOpenHistory: islandController.openPage("notifications")
                 }

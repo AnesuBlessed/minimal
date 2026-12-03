@@ -256,3 +256,25 @@ supported Linux machine.
 - Added mock-driven tests of the actual QML JavaScript Wi-Fi paths and metric
   parsers, and configuration checks for Foot alpha. These are not live
   NetworkManager, Foot, Hyprland, rendering or GPU-performance tests.
+
+### Island interaction and notification refinements
+
+- Replaced the notification overlay's single rectangular input region with
+  separate head, settled-card and overflow hit rectangles. Transparent gaps
+  and sides no longer deliberately intercept pointer input, and notification
+  geometry stops resizing through the drip entrance so it is not clipped while
+  the surface expands. The head now opens notification history. The hit regions
+  are rectangular approximations, not per-pixel liquid-shape masks.
+- Routed popup-body activation through the existing settled-action gate and
+  limited it to the icon/text areas, preventing a body action from competing
+  with a close or named-action button. A body with no default action now uses
+  the native dismissal path, preserving the retract animation. The countdown
+  ring indicates a paused stack and exposes its state to accessibility tools.
+- Added keyboard focus, focus outlines, Enter/Space activation and accessible
+  names to dashboard cards including media. The dashboard's CPU/RAM summary
+  shows unavailable rather than a misleading initial zero; notification age
+  now updates with the existing shared clock instead of staying stale.
+- Added isolated tests for popup hit-region geometry, the action gate and
+  relative dashboard times. QML parsing and shell tests do not verify rendering,
+  actual Wayland input regions, event arbitration, screen readers or live
+  desktop interaction; those require a real Hyprland/Quickshell session.

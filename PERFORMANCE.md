@@ -143,3 +143,10 @@ it reuses the existing visible-consumer sampling and keeps no chart history.
 Foot now uses a translucent background and Hyprland's existing blur when
 enabled; this can increase compositor GPU work. No on-device measurements were
 made for either change.
+
+### Notification and dashboard interaction pass
+
+The notification hit rectangles follow the snapshots already delivered by the
+native bridge; no new polling timer or notification daemon was added. Dashboard
+notification age reuses the existing minute clock. No compositor performance
+measurements were made.

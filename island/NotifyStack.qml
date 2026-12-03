@@ -8,6 +8,7 @@ import "../services"
 Item {
     id: root
     signal openHistory()
+    readonly property alias overflowItem: overflowBadge
 
     HoverHandler {
         id: stackHover
@@ -18,6 +19,7 @@ Item {
     Component.onDestruction: if (stackHover.hovered) NotificationBridge.release("hover")
 
     IslandSurface {
+        id: notificationHead
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         bodyWidth: Math.min(root.width, Math.max(Config.island.dormantWidth,
@@ -31,6 +33,9 @@ Item {
             && !(NotificationBridge.cards.length > 0
                 && Number(NotificationBridge.cards[0]?.morph || 0) < 0.62)
             ? Config.island.borderThickness : 0
+        Accessible.role: Accessible.Button
+        Accessible.name: "Open notification history"
+        TapHandler { onTapped: root.openHistory() }
     }
 
     Repeater {
@@ -50,6 +55,7 @@ Item {
     }
 
     Rectangle {
+        id: overflowBadge
         visible: NotificationBridge.overflow > 0
         anchors.horizontalCenter: parent.horizontalCenter
         y: Config.island.dormantHeight + Config.island.restHeightIncrease

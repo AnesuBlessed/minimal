@@ -152,7 +152,8 @@ independent processes, outputs and scales is not globally atomic.
 
 Open the Island's System page (for example, select **Details** on the dashboard
 system card) for circular CPU, RAM, storage-used and CPU-temperature gauges,
-plus GPU gauges where sensors are available. Temperature arcs use a 0–100°C
+plus GPU gauges where sensors are available. Dashboard cards can also be
+focused with Tab and opened with Enter or Space. Temperature arcs use a 0–100°C
 visual scale, not a percentage of a hardware-specific maximum; unavailable
 sensors show a dash. Storage measures the configured system storage path.
 
@@ -175,8 +176,11 @@ Zenith uses Quickshell's freedesktop notification server and the existing Island
 not a second Drip daemon. Inspired by [Drip](https://github.com/jrnxf/drip), up
 to three liquid-style popup cards grow from the Island and each other, then
 pinch off; additional cards wait for a slot, subject to the history limit. The
-small ring shows the native engine's remaining display time, pauses with the
-notification, and drains before the card retracts into the stack. Applications
+small ring shows the native engine's remaining display time, displays a pause
+mark while held, and drains before the card retracts into the stack. Click the
+Island head or waiting badge to open notification history. Pointer input is
+limited to the head, available cards and badge instead of the transparent
+spaces around them. Applications
 that replace a notification can update its card in place. Hovering,
 Zenith's lock wrapper, or another Island surface can pause the stack. Tap the
 waiting badge or press Super+Shift+N for the notification center. Settings

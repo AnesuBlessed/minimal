@@ -9,6 +9,9 @@ import "../services"
 Item {
     id: root
     required property var modelData
+    Accessible.role: Accessible.Button
+    Accessible.name: String(modelData?.app || "Application") + ": "
+        + String(modelData?.title || "Notification")
     property bool hostHasDrip: false
 
     // Guard action buttons while a card is changing identity or moving into
@@ -27,6 +30,15 @@ Item {
         }
         delayActions()
         return true
+    }
+    function activateCard(): void {
+        if (!root.entry || !root.admitAction()) return
+        if (!NotificationService.activate(root.entry))
+            NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
+    }
+    function dismissCard(): void {
+        if (root.entry && root.admitAction())
+            NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
     }
     onCardKeyChanged: delayActions()
     readonly property real cardVersion: Number(modelData?.timestamp || 0)
@@ -155,6 +167,7 @@ Item {
                 border.width: 1
                 border.color: Qt.alpha(root.accent, 0.30)
                 clip: true
+                TapHandler { onTapped: root.activateCard() }
 
                 Image {
                     id: cardIcon
@@ -182,6 +195,7 @@ Item {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 1
+                TapHandler { onTapped: root.activateCard() }
 
                 RowLayout {
                     Layout.fillWidth: true
@@ -248,6 +262,8 @@ Item {
                         width: Math.min(70, actionText.implicitWidth + Theme.space3)
                         height: 30
                         radius: Theme.radiusSmall
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData
                         color: actionPointer.hovered ? Theme.primaryContainer
                             : Theme.surfaceContainer
 
@@ -285,10 +301,13 @@ Item {
                 Layout.preferredHeight: 18
                 property real fraction: root.remaining
                 property color ringColor: root.accent
+                property bool paused: NotificationBridge.frozen
                 Accessible.role: Accessible.StaticText
                 Accessible.name: Math.round(fraction * 100) + "% notification time remaining"
+                    + (NotificationBridge.frozen ? ", paused" : "")
                 onFractionChanged: requestPaint()
                 onRingColorChanged: requestPaint()
+                onPausedChanged: requestPaint()
                 onPaint: {
                     const ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
@@ -306,6 +325,11 @@ Item {
                             -Math.PI / 2 + 2 * Math.PI * fraction, false)
                         ctx.stroke()
                     }
+                    if (paused) {
+                        ctx.fillStyle = ringColor
+                        ctx.fillRect(width / 2 - 2.5, height / 2 - 2.5, 1.5, 5)
+                        ctx.fillRect(width / 2 + 1, height / 2 - 2.5, 1.5, 5)
+                    }
                 }
             }
 
@@ -315,24 +339,14 @@ Item {
                 color: closePointer.hovered ? Theme.error : Theme.outline
                 font.pixelSize: 18
                 horizontalAlignment: Text.AlignHCenter
+                Accessible.role: Accessible.Button
+                Accessible.name: "Dismiss notification"
 
                 HoverHandler { id: closePointer }
                 TapHandler {
-                    onTapped: {
-                        if (root.entry && root.admitAction())
-                            NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
-                    }
+                    onTapped: root.dismissCard()
                 }
             }
     }
 
-    TapHandler {
-        enabled: root.morph >= 0.92 && !root.modelData?.exiting
-        onTapped: {
-            if (!root.entry)
-                return
-            if (!NotificationService.activate(root.entry))
-                NotificationService.dismiss(root.entry)
-        }
-    }
 }

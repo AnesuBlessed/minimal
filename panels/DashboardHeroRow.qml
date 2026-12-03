@@ -12,10 +12,10 @@ RowLayout {
     readonly property var latestNotification: NotificationService.history.length > 0
         ? NotificationService.history[0] : null
 
-    function timeAgo(timestamp): string {
+    function timeAgo(timestamp, now): string {
         if (!timestamp)
             return ""
-        const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000))
+        const minutes = Math.max(0, Math.floor((now.getTime() - timestamp) / 60000))
         if (minutes < 1)
             return "Now"
         if (minutes < 60)
@@ -28,6 +28,7 @@ RowLayout {
         Layout.preferredWidth: 174
         Layout.fillHeight: true
         accent: Theme.primary
+        accessibleName: "Open calendar"
         onActivated: root.pageRequested("calendar")
 
         RowLayout {
@@ -88,6 +89,7 @@ RowLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         accent: Theme.tertiary
+        accessibleName: "Open weather"
         color: weatherHovered
             ? Qt.alpha(Theme.primaryContainer, Theme.dark ? 0.48 : 0.72)
             : Qt.alpha(Theme.primaryContainer, Theme.dark ? 0.30 : 0.52)
@@ -167,6 +169,7 @@ RowLayout {
         Layout.preferredWidth: 184
         Layout.fillHeight: true
         accent: Theme.primary
+        accessibleName: "Open notifications, " + NotificationService.unread + " unread"
         onActivated: root.pageRequested("notifications")
 
         ColumnLayout {
@@ -213,7 +216,7 @@ RowLayout {
                 Layout.fillWidth: true
                 text: root.latestNotification
                     ? root.latestNotification.appName + " · "
-                        + root.timeAgo(root.latestNotification.timestamp)
+                        + root.timeAgo(root.latestNotification.timestamp, ShellState.now)
                     : "No recent notifications"
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight

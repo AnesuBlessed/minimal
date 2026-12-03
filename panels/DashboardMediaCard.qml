@@ -23,9 +23,15 @@ DashboardCard {
         ? (MediaService.album || MediaService.identity) : ""
     property real metadataOpacity: 1
     accent: Theme.primary
+    // The media controls manage pointer clicks themselves; keep the card
+    // independently reachable by keyboard without overlaying another handler.
     interactive: false
+    keyboardInteractive: true
+    accessibleName: "Open media center"
+    onActivated: root.pageRequested()
     color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
+    border.color: activeFocus ? Theme.primary
+        : SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
     onTrackKeyChanged: metadataTransition.restart()
 
     SequentialAnimation {
