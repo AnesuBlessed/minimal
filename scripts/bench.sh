@@ -7,7 +7,7 @@
 #
 #   * toggle latency — dispatch → surface mapped, for the launcher, clipboard
 #     dropdown and wallpaper picker (Hyprland event socket).
-#   * idle cost — CPU ticks, wakeups and PSS while the desktop is untouched.
+#   * idle cost — CPU time, voluntary context switches and PSS while idle.
 #
 # The latency pass opens and closes each surface, so run it when that flicker
 # is acceptable. It closes matching surfaces during the latency test.
@@ -81,8 +81,12 @@ run_latency() {
 }
 
 run_idle() {
+    [[ $IDLE =~ ^[1-9][0-9]*$ ]] || { echo 'bench: IDLE must be a positive integer number of seconds' >&2; return 1; }
+    local ticks_per_second
+    ticks_per_second=$(getconf CLK_TCK 2>/dev/null) || { echo 'bench: cannot read CLK_TCK' >&2; return 1; }
+    [[ $ticks_per_second =~ ^[1-9][0-9]*$ ]] || { echo 'bench: invalid CLK_TCK' >&2; return 1; }
     printf '\nIdle cost over %s s (leave the pointer alone)\n' "$IDLE"
-    printf '%-16s %8s %10s %10s\n' process '%cpu' wakeups pss_mb
+    printf '%-16s %8s %10s %10s\n' process '%cpu' vol_cs pss_mb
     local names name pid t0 t1 v0 v1 pss
     names="quickshell Hyprland zenith-native awww-daemon hypridle"
     local pids=()
@@ -101,21 +105,23 @@ run_idle() {
     done
     sleep "$IDLE"
     for entry in "${start[@]}"; do
-        read -r pid ticks0 wake0 <<< "$entry"
+        read -r pid ticks0 voluntary0 <<< "$entry"
         [[ -r /proc/$pid/stat ]] || continue
         t1=$(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat" | tr -d ' ')
         v1=$(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")
         pss=$(awk '/^Pss:/{printf "%.1f", $2 / 1024}' "/proc/$pid/smaps_rollup" 2>/dev/null)
         printf '%-16s %8.2f %10d %10s\n' "$(cat "/proc/$pid/comm")" \
-            "$(awk -v d=$((t1 - ticks0)) -v s="$IDLE" 'BEGIN { print d / s }')" \
-            "$((v1 - wake0))" "${pss:-?}"
+            "$(awk -v d=$((t1 - ticks0)) -v s="$IDLE" -v hz="$ticks_per_second" 'BEGIN { print d * 100 / (s * hz) }')" \
+            "$((v1 - voluntary0))" "${pss:-?}"
     done
+    printf '\nvol_cs is the count of voluntary context switches during the sample, not wakeups.\n'
+    printf 'Only the first matching process per name is sampled; CPU is a percentage of one core.\n'
     printf '\nA terminal running an animated TUI (an editor, an agent) keeps the\n'
     printf 'compositor at 60 fps and dominates any idle reading; close it first.\n'
 }
 
 case "$MODE" in
-    all)     result=0; run_latency || result=1; run_idle; exit "$result" ;;
+    all)     result=0; run_latency || result=1; run_idle || result=1; exit "$result" ;;
     latency) run_latency ;;
     idle)    run_idle ;;
     *)       echo "usage: $0 [all|latency|idle]" >&2; exit 1 ;;
