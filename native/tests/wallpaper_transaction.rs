@@ -160,3 +160,24 @@ fn first_selection_uses_daemon_image_as_rollback_when_unambiguous() {
     assert!(!f.root.join("state/zenith/current_wallpaper").exists());
     assert!(!f.root.join("state/zenith/pending-transaction").exists());
 }
+
+#[test]
+fn dark_apps_do_not_change_the_shells_light_palette() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.root.join("config/zenith")).unwrap();
+    fs::write(f.root.join("config/zenith/settings.json"), r#"{"appearance":{"mode":"light"}}"#).unwrap();
+    assert_success(&f.run(&["theme", "color", "#8844cc"]));
+    let palette: serde_json::Value = serde_json::from_slice(&f.read("state/zenith/palette.json")).unwrap();
+    assert_eq!(palette["mode"], "light");
+    let dark_bg = palette["dark"]["surface"].as_str().unwrap().trim_start_matches('#');
+    let light_bg = palette["light"]["surface"].as_str().unwrap().trim_start_matches('#');
+    let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
+    assert!(foot.contains(&format!("background={dark_bg}")));
+    let rofi = String::from_utf8(f.read("cache/zenith/theme-override.rasi")).unwrap();
+    assert!(rofi.contains(&format!("main-bg:   #{}e6", dark_bg)));
+    fs::create_dir_all(f.root.join("state/zenith/app-theme")).unwrap();
+    fs::write(f.root.join("state/zenith/app-theme/disabled"), "").unwrap();
+    assert_success(&f.run(&["theme", "color", "#8844cc"]));
+    let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
+    assert!(foot.contains(&format!("background={light_bg}")));
+}

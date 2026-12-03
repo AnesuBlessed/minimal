@@ -9,7 +9,9 @@ _zenith_prompt() {
     color='\033[38;2;168;153;230m'
     # jq is optional; validate the token before using it in a terminal escape.
     if command -v jq >/dev/null 2>&1 && [[ -r $state ]]; then
-        file_hex=$(jq -r '(.mode // "dark") as $m | .[if $m == "light" then "light" else "dark" end].primary // empty' "$state" 2>/dev/null)
+        local group=dark
+        [[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/zenith/app-theme/disabled ]] && group=$(jq -r 'if .mode == "light" then "light" else "dark" end' "$state" 2>/dev/null)
+        file_hex=$(jq -r --arg group "$group" '.[$group].primary // empty' "$state" 2>/dev/null)
         if [[ $file_hex =~ ^#[[:xdigit:]]{6}$ ]]; then
             printf -v color '\\033[38;2;%d;%d;%dm' "$((16#${file_hex:1:2}))" "$((16#${file_hex:3:2}))" "$((16#${file_hex:5:2}))"
         fi

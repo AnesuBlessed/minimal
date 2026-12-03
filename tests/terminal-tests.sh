@@ -39,6 +39,16 @@ MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > 
 grep -Fq $'\033[38;2;171;205;239m'"█████████████████" "$tmp/warning"
 NO_COLOR=1 COLUMNS=45 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/narrow"
 ! grep -Fq $'\033' "$tmp/narrow"
+# A light Zenith palette still yields a dark application accent unless disabled.
+cat > "$tmp/state/zenith/palette.json" <<'JSON'
+{"mode":"light","dark":{"primary":"#123456"},"light":{"primary":"#abcdef"}}
+JSON
+COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/light-shell"
+grep -Fq $'\033[38;2;18;52;86m' "$tmp/light-shell"
+mkdir -p "$tmp/state/zenith/app-theme"; : > "$tmp/state/zenith/app-theme/disabled"
+COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/follow-shell"
+grep -Fq $'\033[38;2;171;205;239m' "$tmp/follow-shell"
+rm -f "$tmp/state/zenith/app-theme/disabled"
 # The first detail row is after the logo when the terminal is narrow.
 [[ $(grep -n 'Z E N I T H' "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'System' "$tmp/narrow" | cut -d: -f1) ]]
 MEM_USED=0 DISK_USED=0 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/zero"
