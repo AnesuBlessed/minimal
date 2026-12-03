@@ -13,6 +13,15 @@ hl.env("CLUTTER_BACKEND", "wayland")
 hl.env("SDL_VIDEODRIVER", "wayland")
 hl.env("MOZ_ENABLE_WAYLAND", "1")
 
+-- Prefer a dark Qt palette for apps without replacing an existing user choice.
+-- qt6ct supports the qt5ct alias so one value covers both Qt generations.
+local theme_state = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/zenith/app-theme/disabled"
+local disabled = io.open(theme_state, "r")
+if disabled then disabled:close() end
+if not disabled and (os.getenv("QT_QPA_PLATFORMTHEME") or "") == "" then
+    hl.env("QT_QPA_PLATFORMTHEME", "qt5ct")
+end
+
 -- Qt Wayland Optimization
 hl.env("QT_QPA_PLATFORM", "wayland;xcb")
 hl.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")

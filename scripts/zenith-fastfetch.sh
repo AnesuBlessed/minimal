@@ -38,8 +38,10 @@ mapfile -t data < <(jq -r '
     (r("Disk")[0].bytes.used | text), (r("Disk")[0].bytes.total | text)
   ] | .[] | clean' <<< "$json" 2>/dev/null)
 # Hex tokens are validated before being embedded in escape sequences.
-read -r accent muted warning error secondary tertiary < <(jq -r '
-  (.mode // "dark") as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
+palette_mode=dark
+[[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/zenith/app-theme/disabled ]] && palette_mode=follow
+read -r accent muted warning error secondary tertiary < <(jq -r --arg preference "$palette_mode" '
+  (if $preference == "follow" then (.mode // "dark") else "dark" end) as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
   [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e", .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv
 ' "$state" 2>/dev/null || printf '#a899e6\t#8c8296\t#e4b35e\t#ff6b81\t#9bc4c8\t#e0a9c5\n')
 color() { local v=$1; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }

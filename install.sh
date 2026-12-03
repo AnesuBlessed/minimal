@@ -331,6 +331,7 @@ PACKAGES=(
     # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
     awww jq imagemagick libnotify fastfetch ffmpeg
     qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
+    qt5ct qt6ct gnome-themes-extra dconf
 
     # Audio, network, hardware
     pipewire pipewire-pulse wireplumber playerctl

@@ -30,6 +30,14 @@ ShellRoot {
         WallpaperService.refresh()
         WallpaperService.bootstrap(false)
         displayAutostart.running = true
+        appDarkTheme.running = true
+    }
+
+    // Session-wide application preference is independent of Zenith's own mode.
+    Process {
+        id: appDarkTheme
+        command: [Quickshell.shellDir + "/scripts/app-theme.sh", "apply"]
+        onExited: code => { if (code !== 0) console.warn("Zenith: application dark preference could not be fully applied") }
     }
 
     // Optional restore runs at startup and on debounced physical topology changes.

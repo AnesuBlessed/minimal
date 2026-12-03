@@ -247,6 +247,10 @@ fn token<'a>(palette: &'a Value, group: &str, key: &str) -> &'a str {
     palette[group][key].as_str().unwrap_or("#000000")
 }
 
+fn app_palette_group(group: &str, enabled: bool) -> &str {
+    if enabled { "dark" } else { group }
+}
+
 fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let mode = document["mode"].as_str().unwrap_or("dark");
     let group = if mode == "light" { "light" } else { "dark" };
@@ -255,7 +259,6 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let bg = token(document, group, "surface");
     let surface = token(document, group, "surfaceContainer");
     let fg = token(document, group, "onSurface");
-    let outline = token(document, group, "outlineVariant");
     let border_dark = token(document, group, "outline");
 
     let lua = format!(
@@ -271,6 +274,16 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
         &accent[1..], &accent_soft[1..], &border_dark[1..], &bg[1..], &fg[1..], &surface[1..]
     );
     tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("hypr/colors.lua"), lua)?;
+
+    // Application dark preference is independent of the Zenith shell mode.
+    // Disabling the integration restores the previous shared-mode behavior.
+    let app_group = app_palette_group(group, !state().join("app-theme/disabled").is_file());
+    let app_accent = token(document, app_group, "primary");
+    let app_accent_soft = token(document, app_group, "primaryContainer");
+    let app_bg = token(document, app_group, "surface");
+    let app_surface = token(document, app_group, "surfaceContainer");
+    let app_fg = token(document, app_group, "onSurface");
+    let app_outline = token(document, app_group, "outlineVariant");
 
     let foot = format!(
         "[colors-dark]\n\
@@ -294,9 +307,9 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
          bright5={}\n\
          bright6=a8e8f2\n\
          bright7={}\n",
-        &fg[1..], &bg[1..], &accent[1..], &bg[1..], &bg[1..],
-        &accent[1..], &accent_soft[1..], &fg[1..], &outline[1..],
-        &accent[1..], &accent_soft[1..], &fg[1..]
+        &app_fg[1..], &app_bg[1..], &app_accent[1..], &app_bg[1..], &app_bg[1..],
+        &app_accent[1..], &app_accent_soft[1..], &app_fg[1..], &app_outline[1..],
+        &app_accent[1..], &app_accent_soft[1..], &app_fg[1..]
     );
     tx.stage(&xdg("XDG_CONFIG_HOME", ".config").join("foot/colors.ini"), foot)?;
 
@@ -312,7 +325,8 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              launcher-bg:   linear-gradient(135deg, {}, {});\n\
              launcher-rail: linear-gradient(180deg, {}, {});\n\
          }}\n",
-        bg, fg, accent, surface, accent, bg, surface, bg, surface, bg
+        app_bg, app_fg, app_accent, app_surface, app_accent, app_bg,
+        app_surface, app_bg, app_surface, app_bg
     );
     tx.stage(&cache().join("theme-override.rasi"), rasi)?;
 
@@ -460,4 +474,15 @@ fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Resul
     }
     let mode = preferred_mode();
     write_palette(tx, &seed, &scheme, &mode)
+}
+#[cfg(test)]
+mod app_dark_tests {
+    use super::app_palette_group;
+
+    #[test]
+    fn apps_stay_dark_independently_of_shell_mode() {
+        assert_eq!(app_palette_group("light", true), "dark");
+        assert_eq!(app_palette_group("dark", true), "dark");
+        assert_eq!(app_palette_group("light", false), "light");
+    }
 }

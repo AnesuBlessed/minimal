@@ -24,7 +24,7 @@ require_palette() {
     [[ -f "$PALETTE" ]] || { echo "terminal-integrations: palette.json not found" >&2; exit 1; }
     command -v jq >/dev/null 2>&1 || { echo "terminal-integrations: jq is required" >&2; exit 1; }
     mode="$(jq -r '.mode // "dark"' "$PALETTE")"
-    [[ "$mode" == "light" ]] || mode="dark"
+    [[ "$mode" == "light" && -f "$STATE_HOME/zenith/app-theme/disabled" ]] || mode="dark"
     group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$PALETTE")"
 }
 
