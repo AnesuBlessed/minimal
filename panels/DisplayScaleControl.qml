@@ -24,6 +24,9 @@ Rectangle {
     readonly property var modes: display?.availableModes || []
     readonly property var stagedModeDetails: modes.find(mode => mode.value === stagedMode) || null
     readonly property bool previewing: preview.state === "preview"
+    readonly property string previewDescription: preview.kind === "mode" ? String(preview.mode || "")
+        : preview.kind === "transform" ? DisplayModel.orientation(Number(preview.transform))
+        : String(preview.scale) + "×"
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal displayRefreshRequested()
 
@@ -56,6 +59,12 @@ Rectangle {
         if (!display || !snapshotValid || previewing || !stagedModeDetails
                 || DisplayModel.isCurrentMode(stagedModeDetails, display)) return
         run("preview-mode", [display.name, stagedMode])
+    }
+    function startRotation(quarterTurn: int): void {
+        if (!display || !snapshotValid || previewing) return
+        const transform = DisplayModel.rotationTransform(display.transform, quarterTurn)
+        if (transform < 0 || transform === display.transform) return
+        run("preview-transform", [display.name, String(transform)])
     }
     function startScale(value: string): void {
         if (!display || !snapshotValid || previewing) return
@@ -139,6 +148,23 @@ Rectangle {
             font.pixelSize: Config.island.expandedPixelSize(10, false)
             wrapMode: Text.WordWrap
         }
+        Text {
+            visible: root.message.length > 0
+            Layout.fillWidth: true
+            text: root.message
+            textFormat: Text.PlainText
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            text: "Scale"
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(12, false)
+            font.weight: Font.DemiBold
+        }
         Flow {
             Layout.fillWidth: true
             implicitHeight: childrenRect.height
@@ -172,6 +198,59 @@ Rectangle {
                     Keys.onReturnPressed: root.startScale(modelData)
                     Keys.onEnterPressed: root.startScale(modelData)
                     Keys.onSpacePressed: root.startScale(modelData)
+                }
+            }
+        }
+        Text {
+            text: "Orientation"
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(12, false)
+            font.weight: Font.DemiBold
+        }
+        Text {
+            visible: root.display && root.display.transform >= 4
+            Layout.fillWidth: true
+            text: "This display is flipped; rotation keeps that flip."
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            wrapMode: Text.WordWrap
+        }
+        Flow {
+            Layout.fillWidth: true
+            implicitHeight: childrenRect.height
+            spacing: Theme.space1
+            Repeater {
+                model: [0, 1, 2, 3]
+                delegate: Rectangle {
+                    id: rotationChoice
+                    required property int modelData
+                    readonly property int target: root.display
+                        ? DisplayModel.rotationTransform(root.display.transform, modelData) : -1
+                    readonly property bool selected: root.display && target === root.display.transform
+                    width: 62
+                    height: 32
+                    radius: Theme.radiusSmall
+                    enabled: root.active && root.display !== null && root.snapshotValid
+                        && !root.previewing && !root.inFlight && !selected && target >= 0
+                    opacity: enabled || selected ? 1 : 0.45
+                    color: selected ? Qt.alpha(Theme.primaryContainer, 0.85)
+                        : rotationHover.hovered || activeFocus ? Theme.surfaceContainerHigh
+                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: enabled
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Preview orientation " + (modelData * 90) + " degrees"
+                    Text { anchors.centerIn: parent; text: modelData * 90 + "°"; color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    HoverHandler { id: rotationHover }
+                    TapHandler { onTapped: { rotationChoice.forceActiveFocus(); root.startRotation(modelData) } }
+                    Keys.onReturnPressed: root.startRotation(modelData)
+                    Keys.onEnterPressed: root.startRotation(modelData)
+                    Keys.onSpacePressed: root.startRotation(modelData)
                 }
             }
         }
@@ -288,16 +367,6 @@ Rectangle {
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(9, false)
-            wrapMode: Text.WordWrap
-        }
-        Text {
-            visible: root.message.length > 0
-            Layout.fillWidth: true
-            text: root.message
-            textFormat: Text.PlainText
-            color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
             wrapMode: Text.WordWrap
         }
     }

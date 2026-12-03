@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Session-only display scale and mode preview. No user configuration files are written.
+# Session-only display scale, mode and orientation preview. No user configuration files are written.
 # The detached watchdog is armed before Hyprland is changed; a session-wide
 # flock serializes preview, confirmation, recovery, and timeout.
 set -euo pipefail
@@ -157,7 +157,7 @@ status_locked() {
         jq -c --argjson now "$(date +%s)" '
           (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
           {state:"preview", name:.original.name, kind:(.kind // "scale"),
-           scale:$p.scale, mode:$p.mode, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
+           scale:$p.scale, mode:$p.mode, transform:$p.transform, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
 
@@ -187,13 +187,15 @@ case "${1:-}" in
     fi
     status_locked
     ;;
-  preview|preview-mode)
+  preview|preview-mode|preview-transform)
     action=$1; name=${2:-}; target=${3:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
     if [[ $action == preview ]]; then
         case "$target" in 1|1.25|1.5|1.75|2) ;; *) fail 'Unsupported scale.' ;; esac
-    else
+    elif [[ $action == preview-mode ]]; then
         [[ $target =~ ^[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,3}([.][0-9]{1,5})?Hz$ ]] || fail 'Invalid display mode.'
+    else
+        [[ $target =~ ^[0-7]$ ]] || fail 'Invalid display orientation.'
     fi
     flock -x 9
     [[ ! -e $STATE && ! -L $STATE ]] || fail 'A display preview is already in progress.'
@@ -204,6 +206,16 @@ case "${1:-}" in
         proposed=$(jq -c --argjson scale "$target" '.scale = $scale' <<< "$original")
         jq -en --argjson o "$original" --argjson p "$proposed" '$o.scale != $p.scale' >/dev/null \
           || fail 'This display already uses that scale.'
+    elif [[ $action == preview-transform ]]; then
+        kind=transform
+        # Rotation retains an existing flipped/unflipped state. This control
+        # does not silently flip displays or expose mirror/enablement editing.
+        original_transform=$(jq -r '.transform' <<< "$original")
+        if (( (original_transform / 4) != (target / 4) )); then
+            fail 'Changing the display flip is not supported.'
+        fi
+        proposed=$(jq -c --argjson transform "$target" '.transform = $transform' <<< "$original")
+        [[ $original_transform != "$target" ]] || fail 'This display already uses that orientation.'
     else
         kind=mode
         # Refuse unknown, 10-bit and other formats rather than guessing whether
@@ -297,5 +309,5 @@ case "${1:-}" in
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|keep|revert' ;;
 esac

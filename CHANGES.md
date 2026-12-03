@@ -342,3 +342,14 @@ supported Linux machine.
   previews remain recoverable across an update. No monitor config is written.
 - Extended compositor-double and model tests; live mode switches, focus and
   rollback remain unverified on physical Hyprland outputs.
+
+### Display orientation preview
+
+- Added 0, 90, 180 and 270 degree orientation previews to the selected display.
+  Existing output flips are preserved rather than toggled. The shared session-
+  only confirmation banner and independent watchdog cover orientation changes.
+- Reuse the layout checks for scaled/rotated geometry, refusing changes that
+  introduce overlaps, break existing output adjacency, or involve mirroring.
+  No persistent monitor settings are written. Simulated tests cover normal
+  and flipped displays, confirmation, recovery, and geometry conflicts; live
+  compositor behavior and physical monitor rotation remain unverified.

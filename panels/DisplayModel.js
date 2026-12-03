@@ -70,3 +70,11 @@ function isCurrentMode(mode, display) {
     return !!mode && !!display && mode.width === display.width && mode.height === display.height
         && Math.abs(mode.rate - display.refreshRate) < 0.03
 }
+
+// Preserve the reflection bit when selecting a rotation for a flipped output.
+function rotationTransform(current, quarterTurn) {
+    if (!Number.isInteger(current) || current < 0 || current > 7
+            || !Number.isInteger(quarterTurn) || quarterTurn < 0 || quarterTurn > 3)
+        return -1
+    return quarterTurn + (current >= 4 ? 4 : 0)
+}

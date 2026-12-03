@@ -253,8 +253,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: "Keep " + (displayControl.preview.name || "display") + " at "
-                                + (displayControl.preview.kind === "mode"
-                                    ? displayControl.preview.mode : displayControl.preview.scale + "×")
+                                + displayControl.previewDescription
                                 + "? Reverts in " + displayControl.preview.seconds + " s."
                             textFormat: Text.PlainText
                             color: Theme.surfaceText

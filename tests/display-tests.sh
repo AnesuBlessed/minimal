@@ -19,9 +19,10 @@ case "$*" in
     name=$(sed -n 's/.*output = "\([^"]*\)".*/\1/p' <<< "$2")
     scale=$(sed -n 's/.*scale = \([0-9.]*\).*/\1/p' <<< "$2")
     mode=$(sed -n 's/.*mode = "\([^"]*\)".*/\1/p' <<< "$2")
-    jq --arg name "$name" --argjson scale "$scale" --arg mode "$mode" '
+    transform=$(sed -n 's/.*transform = \([0-7]\).*/\1/p' <<< "$2")
+    jq --arg name "$name" --argjson scale "$scale" --arg mode "$mode" --argjson transform "$transform" '
       ($mode | capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9.]+)Hz$")) as $m |
-      map(if .name==$name then .scale=$scale | .width=($m.w|tonumber) |
+      map(if .name==$name then .scale=$scale | .transform=$transform | .width=($m.w|tonumber) |
         .height=($m.h|tonumber) | .refreshRate=($m.r|tonumber) else . end)' \
       "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
     mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
@@ -164,4 +165,46 @@ jq '.candidate=.proposed.scale | del(.proposed,.kind)' "$state" > "$MOCK_DIR/nex
 [[ $("$helper" status | jq -r .kind) == scale ]]
 "$helper" revert >/dev/null
 [[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
+# Orientation uses the same independent rollback, without changing scale/mode.
+set_displays "$one"
+[[ $("$helper" preview-transform eDP-1 1 | jq -r .kind) == transform ]]
+[[ $("$helper" status | jq -r .transform) == 1 ]]
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 1 ]]
+grep -q 'bitdepth = 10' "$MOCK_DIR/calls"
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 0 ]]
+"$helper" preview-transform eDP-1 2 >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 2 ]]
+set_displays "$one"
+"$helper" preview-transform eDP-1 3 >/dev/null
+token=$(jq -r .token "$state")
+MOCK_FAST=1 "$helper" watchdog "$token"
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 0 ]]
+# A newer external orientation must not be overwritten by a stale revert.
+"$helper" preview-transform eDP-1 1 >/dev/null
+jq '.[0].transform=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 2 ]]
+set_displays "$one"
+if "$helper" preview-transform eDP-1 0 >/dev/null 2>&1; then echo 'unchanged rotation accepted' >&2; exit 1; fi
+if "$helper" preview-transform eDP-1 '1;bad()' >/dev/null 2>&1; then echo 'unsafe rotation accepted' >&2; exit 1; fi
+if "$helper" preview-transform eDP-1 4 >/dev/null 2>&1; then echo 'unexpected flip accepted' >&2; exit 1; fi
+# Existing flips are preserved and can be rotated without converting them.
+jq '.[0].transform=4' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-transform eDP-1 5 >/dev/null
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 5 ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].transform' "$MOCK_DIR/monitors.json") == 4 ]]
+if "$helper" preview-transform eDP-1 1 >/dev/null 2>&1; then echo 'flip removal accepted' >&2; exit 1; fi
+# Geometry must remain connected and never overlap when a monitor rotates.
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]'
+if "$helper" preview-transform eDP-1 1 >/dev/null 2>&1; then echo 'rotation causing a gap accepted' >&2; exit 1; fi
+"$helper" preview-transform DP-1 1 >/dev/null
+"$helper" revert >/dev/null
+set_displays '[{"name":"eDP-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"transform":1,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"},{"name":"DP-1","width":1920,"height":1080,"x":1080,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]'
+if "$helper" preview-transform eDP-1 0 >/dev/null 2>&1; then echo 'overlapping rotation accepted' >&2; exit 1; fi
+set_displays "$one"
+jq '.[0].mirrorOf="DP-1"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-transform eDP-1 1 >/dev/null 2>&1; then echo 'mirrored rotation accepted' >&2; exit 1; fi
 printf 'Display transaction tests passed.\n'

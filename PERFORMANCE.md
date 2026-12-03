@@ -174,3 +174,6 @@ measurements were made.
 Display mode previews use the same on-demand snapshot and temporary countdown
 as scale previews; the mode list is bounded and virtualized. No live timings
 were measured.
+
+Orientation previews reuse the same on-demand display snapshot and watchdog as
+scale and mode previews. No live performance measurements were made.
