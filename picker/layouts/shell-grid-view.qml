@@ -365,8 +365,8 @@ PanelWindow {
                         radius: Zn.radiusMedium
                         color: Zn.bg
                         
-                        border.width: isSelected ? 3 : 1
-                        border.color: isSelected ? Zn.accent : Qt.alpha(Zn.text, 0.13)
+                        border.width: isSelected ? 1 : 0
+                        border.color: isSelected ? Zn.accent : "transparent"
                         antialiasing: true
 
                         Rectangle {
@@ -404,7 +404,7 @@ PanelWindow {
                             color: "black"
                             radius: Zn.radiusMedium
                             antialiasing: true
-                            opacity: isSelected ? 0.0 : 0.45
+                            opacity: isSelected ? 0.0 : 0.10
                         }
 
                         Rectangle {
@@ -412,8 +412,8 @@ PanelWindow {
                             radius: Zn.radiusMedium
                             color: "transparent"
                             antialiasing: true
-                            border.width: isSelected ? 3 : 1
-                            border.color: isSelected ? Zn.accent : Qt.alpha(Zn.text, 0.13)
+                            border.width: isSelected ? 1 : 0
+                            border.color: isSelected ? Zn.accent : "transparent"
                         }
 
                         Rectangle {

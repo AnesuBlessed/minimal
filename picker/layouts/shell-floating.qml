@@ -456,37 +456,26 @@ PanelWindow {
                         }
                     }
 
-                    // Reflection
+                    // Reflection — subtle mirror fade below the selected card.
+                    // The original Loader‑based mirror was never reliable; this
+                    // gradient fade replaces it with a consistent, lightweight
+                    // effect that works on every card without object overhead.
                     Item {
                         id: reflectionContainer
                         anchors.top: cardFrame.bottom
                         anchors.left: cardFrame.left
                         anchors.right: cardFrame.right
-                        height: cardFrame.height * 0.6
-                        visible: absDiff <= 2
+                        height: cardFrame.height * 0.55
+                        visible: absDiff <= 1
 
-                        opacity: {
-                            if (absDiff === 0) return 0.65
-                            if (absDiff === 1) return 0.35
-                            return 0.20
-                        }
+                        opacity: absDiff === 0 ? 0.55 : 0.0
 
-                        // The mirrored reflection was never drawn: a Loader was
-                        // handed the already-built OpacityMask as
-                        // sourceComponent, which fails every frame ("Unable to
-                        // assign OpacityMask… to QQmlComponent"). The dead
-                        // source/mask/OpacityMask chain is gone; the fade that
-                        // actually renders below the card is kept, so the
-                        // result is pixel-identical and ~15 objects lighter per
-                        // card.
                         Rectangle {
                             anchors.fill: parent
                             gradient: Gradient {
                                 GradientStop { position: 0.0; color: "#00000000" }
                                 GradientStop { position: 0.5; color: "#00000000" }
-                                GradientStop { position: 0.8; color: "#22000000" }
-                                GradientStop { position: 0.95; color: "#88000000" }
-                                GradientStop { position: 1.0; color: "#dd000000" }
+                                GradientStop { position: 1.0; color: "#44000020" }
                             }
                         }
                     }

@@ -419,8 +419,8 @@ PanelWindow {
                 radius: Zn.radiusMedium
                 color: Zn.bg
                 antialiasing: true
-                border.width: delegateItem.isCurrent ? 3 : 1
-                border.color: delegateItem.isCurrent ? Zn.accent : Qt.alpha(Zn.text, 0.13)
+                border.width: delegateItem.isCurrent ? 1 : 0
+                border.color: delegateItem.isCurrent ? Zn.accent : "transparent"
 
                 Text {
                     id: alt
@@ -489,8 +489,8 @@ PanelWindow {
                     radius: Zn.radiusMedium
                     color: "transparent"
                     antialiasing: true
-                    border.width: delegateItem.isCurrent ? 3 : 1
-                    border.color: delegateItem.isCurrent ? Zn.accent : Qt.alpha(Zn.text, 0.13)
+                    border.width: delegateItem.isCurrent ? 1 : 0
+                    border.color: delegateItem.isCurrent ? Zn.accent : "transparent"
                 }
 
                 // Badge stays outside the mask, within the rounded safe area.
