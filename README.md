@@ -167,6 +167,20 @@ launcher or the Super+Tab window view. Restart or reload Hyprland after an
 upgrade to apply the restored shortcut. Wallpaper crop alignment across
 independent processes, outputs and scales is not globally atomic.
 
+### Keyboard and accessibility
+
+Settings navigation and its shared toggles, sliders and steppers are reachable
+by keyboard and expose labels and actions to assistive technology. Shared
+connectivity rows expose their details button separately. These improvements do
+not yet cover every desktop control, and screen-reader behavior needs live testing.
+
+### Small displays
+
+Expanded Island pages fit within the screen's logical dimensions, reducing the
+chosen Island scale only when needed. At very small sizes this can make text
+smaller; it does not yet adapt every resting, notification or lock-screen surface.
+Screen scaling and interaction still need testing on a real Hyprland desktop.
+
 ### Display overview
 
 Open **Settings → Displays** for a visual map of the active Hyprland outputs.
@@ -183,9 +197,12 @@ plugin. **Display settings** can preview scale, orientation, resolution and
 refresh rate on the selected active output, using only modes reported by
 Hyprland. Rotation preserves an existing flipped orientation. With two or more
 active outputs, choose a reference display and edge alignment, then preview
-placing the selected one left, right, above or below it. Start aligns the top or
-left edges, center aligns their centers, and end aligns the bottom or right edges.
-Confirm
+placing the selected one left, right, above or below it. You can also drag a
+monitor on the map: it snaps to the nearest supported edge and alignment and
+shows a suggestion. Select **Preview** to apply it temporarily, or **Cancel** to
+leave it unchanged. Start aligns the top or left edges, center aligns their
+centers, and end aligns the bottom or right edges. The directional buttons remain
+available for keyboard use. Confirm
 **Keep for session** within 20 seconds or an independent watchdog attempts to
 restore the original settings even if the settings shell closes. The confirmation
 stays visible while navigating other Settings sections. The choice is temporary:

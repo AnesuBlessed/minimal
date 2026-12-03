@@ -11,7 +11,8 @@ Omarchy plugin is not installed or required.
 
 - **Implemented, live testing pending:** active-output overview, Zenith Island
   primary selection, and session-only scale, resolution/refresh, orientation and
-  relative placement previews with start, center and end edge alignment.
+  relative placement previews with start, center and end edge alignment, and
+  drag-to-suggest placement on the display map.
   Previews use a 20-second independent recovery
   watchdog, and refuse unsafe or conflicting layouts rather than overwrite them.
   One preset per connector can be saved in private Zenith state and manually
@@ -19,8 +20,8 @@ Omarchy plugin is not installed or required.
   Mock display transactions and shell regressions, QML syntax parsing, and
   installer presentation tests pass; none substitute for a live desktop test.
 - **Still to do:** safe automatic persistence of confirmed settings at login,
-  richer arrangement (including drag-and-drop if feasible), mirrored and disabled
-  output handling, and real multi-monitor testing. Arrangement does not silently
+  free-form arrangement beyond edge snapping, mirrored and disabled output
+  handling, and real multi-monitor testing. Arrangement does not silently
   reposition other outputs. Mode previews require a
   reported 8-bit output format. No feature here should install Station.
 
@@ -34,18 +35,20 @@ Omarchy plugin is not installed or required.
    rerunning the installer or replacing personal configuration. Copied Hyprland,
    foot and SDDM files still require manual review/deployment; automated config
    migration and on-device validation remain open.
-3. **Responsiveness — in progress:** Settings navigation now scrolls on shorter
-   views and keeps keyboard focus visible. Island sizing, other panels and the
-   lock screen still need adaptation and real scaled-display testing.
+3. **Responsiveness — in progress:** expanded Island pages fit the screen's
+   logical dimensions, and Settings navigation scrolls and keeps keyboard focus
+   visible. Resting/notification surfaces, the lock screen and very small or
+   scaled displays still need adaptation and real desktop testing.
 4. **Backup and restore — implemented for user configuration, live testing
    pending:** private snapshots, previews and selective restore, with existing
    items preserved on replacement. Installer config backups are supported;
    system files, packages, services and home files still require manual recovery.
 5. **Visual polish — pending:** review transitions, spacing, typography and
    light/dark consistency across the desktop.
-6. **Accessibility — in progress:** Settings navigation now exposes accessible
-   names and a visible keyboard focus indicator. A complete keyboard, contrast
-   and reduced-motion review across the desktop remains to be done.
+6. **Accessibility — in progress:** Settings navigation and shared toggle,
+   slider, stepper, choice and connectivity controls expose names/actions and
+   keyboard focus. A complete screen-reader, keyboard, contrast and reduced-
+   motion review across the desktop remains to be done on a live system.
 
 Each completed step should update this file with what was implemented, how it
 was checked and what still needs physical testing. No live result should be

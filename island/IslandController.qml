@@ -1,6 +1,7 @@
 import QtQuick
 import "../core"
 import "../services"
+import "IslandGeometry.js" as IslandGeometry
 
 QtObject {
     id: root
@@ -30,6 +31,9 @@ QtObject {
     signal transientDismissAnimationFinished()
     property bool mediaVisible: false
     property int hoverContentWidth: Config.island.hoverWidth
+    // Zero means screen geometry is not yet available.
+    property real availableExpandedWidth: 0
+    property real availableExpandedHeight: 0
     readonly property int notificationContentHeight:
         Config.island.dormantHeight + Config.island.restHeightIncrease
         + Config.notifications.cardGap
@@ -82,8 +86,11 @@ QtObject {
         : visualState === hover ? hoverContentWidth
         : Math.max(Config.island.dormantWidth,
             Config.island.restMinimumWidth)
+    readonly property real effectiveExpandedScale: IslandGeometry.fitExpanded(
+        Config.island.expandedScale, expandedContentWidth, expandedContentHeight,
+        availableExpandedWidth, availableExpandedHeight)
     readonly property int targetWidth: visualState === expanded
-        ? Math.round(expandedContentWidth * Config.island.expandedScale)
+        ? Math.max(1, Math.round(expandedContentWidth * effectiveExpandedScale))
         : expandedContentWidth
     readonly property int baseTargetHeight: visualState === expanded
         ? (dashboardPage ? Config.dashboard.height
@@ -108,7 +115,7 @@ QtObject {
         + (visualState === dormant ? Config.island.restHeightIncrease
             : visualState === hover ? Config.island.hoverHeightIncrease : 0)
     readonly property int targetHeight: visualState === expanded
-        ? Math.round(expandedContentHeight * Config.island.expandedScale)
+        ? Math.max(1, Math.round(expandedContentHeight * effectiveExpandedScale))
         : expandedContentHeight
 
     function statePriority(state): int {

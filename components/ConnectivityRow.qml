@@ -19,6 +19,12 @@ Rectangle {
     signal informationRequested()
 
     activeFocusOnTab: available
+    Accessible.role: Accessible.Button
+    Accessible.name: title
+    Accessible.description: detail + (selected ? ". Active" : "") + (busy ? ". Busy" : "")
+    Accessible.onPressAction: if (available) activated()
+    border.width: activeFocus ? 1 : 0
+    border.color: Theme.primary
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
     color: rowHover.hovered || activeFocus
@@ -108,7 +114,17 @@ Rectangle {
         }
 
         Rectangle {
+            id: informationButton
             visible: root.informationAvailable || root.secured
+            activeFocusOnTab: root.informationAvailable
+            Accessible.role: Accessible.Button
+            Accessible.name: "Information for " + root.title
+            Accessible.onPressAction: if (root.informationAvailable) root.informationRequested()
+            border.width: activeFocus ? 1 : 0
+            border.color: Theme.primary
+            Keys.onReturnPressed: if (root.informationAvailable) root.informationRequested()
+            Keys.onEnterPressed: if (root.informationAvailable) root.informationRequested()
+            Keys.onSpacePressed: if (root.informationAvailable) root.informationRequested()
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
             radius: Theme.radiusSmall
@@ -124,7 +140,7 @@ Rectangle {
             HoverHandler { id: infoHover; enabled: root.informationAvailable }
             TapHandler {
                 enabled: root.informationAvailable
-                onTapped: root.informationRequested()
+                onTapped: { informationButton.forceActiveFocus(); root.informationRequested() }
             }
         }
 

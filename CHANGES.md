@@ -427,3 +427,25 @@ supported Linux machine.
   Sections have accessible names, selected-state descriptions and a focus border
   even when decorative item borders are disabled. Other small-screen and full
   desktop accessibility work remains pending.
+
+### Display map placement and expanded Island fit
+
+- Dragging an active display tile suggests the nearest supported edge and
+  alignment. Preview is explicit and uses the same validation, Keep/Revert and
+  recovery watchdog as the accessible direction buttons. No rule is applied
+  merely by dragging; changing topology clears the suggestion.
+- Expanded Island pages reduce their presentation scale only as needed to fit
+  the current screen's logical dimensions and top margin, including live-edit
+  offset. User scale remains the maximum. Very small displays can produce small
+  text; resting, notification and lock surfaces still need responsive work.
+- Pure geometry and snapping tests, shell regressions and QML syntax checks do
+  not replace live pointer, screen-scaling and multi-monitor validation.
+
+### Accessible shared controls
+
+- Added screen-reader names, roles, state descriptions and actions to shared
+  settings controls and connectivity rows. Labeled Settings sliders, toggles
+  and stepper buttons, ensured focused controls remain visibly outlined when
+  decorative borders are disabled, and made connectivity details keyboard
+  reachable. Insight page transitions now follow reduced-motion and motion-speed
+  preferences. Keyboard and assistive-technology behavior needs live validation.

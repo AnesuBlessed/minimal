@@ -9,9 +9,14 @@ Rectangle {
     property bool showFocusIndicator: true
     property bool showBorder: true
     property bool busy: false
+    property string accessibleName: label.text
     signal clicked()
 
-    activeFocusOnTab: true
+    activeFocusOnTab: enabled && !busy
+    Accessible.role: Accessible.Button
+    Accessible.name: accessibleName
+    Accessible.description: busy ? "Busy" : ""
+    Accessible.onPressAction: if (enabled && !busy) clicked()
     implicitWidth: label.implicitWidth
         + (compact ? Theme.space3 * 2 : Theme.space4 * 2)
     implicitHeight: compact ? 26 : 30

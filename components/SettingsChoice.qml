@@ -14,6 +14,10 @@ Rectangle {
     signal activated()
 
     activeFocusOnTab: available
+    Accessible.role: Accessible.Button
+    Accessible.name: label
+    Accessible.description: (selected ? "Selected. " : "") + detail
+    Accessible.onPressAction: if (available) activated()
     implicitWidth: choiceLabel.implicitWidth
         + (compact ? Theme.space3 * 2 : Theme.space4 * 2)
     implicitHeight: compact ? 30 : detail.length > 0 ? 52 : 34

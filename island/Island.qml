@@ -74,6 +74,10 @@ PanelWindow {
         mediaVisible: MediaService.hoverVisible && Config.island.hoverShowMedia
         hoverContentWidth: hoverContent.implicitWidth
         recordingActive: CaptureService.recording
+        availableExpandedWidth: window.screenWidth > 0
+            ? Math.max(1, window.screenWidth - (Config.appearance.islandAttached ? 44 : 0)) : 0
+        availableExpandedHeight: window.screenHeight > 0
+            ? Math.max(1, window.screenHeight - window.margins.top - window.liveEditOffset) : 0
         expandedDetailProgress: expandedContent.controlCenterDetailProgress
         expandedDetailTransitionActive:
             expandedContent.controlCenterDetailTransitionActive
@@ -105,11 +109,15 @@ PanelWindow {
         : Config.island.dormantHeight + Config.island.restHeightIncrease
     readonly property int liveEditOffset: liveEditActive
         ? liveEditPreviewHeight + Theme.space3 : 0
-    implicitWidth: Math.max(Math.round(Config.island.expandedWidth
+    // ShellScreen dimensions are logical pixels (QScreen geometry), already
+    // accounting for compositor scale and rotation. A missing screen is unknown.
+    readonly property real screenWidth: screen && screen.width > 0 ? screen.width : 0
+    readonly property real screenHeight: screen && screen.height > 0 ? screen.height : 0
+    readonly property real desiredWidth: Math.max(Math.round(Config.island.expandedWidth
             * Config.island.expandedScale), Config.island.restMinimumWidth,
         islandController.hoverContentWidth)
         + (Config.appearance.islandAttached ? 44 : 0)
-    implicitHeight: Math.max(Math.round((Math.max(
+    readonly property real desiredHeight: Math.max(Math.round((Math.max(
             Config.island.expandedHeight,
             Config.controlCenter.detailExpandedHeight, Config.insights.height,
             Config.dashboard.height, Config.session.height,
@@ -122,6 +130,8 @@ PanelWindow {
             + Config.notifications.stackMax
                 * (Config.notifications.cardHeight + Config.notifications.cardGap) + 24)
         + liveEditOffset
+    implicitWidth: screenWidth > 0 ? Math.min(desiredWidth, screenWidth) : desiredWidth
+    implicitHeight: screenHeight > 0 ? Math.min(desiredHeight, Math.max(1, screenHeight - margins.top)) : desiredHeight
     color: "transparent"
     visible: monitorEnabled && islandController.shouldShow
     // Notification cards are separate surfaces visually. Do not let the
@@ -230,10 +240,10 @@ PanelWindow {
         bodyVisible: islandController.visualState !== islandController.notification
         attached: Config.appearance.islandAttached
         radius: Theme.radiusLarge * (islandController.visualState
-            === islandController.expanded ? Config.island.expandedScale : 1)
+            === islandController.expanded ? islandController.effectiveExpandedScale : 1)
         outlineWidth: Config.island.borderEnabled
             ? Config.island.borderThickness * (islandController.visualState
-                === islandController.expanded ? Config.island.expandedScale : 1)
+                === islandController.expanded ? islandController.effectiveExpandedScale : 1)
             : 0
         fillColor: Qt.tint(Qt.alpha(Theme.surfaceContainer, dormantPresentation
                 ? 0.88 : Config.appearance.surfaceOpacity),
@@ -323,7 +333,7 @@ PanelWindow {
                 width: islandController.expandedContentWidth
                 height: islandController.expandedContentHeight
                 transformOrigin: Item.TopLeft
-                scale: Config.island.expandedScale
+                scale: islandController.effectiveExpandedScale
                 enabled: islandController.expandedPresentationActive
                 opacity: islandController.expandedActive ? 1 : 0
                 IslandExpanded {

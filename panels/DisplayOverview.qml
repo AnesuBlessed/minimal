@@ -17,6 +17,16 @@ ColumnLayout {
     property bool loaded: false
     property bool pendingRefresh: false
     property bool inFlight: false
+    property bool previewing: false
+    property bool controllerBusy: false
+    property var placementCandidate: null
+    signal placementRequested(string outputName, string anchor, string side, string alignment)
+    onSelectedNameChanged: placementCandidate = null
+    function stagePlacement(name: string, x: real, y: real): void {
+        if (!active || errorMessage || inFlight || previewing || controllerBusy) return
+        selectedName = name
+        placementCandidate = DisplayModel.nearestPlacement(displays, name, x, y)
+    }
     readonly property var layoutBounds: DisplayModel.bounds(displays)
     readonly property var selected: displays.find(display => display.name === selectedName) || null
     spacing: Theme.space2
@@ -31,6 +41,7 @@ ColumnLayout {
     function acceptResponse(raw: string): void {
         try {
             const next = DisplayModel.read(raw)
+            placementCandidate = null
             displays = next
             if (!next.some(display => display.name === selectedName))
                 selectedName = next.length ? next[0].name : ""
@@ -97,7 +108,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Select a display to inspect it or adjust its scale below."
+                        text: "Select a display to inspect it. Drag a tile to suggest a placement; preview it before applying."
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -153,8 +164,10 @@ ColumnLayout {
                     delegate: Rectangle {
                         id: screenTile
                         required property var modelData
-                        x: canvas.originX + (modelData.x - root.layoutBounds.x) * canvas.fit
-                        y: canvas.originY + (modelData.y - root.layoutBounds.y) * canvas.fit
+                        property real dragX: 0
+                        property real dragY: 0
+                        x: canvas.originX + (modelData.x - root.layoutBounds.x) * canvas.fit + dragX
+                        y: canvas.originY + (modelData.y - root.layoutBounds.y) * canvas.fit + dragY
                         width: modelData.logicalWidth * canvas.fit
                         height: modelData.logicalHeight * canvas.fit
                         radius: Theme.radiusSmall
@@ -164,7 +177,7 @@ ColumnLayout {
                         border.width: modelData.name === root.selectedName ? 2 : 1
                         border.color: modelData.name === root.selectedName ? Theme.primary
                             : Qt.alpha(Theme.outlineVariant, 0.8)
-                        z: modelData.name === root.selectedName ? 1 : 0
+                        z: tileDrag.active ? 3 : modelData.name === root.selectedName ? 1 : 0
                         clip: true
                         Accessible.role: Accessible.Button
                         Accessible.name: "Select display " + modelData.name
@@ -181,10 +194,100 @@ ColumnLayout {
                             font.pixelSize: Config.island.expandedPixelSize(9, false)
                         }
                         TapHandler { onTapped: root.selectedName = modelData.name }
+                        DragHandler {
+                            id: tileDrag
+                            target: null
+                            enabled: root.active && !root.errorMessage && !root.inFlight
+                                && !root.previewing && !root.controllerBusy && root.displays.length > 1
+                            onTranslationChanged: if (active) {
+                                // target:null reports scene-space movement; convert it
+                                // into canvas coordinates when the Island is scaled.
+                                const origin = canvas.mapFromItem(null, 0, 0)
+                                const moved = canvas.mapFromItem(null, activeTranslation.x, activeTranslation.y)
+                                screenTile.dragX = moved.x - origin.x
+                                screenTile.dragY = moved.y - origin.y
+                            }
+                            onActiveChanged: {
+                                if (active) {
+                                    root.selectedName = modelData.name
+                                    root.placementCandidate = null
+                                } else {
+                                    const dx = screenTile.dragX, dy = screenTile.dragY
+                                    screenTile.dragX = 0; screenTile.dragY = 0
+                                    if ((dx !== 0 || dy !== 0) && canvas.fit > 0)
+                                        root.stagePlacement(modelData.name,
+                                            modelData.x + dx / canvas.fit, modelData.y + dy / canvas.fit)
+                                }
+                            }
+                        }
                     }
                 }
             }
 
+            RowLayout {
+                visible: root.placementCandidate !== null
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: root.placementCandidate
+                        ? "Suggested: " + root.placementCandidate.name + " " + root.placementCandidate.side
+                            + " " + root.placementCandidate.anchor + " · " + root.placementCandidate.alignment
+                        : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    color: Theme.surfaceText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                }
+                Rectangle {
+                    id: previewPlacement
+                    Layout.preferredWidth: 70
+                    Layout.preferredHeight: 30
+                    radius: Theme.radiusSmall
+                    color: previewPlacementHover.hovered || activeFocus ? Theme.primaryContainer : Theme.surfaceContainerHigh
+                    enabled: root.active && !root.previewing && !root.controllerBusy && !root.inFlight && !root.errorMessage
+                    opacity: enabled ? 1 : 0.45
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: visible && enabled
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Preview suggested display placement"
+                    Text { anchors.centerIn: parent; text: "Preview"; color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    function activate(): void {
+                        if (!enabled || !root.placementCandidate) return
+                        const candidate = root.placementCandidate
+                        root.placementCandidate = null
+                        root.placementRequested(candidate.name, candidate.anchor, candidate.side, candidate.alignment)
+                    }
+                    HoverHandler { id: previewPlacementHover }
+                    TapHandler { onTapped: { previewPlacement.forceActiveFocus(); previewPlacement.activate() } }
+                    Keys.onReturnPressed: activate()
+                    Keys.onEnterPressed: activate()
+                    Keys.onSpacePressed: activate()
+                }
+                Rectangle {
+                    id: cancelPlacement
+                    Layout.preferredWidth: 60
+                    Layout.preferredHeight: 30
+                    radius: Theme.radiusSmall
+                    color: cancelPlacementHover.hovered || activeFocus ? Theme.surfaceContainerHigh : "transparent"
+                    border.width: activeFocus ? 1 : 0
+                    border.color: Theme.primary
+                    activeFocusOnTab: visible
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Cancel suggested display placement"
+                    Text { anchors.centerIn: parent; text: "Cancel"; color: Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                    HoverHandler { id: cancelPlacementHover }
+                    TapHandler { onTapped: root.placementCandidate = null }
+                    Keys.onReturnPressed: root.placementCandidate = null
+                    Keys.onEnterPressed: root.placementCandidate = null
+                    Keys.onSpacePressed: root.placementCandidate = null
+                }
+            }
             Text {
                 visible: root.errorMessage.length > 0 && root.displays.length > 0
                 Layout.fillWidth: true

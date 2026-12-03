@@ -396,6 +396,7 @@ Item {
                                 contentHeight: 36
                                 SettingsSlider {
                                     width: 190
+                                    accessibleName: "Surface opacity"
                                     anchors.right: parent.right
                                     anchors.verticalCenter: parent.verticalCenter
                                     from: 0.72
@@ -619,6 +620,10 @@ Item {
                                 id: displayOverview
                                 Layout.fillWidth: true
                                 active: root.section === "displays" && root.visible
+                                previewing: displayControl.previewing
+                                controllerBusy: displayControl.inFlight
+                                onPlacementRequested: (name, anchor, side, alignment) =>
+                                    displayControl.run("preview-place", [name, anchor, side, alignment])
                             }
 
                             DisplayScaleControl {
@@ -931,7 +936,7 @@ Item {
                                     }
                                     RowLayout { Layout.fillWidth: true
                                         Text { Layout.fillWidth: true; text: "Duration"; color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false) }
-                                        SettingsSlider { Layout.preferredWidth: 164; from: 0.3; to: 2.5; stepSize: 0.1; value: Config.wallpaper.transitionDuration; onAdjusted: value => WallpaperService.setTransitionDuration(value) }
+                                        SettingsSlider { accessibleName: "Wallpaper transition duration"; Layout.preferredWidth: 164; from: 0.3; to: 2.5; stepSize: 0.1; value: Config.wallpaper.transitionDuration; onAdjusted: value => WallpaperService.setTransitionDuration(value) }
                                         Text { Layout.preferredWidth: 34; horizontalAlignment: Text.AlignHCenter; text: Config.wallpaper.transitionDuration.toFixed(1) + " s"; color: Theme.primary; font.family: Config.appearance.monoFontFamily; font.pixelSize: Config.island.expandedPixelSize(9, false); font.weight: Font.DemiBold }
                                     }
                                 }
@@ -1131,6 +1136,7 @@ Item {
                                         font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                                     }
                                     SettingsToggle {
+                                        accessibleName: "Manage Zenith shortcuts"
                                         checked: ShortcutService.installed
                                         available: !ShortcutService.busy
                                         onToggled: enabled => ShortcutService
@@ -1183,6 +1189,7 @@ Item {
                                                 }
                                             }
                                             SettingsToggle {
+                                                accessibleName: modelData.label + " shortcut"
                                                 checked: ShortcutService
                                                     .enabled(modelData.id)
                                                 available: !ShortcutService.busy
@@ -1997,6 +2004,7 @@ Item {
                     }
                 }
                 SettingsToggle {
+                    accessibleName: card.title
                     visible: card.headerToggleVisible
                     checked: card.headerChecked
                     available: card.headerToggleAvailable
@@ -2183,6 +2191,7 @@ Item {
                 }
             }
             SettingsToggle {
+                accessibleName: headerToggle.title
                 checked: headerToggle.checked
                 onToggled: enabled => headerToggle.toggled(enabled)
             }
@@ -2212,6 +2221,7 @@ Item {
         }
         SettingsStepper {
             Layout.preferredWidth: implicitWidth
+            accessibleName: stepperRow.label
             from: stepperRow.from
             to: stepperRow.to
             value: stepperRow.value
@@ -2249,6 +2259,7 @@ Item {
         }
         SettingsSlider {
             id: metricSlider
+            accessibleName: metric.label
             Layout.preferredWidth: metric.sliderWidth
             Layout.maximumWidth: metric.sliderWidth
             from: metric.from
@@ -2415,6 +2426,7 @@ Item {
             elide: Text.ElideRight
         }
         SettingsToggle {
+            accessibleName: preference.label
             checked: preference.checked
             available: preference.available
             onToggled: enabled => preference.toggled(enabled)
@@ -2475,6 +2487,7 @@ Item {
             }
             SettingsToggle {
                 visible: integration.managed
+                accessibleName: integration.name + " integration"
                 checked: integration.integrationEnabled
                 available: integration.available
                 onToggled: checked => integration.toggleRequested(checked)

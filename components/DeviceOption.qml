@@ -16,12 +16,16 @@ Rectangle {
     signal activated()
 
     activeFocusOnTab: available
+    Accessible.role: Accessible.Button
+    Accessible.name: title
+    Accessible.description: detail + (selected ? ". Selected" : "") + (busy ? ". Busy" : "")
+    Accessible.onPressAction: if (available) activated()
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
     color: selected ? Qt.alpha(accent, Theme.dark ? 0.19 : 0.13)
         : optionHover.hovered || activeFocus
             ? Theme.surfaceContainerHigh : "transparent"
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
     border.color: selected ? Qt.alpha(accent, 0.56)
         : activeFocus ? Qt.alpha(Theme.primary, 0.44) : "transparent"
 
