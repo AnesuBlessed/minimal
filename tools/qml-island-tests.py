@@ -65,6 +65,9 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
 
     engine = QQmlEngine()
+    # Every test object stays alive (parented here) until the engine goes
+    # away; deferred deletes between cases removed live objects on Qt 6.12.
+    keep_alive = QObject()
     def make(path, initial):
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(base / path)))
         if component.isError():
@@ -75,6 +78,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         # Unparented objects may otherwise be collected by the QML engine's
         # incremental garbage collector while Python still uses them.
         QQmlEngine.setObjectOwnership(obj, QQmlEngine.ObjectOwnership.CppOwnership)
+        obj.setParent(keep_alive)
         app.processEvents()
         return obj
 
@@ -87,7 +91,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         obj.setProperty("selectedPage", "calendar")
         app.processEvents()
         assert obj.findChild(QObject, "page-calendar").property("item") is not None
-        obj.deleteLater()
+        obj.setProperty("visible", False)
 
     # Bindings must follow the persisted order and availability, including an empty order.
     write("island/DormantHarness.qml", '''
