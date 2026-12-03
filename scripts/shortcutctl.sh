@@ -19,7 +19,7 @@ MARKER="-- ZENITH-MANAGED-SHORTCUTS"
 
 # Keep in sync with services/ShortcutService.qml entries order.
 IDs=(launcher clipboard settings notifications wallpaper controlCenter lock regionScreenshot regionRecording)
-Combos=("SUPER + A" "SUPER + V" "SUPER + comma" "SUPER + SHIFT + N" "SUPER + W" "SUPER + SPACE" "SUPER + ALT + L" "SUPER + SHIFT + S" "SUPER + SHIFT + R")
+Combos=("SUPER + A" "SUPER + V" "SUPER + comma" "SUPER + SHIFT + N" "SUPER + W" "SUPER + SPACE" "SUPER + L" "SUPER + SHIFT + S" "SUPER + SHIFT + R")
 Commands=(
     'paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher"'
     'paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle clipboard"'
@@ -80,6 +80,9 @@ case "$cmd" in
                     && ! grep -qF 'pcall(hl.unbind, "SUPER+A")' "$TARGET"; then
                 printf 'pcall(hl.unbind, "SUPER+A")\n' >> "$TARGET"
             fi
+            # Lock moved from Super+Alt+L to Super+L.
+            sed -i -e 's|^bind("SUPER + ALT + L", |bind("SUPER + L", |' \
+                -e 's|^pcall(hl.unbind, "SUPER+ALT+L")$|pcall(hl.unbind, "SUPER+L")|' "$TARGET"
         fi
         ;;
 
