@@ -90,7 +90,7 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 | `Super + Shift + F` | Toggle floating |
 | `Super + 1`…`9` | Go to workspace (`Super + Shift + number`: move the window there) |
 | `Super + BackSpace` | Show or hide the "pocket" scratch workspace |
-| `Super + Alt + L` | Lock the screen |
+| `Super + L` | Lock the screen |
 | `Super + Escape` | Session menu (log out, restart, shut down) |
 | `Super + Shift + S` / `Super + Shift + R` | Screenshot a region / record a region |
 | `Print` | Copy a screenshot of a region |

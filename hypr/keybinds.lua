@@ -61,7 +61,6 @@ hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + up",    hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + down",  hl.dsp.focus({ direction = "down" }))
 hl.bind(mainMod .. " + h",     hl.dsp.focus({ direction = "left" }))
-hl.bind(mainMod .. " + l",     hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + k",     hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + j",     hl.dsp.focus({ direction = "down" }))
 
@@ -127,8 +126,8 @@ hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(zenith_ctl .. " toggle picker"))
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("zenith-native") .. " wallpaper random"))
 
 -- System & Session (Island Session Overlay)
+-- Super+L is the only lock shortcut (so L is not used for focus).
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))
-hl.bind(mainMod .. " + ALT + L", hl.dsp.exec_cmd(zenith_lock))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell("quickshell ipc call session-page toggle")))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
     "hyprctl reload && " .. paths.quote(paths.root .. "/build/zenith-native") .. " align")))

@@ -183,6 +183,20 @@ grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua
 ! grep -q 'hl.dsp.global("zenith:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
+section "lock shortcut"
+# Super+L is the only lock binding and nothing else claims L.
+[[ $(grep -Eic '"[^"]*\+ (ALT \+ )?l"' "$ROOT/hypr/keybinds.lua") == 1 ]]
+grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))' "$ROOT/hypr/keybinds.lua"
+bash "$ROOT/scripts/shortcutctl.sh" apply '' >/dev/null
+grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'pcall(hl.unbind, "SUPER+L")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+
 # Older generated files omitted disabled actions rather than unbinding them.
 section "legacy shortcuts"
 printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
