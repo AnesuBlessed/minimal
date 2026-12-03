@@ -23,13 +23,19 @@
  * symlink by another user, so require a real directory owned by us. */
 static int ensure_private_dir(const char *dir) {
     if (mkdir(dir, 0700) != 0 && errno != EEXIST) return -1;
+    /* Check and fix the directory through one descriptor, so it cannot be
+     * swapped for a symlink between the check and the chmod. */
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -1;
     struct stat st;
-    if (lstat(dir, &st) != 0) return -1;
-    if (!S_ISDIR(st.st_mode) || st.st_uid != getuid()) {
-        errno = EPERM;
+    int ok = fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid();
+    if (ok && (st.st_mode & 0777) != 0700) ok = fchmod(fd, 0700) == 0;
+    int saved = errno;
+    close(fd);
+    if (!ok) {
+        errno = saved ? saved : EPERM;
         return -1;
     }
-    if ((st.st_mode & 0777) != 0700 && chmod(dir, 0700) != 0) return -1;
     return 0;
 }
 

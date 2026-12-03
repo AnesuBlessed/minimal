@@ -161,7 +161,7 @@ grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 section "check.sh missing commands"
 mkdir "$tmp/minimal"
 for c in bash find wc tr dirname grep head sed; do ln -s "$(command -v "$c")" "$tmp/minimal/$c"; done
-if PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
+if ZENITH_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
     echo 'verification falsely passed with missing commands' >&2; exit 1
 fi
 grep -q 'required command(s) or build artefact(s) missing' "$tmp/check.log"

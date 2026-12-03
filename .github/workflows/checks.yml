@@ -17,7 +17,7 @@ jobs:
     name: Rust format and lints
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Also registers problem matchers: rustc, clippy and rustfmt findings
       # become annotations on the pull request.
       - uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -39,16 +39,16 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       LC_ALL: C.UTF-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
           cache-workspaces: native
           # Warnings fail the lint job; here they must not hide test results.
           rustflags: ""
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
       - name: System packages

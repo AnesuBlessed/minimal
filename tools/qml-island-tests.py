@@ -72,6 +72,9 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         obj = component.createWithInitialProperties(initial)
         if obj is None:
             raise AssertionError(component.errorString())
+        # Unparented objects may otherwise be collected by the QML engine's
+        # incremental garbage collector while Python still uses them.
+        QQmlEngine.setObjectOwnership(obj, QQmlEngine.ObjectOwnership.CppOwnership)
         app.processEvents()
         return obj
 
