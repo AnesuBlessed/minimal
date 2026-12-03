@@ -181,3 +181,7 @@ scale and mode previews. No live performance measurements were made.
 Display arrangement computes a bounded graph of at most 16 active outputs only
 when a preview is requested. It uses the existing temporary watchdog and status
 countdown. No live desktop performance measurements were made.
+
+Saved display presets are read on entering the Displays section or changing the
+selected output. They do not add background polling or a startup service.
+No live disk, compositor or frame-time measurements were made.

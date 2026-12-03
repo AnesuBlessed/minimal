@@ -491,6 +491,26 @@ assert.equal(overview.selectedName, 'eDP-1');
 assert.equal(overview.errorMessage, '');
 overview.acceptResponse('[]');
 assert.equal(overview.selectedName, '');
+// Saved-preset UI validates presentation and requires confirmation before
+// replacing or removing a saved entry.
+const profileActions = [];
+const profileUi = {selectedName:'eDP-1', saved:false, pendingConfirmation:'',
+  run(action) { profileActions.push(action); }};
+vm.createContext(profileUi);
+vm.runInContext(methods('/panels/DisplayProfileControl.qml', 'function validProfile(',
+  'function run('), profileUi);
+vm.runInContext(methods('/panels/DisplayProfileControl.qml', 'function requestSave(',
+  'onSelectedNameChanged:'), profileUi);
+assert(profileUi.validProfile({name:'eDP-1',mode:'1920x1080@60Hz', x:0,y:0,scale:1,transform:0}));
+assert(!profileUi.validProfile({name:'eDP-1',mode:'bad', x:0,y:0,scale:1,transform:0}));
+assert(!profileUi.validProfile({name:'DP-1',mode:'1920x1080@60Hz', x:0,y:0,scale:1,transform:0}));
+profileUi.requestSave(); assert.deepStrictEqual(profileActions, ['profile-save']);
+profileUi.saved = true; profileUi.requestSave();
+assert.equal(profileUi.pendingConfirmation, 'profile-save'); assert.equal(profileActions.length, 1);
+profileUi.confirm(); assert.deepStrictEqual(profileActions, ['profile-save','profile-save']);
+profileUi.requestRemove(); assert.equal(profileUi.pendingConfirmation, 'profile-delete');
+assert.equal(profileActions.length, 2); profileUi.confirm();
+assert.deepStrictEqual(profileActions, ['profile-save','profile-save','profile-delete']);
 console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 

@@ -611,6 +611,16 @@ Item {
                                 onDisplayRefreshRequested: displayOverview.refresh()
                             }
 
+                            DisplayProfileControl {
+                                Layout.fillWidth: true
+                                active: root.section === "displays" && root.visible
+                                display: displayOverview.selected
+                                snapshotValid: displayOverview.errorMessage.length === 0
+                                previewing: displayControl.previewing
+                                controllerBusy: displayControl.inFlight
+                                onPreviewRequested: name => displayControl.run("preview-profile", [name])
+                            }
+
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Island placement"

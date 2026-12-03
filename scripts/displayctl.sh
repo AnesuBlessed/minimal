@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Session-only display geometry, scale, mode and orientation preview. No user configuration files are written.
+# Guarded session-only display previews and manually restorable Zenith presets.
+# Existing user monitor configuration files are not written.
 # The detached watchdog is armed before Hyprland is changed; a session-wide
 # flock serializes preview, confirmation, recovery, and timeout.
 set -euo pipefail
@@ -58,6 +59,105 @@ other_outputs() {
     jq -cS --arg name "$1" '[.[] | select(.name != $name) |
       {name,width,height,x,y,scale,transform,mirrorOf,disabled,currentFormat,make,model,serial}]
       | sort_by(.name)' <<< "$2"
+}
+
+# Zenith owns only this versioned data file, not the user's monitors.lua.
+# File data stays in private state; never source it as code. Lock order is
+# always session lock (fd 9), then profile lock (fd 8).
+open_profiles() {
+    local base="${XDG_STATE_HOME:-${HOME:?HOME is required}/.local/state}"
+    [[ $base == /* ]] || fail 'State directory must be an absolute path.'
+    PROFILE_DIR="$base/zenith"
+    [[ ! -L $PROFILE_DIR ]] || fail 'Unsafe profile directory.'
+    mkdir -p -- "$PROFILE_DIR"
+    [[ -d $PROFILE_DIR && -O $PROFILE_DIR ]] || fail 'Unsafe profile directory.'
+    PROFILE_FILE="$PROFILE_DIR/display-profiles.json"
+    [[ ! -L $PROFILE_FILE && ! -L $PROFILE_DIR/.display-profiles.lock ]] || fail 'Unsafe profile file.'
+    if [[ -e $PROFILE_DIR/.display-profiles.lock ]]; then
+        [[ -f $PROFILE_DIR/.display-profiles.lock && -O $PROFILE_DIR/.display-profiles.lock ]] || fail 'Unsafe profile lock.'
+    fi
+    exec 8>>"$PROFILE_DIR/.display-profiles.lock"
+    flock -x 8
+    [[ ! -L $PROFILE_FILE ]] || fail 'Unsafe profile file.'
+    if [[ -e $PROFILE_FILE ]]; then
+        [[ -f $PROFILE_FILE && -O $PROFILE_FILE ]] || fail 'Unsafe profile file.'
+        (( $(stat -c %s "$PROFILE_FILE") <= 1048576 )) || fail 'Display profile file is too large.'
+        jq -e 'type == "object" and .version == 1 and (.profiles|type)=="object"
+          and (.profiles|length)<=128' "$PROFILE_FILE" >/dev/null \
+          || fail 'Unrecognized display profile file; it was not changed.'
+    fi
+}
+
+read_profile() {
+    local name=$1
+    if [[ -f $PROFILE_FILE ]]; then
+        jq -c --arg name "$name" '.profiles[$name] // null' "$PROFILE_FILE"
+    else printf 'null\n'; fi
+}
+
+profile_revision() {
+    if [[ $1 == null ]]; then printf 'absent\n'; else
+        printf '%s\n' "$1" | jq -cS . | sha256sum | cut -d' ' -f1
+    fi
+}
+
+write_profile() {
+    local operation=$1 name=$2 profile=${3:-null} base candidate
+    base=$(mktemp "$PROFILE_DIR/.profiles-base.XXXXXX")
+    candidate=$(mktemp "$PROFILE_DIR/.profiles-next.XXXXXX")
+    if [[ -e $PROFILE_FILE ]]; then
+        cp -- "$PROFILE_FILE" "$base"
+    else
+        printf '%s\n' '{"version":1,"profiles":{}}' > "$base"
+    fi
+    if [[ $operation == save ]]; then
+        jq -c --arg name "$name" --argjson profile "$profile" \
+          '.profiles[$name]=$profile' "$base" > "$candidate"
+    else
+        jq -c --arg name "$name" 'del(.profiles[$name])' "$base" > "$candidate"
+    fi
+    jq -e '(.profiles|length)<=128' "$candidate" >/dev/null || {
+        rm -f -- "$base" "$candidate"
+        fail 'Display profile limit reached.'
+    }
+    # Compare against the version we read, rather than clobber a newer edit.
+    if [[ -L $PROFILE_FILE ]] || { [[ -e $PROFILE_FILE ]] && ! cmp -s -- "$base" "$PROFILE_FILE"; }; then
+        rm -f -- "$base" "$candidate"
+        fail 'Display profile file changed; refresh and try again.'
+    fi
+    if [[ ! -e $PROFILE_FILE ]] && ! cmp -s -- "$base" <(printf '%s\n' '{"version":1,"profiles":{}}'); then
+        rm -f -- "$base" "$candidate"
+        fail 'Display profile file changed; refresh and try again.'
+    fi
+    chmod 600 "$candidate"
+    mv -f -- "$candidate" "$PROFILE_FILE"
+    rm -f -- "$base"
+}
+
+# Validate persisted data as untrusted input. A profile can describe only the
+# currently connected connector and identity; all Lua-bound fields are bounded.
+profile_proposal() {
+    local raw=$1 original=$2 profile=$3
+    jq -nce --argjson orig "$original" --argjson p "$profile" --argjson monitors "$raw" '
+      select(($p|type)=="object" and $p.name==$orig.name and $p.identity==$orig.identity and
+        ($p.width|type)=="number" and ($p.height|type)=="number" and
+        ($p.rate|type)=="number" and ($p.x|type)=="number" and ($p.y|type)=="number" and
+        ($p.scale|type)=="number" and ($p.transform|type)=="number" and
+        ($p.mode|type)=="string" and ($p.bitdepth|type)=="number") |
+      select($p.width>0 and $p.width<=32768 and ($p.width|floor)==$p.width and
+        $p.height>0 and $p.height<=32768 and ($p.height|floor)==$p.height and
+        $p.rate>0 and $p.rate<1000 and ($p.x|fabs)<=100000 and ($p.y|fabs)<=100000 and
+        ($p.x|floor)==$p.x and ($p.y|floor)==$p.y and $p.scale>=0.25 and $p.scale<=8 and
+        $p.transform>=0 and $p.transform<=7 and ($p.transform|floor)==$p.transform and
+        $p.bitdepth==$orig.bitdepth and
+        ($p.mode|test("^[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,3}(\\.[0-9]{1,5})?Hz$"))) |
+      ($p.mode|capture("^(?<w>[0-9]+)x(?<h>[0-9]+)@(?<r>[0-9]+(\\.[0-9]+)?)Hz$")) as $mode |
+      select(($mode.w|tonumber)==$p.width and ($mode.h|tonumber)==$p.height and
+        ((($mode.r|tonumber)-$p.rate)|fabs)<0.03) |
+      select(any($monitors[]; .name==$orig.name and any(.availableModes[]?; .==$p.mode))) |
+      $orig | .width=$p.width | .height=$p.height | .rate=$p.rate | .mode=$p.mode |
+        .x=$p.x | .y=$p.y | .scale=$p.scale | .transform=$p.transform
+    '
 }
 
 # Refuse edits that overlap a neighbor or tear apart an already shared edge.
@@ -261,7 +361,33 @@ case "${1:-}" in
     fi
     status_locked
     ;;
-  preview|preview-mode|preview-transform|preview-place)
+  profile-get|profile-save|profile-delete)
+    action=$1; name=${2:-}
+    [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
+    flock -x 9
+    if [[ $action != profile-get && ( -e $STATE || -L $STATE ) ]]; then
+        fail 'Finish the active preview before changing saved profiles.'
+    fi
+    if [[ $action == profile-save ]]; then
+        raw=$(snapshot) || fail 'Could not read Hyprland displays.'
+        profile=$(extract "$name" "$raw") || fail 'Display mode or geometry is unavailable; no profile was saved.'
+    fi
+    open_profiles
+    if [[ $action != profile-get && -n ${3:-} ]]; then
+        current=$(read_profile "$name")
+        [[ $(profile_revision "$current") == "$3" ]] || fail 'Saved preset changed; refresh and confirm again.'
+    fi
+    if [[ $action == profile-save ]]; then
+        write_profile save "$name" "$profile"
+    elif [[ $action == profile-delete ]]; then
+        write_profile delete "$name"
+    fi
+    profile=$(read_profile "$name")
+    revision=$(profile_revision "$profile")
+    jq -cn --argjson profile "$profile" --arg revision "$revision" \
+        '{state:(if $profile==null then "absent" else "saved" end), profile:$profile, revision:$revision}'
+    ;;
+  preview|preview-mode|preview-transform|preview-place|preview-profile)
     action=$1; name=${2:-}; target=${3:-}
     [[ $name =~ ^[A-Za-z0-9._:-]{1,64}$ ]] || fail 'Invalid display name.'
     if [[ $action == preview ]]; then
@@ -270,7 +396,7 @@ case "${1:-}" in
         [[ $target =~ ^[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,3}([.][0-9]{1,5})?Hz$ ]] || fail 'Invalid display mode.'
     elif [[ $action == preview-transform ]]; then
         [[ $target =~ ^[0-7]$ ]] || fail 'Invalid display orientation.'
-    else
+    elif [[ $action == preview-place ]]; then
         anchor=$target; side=${4:-}
         [[ $anchor =~ ^[A-Za-z0-9._:-]{1,64}$ && $anchor != "$name" ]] || fail 'Invalid reference display.'
         case "$side" in left|right|above|below) ;; *) fail 'Invalid placement direction.' ;; esac
@@ -284,6 +410,24 @@ case "${1:-}" in
         proposed=$(jq -c --argjson scale "$target" '.scale = $scale' <<< "$original")
         jq -en --argjson o "$original" --argjson p "$proposed" '$o.scale != $p.scale' >/dev/null \
           || fail 'This display already uses that scale.'
+    elif [[ $action == preview-profile ]]; then
+        kind=profile
+        open_profiles
+        profile=$(read_profile "$name")
+        flock -u 8
+        exec 8>&-
+        [[ $profile != null ]] || fail 'No saved profile exists for this display.'
+        proposed=$(profile_proposal "$raw" "$original" "$profile") \
+          || fail 'The saved profile does not match this display or an available mode.'
+        if same_snapshot "$raw" "$proposed"; then fail 'This display already matches its saved profile.'; fi
+        mode_changed=false
+        if ! jq -en --argjson o "$original" --argjson p "$proposed" \
+            '$o.width==$p.width and $o.height==$p.height and (($o.rate-$p.rate)|fabs)<0.03' >/dev/null; then
+            mode_changed=true
+            jq -e --arg name "$name" '
+              any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888")))
+            ' <<< "$raw" >/dev/null || fail 'Changing the saved mode requires a reported 8-bit output format.'
+        fi
     elif [[ $action == preview-place ]]; then
         kind=position
         proposed=$(placement_proposal "$raw" "$original" "$anchor" "$side") \
@@ -317,7 +461,11 @@ case "${1:-}" in
         ' <<< "$raw") || fail 'That mode is not available on this display.'
         if same_snapshot "$raw" "$proposed"; then fail 'This display already uses that mode.'; fi
     fi
-    if [[ $kind == position ]]; then
+    needs_placement=false
+    if [[ $kind == position ]] || { [[ $kind == profile ]] && jq -en --argjson o "$original" --argjson p "$proposed" '$o.x != $p.x or $o.y != $p.y' >/dev/null; }; then
+        needs_placement=true
+    fi
+    if [[ $needs_placement == true ]]; then
         placement_safe "$raw" "$proposed" || fail 'This placement would overlap, disconnect displays, or involves mirroring. No change made.'
     else
         geometry_safe "$raw" "$original" "$proposed" || fail 'This change would overlap or disconnect neighboring displays, or involves mirroring. No change made.'
@@ -349,7 +497,7 @@ case "${1:-}" in
     if ! same_snapshot "$raw" "$original" || [[ $(other_outputs "$name" "$raw") != "$others" ]]; then
         rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'
     fi
-    if [[ $kind == position ]]; then
+    if [[ $needs_placement == true ]]; then
         placement_safe "$raw" "$proposed" || { rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'; }
     else
         geometry_safe "$raw" "$original" "$proposed" || { rm -f -- "$STATE"; fail 'Display layout changed; refresh and try again.'; }
@@ -358,6 +506,17 @@ case "${1:-}" in
         any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888"))
           and any(.availableModes[]?; . == $mode))' <<< "$raw" >/dev/null; then
         rm -f -- "$STATE"; fail 'Display capabilities changed; refresh and try again.'
+    fi
+    if [[ $kind == profile ]]; then
+        proposed_check=$(profile_proposal "$raw" "$original" "$profile") || {
+            rm -f -- "$STATE"; fail 'Display capabilities changed; refresh and try again.';
+        }
+        [[ $proposed_check == "$proposed" ]] || { rm -f -- "$STATE"; fail 'Saved profile changed; refresh and try again.'; }
+        if [[ $mode_changed == true ]] && ! jq -e --arg name "$name" '
+            any(.[]; .name == $name and (.currentFormat | type == "string" and test("8888")))
+          ' <<< "$raw" >/dev/null; then
+            rm -f -- "$STATE"; fail 'Display color format changed; refresh and try again.'
+        fi
     fi
     if ! apply_rule "$proposed"; then
         # A failed command can still apply asynchronously. Keep the independent
@@ -402,5 +561,5 @@ case "${1:-}" in
     revert_locked || fail 'Recovery failed; try Revert again or reload your Hyprland configuration.'
     printf '{"state":"idle","message":"Preview ended."}\n'
     ;;
-  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION|keep|revert' ;;
+  *) fail 'Usage: displayctl.sh status|preview OUTPUT SCALE|preview-mode OUTPUT MODE|preview-transform OUTPUT TRANSFORM|preview-place OUTPUT ANCHOR DIRECTION|profile-get OUTPUT|profile-save OUTPUT|profile-delete OUTPUT|preview-profile OUTPUT|keep|revert' ;;
 esac

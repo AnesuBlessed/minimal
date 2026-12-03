@@ -13,8 +13,13 @@ Omarchy plugin is not installed or required.
   primary selection, and session-only scale, resolution/refresh, orientation and
   relative placement previews. Previews use a 20-second independent recovery
   watchdog, and refuse unsafe or conflicting layouts rather than overwrite them.
-- **Still to do:** safe persistence of confirmed settings, richer arrangement
-  (including drag-and-drop if feasible), mirrored and disabled output handling,
+  One preset per connector can be saved in private Zenith state and manually
+  previewed in a future session; it does not alter startup monitor rules.
+  Mock display transactions and shell regressions, QML syntax parsing, and
+  installer presentation tests pass; none substitute for a live desktop test.
+- **Still to do:** safe automatic persistence of confirmed settings at login,
+  richer arrangement (including drag-and-drop if feasible), mirrored and disabled
+  output handling,
   and real multi-monitor testing. The current arrangement uses centered edges;
   it does not silently reposition other outputs. Mode previews require a
   reported 8-bit output format. No feature here should install Station.

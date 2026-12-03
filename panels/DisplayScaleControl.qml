@@ -31,6 +31,7 @@ Rectangle {
     readonly property string previewDescription: preview.kind === "mode" ? String(preview.mode || "")
         : preview.kind === "transform" ? DisplayModel.orientation(Number(preview.transform))
         : preview.kind === "position" ? "position " + preview.x + ", " + preview.y
+        : preview.kind === "profile" ? "saved settings"
         : String(preview.scale) + "×"
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal displayRefreshRequested()

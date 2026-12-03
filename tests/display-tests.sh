@@ -5,7 +5,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/mock"
-export XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=unit-test MOCK_DIR="$tmp/mock"
+export XDG_RUNTIME_DIR="$tmp/runtime" XDG_STATE_HOME="$tmp/state" HYPRLAND_INSTANCE_SIGNATURE=unit-test MOCK_DIR="$tmp/mock"
 export PATH="$tmp/bin:$PATH"
 cat > "$tmp/bin/hyprctl" <<'MOCK'
 #!/usr/bin/env bash
@@ -262,4 +262,79 @@ jq '.[1].name=.[0].name' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK
 if "$helper" preview-place eDP-1 DP-1 left >/dev/null 2>&1; then echo 'duplicated topology accepted' >&2; exit 1; fi
 jq -n '[range(0;17) | {name:("DP-"+tostring),width:1920,height:1080,x:(.*1920),y:0,scale:1,transform:0,refreshRate:60,availableModes:["1920x1080@60Hz"],mirrorOf:"none"}]' > "$MOCK_DIR/monitors.json"
 if "$helper" preview-place DP-16 DP-0 left >/dev/null 2>&1; then echo 'oversized topology accepted' >&2; exit 1; fi
+# Saved per-output presets are private data, never personal monitor rules.
+set_displays "$one"
+mkdir -p "$XDG_STATE_HOME/zenith"
+printf 'personal monitor rules\n' > "$XDG_STATE_HOME/zenith/monitors.lua"
+[[ $("$helper" profile-get eDP-1 | jq -r .state) == absent ]]
+[[ $("$helper" profile-save eDP-1 | jq -r .state) == saved ]]
+profiles="$XDG_STATE_HOME/zenith/display-profiles.json"
+[[ $(stat -c %a "$profiles") == 600 ]]
+# A stale UI confirmation must not overwrite or delete a newer preset.
+revision=$("$helper" profile-get eDP-1 | jq -r .revision)
+jq '.profiles["eDP-1"].scale=1.25' "$profiles" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$profiles"
+if "$helper" profile-save eDP-1 "$revision" >/dev/null 2>&1; then echo 'stale save accepted' >&2; exit 1; fi
+if "$helper" profile-delete eDP-1 "$revision" >/dev/null 2>&1; then echo 'stale delete accepted' >&2; exit 1; fi
+"$helper" profile-save eDP-1 "$("$helper" profile-get eDP-1 | jq -r .revision)" >/dev/null
+grep -qx 'personal monitor rules' "$XDG_STATE_HOME/zenith/monitors.lua"
+if "$helper" preview-profile eDP-1 >/dev/null 2>&1; then echo 'unchanged preset accepted' >&2; exit 1; fi
+jq '.[0].scale=1.5' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+[[ $("$helper" preview-profile eDP-1 | jq -r .kind) == profile ]]
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
+# The watchdog must not inherit and hold the profile-file lock.
+timeout 2 "$helper" profile-get eDP-1 >/dev/null
+if "$helper" profile-save eDP-1 >/dev/null 2>&1; then echo 'profile changed during preview' >&2; exit 1; fi
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1.5 ]]
+"$helper" preview-profile eDP-1 >/dev/null
+"$helper" keep >/dev/null
+[[ $(jq -r '.[0].scale' "$MOCK_DIR/monitors.json") == 1 ]]
+[[ $(HYPRLAND_INSTANCE_SIGNATURE=another-session "$helper" profile-get eDP-1 | jq -r .state) == saved ]]
+[[ $("$helper" profile-delete eDP-1 | jq -r .state) == absent ]]
+# A saved mode is previewed and reverted as part of the same transaction.
+set_displays "$modes"
+"$helper" profile-save eDP-1 >/dev/null
+jq '.[0].width=1280 | .[0].height=720' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-profile eDP-1 >/dev/null
+[[ $(jq -r '.[0].width' "$MOCK_DIR/monitors.json") == 1920 ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[0].width' "$MOCK_DIR/monitors.json") == 1280 ]]
+# A different monitor at the same connector cannot claim the saved profile.
+jq '.[0].serial="changed-display"' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-profile eDP-1 >/dev/null 2>&1; then echo 'mismatched identity accepted' >&2; exit 1; fi
+# A preset cannot introduce arbitrary Lua, invalid modes or unsupported depth.
+set_displays "$modes"
+jq '.profiles["eDP-1"].mode="1920x1080@60Hz\";bad()"' "$profiles" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$profiles"
+if "$helper" preview-profile eDP-1 >/dev/null 2>&1; then echo 'unsafe saved mode accepted' >&2; exit 1; fi
+# Malformed persisted coordinates cannot be injected into a monitor rule.
+"$helper" profile-save eDP-1 >/dev/null
+jq '.profiles["eDP-1"].x="0x0\";bad()"' "$profiles" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$profiles"
+if "$helper" preview-profile eDP-1 >/dev/null 2>&1; then echo 'unsafe saved coordinates accepted' >&2; exit 1; fi
+# A saved position is previewed only if the whole current topology is safe.
+set_displays "$two"
+"$helper" profile-save DP-1 >/dev/null
+jq '.[1].x=-1920' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+"$helper" preview-profile DP-1 >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == 1920 ]]
+"$helper" revert >/dev/null
+[[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == -1920 ]]
+jq '. + [{"name":"DP-2","width":1920,"height":1080,"x":1920,"y":0,"scale":1,"transform":0,"refreshRate":60,"availableModes":["1920x1080@60Hz"],"mirrorOf":"none"}]' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
+if "$helper" preview-profile DP-1 >/dev/null 2>&1; then echo 'overlapping saved layout accepted' >&2; exit 1; fi
+# Concurrent writers share the profile lock and preserve both entries.
+set_displays "$two"
+"$helper" profile-save eDP-1 >/dev/null & first=$!
+HYPRLAND_INSTANCE_SIGNATURE=another-session "$helper" profile-save DP-1 >/dev/null & second=$!
+wait "$first"; wait "$second"
+[[ $(jq '.profiles | has("eDP-1") and has("DP-1")' "$profiles") == true ]]
+# Unknown or symlinked personal data is never overwritten.
+printf '{"version":99,"profiles":{}}\n' > "$profiles"
+cp "$profiles" "$MOCK_DIR/before"
+if "$helper" profile-save eDP-1 >/dev/null 2>&1; then echo 'unknown data file overwritten' >&2; exit 1; fi
+cmp "$profiles" "$MOCK_DIR/before"
+rm "$profiles"
+printf 'personal data\n' > "$MOCK_DIR/personal"
+ln -s "$MOCK_DIR/personal" "$profiles"
+if "$helper" profile-save eDP-1 >/dev/null 2>&1; then echo 'symlinked profile accepted' >&2; exit 1; fi
+grep -qx 'personal data' "$MOCK_DIR/personal"
+rm "$profiles"
 printf 'Display transaction tests passed.\n'

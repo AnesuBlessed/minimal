@@ -367,3 +367,20 @@ supported Linux machine.
   hotplug/conflicts, timeout rollback, three-output connectivity and invalid
   input. Drag-and-drop, persistence and live hardware testing remain open.
 - Added ROADMAP.md to track completed, pending and hardware-deferred work.
+
+### Manually restorable display presets
+
+- Added one private, versioned preset per output under Zenith's state directory.
+  Save the current output after confirming it, then explicitly preview the
+  preset later with the same independent Keep/Revert watchdog. Presets do not
+  auto-apply and do not modify personal Hyprland monitor files.
+- Version checks, private permissions, connector/mode/geometry validation,
+  output identity comparison, profile locking, atomic replacement and
+  compare-before-replace guard the data; stale UI confirmations cannot replace
+  or remove a changed preset. Existing unknown or symlinked files
+  are refused. Position changes validate the whole connected layout. If the
+  compositor reports no make/model/serial, connector matching cannot prove the
+  physical monitor is unchanged.
+- Added isolated tests for save, replacement, removal, invalid data, concurrent
+  writers, profile-lock release, identity mismatch and safe preview/revert.
+  Actual persistence and recovery on Hyprland hardware remain unverified.

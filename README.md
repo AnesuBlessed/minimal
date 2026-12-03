@@ -190,6 +190,18 @@ stays visible while navigating other Settings sections. The choice is temporary:
 a Hyprland config reload or a new session can restore your configured settings.
 Zenith does not write or overwrite monitor configuration.
 
+**Saved display preset** stores one manually restorable preset per connector in
+`$XDG_STATE_HOME/zenith/display-profiles.json` (normally
+`~/.local/state/zenith/display-profiles.json`), with private file permissions.
+After keeping a preview, use **Save current**; use **Preview saved** to restore
+it later through the same timed confirmation. Replacing or removing a preset
+requires confirmation. Presets do not apply automatically at login or reload,
+and Zenith does not modify your `monitors.lua`. A preset is rejected if the
+connected display identity or advertised mode no longer matches, or if applying
+it would create an unsafe layout. Identity matching uses what Hyprland reports;
+if make/model/serial are missing, connector and geometry are the available
+checks, not proof it is the same physical panel.
+
 For safety, previews refuse mirrored layouts, fractional logical pixel sizes and
 changes that overlap or disconnect adjacent outputs. Resolution and refresh
 previews require a reported 8-bit output format to avoid changing color depth.
