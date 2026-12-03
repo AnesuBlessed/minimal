@@ -213,11 +213,12 @@ grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 section "rofi and picker"
 grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
-# Preserve the previously corrected standalone clipboard anchor and inset.
-# These guard theme values, not actual compositor placement or monitor choice.
+# Keep the clipboard on the top-right with a negative screen-coordinate
+# offset: positive x moves it beyond the edge in Rofi's Wayland backend.
+# These checks do not replace real compositor/monitor placement tests.
 grep -Eq '^    location:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    anchor:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
-grep -Eq '^    x-offset:[[:space:]]+32px;' "$ROOT/rofi/clipboard.rasi"
+grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 ! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
 for layout in grid-view coverflow; do
@@ -232,6 +233,19 @@ section "notification JavaScript"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+// Rofi/Wayland's northeast placement uses screenWidth - menuWidth + xOffset
+// (equivalently, a right layer-shell margin of -xOffset). Check that the
+// configured panel remains inside common screen widths; this is not a live
+// compositor test and very narrow displays can still be smaller than the panel.
+const clipTheme = fs.readFileSync(process.env.ROOT + '/rofi/clipboard.rasi', 'utf8');
+const clipWindow = clipTheme.match(/window\s*\{([\s\S]*?)\n\}/)[1];
+const clipWidth = Number(clipWindow.match(/\bwidth:\s*(\d+)px/)[1]);
+const clipOffset = Number(clipWindow.match(/\bx-offset:\s*(-?\d+)px/)[1]);
+for (const screenWidth of [1280, 1366, 1920, 2560]) {
+  const left = screenWidth - clipWidth + clipOffset;
+  assert(left >= 0 && left + clipWidth <= screenWidth, 'clipboard is clipped');
+  assert.equal(screenWidth - (left + clipWidth), 32, 'clipboard right inset');
+}
 function methods(path, begin, end) {
   const text = fs.readFileSync(process.env.ROOT + path, 'utf8');
   const start = text.indexOf(begin), stop = text.indexOf(end, start);
