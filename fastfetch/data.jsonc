@@ -1,0 +1,7 @@
+{
+  "logo": null,
+  "modules": [
+    "os", "kernel", "uptime", "packages", "wm", "shell", "terminal",
+    "display", "cpu", "gpu", "memory", { "type": "disk", "folders": "/" }
+  ]
+}

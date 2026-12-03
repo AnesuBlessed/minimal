@@ -114,3 +114,11 @@ All three are pushed to `origin/main`. Verified absent from `origin/main`:
   `services/WallpaperService.qml` (palette + picker preferences).
 - Island pages: `island/IslandExpanded.qml` (loaders), `panels/` (page
   components), `core/ShellActions.qml` (IPC).
+
+## Terminal fetch and prompt
+
+- `fastfetch/config.jsonc` invokes `scripts/zenith-fastfetch.sh` through the existing `~/.config/zenith/scripts` link. It uses a separate `fastfetch/data.jsonc` to ask Fastfetch for real JSON data; `jq` renders the atmospheric Z and boxed information. Narrow terminals stack the logo above the boxes. Nerd Font glyphs and UTF-8 are recommended. The braille dots above the logo spell RISE.
+- The renderer reads `~/.local/state/zenith/palette.json` (or `$XDG_STATE_HOME`) on each run. Normal bars use the wallpaper accent, memory/root-disk usage at 80%+ uses the palette warning and 95%+ uses the palette error; values and percentages are displayed as well. Missing data is marked unavailable; root disk only. Resizing or changing wallpapers requires running `fastfetch` again. `NO_COLOR=1` suppresses Zenith's escape colours.
+- `scripts/prompt.sh` is a two-line interactive **Bash** prompt. It follows the wallpaper accent, uses red after a failed command, preserves existing `PROMPT_COMMAND` hooks, and escapes unusual directory names. It does not install a Zsh/Fish prompt or run Fastfetch automatically.
+- Existing installations: the updater deliberately does not overwrite copied user configuration. Back up and review `~/.config/zenith/fastfetch/config.jsonc`, then copy `fastfetch/config.jsonc` there if you want this design and your `~/.config/fastfetch` points to the Zenith-managed directory. Do not replace a custom Fastfetch configuration/symlink without consent. Ensure `~/.config/zenith/scripts` points to this checkout's `scripts` and the existing `.bashrc` sources its `prompt.sh`; start a new Bash session. The installer backs up configuration, installs the Zenith copy, and leaves a non-Zenith Fastfetch symlink/config alone.
+- `bash tests/terminal-tests.sh` covers mock data, bar thresholds, colours, narrow output, preserved prompt hooks and unusual paths. Also tested the actual nested configuration with Fastfetch 2.40 in a sandbox; final appearance, live palette changes, terminal/font widths and detection should still be checked on the user's desktop.

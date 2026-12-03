@@ -460,15 +460,14 @@ if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
 fi
 mkdir -p "$CONFIG_HOME/zenith/fastfetch"
 cp -rf --remove-destination "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/zenith/fastfetch/" 2>/dev/null || true
-# The brand banner (ZENITH heading + Gojo quote as a pre-rendered banner) ships
-# pre-rendered with the rice; fastfetch shows it via foot's sixel support.
-mkdir -p "$CACHE_HOME/zenith"
-cp -f "$ROOT_DIR/fastfetch/zenith-fastfetch.png" "$CACHE_HOME/zenith/zenith-fastfetch.png" 2>/dev/null || true
 # fastfetch reads ~/.config/fastfetch; point it at the Zenith copy so the
 # zen logo + config actually load. If the user already has a real fastfetch
 # config directory, leave it alone and say so.
 if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
-    ln -sfn "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
+    # Never repoint a user-owned symlink to another configuration directory.
+    if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
+        log_warn "Found your own fastfetch symlink; Zenith's fastfetch theme was NOT applied."
+    fi
 elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
     if [[ ! -f "$CONFIG_HOME/fastfetch/config.jsonc" ]]; then
         cp -rf "$ROOT_DIR/fastfetch/." "$CONFIG_HOME/fastfetch/" 2>/dev/null || true

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# The default fastfetch config invokes this renderer; a separate config gathers
+# data as JSON so it cannot recursively invoke itself. No Python at runtime.
+set -u
+# Bash counts UTF-8 characters (not bytes) when sizing frames. On systems
+# configured for a non-UTF-8 locale, use an installed C.UTF-8 locale if present.
+if [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} != *[Uu][Tt][Ff]*8* ]] && locale -a 2>/dev/null | grep -qi '^c\.utf-\?8$'; then
+    export LC_ALL=C.UTF-8
+fi
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../fastfetch" && pwd -P)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json
+if ! command -v jq >/dev/null 2>&1 || ! command -v fastfetch >/dev/null 2>&1; then
+    printf 'Zenith fastfetch requires fastfetch and jq.\n' >&2; exit 1
+fi
+json=$(fastfetch --config "$here/data.jsonc" --format json 2>/dev/null) || json='[]'
+jq -e 'type == "array"' <<< "$json" >/dev/null 2>&1 || json='[]'
+# Read each field in one jq process. Anything missing remains visibly unknown.
+mapfile -t data < <(jq -r '
+  def r($t): (map(select(.type == $t))[0].result // null);
+  def text: if . == null or . == "" then "Unavailable" else tostring end;
+  def clean: gsub("[\u0000-\u001f\u007f-\u009f]"; " ");
+  [ (r("OS").prettyName | text),
+    ((r("Kernel") | if . then ((.name // "Linux") + " " + (.release // "")) else null end) | text),
+    (r("Uptime").uptime | if type == "number" then (((. / 3600000 | floor) | tostring) + "h " + (((. / 60000 | floor) % 60) | tostring) + "m") else "Unavailable" end),
+    (r("Packages").all | text),
+    (r("WM").prettyName // r("WM").processName | text),
+    (r("Shell").prettyName // r("Shell").processName | text),
+    (r("Terminal").prettyName // r("Terminal").processName | text),
+    (r("Display") | if type == "array" and length > 0 then .[0] |
+      if (.output.width // 0) > 0 and (.output.height // 0) > 0 then ((.output.width|tostring) + " × " + (.output.height|tostring))
+      elif (.width // 0) > 0 and (.height // 0) > 0 then ((.width|tostring) + " × " + (.height|tostring))
+      else "Unavailable" end else "Unavailable" end),
+    (r("CPU").cpu // r("CPU").name | text),
+    (r("GPU") | if type == "array" and length > 0 then (.[0].name // "Unavailable") else "Unavailable" end),
+    (r("Memory").used // 0 | tostring), (r("Memory").total // 0 | tostring),
+    (r("Disk")[0].bytes.used // 0 | tostring), (r("Disk")[0].bytes.total // 0 | tostring)
+  ] | .[] | clean' <<< "$json" 2>/dev/null)
+# Hex tokens are validated before being embedded in escape sequences.
+read -r accent muted warning error secondary tertiary < <(jq -r '
+  (.mode // "dark") as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
+  [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e", .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv
+' "$state" 2>/dev/null || printf '#a899e6\t#8c8296\t#e4b35e\t#ff6b81\t#9bc4c8\t#e0a9c5\n')
+color() { local v=$1; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }
+if [[ -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+    A=$(color "${accent:-}"); M=$(color "${muted:-}"); W=$(color "${warning:-}"); E=$(color "${error:-}"); S=$(color "${secondary:-}"); T=$(color "${tertiary:-}"); R=$'\033[0m'
+else A= M= W= E= S= T= R=; fi
+# Keep untrusted machine data inside the frame, without control sequences.
+clip() { local v=${1:-Unavailable} n=$2; (( ${#v} > n )) && v="${v:0:n-1}…"; printf '%s' "$v"; }
+repeat() { local c=$1 n=$2 s=''; while (( n-- > 0 )); do s+=$c; done; printf '%s' "$s"; }
+cols=${COLUMNS:-}
+if [[ ! $cols =~ ^[0-9]+$ ]]; then
+    cols=$( (stty size < /dev/tty) 2>/dev/null | awk '{print $2}')
+    [[ $cols =~ ^[0-9]+$ ]] || cols=$(tput cols 2>/dev/null || printf 80)
+fi
+[[ $cols =~ ^[0-9]+$ ]] || cols=80
+# Full-size side-by-side on wide terminals; stack on narrow terminals.
+box=43
+(( cols >= 76 )) && side=1 || side=0
+if (( ! side )); then (( cols < box + 2 )) && box=$((cols - 2)); ((box < 20)) && box=20; fi
+inner=$((box-2))
+rows=()
+add() { rows+=("$1"); }
+heading() { local t="─ $1 "; local fill=$((inner-${#t})); ((fill<0)) && fill=0; add "${M}╭${A}${t}${M}$(repeat '─' "$fill")╮${R}"; }
+line() {
+    local raw=$1 body n
+    body=$(clip "$raw" "$((inner-2))"); n=$((inner-2-${#body}));
+    add "${M}│${R} ${body}$(repeat ' ' "$n") ${M}│${R}"
+}
+endbox() { add "${M}╰$(repeat '─' "$inner")╯${R}"; }
+barline() {
+    local used=${1:-0} total=${2:-0} label=$3 pct filled empty col size
+    [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || { used=0; total=0; }
+    if (( total <= 0 )); then line "$label  Unavailable"; return; fi
+    pct=$(awk -v u="$used" -v t="$total" 'BEGIN{p=int(u*100/t+0.5); if(p>100)p=100; if(p<0)p=0; print p}')
+    size=$(awk -v u="$used" -v t="$total" 'BEGIN{printf "%.1f / %.1f GiB",u/1073741824,t/1073741824}')
+    line "$label  $size"
+    filled=$(( (pct*20+50)/100 )); empty=$((20-filled)); col=$A
+    ((pct >= 80)) && col=$W; ((pct >= 95)) && col=$E
+    local raw="$(repeat '█' "$filled")$(repeat '░' "$empty")  ${pct}%"
+    local pad=$((inner-2-${#raw})); ((pad<0)) && pad=0
+    if (( ${#raw} > inner-2 )); then line "${pct}% used"; return; fi
+    add "${M}│${R} ${col}$(repeat '█' "$filled")${M}$(repeat '░' "$empty")${R}  ${pct}%$(repeat ' ' "$pad") ${M}│${R}"
+}
+# Nested fastfetch may report the outer fastfetch as its terminal. Walk ancestors
+# for known terminal processes instead; never claim the wrapper is the terminal.
+if [[ ${data[6]:-} == fastfetch || ${data[6]:-} == bash || ${data[6]:-} == sh ]]; then
+    parent=$PPID
+    for ((depth=0; depth<16 && parent>1; depth++)); do
+        [[ -r /proc/$parent/stat && -r /proc/$parent/comm ]] || break
+        IFS= read -r procname < "/proc/$parent/comm" || break
+        case $procname in foot|footclient|kitty|alacritty|wezterm*|gnome-terminal*|konsole|xterm|ghostty) data[6]=$procname; break ;; esac
+        IFS= read -r procstat < "/proc/$parent/stat" || break
+        procstat=${procstat##*) }; read -r _ parent _ <<< "$procstat"
+        [[ $parent =~ ^[0-9]+$ ]] || break
+    done
+    [[ ${data[6]:-} == fastfetch || ${data[6]:-} == bash || ${data[6]:-} == sh ]] && data[6]=${TERM_PROGRAM:-Unavailable}
+fi
+userhost="${USER:-$(id -un 2>/dev/null || printf user)}@${HOSTNAME:-$(hostname 2>/dev/null || printf zenith)}"
+userhost=$(printf '%s' "$userhost" | tr -d '\000-\037\177')
+add "${A}$(clip "$userhost" "$box")${R}"
+add ''
+heading '󰌽 System'
+line "󰌽  OS       ${data[0]:-Unavailable}"
+line "󰒋  Kernel   ${data[1]:-Unavailable}"
+line "󰏖  Packages ${data[3]:-Unavailable}"
+line "󱎫  Uptime   ${data[2]:-Unavailable}"
+endbox
+add ''
+heading '󱂬 Desktop'
+line "󱂬  WM       ${data[4]:-Unavailable}"
+line "󰆍  Shell    ${data[5]:-Unavailable}"
+line "󰞷  Terminal ${data[6]:-Unavailable}"
+line "󰍹  Display  ${data[7]:-Unavailable}"
+endbox
+add ''
+heading '󰻠 Hardware'
+line "󰻠  CPU  ${data[8]:-Unavailable}"
+line "󰢮  GPU  ${data[9]:-Unavailable}"
+barline "${data[10]:-0}" "${data[11]:-0}" '󰑭 Memory'
+barline "${data[12]:-0}" "${data[13]:-0}" '󰋊 Disk /'
+endbox
+add ''
+add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
+# The approved atmospheric mark, enlarged vertically to balance the boxes.
+logo=(
+'          ⠗ ⠊ ⠎ ⠑'
+'       ⣠⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣦⡀'
+'     ⣠⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⡀'
+'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿'
+'     ⠘⠿⠿⠿⠿⠿⠿⠿⠿⣿⣿⣿⣿⣿⣿⠿⠃'
+'                   ⣠⣿⣿⣿⣿⠟'
+'                  ⣴⣿⣿⣿⣿⠟'
+'                 ⣴⣿⣿⣿⣿⠟'
+'                ⣴⣿⣿⣿⣿⠟'
+'               ⣴⣿⣿⣿⣿⠟'
+'              ⣴⣿⣿⣿⣿⠟'
+'             ⣴⣿⣿⣿⣿⠟'
+'            ⣴⣿⣿⣿⣿⠟'
+'           ⣴⣿⣿⣿⣿⠟'
+'          ⣴⣿⣿⣿⣿⠟'
+'         ⣴⣿⣿⣿⣿⠟'
+'        ⣴⣿⣿⣿⣿⠟'
+'       ⣴⣿⣿⣿⣿⠟'
+'      ⣴⣿⣿⣿⣿⠟'
+'     ⣰⣿⣿⣿⣿⣯⣤⣤⣤⣤⣤⣤⣤⣤⣤⣄'
+'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇'
+'     ⠙⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠿⠟'
+''
+'          Z E N I T H'
+)
+if (( side )); then
+    count=${#rows[@]}; (( ${#logo[@]} > count )) && count=${#logo[@]}
+    for ((i=0; i<count; i++)); do
+        art=${logo[i]:-}; pad=$((29-${#art})); ((pad<0)) && pad=0
+        printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "${rows[i]:-}"
+    done
+else
+    for art in "${logo[@]}"; do printf '%s%s%s\n' "$A" "$art" "$R"; done
+    for row in "${rows[@]}"; do printf '%s\n' "$row"; done
+fi
