@@ -10,10 +10,12 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
-from PySide6.QtQuick import QQuickItem  # register QQuickItem wrappers for childItems()
+from PySide6.QtQuick import QQuickItem, QQuickWindow  # register visual item wrappers
+from PySide6.QtTest import QTest
 
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
@@ -184,12 +186,16 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         return None
 
     hover = make("island/HoverHarness.qml", {})
+    window = QQuickWindow()
+    window.resize(900, 150)
+    hover.setParentItem(window.contentItem())
+    window.show()
     hover.setScales(1.3)
-    app.processEvents()
+    QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
     for width, height in ((470, 54), (760, 86), (220, 35)):
         hover.setProperty("width", width)
         hover.setProperty("height", height)
-        app.processEvents()
+        QTest.qWait(50)
         scale = hover.property("fitScale")
         assert 0 < scale <= 1, scale
         fitted = hover.findChild(QObject, "hover-fitted-content")
