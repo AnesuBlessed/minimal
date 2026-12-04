@@ -11,7 +11,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QObject, QPointF, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow  # register visual item wrappers
@@ -26,6 +26,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         (base / folder).mkdir()
     for src in ("island/IslandDormant.qml", "island/IslandRestItem.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
+                "components/ControlTile.qml",
                 "panels/InsightCenter.qml"):
         shutil.copy(root / src, base / src)
 
@@ -63,13 +64,14 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         property int textBody: 13; property int textSmall: 11; property int iconSmall: 15
         property color outline: "gray"; property color surface: "black"; property color secondary: "gray"
         property int radiusSmall: 4; property int radiusMedium: 8
+        property bool dark: true; property color surfaceContainer: "black"
         property color surfaceText: "white"; property color surfaceVariantText: "gray"
         property color primary: "blue"; property color tertiary: "green"
         property color warning: "orange"; property color success: "green"; property color error: "red"
         property color primaryContainer: "navy"; property color primaryContainerText: "white"
         property color surfaceContainerHigh: "gray"; property color outlineVariant: "gray"
     ''')
-    singleton("core", "Animations", 'property int fast: 0; property int emphasizedEase: Easing.Linear')
+    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int emphasizedEase: Easing.Linear')
     singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
@@ -207,4 +209,19 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             assert child.property("width") >= child.property("minimumWidth") - 0.1, (
                 item, width, height, child.property("width"), child.property("minimumWidth"),
                 child.property("implicitWidth"), hover.property("implicitWidth"), scale)
-    print("Offscreen Island binding and resize tests passed.")
+    tile = make("components/ControlTile.qml", {"width": 230, "height": 52, "icon": "󰃜"})
+    tile.setParentItem(window.contentItem())
+    QTest.qWait(50)
+    icon = find_visual(tile, "control-tile-icon")
+    box = find_visual(tile, "control-tile-icon-box")
+    assert icon is not None and box is not None
+    for glyph in ("󰃜", "󰂚"):
+        tile.setProperty("icon", glyph)
+        QTest.qWait(30)
+        centre = icon.mapToItem(box, QPointF(icon.width() / 2, icon.height() / 2))
+        assert abs(centre.x() - box.width() / 2) <= 0.51, (glyph, centre.x(), box.width())
+        assert abs(centre.y() - box.height() / 2) <= 0.51, (glyph, centre.y(), box.height())
+        if glyph == "󰃜":
+            right = icon.mapToItem(box, QPointF(icon.width() / 2 + 4, icon.height() / 2))
+            assert right.x() < centre.x() and abs(right.y() - centre.y()) > 0.1, "moon should be mirrored and tilted"
+    print("Offscreen Island binding, resize and Control Center icon tests passed.")

@@ -8,3 +8,6 @@
 *.webp binary
 *.gif binary
 *.mp4 binary
+
+# Developer-only test tooling is not part of the desktop runtime.
+tools/*.py -linguist-detectable

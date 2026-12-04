@@ -1,0 +1,198 @@
+# Zenith
+
+Zenith is a Hyprland desktop for Arch Linux. It is built around a
+Quickshell **Dynamic Island**: a small bar at the top of the screen that grows
+into notifications, media, quick settings and a dashboard. It also includes:
+
+- a Rofi app launcher, clipboard history and window switcher
+- a wallpaper picker that themes the whole desktop from the wallpaper's colours
+  (the Island, Hyprland borders, foot, Rofi, Hyprlock and the SDDM login screen)
+- a lock screen, an SDDM greeter theme, display settings with safe preview and
+  revert, notifications that are held while locked, and screenshots and
+  screen recording
+
+The engine behind wallpapers, palettes, thumbnails and notifications is a small
+Rust program, with C helpers for fast key dispatch. There is no Python at
+runtime.
+
+> **Status:** Zenith is a personal desktop under active development. The
+> installer replaces your Hyprland, foot and fastfetch configuration (after
+> backing it up), sets up SDDM and upgrades the system. Read
+> [What the installer changes](#what-the-installer-changes) before running it.
+
+## Requirements
+
+- Arch Linux or an Arch-based distribution (CachyOS, EndeavourOS, ...) that
+  uses `pacman` and systemd
+- A GPU and drivers that work with Hyprland (Wayland)
+- A regular user account with `sudo` rights. Do not run the installer as root.
+- Internet access. Packages come from the official repositories and the AUR;
+  `paru` or `yay` is used if present, otherwise one is installed.
+
+## Install
+
+```bash
+git clone https://github.com/AnesuBlessed/zenith.git ~/zenith
+cd ~/zenith
+./install.sh
+```
+
+The repository stays where you cloned it: the installed configuration points
+back to it, so keep the checkout. `./install.sh --help` lists the options:
+
+| Option | Effect |
+| --- | --- |
+| `--yes` | Do not ask for confirmation (for scripted installs) |
+| `--plain` | Plain log output instead of the full-screen progress view |
+| `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
+
+When the installer finishes, log out and choose **Hyprland** in SDDM, or run
+`Hyprland` from a text console.
+
+### What the installer changes
+
+1. **Packages.** It runs `pacman -Syu` together with Zenith's packages (Arch
+   does not support partial upgrades), then installs AUR packages. It lists
+   packages that conflict with Zenith's (for example `pulseaudio` with
+   `pipewire-pulse`) and removes them only after you agree.
+2. **Services.** It enables NetworkManager, unless systemd-networkd or iwd
+   already manages the network; in that case it leaves networking alone and
+   tells you how to switch. It also enables Bluetooth, power-profiles-daemon
+   and SDDM. If another display manager is active, it asks before replacing it.
+   If you decline, SDDM is not enabled.
+3. **Configuration.** It backs up `~/.config/hypr`, `~/.config/foot`,
+   `~/.config/zenith`, `~/.config/fastfetch` and the system files it touches to
+   `~/.local/state/zenith-backups/install-<date>-<id>/`, then installs Zenith's
+   versions.
+4. **System files.** It installs the SDDM theme in
+   `/usr/share/sddm/themes/zenith`, `/etc/sddm.conf.d/zenith-theme.conf` and
+   shared greeter assets in `/var/lib/zenith/`.
+5. **Shell prompt.** It adds a line to `~/.bashrc` for the Bash prompt. It
+   installs the matching Fish prompt only for a clean Fish setup, preserving
+   existing Fish configuration; see [Fish prompt setup](HANDOFF.md#terminal-fetch-and-prompt)
+   to opt in manually.
+
+## Using Zenith
+
+`Super` is the Windows/Command key.
+
+| Keys | Action |
+| --- | --- |
+| `Super + A` | App launcher |
+| `Super + Tab` | Window switcher |
+| `Super + V` | Clipboard history (`Super + Shift + C` clears it) |
+| `Super + W` | Wallpaper picker (`Super + Shift + W`: random wallpaper) |
+| `Super + ,` | Settings |
+| `Super + Space` or `Super + N` | Control center |
+| `Super + Shift + N` | Notifications |
+| `Super + T` | Terminal (foot) |
+| `Super + E` / `Super + B` | Files (Thunar) / Firefox |
+| `Super + Q` | Close window |
+| `Super + M` or `Super + F11` | Fullscreen |
+| `Super + Shift + F` | Toggle floating |
+| `Super + 1`…`9` | Go to workspace (`Super + Shift + number`: move the window there) |
+| `Super + BackSpace` | Show or hide the "pocket" scratch workspace |
+| `Super + L` | Lock the screen |
+| `Super + Escape` | Session menu (log out, restart, shut down) |
+| `Super + Shift + S` / `Super + Shift + R` | Screenshot a region / record a region |
+| `Print` | Copy a screenshot of a region |
+
+The full list is in [`hypr/keybinds.lua`](hypr/keybinds.lua).
+
+**Account picture.** Open Settings → Account → Change picture and choose an
+image. Zenith crops it to a square for the lock screen and login screen, and
+updates `~/.face.icon` for applications that use it. The page reports if a
+copy could not be updated. The chooser needs `zenity` and ImageMagick; the
+installer provides them, but an existing installation updated without the
+installer may need `sudo pacman -S zenity imagemagick`. The override survives
+wallpaper changes. The SDDM picture is a shared Zenith greeter asset, not a
+separate picture for each account.
+
+**Wallpapers.** Zenith creates `~/Pictures/Wallpapers` on install and at shell
+startup if it is missing. Add pictures there whenever you like; open the
+standalone picker with `Super + W` to refresh the list. The picker also shows
+the bundled wallpaper plus images and videos from `~/Pictures` and
+`~/.local/share/zenith/wallpapers`. Choosing one regenerates the colour theme
+everywhere. Video wallpapers need `mpvpaper`.
+
+**Settings** (`Super + ,`) covers appearance (light/dark, glass, accent
+colour, corner style, motion), the Island's layout, displays, notifications,
+media, the wallpaper transition and keyboard shortcuts. Settings are stored in
+`~/.config/zenith/settings.json`. If that file is ever unreadable, Zenith first
+saves a copy next to it (`settings.json.unreadable-<time>`) and only then starts
+writing new settings.
+
+## Updating
+
+```bash
+cd ~/zenith
+./scripts/update.sh --check    # show what would change
+./scripts/update.sh --apply    # fast-forward and rebuild the native binaries
+```
+
+The updater needs a clean checkout. It builds the new version before switching
+to it and keeps the previous binaries. It does **not** overwrite configuration
+that the installer copied (Hyprland, foot, SDDM). Re-run `./install.sh` to
+redeploy that; it backs everything up again first.
+
+## Backups, restoring and uninstalling
+
+The installer prints the name of its backup when it finishes. To put back a
+single item, for example your previous Hyprland configuration:
+
+```bash
+./scripts/backup.sh list
+./scripts/backup.sh preview install-20261203-101500-AbC123
+./scripts/backup.sh restore install-20261203-101500-AbC123 config/hypr --replace
+```
+
+`--replace` keeps the current version in a recovery directory beside it rather
+than deleting it. `./scripts/backup.sh create` takes a fresh snapshot at any time.
+
+To stop using Zenith:
+
+1. Restore the configuration items you want from the install backup, as above.
+2. To go back to your previous display manager:
+   `sudo systemctl disable sddm && sudo systemctl enable <gdm|lightdm|...>`.
+3. Remove the Zenith line from `~/.bashrc` and, if you like, delete
+   `~/.config/zenith`, `~/.local/state/zenith`, `~/.cache/zenith`,
+   `/etc/sddm.conf.d/zenith-theme.conf`, `/usr/share/sddm/themes/zenith`,
+   `/var/lib/zenith` and the checkout. The install backup's `system/` folder
+   holds the SDDM files that were there before.
+
+The backup does not cover packages: packages that Zenith installed stay
+installed.
+
+## Troubleshooting
+
+- **Check the installation:** `./scripts/check.sh` lists missing commands,
+  native binaries and theme files.
+- **The Island does not appear or looks broken:** restart the shell with
+  `pkill -x quickshell; setsid quickshell -p ~/zenith >/dev/null 2>&1 &`.
+  Quickshell does not reload edited QML by itself.
+- **No Wi-Fi panel:** NetworkManager is not running, often because
+  systemd-networkd or iwd manages the network. The installer prints the
+  commands to switch.
+- **Login screen is not SDDM:** another display manager is still enabled. Run
+  `./install.sh --replace-display-manager` or switch it manually as described
+  above.
+- **The installer stopped:** the last lines of its log are shown, and the full
+  log path is printed. Fix the reported problem and run `./install.sh` again;
+  it is safe to re-run.
+- **Settings did not save:** if Settings shows an error about an unreadable
+  file, fix or delete `~/.config/zenith/settings.json`. Your previous contents
+  are in the `settings.json.unreadable-*` copy.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of the repository, how to
+run the tests (`./scripts/test.sh`) and the project's design rules.
+[HANDOFF.md](HANDOFF.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) record
+implementation notes, known limits and the checklist for testing on real
+hardware.
+
+## License
+
+Zenith is released under the [MIT License](LICENSE). The bundled SDDM theme in
+`sddm/silent/` and its fonts have their own licenses; see the files in that
+directory.
