@@ -27,6 +27,8 @@ assert installer.count(start) == installer.count(end) == 1
 UI_SOURCE = installer.split(start, 1)[1].split(end, 1)[0]
 assert "source \"$ROOT_DIR/scripts/install-ui.sh\"" not in installer
 assert "bibata-cursor-theme-bin" in installer
+assert 'Wallpapers: %bSUPER + W%b\\n' in installer
+assert "(standalone picker)" not in installer
 assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
 look = (ROOT / "hypr/looknfeel.lua").read_text()
 assert "enable_hyprcursor    = false" in look

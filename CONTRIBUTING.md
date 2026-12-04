@@ -11,7 +11,7 @@ and [HANDOFF.md](HANDOFF.md).
 | Path | What lives there |
 | --- | --- |
 | `shell.qml`, `island/`, `panels/`, `components/`, `services/`, `core/` | The Quickshell shell: the Island, its pages, shared controls, services and settings (`core/SettingsStore.qml`) |
-| `picker/` | The standalone wallpaper picker (`Super + W`) |
+| `picker/` | Zenith's wallpaper picker (`Super + W`) |
 | `hypr/` | Hyprland configuration in Lua, plus Hyprlock and Hypridle |
 | `native/src/` | `zenith-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
 | `native/*.c` | Small C helpers: `zenith-ctl` (toggles Rofi and the picker), `zenith-notifyctl` (notification client) and `zenith-bench` |
