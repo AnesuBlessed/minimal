@@ -89,7 +89,7 @@ suite_bench() { bash tests/bench-tests.sh; }
 suite_display() { bash tests/display-tests.sh; }
 suite_lock-layout() { bash tests/lock-layout-tests.sh; }
 suite_terminal() {
-    bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py
+    bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py && python3 tools/fish-prompt-tests.py
 }
 suite_update() { bash tests/update-tests.sh; }
 suite_idle() { bash tests/idle-tests.sh; }

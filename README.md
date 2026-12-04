@@ -67,8 +67,10 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 4. **System files.** It installs the SDDM theme in
    `/usr/share/sddm/themes/zenith`, `/etc/sddm.conf.d/zenith-theme.conf` and
    shared greeter assets in `/var/lib/zenith/`.
-5. **Shell prompt.** It adds one line to `~/.bashrc` that loads the Zenith
-   Bash prompt.
+5. **Shell prompt.** It adds a line to `~/.bashrc` for the Bash prompt. It
+   installs the matching Fish prompt only for a clean Fish setup, preserving
+   existing Fish configuration; see [Fish prompt setup](HANDOFF.md#terminal-fetch-and-prompt)
+   to opt in manually.
 
 ## Using Zenith
 

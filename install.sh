@@ -961,6 +961,24 @@ if [[ -f "$HOME/.bashrc" && ! -L "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts
         "$ROOT_DIR" "$ROOT_DIR" >> "$HOME/.bashrc"
 fi
 
+# BEGIN FISH PROMPT DEPLOYMENT
+# Fish may define its prompt in config.fish or a startup plugin, not just in
+# functions/fish_prompt.fish. Never replace or silently override such setups.
+fish_dir="$CONFIG_HOME/fish"
+fish_prompt="$fish_dir/functions/fish_prompt.fish"
+if [[ -L $fish_prompt && $(readlink -- "$fish_prompt") == "$ROOT_DIR/scripts/prompt.fish" ]]; then
+    : # Already installed; preserve the link and any later user configuration.
+elif [[ -L $fish_dir || -L $fish_dir/functions || -e $fish_dir/config.fish || -L $fish_dir/config.fish || \
+        -e $fish_dir/conf.d || -L $fish_dir/conf.d || -e $fish_prompt || -L $fish_prompt || \
+        ( -e $fish_dir && ! -d $fish_dir ) || ( -e $fish_dir/functions && ! -d $fish_dir/functions ) ]]; then
+    log_warn "Preserving existing Fish configuration; see HANDOFF.md to enable the Zenith Fish prompt manually."
+else
+    mkdir -p -- "$fish_dir/functions"
+    ln -s -- "$ROOT_DIR/scripts/prompt.fish" "$fish_prompt"
+    log_info "Installed the Zenith Fish prompt for new Fish sessions."
+fi
+# END FISH PROMPT DEPLOYMENT
+
 # -----------------------------------------------------------------------------
 # 9. Verification
 # -----------------------------------------------------------------------------
