@@ -3,8 +3,7 @@
 Thanks for helping. This page covers the repository layout, the tools you
 need, how to run the tests and the rules a change has to follow. User
 documentation is in the [README](README.md). Implementation notes and the
-live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
-and [HANDOFF.md](HANDOFF.md).
+live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Repository layout
 
@@ -92,8 +91,7 @@ has the checklist.
   packages, replacing a display manager or changing networking.
   Non-interactive runs (`--yes`) never remove packages unless told to.
 - **Do not replace the Rofi launcher** with a resident launcher, and do not
-  add clipboard or wallpaper pages to the Island. See
-  [HANDOFF.md](HANDOFF.md#hard-constraints-user-directives).
+  add clipboard or wallpaper pages to the Island.
 - **Visual language:** subtle rounded rectangles rather than pills, colours
   from the palette, Noto Sans and JetBrainsMono Nerd Font.
 - Shell scripts must pass `shellcheck -S warning`. Rust must pass `cargo fmt`

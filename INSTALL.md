@@ -69,8 +69,9 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
    shared greeter assets in `/var/lib/zenith/`.
 5. **Shell prompt.** It adds a line to `~/.bashrc` for the Bash prompt. It
    installs the matching Fish prompt only for a clean Fish setup, preserving
-   existing Fish configuration; see [Fish prompt setup](HANDOFF.md#terminal-fetch-and-prompt)
-   to opt in manually.
+   existing Fish configuration. To opt in manually, add
+   `source ~/.config/zenith/scripts/prompt.fish` at the end of
+   `~/.config/fish/config.fish` and start a new Fish session.
 
 ## Using Zenith
 
@@ -202,9 +203,8 @@ installed.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the layout of the repository, how to
 run the tests (`./scripts/test.sh`) and the project's design rules.
-[HANDOFF.md](HANDOFF.md) and [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) record
-implementation notes, known limits and the checklist for testing on real
-hardware.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) records implementation notes,
+known limits and the checklist for testing on real hardware.
 
 ## License
 

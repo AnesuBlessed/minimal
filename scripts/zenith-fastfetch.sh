@@ -173,7 +173,7 @@ image_rows=0
 image_offset=2
 terminal_name=${data[6]:-}
 if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_name,,} == footclient ) && -z ${TMUX:-} && -z ${STY:-} && -z ${SSH_CONNECTION:-} && -z ${SSH_TTY:-} ]] &&
-   command -v img2sixel >/dev/null 2>&1 && command -v magick >/dev/null 2>&1 && terminal_output; then
+   command -v magick >/dev/null 2>&1 && terminal_output; then
     # Size in physical pixels, respecting the source's 1:1 aspect ratio and
     # keeping it within 30 columns and 23 lines. Reject missing geometry.
     size_json=$(fastfetch --config "$here/terminal-size.jsonc" --format json 2>/dev/null) || size_json='[]'
@@ -193,10 +193,11 @@ if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_
         fi
         image_rows=$(( (pixels*tr+th-1)/th ))
         if (( pixels >= 16 )); then
-            # PNG8 retains a transparent background while mapping to SIXEL's
-            # limited palette. Only publish a fully successful conversion.
-            image=$(set -o pipefail; magick "$here/../assets/hyde/ryuzaki.png" -resize "${pixels}x${pixels}!" -colors 255 PNG8:- 2>/dev/null | img2sixel 2>/dev/null) || image=''
-            [[ $image == $'\033Pq'*$'\033\\' ]] && image=$'\033P0;1;0q'${image:3} || image=''
+            # ImageMagick writes the SIXEL stream directly; this avoids the
+            # separate libsixel img2sixel encoder, which some builds silently
+            # produce no output from. Only publish a complete escape sequence.
+            image=$(magick "$here/../assets/hyde/ryuzaki.png" -resize "${pixels}x${pixels}!" -colors 255 sixel:- 2>/dev/null) || image=''
+            [[ $image == $'\033P'*q*$'\033\\' ]] || image=''
         fi
     fi
 fi

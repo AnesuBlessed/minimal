@@ -35,7 +35,7 @@ else warn 'Installed Hypridle config does not explicitly request inhibit_sleep =
 if [[ -f $config/fastfetch/config.jsonc ]] && cmp -s -- "$root/fastfetch/config.jsonc" "$config/fastfetch/config.jsonc" && [[ ! -e $config/fastfetch/config.json ]]; then
     ok 'Default Fastfetch config file matches Zenith'
 else warn 'Fastfetch config is missing, customized, or has an alternate config.json'; fi
-for program in fastfetch img2sixel magick; do
+for program in fastfetch magick; do
     if command -v "$program" >/dev/null 2>&1; then ok "$program is installed"
     else warn "$program is missing"; fi
 done

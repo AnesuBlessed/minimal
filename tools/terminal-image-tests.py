@@ -72,7 +72,7 @@ for args in (
     {"TERM": "xterm-256color", "TERM_NAME": "xterm"},
     {"NO_COLOR": "1"}, {"TMUX": "session"}, {"STY": "session"},
     {"SSH_CONNECTION": "remote"}, {"TERM": "dumb"},
-    {"FAIL_MAGICK": "1"}, {"FAIL_SIXEL": "1"},
+    {"FAIL_MAGICK": "1"},
     {"TERM_SIZE_JSON": '[{"result":{"rows":50,"columns":100,"width":0,"height":0}}]'},
 ):
     out = run(args)

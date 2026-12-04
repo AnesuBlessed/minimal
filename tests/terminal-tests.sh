@@ -118,15 +118,9 @@ cat > "$tmp/bin/magick" <<'MOCK'
 #!/usr/bin/env bash
 [[ $1 == */assets/hyde/ryuzaki.png ]] || exit 2
 [[ ${FAIL_MAGICK:-0} != 1 ]] || exit 1
-printf 'png'
+printf '\033P0;1;0q"1;1;16;16#0;2;100;100;100~\033\\'
 MOCK
-cat > "$tmp/bin/img2sixel" <<'MOCK'
-#!/usr/bin/env bash
-cat >/dev/null
-[[ ${FAIL_SIXEL:-0} != 1 ]] || exit 1
-printf '\033Pq"1;1;16;16#0;2;100;100;100~\033\\'
-MOCK
-chmod +x "$tmp/bin/magick" "$tmp/bin/img2sixel"
+chmod +x "$tmp/bin/magick"
 python3 "$root/tools/terminal-image-tests.py" "$root" "$tmp"
 # Exercise the actual installer block without installing anything system-wide.
 sed -n '/^# BEGIN FASTFETCH DEPLOYMENT$/,/^# END FASTFETCH DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fastfetch.sh"

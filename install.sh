@@ -173,7 +173,7 @@ zenith_ui_finish() {
             printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$ZENITH_UI_TTY"
         fi
         if [[ ${FASTFETCH_NOTICE:-0} == 1 ]]; then
-            printf '  Fastfetch configuration was preserved; see the log and HANDOFF.md.\n' >&"$ZENITH_UI_TTY"
+            printf '  Fastfetch configuration was preserved; see the log and INSTALL.md.\n' >&"$ZENITH_UI_TTY"
         fi
     else
         IFS= read -r failed_stage < "$ZENITH_UI_STATE" || failed_stage=1
@@ -214,7 +214,7 @@ PACKAGES=(
     # Shell, launcher, clipboard, capture
     'rofi-wayland|rofi' cliphist wl-clipboard grim slurp swappy wf-recorder
     # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
-    awww jq imagemagick libsixel libnotify fastfetch ffmpeg
+    awww jq imagemagick libnotify fastfetch ffmpeg
     qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
     qt5ct qt6ct gnome-themes-extra dconf
 
@@ -251,7 +251,7 @@ CORE_COMMANDS=(
     "hypridle:hypridle:repo" "foot:foot:repo" "rofi:rofi-wayland|rofi:repo"
     "wl-copy:wl-clipboard:repo" "cliphist:cliphist:repo" "grim:grim:repo"
     "slurp:slurp:repo" "jq:jq:repo" "magick:imagemagick:repo" "awww:awww:repo"
-    "fastfetch:fastfetch:repo" "img2sixel:libsixel:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
+    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
     "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
     "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
 )
@@ -705,7 +705,7 @@ zenith_fastfetch_config() {
     local dir=$1 file="$1/config.jsonc" legacy
     if [[ -L $file || ( -e $file && ! -f $file ) || -e $dir/config.json || -L $dir/config.json ]]; then
         FASTFETCH_NOTICE=1
-        log_warn "Preserving Fastfetch config or symlink in $dir; see HANDOFF.md to activate Zenith manually."
+        log_warn "Preserving Fastfetch config or symlink in $dir; see INSTALL.md to activate Zenith manually."
     elif [[ ! -e $file ]]; then
         cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
     elif cmp -s -- "$file" "$ROOT_DIR/fastfetch/config.jsonc"; then
@@ -719,14 +719,14 @@ zenith_fastfetch_config() {
             fi
         done
         FASTFETCH_NOTICE=1
-        log_warn "Preserving custom Fastfetch config in $dir; see HANDOFF.md to activate Zenith manually."
+        log_warn "Preserving custom Fastfetch config in $dir; see INSTALL.md to activate Zenith manually."
     fi
 }
 
 FASTFETCH_NOTICE=0
 if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
     FASTFETCH_NOTICE=1
-    log_warn "Preserving your Zenith Fastfetch symlink; see HANDOFF.md to activate Zenith manually."
+    log_warn "Preserving your Zenith Fastfetch symlink; see INSTALL.md to activate Zenith manually."
 else
     mkdir -p "$CONFIG_HOME/zenith/fastfetch"
     zenith_fastfetch_config "$CONFIG_HOME/zenith/fastfetch"
@@ -734,13 +734,13 @@ else
         # Never repoint a user-owned or dangling symlink.
         if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
             FASTFETCH_NOTICE=1
-            log_warn "Preserving your Fastfetch symlink; Zenith's theme was NOT applied. See HANDOFF.md."
+            log_warn "Preserving your Fastfetch symlink; Zenith's theme was NOT applied. See INSTALL.md."
         fi
     elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
         zenith_fastfetch_config "$CONFIG_HOME/fastfetch"
     elif [[ -e "$CONFIG_HOME/fastfetch" ]]; then
         FASTFETCH_NOTICE=1
-        log_warn "Preserving your Fastfetch path; Zenith's theme was NOT applied. See HANDOFF.md."
+        log_warn "Preserving your Fastfetch path; Zenith's theme was NOT applied. See INSTALL.md."
     else
         ln -s "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
     fi
@@ -987,7 +987,7 @@ if [[ -L $fish_prompt && $(readlink -- "$fish_prompt") == "$ROOT_DIR/scripts/pro
 elif [[ -L $fish_dir || -L $fish_dir/functions || -e $fish_dir/config.fish || -L $fish_dir/config.fish || \
         -e $fish_dir/conf.d || -L $fish_dir/conf.d || -e $fish_prompt || -L $fish_prompt || \
         ( -e $fish_dir && ! -d $fish_dir ) || ( -e $fish_dir/functions && ! -d $fish_dir/functions ) ]]; then
-    log_warn "Preserving existing Fish configuration; see HANDOFF.md to enable the Zenith Fish prompt manually."
+    log_warn "Preserving existing Fish configuration; see INSTALL.md to enable the Zenith Fish prompt manually."
 else
     mkdir -p -- "$fish_dir/functions"
     ln -s -- "$ROOT_DIR/scripts/prompt.fish" "$fish_prompt"
