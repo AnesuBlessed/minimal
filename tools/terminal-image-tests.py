@@ -77,6 +77,9 @@ for args in (
 ):
     out = run(args)
     assert sixel not in out and b"Arch Linux" in out, args
-assert sixel not in run(height=20)
+short = run(height=20)
+assert sixel in short and b"System" in short and b"Disk" in short
+assert b"\x1b[19A" in short  # reserve only the available viewport
+assert sixel not in run(height=4)
 assert sixel not in run(redirected=True)
 print("Terminal image PTY tests passed.")

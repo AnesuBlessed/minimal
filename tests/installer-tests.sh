@@ -96,4 +96,25 @@ for entry in "${CORE_COMMANDS[@]}"; do
 done
 grep -q '"quickshell:quickshell:aur"' <<< "$helpers" || fail "quickshell must be repaired from the AUR"
 
+section "read-only installed deployment audit"
+config="$tmp/deployed"; mkdir -p "$config/zenith" "$config/hypr" "$config/foot" "$config/fastfetch"
+printf '%s\n' "$ROOT" > "$config/zenith/root"
+ln -s "$ROOT/scripts" "$config/zenith/scripts"
+cp "$ROOT/hypr/"{hyprland.lua,keybinds.lua,autostart.lua,hypridle.conf,hyprlock.conf} "$config/hypr/"
+cp "$ROOT/foot/foot.ini" "$config/foot/"
+cp "$ROOT/fastfetch/config.jsonc" "$config/fastfetch/"
+XDG_CONFIG_HOME="$config" bash "$ROOT/scripts/check-deployment.sh" > "$tmp/audit"
+grep -q 'Installed checkout matches' "$tmp/audit"
+grep -q 'hypr/keybinds.lua matches' "$tmp/audit"
+grep -q 'Installed lock layout has the Zenith V2 marker' "$tmp/audit"
+grep -q 'Default Fastfetch config file matches' "$tmp/audit"
+printf 'old config\n' > "$config/hypr/keybinds.lua"
+printf 'custom fastfetch\n' > "$config/fastfetch/config.jsonc"
+rm "$config/zenith/scripts"
+XDG_CONFIG_HOME="$config" bash "$ROOT/scripts/check-deployment.sh" > "$tmp/audit-old"
+grep -q 'keybinds.lua is missing or differs' "$tmp/audit-old"
+grep -q 'Fastfetch config is missing, customized' "$tmp/audit-old"
+grep -q 'Installed scripts do not point' "$tmp/audit-old"
+grep -qx 'custom fastfetch' "$config/fastfetch/config.jsonc" || fail 'audit must not change config'
+
 echo "Installer helper tests passed."

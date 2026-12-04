@@ -178,7 +178,9 @@ installed.
 ## Troubleshooting
 
 - **Check the installation:** `./scripts/check.sh` lists missing commands,
-  native binaries and theme files.
+  native binaries, theme files and differences in deployed configuration.
+  `./scripts/check-deployment.sh` runs the read-only deployment comparison alone.
+  A warning can indicate an intentionally customized file; neither check replaces it.
 - **The Island does not appear or looks broken:** restart the shell with
   `pkill -x quickshell; setsid quickshell -p ~/zenith >/dev/null 2>&1 &`.
   Quickshell does not reload edited QML by itself.
