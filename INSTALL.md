@@ -95,7 +95,9 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 | `Super + L` | Lock the screen |
 | `Super + Escape` | Session menu (log out, restart, shut down) |
 | `Super + Shift + S` / `Super + Shift + R` | Screenshot a region / record a region |
-| `Print` | Copy a screenshot of a region |
+| `Print` | Select a region and copy the screenshot to the clipboard |
+| `Shift + Print` | Select a region and open it in Swappy |
+| `Super + Print` | Copy a screenshot of all displays |
 
 The full list is in [`hypr/keybinds.lua`](hypr/keybinds.lua).
 

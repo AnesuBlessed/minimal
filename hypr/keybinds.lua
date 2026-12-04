@@ -140,9 +140,12 @@ hl.bind("switch:off:Lid Switch", hl.dsp.dpms("on"), { locked = true })
 -- 3. Media, Audio & Hardware Controls
 -- =====================================================
 -- Screenshots & Region OCR
-hl.bind("Print",               hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | wl-copy")))
-hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | swappy -f -")))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(shell("grim - | wl-copy")))
+-- Route clipboard captures through the same cancellation/error handling used
+-- by the Island. Print still works even if the Quickshell process is down.
+local capture = paths.script("capturectl.sh")
+hl.bind("Print",               hl.dsp.exec_cmd(capture .. " screenshot region '' copy"))
+hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && grim -g \"$geometry\" - | swappy -f -")))
+hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell("quickshell ipc call capture screenshot region copy")))
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell("quickshell ipc call capture record region")))
 hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | tesseract - - | wl-copy")))

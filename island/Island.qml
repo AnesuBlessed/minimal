@@ -667,6 +667,15 @@ PanelWindow {
         }
     }
 
+    // A failed system action must not disappear with the dismissed page.
+    Connections {
+        target: SessionService
+        function onActionFailed(action, message): void {
+            if (window.presentationTarget)
+                islandController.openPage("session")
+        }
+    }
+
     Connections {
         target: AudioService
         function onOutputLevelChanged(level, muted, deviceName): void {

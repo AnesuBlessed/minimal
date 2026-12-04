@@ -49,6 +49,8 @@ development; hardware and compositor compatibility can vary.
 | `Super + W` | Wallpaper picker |
 | `Super + ,` | Settings |
 | `Super + Space` | Control Center |
+| `Super + Escape` | Island power options |
+| `Super + Shift + S` | Copy a selected-area screenshot |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
 updates, backups, troubleshooting and more shortcuts, see the
