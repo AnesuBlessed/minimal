@@ -14,7 +14,7 @@
 
 STATE="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
 MONITORS=
-TICK=0.15
+TICK=0.20
 # Same layout scale as the temporary Hyprlock config. Convert once rather
 # than spawning arithmetic helpers for each pointer sample.
 SCALE_MILLI=$(awk -v v="${ZENITH_LOCK_LAYOUT_SCALE:-1}" 'BEGIN {

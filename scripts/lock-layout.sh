@@ -3,6 +3,52 @@
 # No configuration is edited in place; a caller can use the rendered copy.
 set -eu
 case "${1:-}" in
+  upgrade)
+    # Render the new bundled layout only if the installed V1 layout still
+    # matches the old shipped file outside its wallpaper-managed palette.
+    # Neither the installed file nor personal configs are ever overwritten.
+    [ "$#" = 4 ] || exit 1
+    input=$2; legacy=$3; replacement=$4
+    for file in "$input" "$legacy" "$replacement"; do
+      [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+    done
+    [ -n "${HOME:-}" ] && [ "$HOME" != / ] || exit 1
+    [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] || exit 1
+    work=$(umask 077; mktemp -d "$XDG_RUNTIME_DIR/zenith-lock-upgrade.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$work"' EXIT HUP INT TERM
+    normalize() {
+      awk '
+        function literal_replace(s, from, to, out, p) {
+          out=""; while ((p=index(s,from)) != 0) {
+            out=out substr(s,1,p-1) to; s=substr(s,p+length(from))
+          } return out s
+        }
+        /^# >>> ZENITH PALETTE$/ { if (inside || begin++) exit 1; inside=1; next }
+        /^# <<< ZENITH PALETTE$/ { if (!inside || end++) exit 1; inside=0; next }
+        !inside { print literal_replace($0, ENVIRON["HOME"], "$HOME") }
+        END { if (inside || begin!=1 || end!=1) exit 1 }
+      ' "$1"
+    }
+    normalize "$input" > "$work/installed" || exit 1
+    normalize "$legacy" > "$work/legacy" || exit 1
+    cmp -s "$work/installed" "$work/legacy" || exit 1
+    # Copy the installed palette verbatim, but use the new template elsewhere.
+    awk '
+      function literal_replace(s, from, to, out, p) {
+        out=""; while ((p=index(s,from)) != 0) {
+          out=out substr(s,1,p-1) to; s=substr(s,p+length(from))
+        } return out s
+      }
+      FNR==NR {
+        if ($0 == "# >>> ZENITH PALETTE") capture=1
+        if (capture) palette=palette $0 "\n"
+        if ($0 == "# <<< ZENITH PALETTE") capture=0
+        next
+      }
+      $0 == "# >>> ZENITH PALETTE" { printf "%s", palette; inside=1; next }
+      $0 == "# <<< ZENITH PALETTE" { inside=0; next }
+      !inside { print literal_replace($0, "$HOME", ENVIRON["HOME"]) }
+    ' "$input" "$replacement" ;;
   scale)
     command -v hyprctl >/dev/null && command -v jq >/dev/null && command -v timeout >/dev/null || exit 1
     monitors=$(timeout 2 hyprctl -j monitors all 2>/dev/null) || exit 1
@@ -27,7 +73,7 @@ case "${1:-}" in
     factor=$2; input=$3; reduced=${4:-false}
     [ "$reduced" = true ] || [ "$reduced" = false ] || exit 1
     [ -f "$input" ] && [ ! -L "$input" ] || exit 1
-    grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V1' "$input" || exit 1
+    grep -Eq '^# ZENITH-RESPONSIVE-LAYOUT-V[12]$' "$input" || exit 1
     # A sourced config can resolve relative paths differently in a temp file.
     if grep -Eq '^[[:space:]]*source[[:space:]]*=' "$input"; then exit 1; fi
     awk -v factor="$factor" -v reduced="$reduced" '
@@ -57,5 +103,5 @@ case "${1:-}" in
       { print }
       widget && /^[[:space:]]*\}/ { widget=0 }
     ' "$input" ;;
-  *) echo 'usage: lock-layout.sh scale | render SCALE CONFIG [true|false]' >&2; exit 1 ;;
+  *) echo 'usage: lock-layout.sh scale | render SCALE CONFIG [true|false] | upgrade CONFIG LEGACY REPLACEMENT' >&2; exit 1 ;;
 esac

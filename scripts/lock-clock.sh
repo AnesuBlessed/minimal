@@ -1,21 +1,29 @@
 #!/bin/sh
 # lock-clock.sh — palette-aware two-tone clock for hyprlock (Pango spans).
-# The hour follows the wallpaper's onSurface token and the minute carries the
-# primary accent, so the clock blends with whatever palette the wallpaper
-# transaction generated. Falls back to the Zenith defaults if jq/palette are
-# unavailable. No Zenith Display: Noto Sans renders the bold weight.
+# The hour follows onSurface, with a quieter separator and accented minutes.
+# Defaults are used when the wallpaper palette is unavailable or invalid.
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
 MODE=dark
 FG="#e4ebf5"
 ACCENT="#a5d8c8"
+MUTED="#9aa7b8"
 
+# Palette values are interpolated into Pango markup; accept only hex colors.
+valid_color() {
+    case "$1" in
+        \#??????) case "${1#\#}" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
+        *) return 1 ;;
+    esac
+}
 if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
     m=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
     [ "$m" = "light" ] && MODE=light
     a=$(jq -r --arg g "$MODE" '.[$g].primary // empty' "$PALETTE" 2>/dev/null)
     f=$(jq -r --arg g "$MODE" '.[$g].onSurface // empty' "$PALETTE" 2>/dev/null)
-    [ -n "$a" ] && ACCENT="$a"
-    [ -n "$f" ] && FG="$f"
+    muted=$(jq -r --arg g "$MODE" '.[$g].onSurfaceVariant // empty' "$PALETTE" 2>/dev/null)
+    valid_color "$a" && ACCENT="$a"
+    valid_color "$f" && FG="$f"
+    valid_color "$muted" && MUTED="$muted"
 fi
 
 # Honour the same 12/24-hour preference as the Island. Missing or invalid
@@ -35,7 +43,7 @@ if [ "$CLOCK" = 12 ]; then
     H=$(date +%I)
     H=${H#0}
 fi
-printf '<span foreground="%s" weight="bold">%s</span><span foreground="%s" weight="bold">:%s</span>' \
-    "$FG" "$H" "$ACCENT" "$M"
-[ -n "$SUFFIX" ] && printf '<span foreground="%s" size="small"> %s</span>' "$FG" "$SUFFIX"
+printf '<span foreground="%s" weight="bold" letter_spacing="-1024">%s</span><span foreground="%s" weight="normal">:</span><span foreground="%s" weight="semibold" letter_spacing="-1024">%s</span>' \
+    "$FG" "$H" "$MUTED" "$ACCENT" "$M"
+[ -n "$SUFFIX" ] && printf '<span foreground="%s" size="x-small"> %s</span>' "$FG" "$SUFFIX"
 exit 0
