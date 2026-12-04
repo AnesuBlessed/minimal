@@ -42,6 +42,9 @@ bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
 config="$XDG_CONFIG_HOME/hypr/hypridle.conf"
 grep -Fq 'config\ with\ spaces/zenith/scripts/idlectl.sh dim 10' "$config"
 grep -Fq 'idlectl.sh restore' "$config"
+grep -Fq 'lock_cmd = '"$tmp"'/config\ with\ spaces/zenith/scripts/lock.sh' "$config"
+grep -Fxq '  inhibit_sleep = 3' "$config"
+grep -Fxq '  before_sleep_cmd = loginctl lock-session' "$config"
 cat > "$config" <<'CONF'
 # ZENITH-MANAGED-IDLE
 # custom lines must survive
@@ -71,6 +74,73 @@ bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 rm "$config"; printf 'personal config\n' > "$config"
 bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 grep -Fxq 'personal config' "$config"
+section 'safe sleep-lock migration'
+# Installed Zenith defaults have no managed marker; retain all custom timeouts.
+cp "$ROOT/hypr/hypridle.conf" "$config"
+sed -i '/inhibit_sleep = 3/d; s/timeout = 1800/timeout = 2400/' "$config"
+chmod 640 "$config"
+bash "$ROOT/scripts/idlectl.sh" migrate > "$tmp/migration-status"
+grep -Fxq 'MANAGED=false' "$tmp/migration-status"
+grep -Fxq '  inhibit_sleep = 3' "$config"
+grep -Fxq '  timeout = 2400' "$config"
+[[ $(stat -c %a "$config") == 640 ]]
+cp "$config" "$tmp/expected"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+cmp "$tmp/expected" "$config"
+# Explicit personal inhibitor choices are never overwritten, even in Zenith files.
+sed -i 's/inhibit_sleep = 3/inhibit_sleep = 1/' "$config"
+cp "$config" "$tmp/expected"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+cmp "$tmp/expected" "$config"
+# Managed generated policies are upgraded too without changing their listeners.
+cat > "$config" <<CONF
+# ZENITH-MANAGED-IDLE
+general {
+  lock_cmd = $XDG_CONFIG_HOME/zenith/scripts/lock.sh
+  before_sleep_cmd = loginctl lock-session
+}
+listener {
+  timeout = 123
+  on-timeout = custom-command
+}
+CONF
+bash "$ROOT/scripts/idlectl.sh" migrate > "$tmp/migration-status"
+grep -Fxq 'MANAGED=true' "$tmp/migration-status"
+grep -Fxq '  inhibit_sleep = 3' "$config"
+grep -Fxq '  timeout = 123' "$config"
+grep -Fxq '  on-timeout = custom-command' "$config"
+# A source file can provide its own inhibitor setting and must be preserved.
+sed -i '/inhibit_sleep = 3/d' "$config"
+printf 'source = personal.conf\n' >> "$config"
+cp "$config" "$tmp/expected"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+cmp "$tmp/expected" "$config"
+sed -i '/^source = personal.conf$/d' "$config"
+# Unknown commands, unmarked personal files and symlinks are left alone.
+sed -i 's/loginctl lock-session/my-lock/' "$config"
+cp "$config" "$tmp/expected"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+cmp "$tmp/expected" "$config"
+cat > "$tmp/personal" <<CONF
+general {
+  lock_cmd = $XDG_CONFIG_HOME/zenith/scripts/lock.sh
+  before_sleep_cmd = loginctl lock-session
+}
+CONF
+cp "$tmp/personal" "$config"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+cmp "$tmp/personal" "$config"
+rm "$config"; ln -s "$tmp/personal" "$config"
+bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
+[[ -L $config ]] && cmp "$tmp/personal" "$config"
+# Fresh defaults and the remove/inhibit paths must configure sleep handling.
+grep -Fxq '  inhibit_sleep = 3' "$ROOT/hypr/hypridle.conf"
+rm "$config"
+bash "$ROOT/scripts/idlectl.sh" inhibit >/dev/null
+grep -Fxq '  inhibit_sleep = 3' "$config"
+bash "$ROOT/scripts/idlectl.sh" remove >/dev/null
+grep -Fxq '  inhibit_sleep = 3' "$config"
+
 section 'OSD marker matching and consumption'
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'

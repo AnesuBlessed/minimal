@@ -13,11 +13,12 @@ if command -v flock >/dev/null 2>&1; then
 fi
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-# Apply a user avatar override, then refresh the status snapshot the SDDM
-# greeter also reads, so both screens show the same weather/network/battery/
-# media state.
-"$SCRIPT_DIR/lock-avatar.sh" >/dev/null 2>&1 || true
-"$SCRIPT_DIR/lock-status.sh" snapshot >/dev/null 2>&1 || true
+# These best-effort updates can involve image conversion, network and D-Bus.
+# Never make the actual screen lock wait for them: logind's sleep inhibitor
+# has a time limit. Close the guard fd so a slow helper cannot keep it held
+# after the locker exits. The avatar cache is published atomically.
+"$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
+"$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
 
 # On smaller logical screens, render a private temporary copy of Zenith's
 # recognized layout. If detection or rendering fails, use Hyprlock's normal
@@ -54,7 +55,12 @@ export ZENITH_LOCK_LAYOUT_SCALE="$LOCK_SCALE"
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
 NOTIFYCTL="$SCRIPT_DIR/../build/zenith-notifyctl"
 if [ -x "$NOTIFYCTL" ]; then
-    "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+    # A stalled notification daemon must not use the whole sleep-delay budget.
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 1 "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+    else
+        "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+    fi
 fi
 # Always release this hold and remove a temporary layout, including on errors.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
