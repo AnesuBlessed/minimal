@@ -50,6 +50,7 @@ development; hardware and compositor compatibility can vary.
 | `Super + ,` | Settings |
 | `Super + Space` | Control Center |
 | `Super + Escape` | Island power options |
+| `Super + S` | Copy a full-screen screenshot instantly |
 | `Super + Shift + S` | Copy a selected-area screenshot |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
