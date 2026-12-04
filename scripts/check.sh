@@ -198,5 +198,9 @@ else log_warn "build/zenith-ctl missing; run ./install.sh"; required_failures=$(
 if [[ -x "$ZENITH_ROOT/build/zenith-notifyctl" ]]; then log_ok "build/zenith-notifyctl present"
 else log_warn "build/zenith-notifyctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 
+# A source/build check alone cannot prove which files the desktop uses. This
+# audit is informational: customized configs are valid and never overwritten.
+bash "$ZENITH_ROOT/scripts/check-deployment.sh"
+
 [[ "$required_failures" -eq 0 ]] || log_fail "$required_failures required command(s) or build artefact(s) missing."
-printf "\n%bZenith verification PASSED successfully!%b\n" "$bold$green" "$reset"
+printf "\n%bZenith verification completed. Review any warnings above.%b\n" "$bold$green" "$reset"

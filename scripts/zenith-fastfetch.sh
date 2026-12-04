@@ -183,9 +183,16 @@ if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_
         # Integer geometry is conservative: the image can never cross the box.
         cw=$((tw/tc)); ch=$((th/tr))
         pixels=$((30*cw)); (( pixels > 23*ch )) && pixels=$((23*ch))
+        # Only the image must fit in the viewport. The information can scroll
+        # normally, even when its 26 rows exceed a 24-line terminal.
+        max_image_rows=$((tr-image_offset-2))
+        if (( max_image_rows > 0 )); then
+            (( pixels > max_image_rows*ch )) && pixels=$((max_image_rows*ch))
+        else
+            pixels=0
+        fi
         image_rows=$(( (pixels*tr+th-1)/th ))
-        needed=$((image_rows+image_offset+1)); (( side && needed < ${#rows[@]}+1 )) && needed=$((${#rows[@]}+1))
-        if (( pixels >= 16 && tr > needed )); then
+        if (( pixels >= 16 )); then
             # PNG8 retains a transparent background while mapping to SIXEL's
             # limited palette. Only publish a fully successful conversion.
             image=$(set -o pipefail; magick "$here/../assets/hyde/ryuzaki.png" -resize "${pixels}x${pixels}!" -colors 255 PNG8:- 2>/dev/null | img2sixel 2>/dev/null) || image=''
@@ -194,9 +201,13 @@ if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_
     fi
 fi
 if [[ -n $image ]]; then
-    # Reserve the full image/info area before drawing. This makes scrolling
-    # safe even when the shell prompt began near the bottom of the viewport.
-    if (( side )); then reserve=${#rows[@]}; else reserve=$((image_rows+image_offset+1)); fi
+    # Reserve as much space as the viewport can hold, at least enough for the
+    # image. Remaining information rows can scroll normally after it is drawn.
+    reserve=$((image_rows+image_offset+1))
+    if (( side && ${#rows[@]} > reserve )); then
+        reserve=${#rows[@]}
+        (( reserve >= tr )) && reserve=$((tr-1))
+    fi
     for ((i=0; i<reserve; i++)); do printf '\n'; done
     printf '\033[%sA\r' "$reserve"
     printf '\033[%sB%s\033[1G' "$image_offset" "$image"
@@ -205,7 +216,7 @@ if [[ -n $image ]]; then
     if (( side )); then
         # Cursor motion, not spaces: Foot erases image cells when text is
         # written over them, including ordinary blank characters.
-        for ((i=0; i<reserve; i++)); do printf '\033[32C%s\n' "${rows[i]:-}"; done
+        for ((i=0; i<${#rows[@]}; i++)); do printf '\033[32C%s\n' "${rows[i]}"; done
     else
         for ((i=0; i<reserve; i++)); do printf '\n'; done
         for row in "${rows[@]}"; do printf '%s\n' "$row"; done
