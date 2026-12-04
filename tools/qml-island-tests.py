@@ -187,5 +187,8 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         assert fitted.property("height") * scale <= height + 0.1
         for item in ("Workspaces", "Clock", "Media", "Audio", "Network", "Bluetooth", "KeepAwake", "Battery"):
             child = hover.findChild(QObject, "hover-item-" + item)
-            assert child is not None and child.property("width") >= child.property("minimumWidth") - 0.1, item
+            assert child is not None, f"missing {item}"
+            assert child.property("width") >= child.property("minimumWidth") - 0.1, (
+                item, width, height, child.property("width"), child.property("minimumWidth"),
+                child.property("implicitWidth"), hover.property("implicitWidth"), scale)
     print("Offscreen Island binding and resize tests passed.")
