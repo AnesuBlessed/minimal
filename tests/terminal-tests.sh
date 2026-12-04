@@ -7,6 +7,11 @@ tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/state/zenith"
 cat > "$tmp/bin/fastfetch" <<'MOCK'
 #!/usr/bin/env bash
+if [[ $* == *'/fastfetch/terminal-size.jsonc'* ]]; then
+    size_json='[{"type":"TerminalSize","result":{"columns":100,"rows":50,"width":800,"height":700}}]'
+    printf '%s\n' "${TERM_SIZE_JSON:-$size_json}"
+    exit 0
+fi
 [[ $* == *'--format json'* && $* == *'/fastfetch/data.jsonc'* ]] || exit 2
 [[ $1 == --config && -f $2 ]] || exit 2
 disk_bytes=${DISK_BYTES:-'{"used":'"${DISK_USED:-96}"',"total":100}'}
@@ -107,6 +112,22 @@ while IFS= read -r row; do (( ${#row} <= 12 )) || exit 1; done < "$tmp/tiny"
 TERM_NAME=fastfetch TERM_PROGRAM=$'evil\033[31m' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/untrusted"
 ! grep -Fq $'\033' "$tmp/untrusted"
 MEM_USED=35 DISK_USED=96 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" >/dev/null
+# Mock encoders verify the image path, success/failure handling and TTY guards
+# through a real pseudo-terminal. The ordinary mock data path stays unchanged.
+cat > "$tmp/bin/magick" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == */assets/hyde/ryuzaki.png ]] || exit 2
+[[ ${FAIL_MAGICK:-0} != 1 ]] || exit 1
+printf 'png'
+MOCK
+cat > "$tmp/bin/img2sixel" <<'MOCK'
+#!/usr/bin/env bash
+cat >/dev/null
+[[ ${FAIL_SIXEL:-0} != 1 ]] || exit 1
+printf '\033Pq"1;1;16;16#0;2;100;100;100~\033\\'
+MOCK
+chmod +x "$tmp/bin/magick" "$tmp/bin/img2sixel"
+python3 "$root/tools/terminal-image-tests.py" "$root" "$tmp"
 # Exercise the actual installer block without installing anything system-wide.
 sed -n '/^# BEGIN FASTFETCH DEPLOYMENT$/,/^# END FASTFETCH DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fastfetch.sh"
 [[ -s $tmp/install-fastfetch.sh ]]
