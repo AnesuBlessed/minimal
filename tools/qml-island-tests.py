@@ -173,6 +173,15 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         assert 0 < scale <= 1, scale
         assert rest.property("naturalContentWidth") * scale <= max(0, width - 16) + 0.1
         assert rest.property("naturalContentHeight") * scale <= max(0, height - 4) + 0.1
+    def find_visual(item, name):
+        if item.objectName() == name:
+            return item
+        for child in item.childItems():
+            result = find_visual(child, name)
+            if result is not None:
+                return result
+        return None
+
     hover = make("island/HoverHarness.qml", {})
     hover.setScales(1.3)
     app.processEvents()
@@ -186,7 +195,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         assert fitted.property("width") * scale <= width + 0.1
         assert fitted.property("height") * scale <= height + 0.1
         for item in ("Workspaces", "Clock", "Media", "Audio", "Network", "Bluetooth", "KeepAwake", "Battery"):
-            child = hover.findChild(QObject, "hover-item-" + item)
+            child = find_visual(hover, "hover-item-" + item)
             assert child is not None, f"missing {item}"
             assert child.property("width") >= child.property("minimumWidth") - 0.1, (
                 item, width, height, child.property("width"), child.property("minimumWidth"),
