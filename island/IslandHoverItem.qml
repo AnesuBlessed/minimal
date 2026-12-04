@@ -8,12 +8,13 @@ import "../services"
 Item {
     id: root
     required property string itemId
+    objectName: "hover-item-" + itemId
     property var monitor
     readonly property bool available: itemId === "Media" ? MediaService.hoverVisible
         : itemId === "Network" ? NetworkService.available
         : itemId === "Bluetooth" ? BluetoothService.available
         : itemId === "Battery" ? BatteryService.available : true
-    implicitWidth: itemId === "Workspaces" ? Math.round(54 * Math.max(1,
+    readonly property real preferredWidth: itemId === "Workspaces" ? Math.round(54 * Math.max(1,
             Config.island.hoverIconScale))
         : itemId === "Clock" ? Math.round(74 * Math.max(1,
             Config.island.hoverTextScale))
@@ -23,7 +24,8 @@ Item {
             ? Math.round(42 * Config.island.hoverContentScale)
         : itemId === "Battery" ? Math.round(48 * Config.island.hoverContentScale)
         : Math.round(24 * Config.island.hoverContentScale)
-    readonly property real minimumWidth: itemId === "Workspaces"
+    implicitWidth: Math.max(preferredWidth, contentLoader.item?.implicitWidth ?? 0)
+    readonly property real baselineMinimumWidth: itemId === "Workspaces"
         ? Math.round(56 * Config.island.hoverIconScale)
         : itemId === "Clock"
             ? Math.round(72 * Config.island.hoverTextScale)
@@ -34,10 +36,14 @@ Item {
         : itemId === "Battery"
             ? Math.round(44 * Config.island.hoverContentScale)
         : Math.round(22 * Config.island.hoverContentScale)
-    implicitHeight: Config.island.hoverHeight
+    readonly property real minimumWidth: Math.max(baselineMinimumWidth,
+        contentLoader.item?.implicitWidth ?? 0)
+    implicitHeight: Math.max(Config.island.hoverHeight,
+        (contentLoader.item?.implicitHeight ?? 0) + 4)
     visible: available
 
     Loader {
+        id: contentLoader
         anchors.fill: parent
         sourceComponent: root.itemId === "Workspaces" ? workspacesComponent
             : root.itemId === "Clock" ? clockComponent
@@ -52,7 +58,10 @@ Item {
     Component {
         id: workspacesComponent
         Item {
+            implicitWidth: workspaceRow.implicitWidth
+            implicitHeight: workspaceRow.implicitHeight
             RowLayout {
+                id: workspaceRow
                 anchors.centerIn: parent
                 spacing: Theme.space1
                 Repeater {
@@ -72,7 +81,10 @@ Item {
     Component {
         id: clockComponent
         Item {
+            implicitWidth: clockColumn.implicitWidth
+            implicitHeight: clockColumn.implicitHeight
             ColumnLayout {
+                id: clockColumn
                 anchors.centerIn: parent
                 spacing: 0
                 Text {
@@ -97,10 +109,12 @@ Item {
     Component {
         id: mediaComponent
         Item {
+            implicitHeight: Math.max(mediaArtwork.Layout.preferredHeight, mediaText.implicitHeight) + 4
             RowLayout {
                 anchors.fill: parent
                 spacing: Theme.space2
                 Item {
+                    id: mediaArtwork
                     Layout.preferredWidth: Math.round(30
                         * Config.island.hoverIconScale)
                     Layout.preferredHeight: Layout.preferredWidth
@@ -142,6 +156,7 @@ Item {
                     }
                 }
                 ColumnLayout {
+                    id: mediaText
                     Layout.fillWidth: true
                     spacing: 0
                     Text {

@@ -11,7 +11,7 @@ Item {
     signal powerRequested()
     signal captureRequested()
     implicitWidth: contentLoader.item?.implicitWidth ?? 0
-    implicitHeight: 20
+    implicitHeight: contentLoader.item?.implicitHeight ?? 0
 
     Loader {
         id: contentLoader
@@ -28,9 +28,10 @@ Item {
             // centered even while the slot exists.
             property bool active: Config.weather.enabled && WeatherService.available
             visible: active
-            implicitWidth: active ? Math.round(14 * Config.island.restIconScale) : 0
-            implicitHeight: 20
+            implicitWidth: active ? Math.max(Math.round(14 * Config.island.restIconScale), weatherIcon.implicitWidth) : 0
+            implicitHeight: active ? Math.max(20, weatherIcon.implicitHeight) : 0
             Text {
+                id: weatherIcon
                 anchors.centerIn: parent
                 text: WeatherService.icon
                 color: Theme.tertiary
@@ -55,9 +56,10 @@ Item {
     Component {
         id: powerComponent
         Item {
-            implicitWidth: 18
-            implicitHeight: 20
+            implicitWidth: Math.max(18, powerIcon.implicitWidth, recordingIndicator.dotSize)
+            implicitHeight: Math.max(20, powerIcon.implicitHeight, recordingIndicator.dotSize)
             Text {
+                id: powerIcon
                 visible: !CaptureService.recording
                 anchors.centerIn: parent
                 text: PowerProfileService.icon
@@ -68,6 +70,7 @@ Item {
                 font.pixelSize: Math.round(11 * Config.island.restIconScale)
             }
             RecordingDot {
+                id: recordingIndicator
                 anchors.centerIn: parent
                 visible: CaptureService.recording
                 active: visible

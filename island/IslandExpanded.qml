@@ -140,6 +140,8 @@ Item {
                             ? Theme.primaryContainerText : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: sessionNavHover }
@@ -176,6 +178,8 @@ Item {
                             : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: captureNavHover }
@@ -212,6 +216,8 @@ Item {
                             : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: notificationsNavHover }
@@ -247,6 +253,8 @@ Item {
                             ? Theme.primaryContainerText : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: controlsNavHover }
@@ -282,6 +290,8 @@ Item {
                             ? Theme.primaryContainerText : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: overviewNavHover }
@@ -316,6 +326,8 @@ Item {
                             ? Theme.primaryContainerText : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: insightsNavHover }
@@ -350,6 +362,8 @@ Item {
                             ? Theme.primaryContainerText : Theme.surfaceVariantText
                         font.family: Config.appearance.monoFontFamily
                         font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                     }
 
                     HoverHandler { id: settingsNavHover }

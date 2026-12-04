@@ -30,11 +30,17 @@ Item {
         + (rightDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
     readonly property real availableContentWidth: Math.max(0,
         width - horizontalPadding * 2)
-    readonly property real fitScale: naturalContentWidth > 0
-        ? Math.min(1, availableContentWidth / naturalContentWidth) : 1
+    readonly property real naturalContentHeight: Math.max(restClock.implicitHeight,
+        leftItems.implicitHeight, rightItems.implicitHeight)
+    // Keep tall glyphs inside the rounded body, even at maximum font scale.
+    readonly property real availableContentHeight: Math.max(0, height - 4)
+    readonly property real fitScale: Math.min(1,
+        naturalContentWidth > 0 ? availableContentWidth / naturalContentWidth : 1,
+        naturalContentHeight > 0 ? availableContentHeight / naturalContentHeight : 1)
 
     Item {
         id: fittedContent
+        objectName: "rest-fitted-content"
         anchors.centerIn: parent
         width: root.naturalContentWidth
         height: parent.height

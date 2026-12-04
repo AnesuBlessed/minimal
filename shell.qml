@@ -31,6 +31,14 @@ ShellRoot {
         WallpaperService.bootstrap(false)
         displayAutostart.running = true
         appDarkTheme.running = true
+        wallpaperLibrary.running = true
+    }
+
+    // Also prepares the directory for existing installations after an update.
+    Process {
+        id: wallpaperLibrary
+        command: [Quickshell.shellDir + "/scripts/wallpaper-library.sh"]
+        onExited: code => { if (code !== 0) console.warn("Zenith: could not create ~/Pictures/Wallpapers") }
     }
 
     // Session-wide application preference is independent of Zenith's own mode.

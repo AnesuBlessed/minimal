@@ -676,6 +676,13 @@ ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/zenith/scripts"
 ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
+# Create a discoverable personal wallpaper library without replacing anything.
+if bash "$ROOT_DIR/scripts/wallpaper-library.sh"; then
+    log_info "Personal wallpapers: $HOME/Pictures/Wallpapers"
+else
+    log_warn "Could not create ~/Pictures/Wallpapers; create it when convenient."
+fi
+
 # Terminal, prompt and fastfetch
 [[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f --remove-destination "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
 # foot.ini includes colors.ini unconditionally; seed a neutral default so foot
