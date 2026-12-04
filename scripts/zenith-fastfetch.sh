@@ -146,24 +146,34 @@ barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
-# A textured ASCII monogram, inspired by classic terminal distribution art.
-# Keep the 29-column budget for both side-by-side and stacked layouts.
+# A textured Zenith Z sized to sit alongside the information block.
+# Glyphs stay normal terminal cell size; the artwork fits 30 columns.
 logo=(
 ''
-'     .:+++++++++++++++++++:. '
-'     :++o+++o+++o+++o+++o++: '
-'     .:.............+o+++:.  '
-'                  .+o+++:    '
-'                .+o+++:      '
-'              .+o+++:        '
-'            .+o+++:          '
-'          .+o+++:            '
-'        .+o+++:              '
-'      .+o+++:.............:. '
-'     :++o+++o+++o+++o+++o++: '
-'     .:+++++++++++++++++++:. '
+'  .:++++++++++++++++++++++:.'
+'  :++o+++o+++o+++o+++o+++o+:'
+'  :o+++o+++o+++o+++o+++o+++:'
+'  `...................+o++:.'
+'                     .+o+++:'
+'                    .+o+++:'
+'                  .+o+++:'
+'                 .+o+++:'
+'                .+o+++:'
+'              .+o+++:'
+'             .+o+++:'
+'            .+o+++:'
+'          .+o+++:'
+'         .+o+++:'
+'        .+o+++:'
+'      .+o+++:'
+'     .+o+++:'
+'    .+o+++:'
+'  .+o+++:'
+'  :++o+++o+++o+++o+++o+++o+:'
+'  :o+++o+++o+++o+++o+++o+++:'
+'  .:++++++++++++++++++++++:.'
 ''
-'          Z E N I T H'
+'         Z E N I T H'
 )
 if (( side )); then
     count=${#rows[@]}; (( ${#logo[@]} > count )) && count=${#logo[@]}
@@ -171,7 +181,7 @@ if (( side )); then
     for ((i=0; i<count; i++)); do
         art=''
         (( i >= logo_offset && i - logo_offset < ${#logo[@]} )) && art=${logo[i-logo_offset]}
-        pad=$((29-${#art})); ((pad<0)) && pad=0
+        pad=$((30-${#art})); ((pad<0)) && pad=0
         printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "${rows[i]:-}"
     done
 else
