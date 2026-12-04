@@ -112,7 +112,7 @@ separate picture for each account.
 
 **Wallpapers.** Zenith creates `~/Pictures/Wallpapers` on install and at shell
 startup if it is missing. Add pictures there whenever you like; open the
-standalone picker with `Super + W` to refresh the list. The picker also shows
+Zenith wallpaper picker with `Super + W` to refresh the list. The picker also shows
 the bundled wallpaper plus images and videos from `~/Pictures` and
 `~/.local/share/zenith/wallpapers`. Choosing one regenerates the colour theme
 everywhere. Video wallpapers need `mpvpaper`.
