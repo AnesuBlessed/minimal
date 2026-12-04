@@ -34,10 +34,13 @@ COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/output"
 grep -q 'Arch Linux' "$tmp/output"
 grep -q '1920 x 1080' "$tmp/output"
 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/plain"
-# The supplied sword artwork is rendered as terminal cells, not an image.
-grep -Fq '⢠⣾⣾⡇' "$tmp/plain"
-grep -Fq '⣀⣤⣾⣿⣿⣿⣿⣤⡀' "$tmp/plain"
-grep -Fq '⢠⣿⣿⣿⠿⠛⣻⣟⠙⠛' "$tmp/plain"
+# HyDE's chosen asset is retained unchanged and rendered in terminal cells.
+[[ $(sha256sum "$root/assets/hyde/ryuzaki.png" | cut -d' ' -f1) == 82cb285dc6b3f96f7d537bfa8c35740ba9138c4b8a1c4ab025dae0f8a0cbda25 ]]
+[[ ! -e $root/assets/terminal-sword-reference.png ]]
+first_art=$(grep -m1 '[^ ]' "$root/fastfetch/ryuzaki-mono.txt")
+grep -Fq "$first_art" "$tmp/plain"
+grep -Fq $'\033[38;2;' "$tmp/output"
+grep -Fq '▀' "$tmp/output"
 grep -q '███████░░░░░░░░░░░░░  35%' "$tmp/plain"
 grep -q '███████████████████░  96%' "$tmp/plain"
 # Newer Fastfetch reports total and free but omits bytes.used.
@@ -64,18 +67,24 @@ for width in 30 45 76 100; do
     NO_COLOR=1 COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/width-$width"
     while IFS= read -r row; do (( ${#row} <= width )) || fail "terminal output overflows width $width"; done < "$tmp/width-$width"
 done
-# The artwork should occupy much of the details block, with normal character
-# cells, while the side-by-side layout stays aligned at its minimum width.
-art_rows=$(sed -n '/^logo=(/,/^)/p' "$root/scripts/zenith-fastfetch.sh" | grep -c "^'")
-(( art_rows >= 27 && art_rows <= 31 )) || fail 'artwork should remain proportional to the details'
-# The upper hilt should be to the right of the lower blade in the left column.
-hilt=$(grep -F '⢠⣾⣾⡇' "$tmp/plain" | head -1)
-blade=$(grep -F '⢸⣿⣡⣾⠟⠁' "$tmp/plain" | head -1)
-hilt_indent=${hilt%%[^ ]*}; blade_indent=${blade%%[^ ]*}
-(( ${#hilt_indent} > ${#blade_indent} + 5 )) || fail 'sword should lean to the right'
-logo_start=$(grep -nF '⢠⣾⣾⡇' "$tmp/plain" | head -1 | cut -d: -f1)
+# Source artwork has 23 rows of 30 cells, centered near the 27-row details.
+[[ $(wc -l < "$root/fastfetch/ryuzaki-ansi.txt") == 23 ]]
+[[ $(wc -l < "$root/fastfetch/ryuzaki-mono.txt") == 23 ]]
+while IFS= read -r encoded; do
+    decoded=$(printf '%b' "$encoded" | sed -E $'s/\033\[[0-9;]*m//g')
+    (( ${#decoded} == 30 )) || fail 'color artwork row must be exactly 30 cells'
+done < "$root/fastfetch/ryuzaki-ansi.txt"
+logo_start=$(grep -nF "$first_art" "$tmp/plain" | head -1 | cut -d: -f1)
 info_start=$(grep -n 'System' "$tmp/plain" | head -1 | cut -d: -f1)
-(( logo_start >= info_start - 2 && logo_start <= info_start + 2 )) || fail 'logo and information should start near each other'
+(( logo_start >= info_start - 2 && logo_start <= info_start + 3 )) || fail 'logo and information should start near each other'
+# Color control sequences must not affect the layout or overflow either mode.
+for width in 30 45 76 100; do
+    COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" | sed -E $'s/\033\[[0-9;]*m//g' > "$tmp/color-width-$width"
+    while IFS= read -r row; do (( ${#row} <= width )) || fail "color output overflows width $width"; done < "$tmp/color-width-$width"
+done
+TERM=dumb COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/dumb"
+! grep -Fq $'\033' "$tmp/dumb"
+grep -Fq "$first_art" "$tmp/dumb"
 # A light Zenith palette still yields a dark application accent unless disabled.
 cat > "$tmp/state/zenith/palette.json" <<'JSON'
 {"mode":"light","dark":{"primary":"#123456"},"light":{"primary":"#abcdef"}}
@@ -87,7 +96,7 @@ COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/follow-shell"
 grep -Fq $'\033[38;2;171;205;239m' "$tmp/follow-shell"
 rm -f "$tmp/state/zenith/app-theme/disabled"
 # The first detail row is after the logo when the terminal is narrow.
-[[ $(grep -n 'Z E N I T H' "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'System' "$tmp/narrow" | cut -d: -f1) ]]
+[[ $(grep -nF "$first_art" "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'System' "$tmp/narrow" | cut -d: -f1) ]]
 MEM_USED=0 DISK_USED=0 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/zero"
 grep -q '0%' "$tmp/zero"
 MEM_USED=null DISK_USED=null NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/missing"
