@@ -10,6 +10,9 @@ Item {
     property bool atmospheric: false
     property url shownSource: ""
     property url outgoingSource: ""
+    // Cover art is displayed in small cards; don't decode multi-megapixel
+    // album images twice during a crossfade. 512 px leaves room for HiDPI.
+    readonly property int decodeSize: atmospheric ? 128 : 512
     readonly property bool hasArtwork: shownSource.toString().length > 0
     readonly property bool ready: newImage.status === Image.Ready
         || (outgoing.visible && oldImage.status === Image.Ready)
@@ -55,8 +58,8 @@ Item {
             id: oldImage
             anchors.fill: parent
             source: root.outgoingSource
-            sourceSize.width: root.atmospheric ? 128 : -1
-            sourceSize.height: root.atmospheric ? 128 : -1
+            sourceSize.width: root.decodeSize
+            sourceSize.height: root.decodeSize
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: true
@@ -83,8 +86,8 @@ Item {
             id: newImage
             anchors.fill: parent
             source: root.shownSource
-            sourceSize.width: root.atmospheric ? 128 : -1
-            sourceSize.height: root.atmospheric ? 128 : -1
+            sourceSize.width: root.decodeSize
+            sourceSize.height: root.decodeSize
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: true

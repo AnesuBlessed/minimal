@@ -91,7 +91,9 @@ PanelWindow {
         windows: [window]
         // The chooser is an external window; release the grab while it is open.
         active: islandController.expandedActive && !AvatarService.selecting
-        onCleared: if (!AvatarService.selecting) islandController.dismiss()
+            && !LoginVideoService.choosing
+        onCleared: if (!AvatarService.selecting && !LoginVideoService.choosing)
+            islandController.dismiss()
     }
 
     IdleInhibitor {

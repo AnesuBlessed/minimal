@@ -683,6 +683,12 @@ else
     log_warn "Could not create ~/Pictures/Wallpapers; create it when convenient."
 fi
 
+if bash "$ROOT_DIR/scripts/login-videoctl.sh" library; then
+    log_info "Login videos: $HOME/Videos/Zenith Login"
+else
+    log_warn "Could not create ~/Videos/Zenith Login; create it when convenient."
+fi
+
 # Terminal, prompt and fastfetch
 [[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f --remove-destination "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
 # foot.ini includes colors.ini unconditionally; seed a neutral default so foot
@@ -797,6 +803,9 @@ CONF
     sddm_owner="${USER:-$(id -un)}"
     sudo chown "$sddm_owner:$sddm_owner" /var/lib/zenith
     chmod 755 /var/lib/zenith
+    # Preserve a previously selected login video on reinstall.
+    bash "$ROOT_DIR/scripts/login-videoctl.sh" seed \
+        || log_warn "Could not seed the login video; SDDM will show its fallback image."
 
     if [[ -f "$CACHE_HOME/zenith/wall.lock.png" ]]; then
         sudo cp -f "$CACHE_HOME/zenith/wall.lock.png" /var/lib/zenith/lock-bg.png

@@ -109,7 +109,7 @@ Item {
                 var parts = tsource.toString().split(".");
                 if (parts.length === 0)
                     return false;
-                var ext = parts[parts.length - 1];
+                var ext = parts[parts.length - 1].toLowerCase();
                 return ["avi", "mp4", "mov", "mkv", "m4v", "webm"].indexOf(ext) !== -1;
             }
             property bool displayColor: root.state === "lockState" && Config.lockScreenUseBackgroundColor || root.state === "loginState" && Config.loginScreenUseBackgroundColor
@@ -131,7 +131,10 @@ Item {
 
             function updateVideo() {
                 if (isVideo && tsource.toString().length > 0) {
-                    backgroundVideo.source = Qt.resolvedUrl("backgrounds/" + tsource);
+                    // Zenith's selected video is a greeter-readable shared copy;
+                    // bundled themes continue to use paths under backgrounds/.
+                    backgroundVideo.source = tsource.startsWith("/")
+                        ? "file://" + tsource : Qt.resolvedUrl("backgrounds/" + tsource);
 
                     if (placeholder.length > 0)
                         source = "backgrounds/" + placeholder;

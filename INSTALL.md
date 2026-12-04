@@ -117,6 +117,15 @@ the bundled wallpaper plus images and videos from `~/Pictures` and
 `~/.local/share/zenith/wallpapers`. Choosing one regenerates the colour theme
 everywhere. Video wallpapers need `mpvpaper`.
 
+**Login-screen video.** Put videos in `~/Videos/Zenith Login`, then open
+Settings → Wallpaper → Login screen video and choose one. Zenith converts the
+video to a silent H.264 MP4 (up to 1080p and 30 fps) and keeps a separate,
+world-readable copy in `/var/lib/zenith` for SDDM. The file can therefore be
+seen by other local users. Videos up to 1 GiB supported by FFmpeg can be used;
+conversion may take a while. Use Restore default to return to the bundled video.
+The change appears at the next login screen. Re-running the installer deploys the
+updated greeter and preserves your selection. The lock screen is unaffected.
+
 **Settings** (`Super + ,`) covers appearance (light/dark, glass, accent
 colour, corner style, motion), the Island's layout, displays, notifications,
 media, the wallpaper transition and keyboard shortcuts. Settings are stored in
