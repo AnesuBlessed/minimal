@@ -10,9 +10,12 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from PySide6.QtQuick import QQuickItem, QQuickWindow  # register visual item wrappers
+from PySide6.QtTest import QTest
 
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
@@ -21,7 +24,9 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     base = Path(temp)
     for folder in ("island", "panels", "core", "services", "components"):
         (base / folder).mkdir()
-    for src in ("island/IslandDormant.qml", "island/IslandRestItem.qml", "panels/InsightCenter.qml"):
+    for src in ("island/IslandDormant.qml", "island/IslandRestItem.qml", "island/IslandHover.qml",
+                "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
+                "panels/InsightCenter.qml"):
         shutil.copy(root / src, base / src)
 
     def write(path, text):
@@ -38,6 +43,14 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             property real restItemSpacing: 6
             property real restIconScale: 1
             property real restTextScale: 1
+            property real hoverIconScale: 1
+            property real hoverTextScale: 1
+            property real hoverContentScale: Math.max(hoverIconScale, hoverTextScale)
+            property int hoverItemSpacing: 8
+            property int hoverEdgePadding: 24
+            property int hoverWidth: 470
+            property int hoverHeight: 54
+            property var hoverItemOrder: ["Workspaces", "Clock", "Media", "Audio", "Network", "Bluetooth", "KeepAwake", "Battery"]
             property bool expandedItemBordersEnabled: true
             function expandedPixelSize(base: real, icon: bool): int { return base }
         }
@@ -46,21 +59,32 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace" }
     ''')
     singleton("core", "Theme", '''
-        property int space1: 4; property int space2: 8
+        property int space1: 4; property int space2: 8; property int space5: 24
+        property int textBody: 13; property int textSmall: 11; property int iconSmall: 15
+        property color outline: "gray"; property color surface: "black"; property color secondary: "gray"
         property int radiusSmall: 4; property int radiusMedium: 8
         property color surfaceText: "white"; property color surfaceVariantText: "gray"
         property color primary: "blue"; property color tertiary: "green"
-        property color warning: "orange"; property color success: "green"
+        property color warning: "orange"; property color success: "green"; property color error: "red"
         property color primaryContainer: "navy"; property color primaryContainerText: "white"
         property color surfaceContainerHigh: "gray"; property color outlineVariant: "gray"
     ''')
     singleton("core", "Animations", 'property int fast: 0; property int emphasizedEase: Easing.Linear')
-    singleton("core", "ShellState", 'property string time: "12:00"')
+    singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"')
+    singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
+    singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100')
+    singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
+    singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
+    singleton("services", "IdleService", 'property bool inhibited: false')
+    singleton("services", "HyprlandService", 'property var occupiedWorkspaces: []; property var urgentWorkspaces: []')
     singleton("services", "CaptureService", 'property bool recording: false')
     singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
-    singleton("services", "BatteryService", 'property bool available: true')
+    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
+    (base / "Quickshell/Widgets").mkdir(parents=True)
+    write("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
+    write("Quickshell/Widgets/ClippingRectangle.qml", "import QtQuick\nRectangle { clip: true }\n")
     for name in ("Weather", "Calendar", "Media", "System", "Battery"):
         write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
 
@@ -75,6 +99,17 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             width: 300; height: 28
             function setOrder(items) { Config.island.restItemOrder = items }
             function setWeather(available) { WeatherService.available = available }
+            function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
+            function resetItems() { Config.island.restItemOrder = ["PowerProfile", "Weather"]; WeatherService.available = true }
+        }
+    ''')
+    write("island/HoverHarness.qml", '''
+        import QtQuick
+        import "../core"
+        IslandHover {
+            width: 470; height: 54
+            monitor: ({ activeWorkspace: { id: 1 } })
+            function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
         }
     ''')
     # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
@@ -95,6 +130,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         }
     ''')
     engine = QQmlEngine()
+    engine.addImportPath(str(base))
     # Every test object stays alive (parented here) until the engine goes
     # away; deferred deletes between cases removed live objects on Qt 6.12.
     keep_alive = QObject()
@@ -127,4 +163,48 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     obj = make("island/DormantHarness.qml", {})
     obj = make("island/Driver.qml", {})
     assert obj.property("passed"), "dormant item behavior"
-    print("Offscreen Island binding tests passed.")
+
+    rest = make("island/DormantHarness.qml", {"width": 150, "height": 28})
+    rest.resetItems()
+    rest.setScales(1.3)
+    app.processEvents()
+    for width, height in ((150, 28), (320, 60), (90, 18)):
+        rest.setProperty("width", width)
+        rest.setProperty("height", height)
+        app.processEvents()
+        scale = rest.property("fitScale")
+        assert 0 < scale <= 1, scale
+        assert rest.property("naturalContentWidth") * scale <= max(0, width - 16) + 0.1
+        assert rest.property("naturalContentHeight") * scale <= max(0, height - 4) + 0.1
+    def find_visual(item, name):
+        if item.objectName() == name:
+            return item
+        for child in item.childItems():
+            result = find_visual(child, name)
+            if result is not None:
+                return result
+        return None
+
+    hover = make("island/HoverHarness.qml", {})
+    window = QQuickWindow()
+    window.resize(900, 150)
+    hover.setParentItem(window.contentItem())
+    window.show()
+    hover.setScales(1.3)
+    QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
+    for width, height in ((470, 54), (760, 86), (220, 35)):
+        hover.setProperty("width", width)
+        hover.setProperty("height", height)
+        QTest.qWait(50)
+        scale = hover.property("fitScale")
+        assert 0 < scale <= 1, scale
+        fitted = hover.findChild(QObject, "hover-fitted-content")
+        assert fitted.property("width") * scale <= width + 0.1
+        assert fitted.property("height") * scale <= height + 0.1
+        for item in ("Workspaces", "Clock", "Media", "Audio", "Network", "Bluetooth", "KeepAwake", "Battery"):
+            child = find_visual(hover, "hover-item-" + item)
+            assert child is not None, f"missing {item}"
+            assert child.property("width") >= child.property("minimumWidth") - 0.1, (
+                item, width, height, child.property("width"), child.property("minimumWidth"),
+                child.property("implicitWidth"), hover.property("implicitWidth"), scale)
+    print("Offscreen Island binding and resize tests passed.")

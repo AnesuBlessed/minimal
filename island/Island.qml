@@ -72,7 +72,11 @@ PanelWindow {
         fullscreen: HyprlandService.trueFullscreenOn(
             window.monitor?.activeWorkspace)
         mediaVisible: MediaService.hoverVisible && Config.island.hoverShowMedia
-        hoverContentWidth: hoverContent.implicitWidth
+        // Attached shoulders occupy up to 22 px on each side.
+        hoverContentWidth: window.screenWidth > 0
+            ? Math.min(hoverContent.implicitWidth, Math.max(1, window.screenWidth
+                - (Config.appearance.islandAttached ? 44 : 0)))
+            : hoverContent.implicitWidth
         recordingActive: CaptureService.recording
         availableExpandedWidth: window.screenWidth > 0
             ? Math.max(1, window.screenWidth - (Config.appearance.islandAttached ? 44 : 0)) : 0
@@ -85,8 +89,9 @@ PanelWindow {
 
     HyprlandFocusGrab {
         windows: [window]
-        active: islandController.expandedActive
-        onCleared: islandController.dismiss()
+        // The chooser is an external window; release the grab while it is open.
+        active: islandController.expandedActive && !AvatarService.selecting
+        onCleared: if (!AvatarService.selecting) islandController.dismiss()
     }
 
     IdleInhibitor {

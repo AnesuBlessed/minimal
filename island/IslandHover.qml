@@ -14,43 +14,58 @@ Item {
         : itemId === "Bluetooth" ? BluetoothService.available
         : itemId === "Battery" ? BatteryService.available : true)
     readonly property int visibleItemCount: visibleOrder.length
-    // The width control sets the baseline at the default 8 px spacing.
-    // The bar follows the chosen gap and outer padding independently.
+    // Preserve the user's chosen baseline; only enlarge it when measured
+    // content, spacing or padding actually needs more room.
     implicitWidth: Math.round(Math.max(
         contentRow.implicitWidth + edgePadding * 2,
         Config.island.hoverWidth + (requestedItemSpacing - 8)
             * Math.max(0, visibleItemCount - 1)
             + (edgePadding - Theme.space5) * 2))
+    readonly property real naturalHeight: Math.max(Config.island.hoverHeight,
+        contentRow.implicitHeight)
+    readonly property real fitScale: Math.min(1,
+        implicitWidth > 0 ? Math.max(0, width) / implicitWidth : 1,
+        naturalHeight > 0 ? Math.max(0, height) / naturalHeight : 1)
 
-    RowLayout {
-        id: contentRow
-        anchors.fill: parent
-        anchors.leftMargin: root.edgePadding
-        anchors.rightMargin: root.edgePadding
-        spacing: root.requestedItemSpacing
+    Item {
+        id: fittedContent
+        objectName: "hover-fitted-content"
+        anchors.centerIn: parent
+        width: Math.max(root.width, root.implicitWidth)
+        height: Math.max(root.height, root.naturalHeight)
+        scale: root.fitScale
 
-        Repeater {
-            model: Config.island.hoverItemOrder
-            delegate: Item {
-                required property string modelData
-                readonly property bool edgeItem: modelData === root.visibleOrder[0]
-                    || modelData === root.visibleOrder[root.visibleItemCount - 1]
-                Layout.preferredWidth: Math.max(hoverItem.implicitWidth,
-                    hoverItem.minimumWidth)
-                Layout.minimumWidth: hoverItem.minimumWidth
-                Layout.maximumWidth: edgeItem ? Layout.preferredWidth
-                    : Number.POSITIVE_INFINITY
-                Layout.fillWidth: !edgeItem
-                Layout.fillHeight: true
-                visible: hoverItem.available
+        RowLayout {
+            id: contentRow
+            anchors.fill: parent
+            anchors.leftMargin: root.edgePadding
+            anchors.rightMargin: root.edgePadding
+            spacing: root.requestedItemSpacing
 
-                IslandHoverItem {
-                    id: hoverItem
-                    anchors.centerIn: parent
-                    width: Math.min(implicitWidth, parent.width)
-                    height: parent.height
-                    itemId: modelData
-                    monitor: root.monitor
+            Repeater {
+                model: Config.island.hoverItemOrder
+                delegate: Item {
+                    required property string modelData
+                    readonly property bool edgeItem: modelData === root.visibleOrder[0]
+                        || modelData === root.visibleOrder[root.visibleItemCount - 1]
+                    implicitHeight: hoverItem.implicitHeight
+                    Layout.preferredWidth: Math.max(hoverItem.implicitWidth,
+                        hoverItem.minimumWidth)
+                    Layout.minimumWidth: hoverItem.minimumWidth
+                    Layout.maximumWidth: edgeItem ? Layout.preferredWidth
+                        : Number.POSITIVE_INFINITY
+                    Layout.fillWidth: !edgeItem
+                    Layout.fillHeight: true
+                    visible: hoverItem.available
+
+                    IslandHoverItem {
+                        id: hoverItem
+                        anchors.centerIn: parent
+                        width: Math.min(Math.max(implicitWidth, minimumWidth), parent.width)
+                        height: parent.height
+                        itemId: modelData
+                        monitor: root.monitor
+                    }
                 }
             }
         }

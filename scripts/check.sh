@@ -84,7 +84,7 @@ required_failures=0
 if [[ $mode == full ]]; then
 log_info "Checking runtime commands..."
 missing=0
-for cmd in Hyprland quickshell foot rofi thunar firefox awww wl-copy cliphist grim slurp \
+for cmd in Hyprland quickshell foot rofi thunar firefox zenity awww wl-copy cliphist grim slurp \
         wf-recorder jq magick hyprlock hypridle brightnessctl playerctl notify-send sddm; do
     if command -v "$cmd" >/dev/null 2>&1; then
         log_ok "Found: $cmd"

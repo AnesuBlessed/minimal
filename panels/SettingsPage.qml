@@ -65,6 +65,7 @@ Item {
     onIslandEditorChanged: Qt.callLater(() => settingsScroll.contentY = 0)
     readonly property var sections: [
         { id: "appearance", icon: "󰏘", label: "Appearance" },
+        { id: "account", icon: "󰀄", label: "Account" },
         { id: "wallpaper", icon: "󰸉", label: "Wallpaper" },
         { id: "island", icon: "󰇄", label: "Island & Motion" },
         { id: "idle", icon: "󰅶", label: "Power & Idle" },
@@ -222,7 +223,7 @@ Item {
                                 ? "Live Edit"
                                 : root.section === "island"
                                     && root.islandEditor === "content"
-                                    ? "Resting, Hover, & Expanded Island Settings"
+                                    ? "Island content"
                                     : root.currentSection.label
                             color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
@@ -232,6 +233,8 @@ Item {
                         Text {
                             text: root.section === "appearance"
                                 ? "Color, surfaces, and motion"
+                                : root.section === "account"
+                                    ? "Profile picture"
                                 : root.section === "island"
                                     ? "Footprint, rhythm, and content by Island state"
                                 : root.section === "idle"
@@ -326,6 +329,64 @@ Item {
                         id: pageContent
                         width: parent.width
                         spacing: Theme.space2
+
+                        ColumnLayout {
+                            visible: root.section === "account"
+                            Layout.fillWidth: true
+                            spacing: Theme.space2
+
+                            SettingsCard {
+                                Layout.fillWidth: true
+                                title: "Profile picture"
+                                detail: "Used on the lock screen, login screen and compatible account icons"
+                                contentHeight: 88
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: Theme.space3
+                                    Rectangle {
+                                        Layout.preferredWidth: 72
+                                        Layout.preferredHeight: 72
+                                        radius: Theme.radiusSmall
+                                        color: Theme.surfaceContainerHigh
+                                        clip: true
+                                        Image {
+                                            anchors.fill: parent
+                                            source: AvatarService.imageUrl
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            cache: false
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.space1
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "Choose an image to use as your picture. It will be cropped to a square."
+                                            color: Theme.surfaceVariantText
+                                            wrapMode: Text.WordWrap
+                                            font.family: Config.appearance.fontFamily
+                                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                        }
+                                        TextButton {
+                                            text: AvatarService.selecting ? "Choosing…" : "Change picture"
+                                            busy: AvatarService.selecting
+                                            onClicked: AvatarService.choose()
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: AvatarService.message.length > 0
+                                Layout.fillWidth: true
+                                text: AvatarService.message
+                                color: AvatarService.error || text.indexOf("could not") >= 0
+                                    ? Theme.error : Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            }
+                        }
 
                         ColumnLayout {
                             visible: root.section === "appearance"
@@ -1217,8 +1278,8 @@ Item {
 
                             SettingsActionCard {
                                 Layout.fillWidth: true
-                                title: "Island geometry"
-                                detail: "Live placement · resting "
+                                title: "Island size"
+                                detail: "Resting "
                                     + Math.round((Config.island.dormantWidth - 150)
                                         / 170 * 100) + "% · hover "
                                     + Math.round((Config.island.hoverWidth - 470)
@@ -1235,9 +1296,9 @@ Item {
 
                             SettingsActionCard {
                                 Layout.fillWidth: true
-                                title: "Resting, Hover, & Expanded Island Settings"
+                                title: "Island content"
                                 detail: "Items, spacing, font and icon sizes by Island state"
-                                actionText: "Edit settings"
+                                actionText: "Customize"
                                 onActivated: {
                                     root.pillPreviewMode = "rest"
                                     root.islandEditor = "content"
@@ -1247,7 +1308,7 @@ Item {
 
                             SettingsActionCard {
                                 Layout.fillWidth: true
-                                title: "General placement"
+                                title: "Placement"
                                 detail: "Top gap and workspace clearance for the Island"
                                 actionText: "Edit placement"
                                 onActivated: root.islandEditor = "placement"
@@ -1315,7 +1376,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Clock format"
-                                detail: "Applies to the resting pill, hover view, and shell clock"
+                                detail: "Applies to the resting Island, hover view, and shell clock"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -1338,132 +1399,13 @@ Item {
                             }
 
                             SettingsCard {
-                                visible: false
-                                Layout.fillWidth: true
-                                title: "Resting pill content"
-                                detail: "Choose which glanceable items remain visible at rest"
-                                contentHeight: 148
-                                GridLayout {
-                                    anchors.fill: parent
-                                    columns: 2
-                                    columnSpacing: Theme.space4
-                                    rowSpacing: Theme.space2
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Weather"
-                                        checked: Config.island.restShowWeather
-                                        onToggled: enabled => root.setIslandItem(
-                                            "rest", "Weather", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Power profile"
-                                        checked: Config.island.restShowPowerProfile
-                                        onToggled: enabled => root.setIslandItem(
-                                            "rest", "PowerProfile", enabled)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                visible: false
-                                Layout.fillWidth: true
-                                title: "Hover pill content"
-                                detail: "Add or remove status groups from the expanded glance"
-                                contentHeight: 148
-                                GridLayout {
-                                    anchors.fill: parent
-                                    columns: 2
-                                    columnSpacing: Theme.space4
-                                    rowSpacing: Theme.space2
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Workspaces"
-                                        checked: Config.island.hoverShowWorkspaces
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Workspaces", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Clock & date"
-                                        checked: Config.island.hoverShowClock
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Clock", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Audio"
-                                        checked: Config.island.hoverShowAudio
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Audio", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Network"
-                                        checked: Config.island.hoverShowNetwork
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Network", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Bluetooth"
-                                        checked: Config.island.hoverShowBluetooth
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Bluetooth", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Keep awake"
-                                        checked: Config.island.hoverShowKeepAwake
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "KeepAwake", enabled)
-                                    }
-                                    PreferenceToggleRow {
-                                        Layout.fillWidth: true
-                                        label: "Battery"
-                                        checked: Config.island.hoverShowBattery
-                                        onToggled: enabled => root.setIslandItem(
-                                            "hover", "Battery", enabled)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
-                                visible: false
-                                Layout.fillWidth: true
-                                title: "Item spacing"
-                                detail: "Set the breathing room between visible pill items"
-                                contentHeight: 72
-                                ColumnLayout {
-                                    anchors.fill: parent
-                                    spacing: Theme.space2
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "Resting pill"
-                                        value: Config.island.restItemSpacing
-                                        from: 2; to: 18
-                                        onAdjusted: value => root
-                                            .setIslandSpacing("rest", value)
-                                    }
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "Hover pill"
-                                        value: Config.island.hoverItemSpacing
-                                        from: 2; to: 20
-                                        onAdjusted: value => root
-                                            .setIslandSpacing("hover", value)
-                                    }
-                                }
-                            }
-
-                            SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Auto hide"
                                 detail: Config.island.autoHide
                                     ? (Config.island.showRevealLip
                                         ? "Leaves a four-pixel reveal edge at the top of the display"
                                         : "Keeps the top-edge invisible until revealed")
-                                    : "The resting pill remains visible"
+                                    : "The resting Island remains visible"
                                 headerToggleVisible: true
                                 headerChecked: Config.island.autoHide
                                 onHeaderToggled: enabled => SettingsStore

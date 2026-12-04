@@ -56,6 +56,9 @@ Item {
                         RowLayout {
                             anchors.centerIn: parent
                             spacing: Theme.space1
+                            // Keep both glyph and label inside small tabs at high text scales.
+                            scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                                Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                             Text {
                                 text: modelData.icon
                                 color: selected ? Theme.primaryContainerText

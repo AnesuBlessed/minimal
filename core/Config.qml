@@ -121,9 +121,6 @@ QtObject {
         readonly property var restItemOrder: SettingsStore.stringListValue(
             "island", "restItemOrder", SettingsStore.validRestIslandItems,
             SettingsStore.validRestIslandItems)
-        readonly property bool restShowWeather: restItemOrder.indexOf("Weather") >= 0
-        readonly property bool restShowPowerProfile:
-            restItemOrder.indexOf("PowerProfile") >= 0
         readonly property int restMinimumWidth: 150
         readonly property bool hoverScaleSynced: SettingsStore.boolValue(
             "island", "hoverScaleSynced", true)
@@ -141,22 +138,7 @@ QtObject {
         readonly property var hoverItemOrder: SettingsStore.stringListValue(
             "island", "hoverItemOrder", SettingsStore.validHoverIslandItems,
             SettingsStore.validHoverIslandItems)
-        readonly property bool hoverShowWorkspaces:
-            hoverItemOrder.indexOf("Workspaces") >= 0
-        readonly property bool hoverShowClock: hoverItemOrder.indexOf("Clock") >= 0
         readonly property bool hoverShowMedia: hoverItemOrder.indexOf("Media") >= 0
-        readonly property bool hoverShowAudio: hoverItemOrder.indexOf("Audio") >= 0
-        readonly property bool hoverShowNetwork:
-            hoverItemOrder.indexOf("Network") >= 0
-        readonly property bool hoverShowBluetooth:
-            hoverItemOrder.indexOf("Bluetooth") >= 0
-        readonly property bool hoverShowKeepAwake:
-            hoverItemOrder.indexOf("KeepAwake") >= 0
-        readonly property bool hoverShowBattery:
-            hoverItemOrder.indexOf("Battery") >= 0
-        readonly property int hoverMinimumWidth: Math.round(
-            470 * hoverContentScale)
-        readonly property int hoverMediaMinimumWidth: hoverMinimumWidth
         readonly property int hoverWidth: SettingsStore.numberValue(
             "island", "hoverWidth", 470, 470, 760)
         readonly property int hoverHeight: 54

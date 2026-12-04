@@ -13,10 +13,11 @@ Item {
     property real iconVerticalOffset: 0
     property bool showValue: value.length > 0
 
-    implicitWidth: 72
-    implicitHeight: 32
+    implicitWidth: statusRow.implicitWidth
+    implicitHeight: statusRow.implicitHeight
 
     RowLayout {
+        id: statusRow
         anchors.centerIn: parent
         spacing: Theme.space1
 
