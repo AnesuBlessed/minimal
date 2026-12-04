@@ -46,6 +46,7 @@ local function command(combo, fragment)
         combo .. " has wrong command")
 end
 command("SUPER+Escape", "quickshell ipc call session-page toggle")
+command("SUPER+S", "capturectl.sh' screenshot full '' copy")
 command("SUPER+SHIFT+S", "quickshell ipc call capture screenshot region copy")
 command("SUPER+SHIFT+R", "quickshell ipc call capture record region")
 command("Print", "capturectl.sh' screenshot region '' copy")

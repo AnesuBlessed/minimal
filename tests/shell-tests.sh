@@ -97,6 +97,7 @@ fi
 # Region selection must be passed to grim, and cancellation must not capture.
 cat > "$tmp/bin/slurp" <<'MOCK'
 #!/usr/bin/env bash
+printf 'selected\n' >> "$SLURP_LOG"
 [[ ${CANCEL_SELECTION:-0} == 1 ]] && exit 1
 printf '12,34 500x300\n'
 MOCK
@@ -105,7 +106,16 @@ cat > "$tmp/bin/wl-copy" <<'MOCK'
 cat > "$CLIPBOARD_FILE"
 MOCK
 chmod +x "$tmp/bin/slurp" "$tmp/bin/wl-copy"
-export CLIPBOARD_FILE="$tmp/clipboard"
+export CLIPBOARD_FILE="$tmp/clipboard" SLURP_LOG="$tmp/slurp-log"
+# The full-screen shortcut uses this direct path: it must not launch slurp,
+# even when a region selection would be cancelled, and must copy the result.
+rm -f "$CAPTURE_ARGS" "$CLIPBOARD_FILE"
+CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy > "$tmp/full-shot-result"
+[[ ! -e "$SLURP_LOG" ]]
+grep -Fxq "$XDG_CACHE_HOME/zenith/last-screenshot.png" "$CAPTURE_ARGS"
+[[ $(cat "$CLIPBOARD_FILE") == image ]]
+grep -qx 'COPIED=true' "$tmp/full-shot-result"
+grep -qx 'SAVED=false' "$tmp/full-shot-result"
 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy > "$tmp/shot-result"
 grep -q -- '-g 12,34 500x300' "$CAPTURE_ARGS"
 [[ $(cat "$CLIPBOARD_FILE") == image ]]

@@ -94,7 +94,8 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 | `Super + BackSpace` | Show or hide the "pocket" scratch workspace |
 | `Super + L` | Lock the screen |
 | `Super + Escape` | Session menu (log out, restart, shut down) |
-| `Super + Shift + S` / `Super + Shift + R` | Screenshot a region / record a region |
+| `Super + S` | Immediately copy a screenshot of all displays |
+| `Super + Shift + S` / `Super + Shift + R` | Copy a selected-area screenshot / record a region |
 | `Print` | Select a region and copy the screenshot to the clipboard |
 | `Shift + Print` | Select a region and open it in Swappy |
 | `Super + Print` | Copy a screenshot of all displays |
