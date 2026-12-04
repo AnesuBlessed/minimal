@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     for src in ("island/IslandDormant.qml", "island/IslandRestItem.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
                 "components/ControlTile.qml",
-                "panels/InsightCenter.qml"):
+                "panels/InsightCenter.qml", "panels/SessionPage.qml"):
         shutil.copy(root / src, base / src)
 
     def write(path, text):
@@ -60,19 +60,31 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace" }
     ''')
     singleton("core", "Theme", '''
-        property int space1: 4; property int space2: 8; property int space5: 24
-        property int textBody: 13; property int textSmall: 11; property int iconSmall: 15
+        property int space1: 4; property int space2: 8; property int space3: 12
+        property int space4: 16; property int space5: 24
+        property int textBody: 13; property int textSmall: 11; property int textTitle: 20
+        property int iconSmall: 15; property int iconMedium: 20
         property color outline: "gray"; property color surface: "black"; property color secondary: "gray"
-        property int radiusSmall: 4; property int radiusMedium: 8
+        property int radiusSmall: 4; property int radiusMedium: 8; property int radiusLarge: 16
         property bool dark: true; property color surfaceContainer: "black"
         property color surfaceText: "white"; property color surfaceVariantText: "gray"
         property color primary: "blue"; property color tertiary: "green"
         property color warning: "orange"; property color success: "green"; property color error: "red"
         property color primaryContainer: "navy"; property color primaryContainerText: "white"
-        property color surfaceContainerHigh: "gray"; property color outlineVariant: "gray"
+        property color surfaceContainerHigh: "gray"; property color surfaceContainerLow: "black"
+        property color outlineVariant: "gray"; property color primaryText: "white"
     ''')
     singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int emphasizedEase: Easing.Linear')
     singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
+    singleton("services", "SessionService", """
+        property bool executing: false
+        property bool available: true
+        property string actionError: ""
+        property string scheduled: ""
+        function refresh() { }
+        function isAvailable(action) { return available }
+        function schedule(action) { scheduled = action; return available }
+    """)
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100')
@@ -114,6 +126,17 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
         }
     ''')
+    write("panels/SessionHarness.qml", """
+        import QtQuick
+        import "../services"
+        SessionPage {
+            width: 720; height: 420
+            property int dismissals: 0
+            onDismissRequested: dismissals++
+            function setAvailable(value) { SessionService.available = value }
+            function scheduled() { return SessionService.scheduled }
+        }
+    """)
     # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
     write("island/Driver.qml", '''
         import QtQuick
@@ -224,4 +247,24 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         if glyph == "󰃜":
             right = icon.mapToItem(box, QPointF(icon.width() / 2 + 4, icon.height() / 2))
             assert right.x() < centre.x() and abs(right.y() - centre.y()) > 0.1, "moon should be mirrored and tilted"
-    print("Offscreen Island binding, resize and Control Center icon tests passed.")
+    session = make("panels/SessionHarness.qml", {})
+    session.setParentItem(window.contentItem())
+    QTest.qWait(50)
+    assert session.property("currentIndex") == -1, "session page must not arm an action on open"
+    session.setAvailable(False)
+    session.requestAction(0)
+    assert session.scheduled() == "" and session.property("dismissals") == 0
+    session.setAvailable(True)
+    for index, action in enumerate(("lock", "suspend", "hibernate", "logout", "reboot", "shutdown")):
+        session.requestAction(index)
+        if index >= 2:
+            assert session.property("confirmationVisible")
+            assert session.property("confirmationAction") == action
+            before = session.scheduled()
+            session.chooseConfirmation(False)
+            assert session.scheduled() == before and not session.property("confirmationVisible")
+            session.requestAction(index)
+            session.chooseConfirmation(True)
+        assert session.scheduled() == action, action
+        assert session.property("dismissals") == index + 1
+    print("Offscreen Island, Control Center and session action tests passed.")

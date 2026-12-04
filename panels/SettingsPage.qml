@@ -972,6 +972,41 @@ Item {
 
                             SettingsCard {
                                 Layout.fillWidth: true
+                                title: "Login screen video"
+                                detail: "Add videos to ~/Videos/Zenith Login, then choose one here"
+                                contentHeight: 82
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: Theme.space1
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: LoginVideoService.message.length > 0
+                                            ? LoginVideoService.message
+                                            : "A silent, shared copy is used by SDDM at the next login."
+                                        color: LoginVideoService.error ? Theme.error : Theme.surfaceVariantText
+                                        font.family: Config.appearance.fontFamily
+                                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        TextButton {
+                                            text: LoginVideoService.busy ? "Please wait…" : "Choose video"
+                                            busy: LoginVideoService.busy
+                                            onClicked: LoginVideoService.run("choose")
+                                        }
+                                        TextButton {
+                                            text: "Restore default"
+                                            enabled: !LoginVideoService.busy
+                                            onClicked: LoginVideoService.run("reset")
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                    }
+                                }
+                            }
+
+                            SettingsCard {
+                                Layout.fillWidth: true
                                 title: "Apply selections to"
                                 detail: Config.wallpaper.target === "all"
                                     ? "One selection updates every display"

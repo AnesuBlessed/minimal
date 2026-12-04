@@ -37,8 +37,17 @@ ShellRoot {
     // Also prepares the directory for existing installations after an update.
     Process {
         id: wallpaperLibrary
+        running: true
         command: [Quickshell.shellDir + "/scripts/wallpaper-library.sh"]
         onExited: code => { if (code !== 0) console.warn("Zenith: could not create ~/Pictures/Wallpapers") }
+    }
+
+    // Keep a dedicated library available on upgrades as well as fresh installs.
+    Process {
+        id: loginVideoLibrary
+        running: true
+        command: [Quickshell.shellDir + "/scripts/login-videoctl.sh", "library"]
+        onExited: code => { if (code !== 0) console.warn("Zenith: could not create ~/Videos/Zenith Login") }
     }
 
     // Session-wide application preference is independent of Zenith's own mode.

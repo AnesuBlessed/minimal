@@ -31,6 +31,38 @@ sed -i 's/s "challenge"/s "no"/' "$tmp/bin/busctl"
 probe=$(bash "$ROOT/scripts/sessionctl.sh" probe)
 grep -qx 'HIBERNATE=missing' <<< "$probe"
 
+# Exercise every session dispatch with harmless stand-ins, never the host.
+section "session actions"
+export SESSION_LOG="$tmp/session-log" ZENITH_ROOT="$tmp/session-root"
+mkdir -p "$ZENITH_ROOT/scripts"
+for tool in systemctl hyprctl hyprlock loginctl; do
+    cat > "$tmp/bin/$tool" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(basename "$0")" "$*" >> "$SESSION_LOG"
+[[ ${MOCK_FAIL:-} != "$(basename "$0")" ]]
+MOCK
+    chmod +x "$tmp/bin/$tool"
+done
+cat > "$ZENITH_ROOT/scripts/lock.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf 'lock-helper\n' >> "$SESSION_LOG"
+MOCK
+chmod +x "$ZENITH_ROOT/scripts/lock.sh"
+for action in lock logout suspend hibernate reboot shutdown; do
+    bash "$ROOT/scripts/sessionctl.sh" "$action"
+done
+printf '%s\n' 'lock-helper' 'hyprctl dispatch exit' 'systemctl suspend' \
+    'systemctl hibernate' 'systemctl reboot' 'systemctl poweroff' > "$tmp/expected-session"
+cmp "$SESSION_LOG" "$tmp/expected-session"
+if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
+    echo 'failed reboot incorrectly reported success' >&2; exit 1
+fi
+if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
+    echo 'unknown session action accepted' >&2; exit 1
+fi
+unset ZENITH_ROOT SESSION_LOG
+rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl"
+
 shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
 shot2=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
 [[ "$shot1" != "$shot2" && -s "$shot1" && -s "$shot2" ]]
@@ -62,6 +94,35 @@ chmod +x "$tmp/bin/wl-copy"
 if bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy >/dev/null 2>&1; then
     echo 'copy-only capture falsely succeeded after clipboard failure' >&2; exit 1
 fi
+# Region selection must be passed to grim, and cancellation must not capture.
+cat > "$tmp/bin/slurp" <<'MOCK'
+#!/usr/bin/env bash
+[[ ${CANCEL_SELECTION:-0} == 1 ]] && exit 1
+printf '12,34 500x300\n'
+MOCK
+cat > "$tmp/bin/wl-copy" <<'MOCK'
+#!/usr/bin/env bash
+cat > "$CLIPBOARD_FILE"
+MOCK
+chmod +x "$tmp/bin/slurp" "$tmp/bin/wl-copy"
+export CLIPBOARD_FILE="$tmp/clipboard"
+bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy > "$tmp/shot-result"
+grep -q -- '-g 12,34 500x300' "$CAPTURE_ARGS"
+[[ $(cat "$CLIPBOARD_FILE") == image ]]
+grep -qx 'COPIED=true' "$tmp/shot-result"
+rm "$CAPTURE_ARGS"
+cancel_status=0
+CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy >/dev/null 2>&1 || cancel_status=$?
+[[ $cancel_status == 2 && ! -e "$CAPTURE_ARGS" ]]
+cat > "$tmp/bin/grim" <<'MOCK'
+#!/usr/bin/env bash
+exit 1
+MOCK
+chmod +x "$tmp/bin/grim"
+failure_status=0
+bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy >/dev/null 2>&1 || failure_status=$?
+[[ $failure_status == 1 ]]
+
 rec1=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 rec2=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 [[ "$rec1" != "$rec2" && -f "$rec1" && -f "$rec2" ]]
@@ -189,6 +250,23 @@ section "lock shortcut"
 grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))' "$ROOT/hypr/keybinds.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' >/dev/null
 grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# Validate every default registration and the generated managed overrides using
+# the actual Lua module with a fake Hyprland API (not a real compositor).
+lua_bin=""
+for candidate in lua lua5.4 lua5.3 luajit; do
+    if command -v "$candidate" >/dev/null 2>&1; then lua_bin=$candidate; break; fi
+done
+if [[ -n $lua_bin ]]; then
+    "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT"
+    "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+else
+    skip "Lua not installed: keybinding execution tests"
+fi
+# The shortcut targets a registered IPC method and the Island's session page.
+grep -Fq 'target: "session-page"' "$ROOT/core/ShellActions.qml"
+grep -Fq 'root.sessionToggleRequested()' "$ROOT/core/ShellActions.qml"
+grep -Fq 'islandController.togglePage("session")' "$ROOT/island/Island.qml"
+
 ! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate

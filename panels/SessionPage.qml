@@ -201,8 +201,12 @@ FocusScope {
                     font.weight: Font.DemiBold
                 }
                 Text {
-                    text: "Secure, pause, or end this session"
-                    color: Theme.surfaceVariantText
+                    text: SessionService.actionError.length > 0
+                        ? SessionService.actionError : "Secure, pause, or end this session"
+                    color: SessionService.actionError.length > 0
+                        ? Theme.error : Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 }

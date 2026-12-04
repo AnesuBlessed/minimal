@@ -94,7 +94,7 @@ suite_terminal() {
 }
 suite_update() { bash tests/update-tests.sh; }
 suite_idle() { bash tests/idle-tests.sh; }
-suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh; }
+suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.
     local binary="$ROOT/native/target/debug/zenith-native"

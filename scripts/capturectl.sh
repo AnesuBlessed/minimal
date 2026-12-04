@@ -36,8 +36,8 @@ case "$cmd" in
         mode="${2:-full}"
         monitor="${3:-}"
         output="${4:-both}"
-        mkdir -p "$shots_dir"
         case "$output" in save|copy|both) ;; *) echo "capturectl: unknown output '$output'" >&2; exit 1 ;; esac
+        if [[ "$output" != copy ]]; then mkdir -p "$shots_dir"; fi
         args=()
         case "$mode" in
             region)
@@ -72,7 +72,8 @@ case "$cmd" in
         fi
         if ! grim "${args[@]}" "$tmp" 2>/dev/null; then
             rm -f "$tmp"
-            exit 2
+            echo "capturectl: screenshot capture failed" >&2
+            exit 1
         fi
         saved=false
         copied=false
@@ -87,7 +88,11 @@ case "$cmd" in
             exit 1
         fi
         printf 'PATH=%s\nSAVED=%s\nCOPIED=%s\n' "$tmp" "$saved" "$copied"
-        notify "Screenshot" "$(basename "$tmp")"
+        if [[ "$saved" == true ]]; then
+            notify "Screenshot" "Saved $(basename "$tmp")"
+        else
+            notify "Screenshot" "Copied to clipboard"
+        fi
         ;;
 
     prepare-recording)
