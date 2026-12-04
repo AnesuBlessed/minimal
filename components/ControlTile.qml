@@ -35,6 +35,7 @@ Rectangle {
 
         Rectangle {
             id: iconButton
+            objectName: "control-tile-icon-box"
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
             radius: Theme.radiusSmall
@@ -42,16 +43,32 @@ Rectangle {
                 : Theme.surfaceContainerHigh
 
             Text {
+                id: tileIcon
+                objectName: "control-tile-icon"
                 anchors.centerIn: parent
                 text: root.icon
                 color: root.checked ? root.accent : Theme.surfaceVariantText
                 font.family: Config.appearance.monoFontFamily
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
-                // The crescent moon glyph faces left by default; mirror it to
-                // face right and tilt a little toward the north east.
+                readonly property bool moon: root.icon === "󰃜"
+                readonly property real sine: moon ? Math.sin(18 * Math.PI / 180) : 0
+                readonly property real cosine: moon ? Math.cos(18 * Math.PI / 180) : 1
+                // Rotation and mirroring pivot around the glyph's centre, not
+                // the top-left corner. Fit the rotated bounds inside the tile.
+                scale: Math.min(1,
+                    Math.max(0, iconButton.width - 6) / Math.max(1, width * cosine + height * sine),
+                    Math.max(0, iconButton.height - 6) / Math.max(1, width * sine + height * cosine))
                 transform: [
-                    Scale { xScale: root.icon === "󰃜" ? -1 : 1 },
-                    Rotation { angle: root.icon === "󰃜" ? -18 : 0 }
+                    Scale {
+                        origin.x: tileIcon.width / 2
+                        origin.y: tileIcon.height / 2
+                        xScale: tileIcon.moon ? -1 : 1
+                    },
+                    Rotation {
+                        origin.x: tileIcon.width / 2
+                        origin.y: tileIcon.height / 2
+                        angle: tileIcon.moon ? -18 : 0
+                    }
                 ]
             }
         }
