@@ -160,11 +160,26 @@ esac
 MOCK
 chmod +x "$tmp/clockbin/date"
 clock_env=(env PATH="$tmp/clockbin:$PATH" XDG_CONFIG_HOME="$tmp/clockconfig")
-[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'*':05</span>'* ]]
+[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'*'>:</span>'*'>05</span>'* ]]
 printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/zenith/settings.json"
-[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>1</span>'*':05</span>'*' PM</span>'* ]]
+[[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>1</span>'*'>:</span>'*'>05</span>'*' PM</span>'* ]]
 printf 'invalid\n' > "$tmp/clockconfig/zenith/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'* ]]
+
+# Clock typography follows all three palette roles and validates markup colors.
+printf '%s\n' '{"mode":"dark","dark":{"primary":"#112233","onSurface":"#ddeeff","onSurfaceVariant":"#778899"}}' > "$tmp/state/zenith/palette.json"
+clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
+[[ $clock == *'foreground="#ddeeff"'* && $clock == *'foreground="#778899"'* && $clock == *'foreground="#112233"'* ]]
+# Invalid palette values cannot inject Pango markup into the clock.
+printf '%s\n' '{"mode":"dark","dark":{"primary":"<b>unsafe</b>","onSurface":"not-a-color"}}' > "$tmp/state/zenith/palette.json"
+clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
+[[ $clock == *'#a5d8c8'* && $clock == *'#e4ebf5'* && $clock != *unsafe* ]]
+# All controls get the same hover lift; reduced motion keeps the color only.
+mkdir -p "$tmp/hover-runtime"
+printf '2\n' > "$tmp/hover-runtime/zenith-lock-hover"
+hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2)
+reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" ZENITH_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
+[[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"

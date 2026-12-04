@@ -12,7 +12,7 @@ if command -v flock >/dev/null 2>&1; then
     flock -n 9 || exit 0
 fi
 
-SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 # These best-effort updates can involve image conversion, network and D-Bus.
 # Never make the actual screen lock wait for them: logind's sleep inhibitor
 # has a time limit. Close the guard fd so a slow helper cannot keep it held
@@ -25,12 +25,29 @@ SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # configured file rather than risking a broken authentication screen.
 LOCK_CONFIG=
 LOCK_TEMP=
+LOCK_UPGRADE=
 LOCK_SCALE=1
+reduced=false
 if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
         && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
         && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
-    scale=$("$SCRIPT_DIR/lock-layout.sh" scale 2>/dev/null) || scale=1
     source_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf"
+    # Existing unmodified V1 installs use the new bundled design without
+    # overwriting the user's config or losing its current wallpaper palette.
+    if [ -f "$source_config" ] && [ ! -L "$source_config" ] &&
+            grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V1' "$source_config"; then
+        LOCK_UPGRADE=$(umask 077; mktemp "$XDG_RUNTIME_DIR/zenith-lock-upgrade.XXXXXXXX.conf") || LOCK_UPGRADE=
+        if [ -n "$LOCK_UPGRADE" ] && "$SCRIPT_DIR/lock-layout.sh" upgrade "$source_config" \
+                "$SCRIPT_DIR/../hypr/legacy/hyprlock-v1.conf" \
+                "$SCRIPT_DIR/../hypr/hyprlock.conf" > "$LOCK_UPGRADE" 2>/dev/null; then
+            source_config=$LOCK_UPGRADE
+            LOCK_CONFIG=$LOCK_UPGRADE
+        else
+            [ -z "$LOCK_UPGRADE" ] || rm -f -- "$LOCK_UPGRADE"
+            LOCK_UPGRADE=
+        fi
+    fi
+    scale=$("$SCRIPT_DIR/lock-layout.sh" scale 2>/dev/null) || scale=1
     settings="${XDG_CONFIG_HOME:-$HOME/.config}/zenith/settings.json"
     reduced=false
     if command -v jq >/dev/null 2>&1 && [ -f "$settings" ] \
@@ -50,6 +67,7 @@ if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
     esac
 fi
 export ZENITH_LOCK_LAYOUT_SCALE="$LOCK_SCALE"
+export ZENITH_LOCK_REDUCED_MOTION="$reduced"
 
 # Drip behaviour: freeze the notification stack while the screen is locked
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
@@ -69,6 +87,7 @@ release_lock_resources() {
         "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
     fi
     [ -z "$LOCK_TEMP" ] || rm -f -- "$LOCK_TEMP"
+    [ -z "$LOCK_UPGRADE" ] || rm -f -- "$LOCK_UPGRADE"
 }
 trap release_lock_resources 0
 

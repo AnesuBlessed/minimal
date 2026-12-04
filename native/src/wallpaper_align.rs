@@ -104,6 +104,23 @@ fn blur_sharpness_respecting_size(image: &DynamicImage, radius: f32) -> DynamicI
         .resize_exact(w, h, FilterType::Triangle)
 }
 
+/// Lightly dim and vignette the already-blurred lock image. The lock and
+/// greeter share these pixels; no compositor blur is needed on each frame.
+fn tint_lock_background(image: &mut image::RgbaImage) {
+    let (w, h) = image.dimensions();
+    let cx = w as f32 / 2.0;
+    let cy = h as f32 / 2.0;
+    let max_r2 = (cx * cx + cy * cy).max(1.0);
+    for (x, y, p) in image.enumerate_pixels_mut() {
+        let dx = x as f32 - cx;
+        let dy = y as f32 - cy;
+        let v = 1.0 - 0.22 * ((dx * dx + dy * dy) / max_r2).min(1.0);
+        p[0] = (p[0] as f32 * 0.72 * v) as u8;
+        p[1] = (p[1] as f32 * 0.72 * v) as u8;
+        p[2] = (p[2] as f32 * 0.74 * v) as u8;
+    }
+}
+
 pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
     let mon = active_monitor();
     let cache_dir = cache();
@@ -221,23 +238,10 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
             mon.width.min(screen.width()),
             mon.height.min(screen.height()),
         ),
-        14.0 * mon.scale as f32,
+        9.0 * mon.scale as f32,
     );
     let mut lock_tinted = lock_bg.to_rgba8();
-    let (vw, vh) = lock_tinted.dimensions();
-    let cx = vw as f32 / 2.0;
-    let cy = vh as f32 / 2.0;
-    let max_r2 = cx * cx + cy * cy;
-    for (x, y, p) in lock_tinted.enumerate_pixels_mut() {
-        // 1.0 in the centre, 0.60 in the corners: text and chips sit on the
-        // edges, the clock sits on the brightest part.
-        let dx = x as f32 - cx;
-        let dy = y as f32 - cy;
-        let v = 1.0 - 0.40 * ((dx * dx + dy * dy) / max_r2).min(1.0);
-        p[0] = (p[0] as f32 * 0.66 * v) as u8;
-        p[1] = (p[1] as f32 * 0.66 * v) as u8;
-        p[2] = (p[2] as f32 * 0.70 * v) as u8;
-    }
+    tint_lock_background(&mut lock_tinted);
     let lock_image = DynamicImage::ImageRgba8(lock_tinted);
     stage_image(tx, &lock_image, &cache_dir.join("wall.lock.png"))?;
 
@@ -292,6 +296,18 @@ fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> R
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn lock_background_keeps_detail_at_the_edges() {
+        let mut pixels = image::RgbaImage::from_pixel(100, 100, image::Rgba([200, 200, 200, 255]));
+        tint_lock_background(&mut pixels);
+        let centre = pixels.get_pixel(50, 50);
+        let corner = pixels.get_pixel(0, 0);
+        assert_eq!(centre[0], 144);
+        assert!((110..=113).contains(&corner[0])); // old treatment was ~79
+        assert!(corner[0] < centre[0]);
+        assert_eq!(corner[3], 255);
+    }
 
     #[test]
     fn focused_monitor_is_preferred() {

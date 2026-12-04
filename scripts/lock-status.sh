@@ -130,10 +130,12 @@ case "$1" in
       # only for a missing/broken palette.
       ACCENT=$(jq -r --arg g "$MODE" '.[$g].warning // empty' "$PALETTE" 2>/dev/null)
       [ -n "$ACCENT" ] || ACCENT="#f4c46b"
-      # Bold + a 2px lift adds motion without changing the glyph's advance,
-      # so the 54px hitbox used by lock-hover.sh stays valid.
-      printf '<span foreground="%s" weight="bold" rise="2048"> %s </span>' \
-        "$ACCENT" "$GLYPH"
+      # The same accent and gentle lift apply to all four controls. Keep
+      # the fixed hitboxes, and skip the lift when reduced motion is enabled.
+      RISE=3072
+      [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
+      printf '<span foreground="%s" weight="bold" rise="%s"> %s </span>' \
+        "$ACCENT" "$RISE" "$GLYPH"
     else
       printf '<span> %s </span>' "$GLYPH"
     fi
