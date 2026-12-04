@@ -208,7 +208,7 @@ PACKAGES=(
     xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
 
     # Desktop essentials
-    foot firefox thunar gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
+    foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
     thunar-archive-plugin android-udev
 
     # Shell, launcher, clipboard, capture
@@ -251,7 +251,7 @@ CORE_COMMANDS=(
     "hypridle:hypridle:repo" "foot:foot:repo" "rofi:rofi-wayland|rofi:repo"
     "wl-copy:wl-clipboard:repo" "cliphist:cliphist:repo" "grim:grim:repo"
     "slurp:slurp:repo" "jq:jq:repo" "magick:imagemagick:repo" "awww:awww:repo"
-    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo"
+    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
     "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
     "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
 )

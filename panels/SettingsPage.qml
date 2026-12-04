@@ -65,6 +65,7 @@ Item {
     onIslandEditorChanged: Qt.callLater(() => settingsScroll.contentY = 0)
     readonly property var sections: [
         { id: "appearance", icon: "󰏘", label: "Appearance" },
+        { id: "account", icon: "󰀄", label: "Account" },
         { id: "wallpaper", icon: "󰸉", label: "Wallpaper" },
         { id: "island", icon: "󰇄", label: "Island & Motion" },
         { id: "idle", icon: "󰅶", label: "Power & Idle" },
@@ -232,6 +233,8 @@ Item {
                         Text {
                             text: root.section === "appearance"
                                 ? "Color, surfaces, and motion"
+                                : root.section === "account"
+                                    ? "Profile picture"
                                 : root.section === "island"
                                     ? "Footprint, rhythm, and content by Island state"
                                 : root.section === "idle"
@@ -326,6 +329,64 @@ Item {
                         id: pageContent
                         width: parent.width
                         spacing: Theme.space2
+
+                        ColumnLayout {
+                            visible: root.section === "account"
+                            Layout.fillWidth: true
+                            spacing: Theme.space2
+
+                            SettingsCard {
+                                Layout.fillWidth: true
+                                title: "Profile picture"
+                                detail: "Used on the lock screen, login screen and compatible account icons"
+                                contentHeight: 88
+                                RowLayout {
+                                    anchors.fill: parent
+                                    spacing: Theme.space3
+                                    Rectangle {
+                                        Layout.preferredWidth: 72
+                                        Layout.preferredHeight: 72
+                                        radius: Theme.radiusSmall
+                                        color: Theme.surfaceContainerHigh
+                                        clip: true
+                                        Image {
+                                            anchors.fill: parent
+                                            source: AvatarService.imageUrl
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            cache: false
+                                        }
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Theme.space1
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "Choose an image to use as your picture. It will be cropped to a square."
+                                            color: Theme.surfaceVariantText
+                                            wrapMode: Text.WordWrap
+                                            font.family: Config.appearance.fontFamily
+                                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                        }
+                                        TextButton {
+                                            text: AvatarService.selecting ? "Choosing…" : "Change picture"
+                                            busy: AvatarService.selecting
+                                            onClicked: AvatarService.choose()
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: AvatarService.message.length > 0
+                                Layout.fillWidth: true
+                                text: AvatarService.message
+                                color: AvatarService.error || text.indexOf("could not") >= 0
+                                    ? Theme.error : Theme.surfaceVariantText
+                                wrapMode: Text.WordWrap
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            }
+                        }
 
                         ColumnLayout {
                             visible: root.section === "appearance"

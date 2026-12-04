@@ -85,8 +85,9 @@ PanelWindow {
 
     HyprlandFocusGrab {
         windows: [window]
-        active: islandController.expandedActive
-        onCleared: islandController.dismiss()
+        // The chooser is an external window; release the grab while it is open.
+        active: islandController.expandedActive && !AvatarService.selecting
+        onCleared: if (!AvatarService.selecting) islandController.dismiss()
     }
 
     IdleInhibitor {

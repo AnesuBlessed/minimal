@@ -1,6 +1,7 @@
 module Zenith.Services
 singleton AudioService 1.0 AudioService.qml
 singleton AppearanceService 1.0 AppearanceService.qml
+singleton AvatarService 1.0 AvatarService.qml
 singleton BatteryService 1.0 BatteryService.qml
 singleton BluetoothService 1.0 BluetoothService.qml
 singleton BrightnessService 1.0 BrightnessService.qml

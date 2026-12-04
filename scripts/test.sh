@@ -13,7 +13,7 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$ROOT" || exit 1
 
-suites=(lint rust native-clients qml installer app-theme backup bench display
+suites=(lint rust native-clients qml installer app-theme avatar backup bench display
     lock-layout terminal update idle shell)
 slow=(display)
 
@@ -84,6 +84,7 @@ suite_installer() {
     bash tests/installer-tests.sh && python3 tools/installer-ui-tests.py
 }
 suite_app-theme() { bash tests/app-theme-tests.sh; }
+suite_avatar() { bash tests/avatar-tests.sh; }
 suite_backup() { bash tests/backup-tests.sh; }
 suite_bench() { bash tests/bench-tests.sh; }
 suite_display() { bash tests/display-tests.sh; }
