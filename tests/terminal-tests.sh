@@ -34,9 +34,10 @@ COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/output"
 grep -q 'Arch Linux' "$tmp/output"
 grep -q '1920 x 1080' "$tmp/output"
 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/plain"
-grep -Fq '.:++++++++++++++++++++++:.' "$tmp/plain"
-grep -Fq ':++o+++o+++o+++o+++o+++o+:' "$tmp/plain"
-grep -Fq '.+o+++:' "$tmp/plain"
+# The supplied sword artwork is rendered as terminal cells, not an image.
+grep -Fq '⢸⣸⡇' "$tmp/plain"
+grep -Fq '⢠⡾⣻⣿⣿⠿⢿⣶⣿⣿⣦⣤⣄' "$tmp/plain"
+grep -Fq '⢰⡿⣻⣦⣴⣿⣿⣶⣄' "$tmp/plain"
 grep -q '███████░░░░░░░░░░░░░  35%' "$tmp/plain"
 grep -q '███████████████████░  96%' "$tmp/plain"
 # Newer Fastfetch reports total and free but omits bytes.used.
@@ -63,11 +64,11 @@ for width in 30 45 76 100; do
     NO_COLOR=1 COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/width-$width"
     while IFS= read -r row; do (( ${#row} <= width )) || fail "terminal output overflows width $width"; done < "$tmp/width-$width"
 done
-# The monogram should occupy much of the details block, with normal character
+# The artwork should occupy much of the details block, with normal character
 # cells, while the side-by-side layout stays aligned at its minimum width.
 art_rows=$(sed -n '/^logo=(/,/^)/p' "$root/scripts/zenith-fastfetch.sh" | grep -c "^'")
-(( art_rows >= 21 && art_rows <= 27 )) || fail 'the Z should remain proportional to the details'
-logo_start=$(grep -nF '.:++++++++++++++++++++++:.' "$tmp/plain" | head -1 | cut -d: -f1)
+(( art_rows >= 25 && art_rows <= 29 )) || fail 'artwork should remain proportional to the details'
+logo_start=$(grep -nF '⢸⣸⡇' "$tmp/plain" | head -1 | cut -d: -f1)
 info_start=$(grep -n 'System' "$tmp/plain" | head -1 | cut -d: -f1)
 (( logo_start >= info_start - 2 && logo_start <= info_start + 2 )) || fail 'logo and information should start near each other'
 # A light Zenith palette still yields a dark application accent unless disabled.
