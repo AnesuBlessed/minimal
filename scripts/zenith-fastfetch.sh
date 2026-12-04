@@ -146,6 +146,72 @@ barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
+# Foot supports SIXEL. Only draw graphics into an actual local terminal: the
+# Fastfetch command module captures our stdout, so check the outer fastfetch's
+# stdout as well. Never send graphics through pipes, SSH or multiplexers.
+terminal_output() {
+    [[ -t 0 ]] || return 1
+    [[ -t 1 ]] && return 0
+    local p=$PPID name stat fd
+    for ((depth=0; depth<16 && p>1; depth++)); do
+        [[ -r /proc/$p/comm && -r /proc/$p/stat ]] || break
+        IFS= read -r name < "/proc/$p/comm" || break
+        if [[ $name == fastfetch ]]; then
+            { exec {fd}<"/proc/$p/fd/1"; } 2>/dev/null || return 1
+            if [[ -t $fd ]]; then exec {fd}<&-; return 0; fi
+            exec {fd}<&-
+            return 1
+        fi
+        IFS= read -r stat < "/proc/$p/stat" || break
+        stat=${stat##*) }; read -r _ p _ <<< "$stat"
+        [[ $p =~ ^[0-9]+$ ]] || break
+    done
+    return 1
+}
+image=''
+image_rows=0
+image_offset=2
+terminal_name=${data[6]:-}
+if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_name,,} == footclient ) && -z ${TMUX:-} && -z ${STY:-} && -z ${SSH_CONNECTION:-} && -z ${SSH_TTY:-} ]] &&
+   command -v img2sixel >/dev/null 2>&1 && command -v magick >/dev/null 2>&1 && terminal_output; then
+    # Size in physical pixels, respecting the source's 1:1 aspect ratio and
+    # keeping it within 30 columns and 23 lines. Reject missing geometry.
+    size_json=$(fastfetch --config "$here/terminal-size.jsonc" --format json 2>/dev/null) || size_json='[]'
+    read -r tc tr tw th < <(jq -r '.[0].result | [.columns // 0, .rows // 0, .width // 0, .height // 0] | @tsv' <<< "$size_json" 2>/dev/null)
+    if [[ ${tc:-} =~ ^[0-9]+$ && ${tr:-} =~ ^[0-9]+$ && ${tw:-} =~ ^[0-9]+$ && ${th:-} =~ ^[0-9]+$ ]] &&
+       (( tc >= cols && tr > 0 && tw > tc && th > tr && tc <= 10000 && tr <= 10000 && tw <= 100000 && th <= 100000 )); then
+        # Integer geometry is conservative: the image can never cross the box.
+        cw=$((tw/tc)); ch=$((th/tr))
+        pixels=$((30*cw)); (( pixels > 23*ch )) && pixels=$((23*ch))
+        image_rows=$(( (pixels*tr+th-1)/th ))
+        needed=$((image_rows+image_offset+1)); (( side && needed < ${#rows[@]}+1 )) && needed=$((${#rows[@]}+1))
+        if (( pixels >= 16 && tr > needed )); then
+            # PNG8 retains a transparent background while mapping to SIXEL's
+            # limited palette. Only publish a fully successful conversion.
+            image=$(set -o pipefail; magick "$here/../assets/hyde/ryuzaki.png" -resize "${pixels}x${pixels}!" -colors 255 PNG8:- 2>/dev/null | img2sixel 2>/dev/null) || image=''
+            [[ $image == $'\033Pq'*$'\033\\' ]] && image=$'\033P0;1;0q'${image:3} || image=''
+        fi
+    fi
+fi
+if [[ -n $image ]]; then
+    # Reserve the full image/info area before drawing. This makes scrolling
+    # safe even when the shell prompt began near the bottom of the viewport.
+    if (( side )); then reserve=${#rows[@]}; else reserve=$((image_rows+image_offset+1)); fi
+    for ((i=0; i<reserve; i++)); do printf '\n'; done
+    printf '\033[%sA\r' "$reserve"
+    printf '\033[%sB%s\033[1G' "$image_offset" "$image"
+    back=$((image_rows-1+image_offset))
+    (( back > 0 )) && printf '\033[%sA' "$back"
+    if (( side )); then
+        # Cursor motion, not spaces: Foot erases image cells when text is
+        # written over them, including ordinary blank characters.
+        for ((i=0; i<reserve; i++)); do printf '\033[32C%s\n' "${rows[i]:-}"; done
+    else
+        for ((i=0; i<reserve; i++)); do printf '\n'; done
+        for row in "${rows[@]}"; do printf '%s\n' "$row"; done
+    fi
+    exit 0
+fi
 # The character is HyDE's Ryuzaki image rendered into normal terminal cells.
 # See assets/hyde/README.md for source and license. Keep color sequences in a
 # separate, pre-rendered file; NO_COLOR / dumb terminals use Braille instead.

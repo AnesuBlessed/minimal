@@ -214,7 +214,7 @@ PACKAGES=(
     # Shell, launcher, clipboard, capture
     'rofi-wayland|rofi' cliphist wl-clipboard grim slurp swappy wf-recorder
     # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
-    awww jq imagemagick libnotify fastfetch ffmpeg
+    awww jq imagemagick libsixel libnotify fastfetch ffmpeg
     qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
     qt5ct qt6ct gnome-themes-extra dconf
 
@@ -251,7 +251,7 @@ CORE_COMMANDS=(
     "hypridle:hypridle:repo" "foot:foot:repo" "rofi:rofi-wayland|rofi:repo"
     "wl-copy:wl-clipboard:repo" "cliphist:cliphist:repo" "grim:grim:repo"
     "slurp:slurp:repo" "jq:jq:repo" "magick:imagemagick:repo" "awww:awww:repo"
-    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
+    "fastfetch:fastfetch:repo" "img2sixel:libsixel:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
     "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
     "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
 )
