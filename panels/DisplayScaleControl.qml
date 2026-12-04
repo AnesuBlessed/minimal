@@ -173,9 +173,8 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true
-            text: root.display ? "Preview changes for " + root.display.name
-                + ". Kept changes can be saved when automatic restore is enabled."
-                : "Select an active display above to preview changes."
+            text: root.display ? "Previewing " + root.display.name
+                : "Select a display to adjust"
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
@@ -432,7 +431,7 @@ Rectangle {
         Text {
             visible: root.display !== null && root.placementTargets.length > 0
             Layout.fillWidth: true
-            text: "Or enter exact logical coordinates; displays must remain connected without overlap."
+            text: "Exact logical coordinates"
             wrapMode: Text.WordWrap; color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
@@ -460,7 +459,7 @@ Rectangle {
         Text {
             visible: root.display && !root.display.modeFormatSupported
             Layout.fillWidth: true
-            text: "Mode previews require a reported 8-bit output format to avoid changing color depth."
+            text: "8-bit modes only"
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -558,8 +557,7 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true
-            text: "An unconfirmed preview is reverted after 20 seconds, unless another display change supersedes it. "
-                + "Some choices are unavailable if they create gaps, overlaps, or fractional logical pixels."
+            text: "Unconfirmed previews revert after 20 seconds. Gaps, overlaps, and fractional pixels are blocked."
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(9, false)

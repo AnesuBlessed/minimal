@@ -10,6 +10,7 @@ Item {
 
     property var monitor
     property string section: "appearance"
+    property string sectionQuery: ""
     property string pillPreviewMode: "rest"
     property string islandEditor: "overview"
     property bool accentPaletteOpen: false
@@ -58,24 +59,50 @@ Item {
         }
     }
     onSectionChanged: {
+        sectionQuery = ""
         if (section !== "island")
             islandEditor = "overview"
         Qt.callLater(() => settingsScroll.contentY = 0)
     }
     onIslandEditorChanged: Qt.callLater(() => settingsScroll.contentY = 0)
     readonly property var sections: [
-        { id: "appearance", icon: "󰏘", label: "Appearance" },
-        { id: "account", icon: "󰀄", label: "Account" },
-        { id: "wallpaper", icon: "󰸉", label: "Wallpaper" },
-        { id: "island", icon: "󰇄", label: "Island & Motion" },
-        { id: "idle", icon: "󰅶", label: "Power & Idle" },
-        { id: "displays", icon: "󰍹", label: "Displays" },
-        { id: "notifications", icon: "󰂚", label: "Notifications" },
-        { id: "media", icon: "󰝚", label: "Media" },
-        { id: "dashboard", icon: "󰕮", label: "Dashboard" },
-        { id: "shortcuts", icon: "󰌌", label: "Shortcuts" },
-        { id: "integrations", icon: "󰕮", label: "System Integrations" }
+        { id: "appearance", icon: "󰏘", label: "Appearance", group: "Personalization" },
+        { id: "wallpaper", icon: "󰸉", label: "Wallpaper", group: "Personalization" },
+        { id: "island", icon: "󰇄", label: "Island & Motion", group: "Personalization" },
+        { id: "dashboard", icon: "󰕮", label: "Dashboard", group: "Personalization" },
+        { id: "displays", icon: "󰍹", label: "Displays", group: "System" },
+        { id: "idle", icon: "󰅶", label: "Power & Idle", group: "System" },
+        { id: "notifications", icon: "󰂚", label: "Notifications", group: "System" },
+        { id: "media", icon: "󰝚", label: "Media", group: "System" },
+        { id: "shortcuts", icon: "󰌌", label: "Shortcuts", group: "System" },
+        { id: "account", icon: "󰀄", label: "Account", group: "Other" },
+        { id: "integrations", icon: "󰒓", label: "Integrations", group: "Other" }
     ]
+    readonly property var sectionGroups: {
+        const groups = []
+        for (const item of sections) {
+            let group = groups.find(entry => entry.name === item.group)
+            if (!group) {
+                group = { name: item.group, items: [] }
+                groups.push(group)
+            }
+            group.items.push(item)
+        }
+        return groups
+    }
+    readonly property var filteredGroups: {
+        const query = sectionQuery.trim().toLowerCase()
+        if (query.length === 0)
+            return sectionGroups
+        const groups = []
+        for (const group of sectionGroups) {
+            const items = group.items.filter(
+                item => item.label.toLowerCase().includes(query))
+            if (items.length > 0)
+                groups.push({ name: group.name, items: items })
+        }
+        return groups
+    }
     readonly property var currentSection: sections.find(
         option => option.id === section) || sections[0]
 
@@ -84,106 +111,205 @@ Item {
         spacing: Theme.space2
 
         Rectangle {
-            Layout.preferredWidth: 154
+            Layout.preferredWidth: 168
             Layout.fillHeight: true
             radius: Theme.radiusLarge
             color: Qt.alpha(Theme.surfaceContainerLow, 0.44)
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
             border.color: Qt.alpha(Theme.outlineVariant, 0.28)
 
-            Flickable {
-                id: sectionScroll
+            ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.space2
-                contentWidth: width
-                contentHeight: sectionList.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
+                spacing: Theme.space2
 
-                ColumnLayout {
-                    id: sectionList
-                    width: sectionScroll.width
-                    spacing: Theme.space1
-
-                    Repeater {
-                        model: root.sections
-                        delegate: Rectangle {
-                            id: sectionButton
-                            required property var modelData
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 31
-                            activeFocusOnTab: true
-                            Accessible.role: Accessible.Button
-                            Accessible.name: modelData.label + " settings"
-                            Accessible.description: root.section === modelData.id ? "Current section" : "Open section"
-                            Accessible.onPressAction: root.section = modelData.id
-                            onActiveFocusChanged: if (activeFocus)
-                                root.revealSettingsSection(y, height)
-                            radius: Theme.radiusSmall
-                            color: root.section === modelData.id
-                                ? Qt.alpha(Theme.primaryContainer, 0.82)
-                                : sectionHover.hovered
-                                    ? Qt.alpha(Theme.surfaceContainerHigh, 0.72)
-                                    : "transparent"
-                            border.width: activeFocus ? 1 : 0
-                            border.color: Qt.alpha(Theme.primary, 0.78)
-
-                            Keys.onReturnPressed: root.section = modelData.id
-                            Keys.onEnterPressed: root.section = modelData.id
-                            Keys.onSpacePressed: root.section = modelData.id
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: Theme.space2
-                                anchors.rightMargin: Theme.space2
-                                spacing: Theme.space1
-                                Rectangle {
-                                    Layout.preferredWidth: 3
-                                    Layout.preferredHeight: 15
-                                    radius: 2
-                                    visible: root.section === modelData.id
-                                    color: Theme.primary
-                                }
-                                Text {
-                                    text: modelData.icon
-                                    color: root.section === modelData.id
-                                        ? Theme.primary
-                                        : Theme.surfaceVariantText
-                                    font.family: Config.appearance.monoFontFamily
-                                    font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.label
-                                    color: root.section === modelData.id
-                                        ? Theme.surfaceText : Theme.surfaceVariantText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                    font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            HoverHandler { id: sectionHover }
-                            TapHandler {
-                                onTapped: {
-                                    sectionButton.forceActiveFocus()
-                                    root.section = modelData.id
-                                }
-                            }
-                            Behavior on color {
-                                ColorAnimation { duration: Animations.fast }
-                            }
-                        }
-                    }
+                Rectangle {
+                    id: searchBox
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 26
+                    radius: Theme.radiusSmall
+                    color: Qt.alpha(Theme.surfaceContainerHigh, 0.46)
+                    border.width: searchInput.activeFocus ? 1 : 0
+                    border.color: Qt.alpha(Theme.primary, 0.72)
 
                     Text {
-                        visible: SettingsStore.errorMessage.length > 0
-                        Layout.fillWidth: true
-                        text: SettingsStore.errorMessage
-                        color: Theme.error
-                        wrapMode: Text.WordWrap
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.space2
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "󰍉"
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        font.family: Config.appearance.monoFontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(12, true)
+                    }
+                    TextInput {
+                        id: searchInput
+                        anchors.fill: parent
+                        anchors.leftMargin: Theme.space2 + 18
+                        anchors.rightMargin: Theme.space2
+                        verticalAlignment: TextInput.AlignVCenter
+                        activeFocusOnTab: true
+                        Accessible.name: "Search settings"
+                        color: Theme.surfaceText
+                        selectionColor: Theme.primary
+                        selectedTextColor: Theme.primaryText
+                        selectByMouse: true
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        onTextChanged: root.sectionQuery = text
+                        Keys.onEscapePressed: {
+                            text = ""
+                            root.sectionQuery = ""
+                            focus = false
+                        }
+                    }
+                    Text {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.space2 + 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: searchInput.text.length === 0 && !searchInput.activeFocus
+                        text: "Search"
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.62)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    }
+                    TapHandler {
+                        onTapped: searchInput.forceActiveFocus()
+                    }
+                }
+
+                Flickable {
+                    id: sectionScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    contentWidth: width
+                    contentHeight: sectionList.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+
+                    ColumnLayout {
+                        id: sectionList
+                        width: sectionScroll.width
+                        spacing: Theme.space1
+
+                        Repeater {
+                            model: root.filteredGroups
+                            delegate: ColumnLayout {
+                                id: sectionGroup
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: sectionGroup.index === 0 ? 0 : Theme.space1
+                                    Layout.leftMargin: Theme.space2
+                                    Layout.bottomMargin: 2
+                                    text: sectionGroup.modelData.name.toUpperCase()
+                                    color: Qt.alpha(Theme.surfaceVariantText, 0.7)
+                                    font.family: Config.appearance.fontFamily
+                                    font.pixelSize: Config.island.expandedPixelSize(8, false)
+                                    font.weight: Font.Bold
+                                    font.letterSpacing: 1.1
+                                    elide: Text.ElideRight
+                                }
+
+                                Repeater {
+                                    model: sectionGroup.modelData.items
+                                    delegate: Rectangle {
+                                        id: sectionButton
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 27
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: modelData.label + " settings"
+                                        Accessible.description: root.section === modelData.id ? "Current section" : "Open section"
+                                        Accessible.onPressAction: root.section = modelData.id
+                                        onActiveFocusChanged: if (activeFocus)
+                                            root.revealSettingsSection(
+                                                mapToItem(sectionList, 0, 0).y, height)
+                                        radius: Theme.radiusSmall
+                                        color: root.section === modelData.id
+                                            ? Qt.alpha(Theme.primaryContainer, 0.64)
+                                            : sectionHover.hovered
+                                                ? Qt.alpha(Theme.surfaceContainerHigh, 0.55)
+                                                : "transparent"
+                                        border.width: activeFocus ? 1 : 0
+                                        border.color: Qt.alpha(Theme.primary, 0.78)
+
+                                        Keys.onReturnPressed: root.section = modelData.id
+                                        Keys.onEnterPressed: root.section = modelData.id
+                                        Keys.onSpacePressed: root.section = modelData.id
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: Theme.space2
+                                            anchors.rightMargin: Theme.space2
+                                            spacing: Theme.space2
+                                            Rectangle {
+                                                Layout.preferredWidth: 2
+                                                Layout.preferredHeight: 14
+                                                radius: 1
+                                                visible: root.section === modelData.id
+                                                color: Theme.primary
+                                            }
+                                            Text {
+                                                text: modelData.icon
+                                                color: root.section === modelData.id
+                                                    ? Theme.primary
+                                                    : Qt.alpha(Theme.surfaceVariantText, 0.9)
+                                                font.family: Config.appearance.monoFontFamily
+                                                font.pixelSize: Config.island.expandedPixelSize(14, true)
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: modelData.label
+                                                color: root.section === modelData.id
+                                                    ? Theme.surfaceText : Theme.surfaceVariantText
+                                                font.family: Config.appearance.fontFamily
+                                                font.pixelSize: Config.island.expandedPixelSize(10.5, false)
+                                                font.weight: root.section === modelData.id
+                                                    ? Font.DemiBold : Font.Medium
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        HoverHandler { id: sectionHover }
+                                        TapHandler {
+                                            onTapped: {
+                                                sectionButton.forceActiveFocus()
+                                                root.section = modelData.id
+                                            }
+                                        }
+                                        Behavior on color {
+                                            ColorAnimation { duration: Animations.fast }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            visible: SettingsStore.errorMessage.length > 0
+                            Layout.fillWidth: true
+                            text: SettingsStore.errorMessage
+                            color: Theme.error
+                            wrapMode: Text.WordWrap
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        }
+
+                        Text {
+                            visible: root.filteredGroups.length === 0
+                            Layout.fillWidth: true
+                            Layout.topMargin: Theme.space2
+                            text: "No matching sections"
+                            color: Qt.alpha(Theme.surfaceVariantText, 0.7)
+                            wrapMode: Text.WordWrap
+                            horizontalAlignment: Text.AlignHCenter
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        }
                     }
                 }
             }
@@ -232,26 +358,26 @@ Item {
                         }
                         Text {
                             text: root.section === "appearance"
-                                ? "Color, surfaces, and motion"
+                                ? "Theme, color, and surfaces"
                                 : root.section === "account"
                                     ? "Profile picture"
                                 : root.section === "island"
-                                    ? "Footprint, rhythm, and content by Island state"
+                                    ? "Size, content, and motion"
                                 : root.section === "idle"
-                                    ? "Screen rest and system sleep"
+                                    ? "Screen and sleep behavior"
                                 : root.section === "displays"
-                                    ? "Display overview and Island routing"
+                                    ? "Monitors and Island routing"
                                 : root.section === "notifications"
-                                    ? "Interruption and local history"
+                                    ? "Alerts and history"
                                 : root.section === "media"
-                                    ? "Playback presence in the Island"
+                                    ? "Now playing in the Island"
                                 : root.section === "wallpaper"
-                                    ? "Library, color, and transitions"
+                                    ? "Library, palette, and transitions"
                                 : root.section === "dashboard"
-                                    ? "Overview appearance"
+                                    ? "Overview sections"
                                 : root.section === "shortcuts"
-                                    ? "Keybinds managed by Zenith"
-                                    : "Explicit external theme ownership"
+                                    ? "Keybinds and actions"
+                                    : "Themes owned by Zenith"
                             color: Theme.surfaceVariantText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -338,15 +464,15 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Profile picture"
-                                detail: "Used on the lock screen, login screen and compatible account icons"
-                                contentHeight: 88
+                                detail: "Lock screen, login, and account icons"
+                                contentHeight: 64
                                 RowLayout {
                                     anchors.fill: parent
                                     spacing: Theme.space3
                                     Rectangle {
-                                        Layout.preferredWidth: 72
-                                        Layout.preferredHeight: 72
-                                        radius: Theme.radiusSmall
+                                        Layout.preferredWidth: 64
+                                        Layout.preferredHeight: 64
+                                        radius: Theme.radiusMedium
                                         color: Theme.surfaceContainerHigh
                                         clip: true
                                         Image {
@@ -362,17 +488,18 @@ Item {
                                         spacing: Theme.space1
                                         Text {
                                             Layout.fillWidth: true
-                                            text: "Choose an image to use as your picture. It will be cropped to a square."
+                                            text: "PNG, JPEG, or WebP · cropped to a square"
                                             color: Theme.surfaceVariantText
-                                            wrapMode: Text.WordWrap
+                                            elide: Text.ElideRight
                                             font.family: Config.appearance.fontFamily
                                             font.pixelSize: Config.island.expandedPixelSize(10, false)
                                         }
-                                        TextButton {
-                                            text: AvatarService.selecting ? "Choosing…" : "Change picture"
-                                            busy: AvatarService.selecting
-                                            onClicked: AvatarService.choose()
-                                        }
+                                        Item { Layout.fillHeight: true }
+                                    }
+                                    TextButton {
+                                        text: AvatarService.selecting ? "Choosing…" : "Change picture"
+                                        busy: AvatarService.selecting
+                                        onClicked: AvatarService.choose()
                                     }
                                 }
                             }
@@ -396,7 +523,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Theme mode"
-                                detail: "Choose a dark or light palette for the shell"
+                                detail: "Dark or light palette"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -452,8 +579,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Surface opacity"
-                                detail: Math.round(Config.appearance.surfaceOpacity * 100)
-                                    + "% · Applies live to expanded Zenith surfaces"
+                                detail: Math.round(Config.appearance.surfaceOpacity * 100) + "%"
                                 inlineLayout: true
                                 contentHeight: 36
                                 SettingsSlider {
@@ -510,7 +636,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Theme source"
-                                detail: accentPaletteOpen ? "Pick a color, then select it" : "Choose wallpaper or a custom theme color"
+                                detail: accentPaletteOpen ? "Pick a color, then select it" : "Wallpaper or custom color"
                                 contentHeight: accentPaletteOpen ? 222 : 34
                                 ColumnLayout { anchors.fill: parent; spacing: Theme.space2
                                     RowLayout { Layout.fillWidth: true; spacing: Theme.space2
@@ -585,7 +711,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Idle sequence"
-                                detail: "Stages stay ordered so wake and sleep behavior remains predictable"
+                                detail: "Wake and sleep order"
                                 contentHeight: 196
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -644,7 +770,7 @@ Item {
                             HeaderToggleCard {
                                 Layout.fillWidth: true
                                 title: "Keep awake"
-                                detail: "Prevents dimming, locking, display-off, suspend, and hibernate until disabled"
+                                detail: "Inhibit all idle stages"
                                 checked: IdleService.inhibited
                                 onToggled: enabled => {
                                     if (enabled !== IdleService.inhibited)
@@ -728,9 +854,8 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Island placement"
-                                detail: Config.displays.islandPolicy === "all"
-                                    ? "Each connected display keeps its own Island"
-                                    : "One persistent display owns Zenith surfaces"
+                                detail: HyprlandService.connectedMonitors.length
+                                    + " displays · top-center"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -754,22 +879,6 @@ Item {
                                 }
                             }
 
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: "Monitor behavior"
-                                detail: "Focused events follow the active display in All mode. Primary-only mode routes shortcuts, notifications, media, and system feedback to the chosen display."
-                                contentHeight: 24
-                                Text {
-                                    anchors.fill: parent
-                                    text: HyprlandService.connectedMonitors.length
-                                        + " displays connected · top-center placement"
-                                    color: Theme.surfaceVariantText
-                                    wrapMode: Text.WordWrap
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                                }
-                            }
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 Item { Layout.fillWidth: true }
@@ -789,7 +898,7 @@ Item {
                             HeaderToggleCard {
                                 Layout.fillWidth: true
                                 title: "Do not disturb"
-                                detail: "Silences standard alerts while retaining their history"
+                                detail: "Silence alerts, keep history"
                                 checked: NotificationService.doNotDisturb
                                 onToggled: enabled => NotificationService
                                     .setDoNotDisturb(enabled)
@@ -798,7 +907,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Island alerts"
-                                detail: "Critical alerts can remain visible independently"
+                                detail: "Banner rules"
                                 contentHeight: 68
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -823,7 +932,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Presentation time"
-                                detail: "How long the Island keeps each alert visible"
+                                detail: "Standard and critical"
                                 contentHeight: 60
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -850,7 +959,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "History retention"
-                                detail: "Older entries are discarded locally when the limit is reached"
+                                detail: "Stored locally"
                                 contentHeight: 36
                                 StepperRow {
                                     anchors.fill: parent
@@ -880,7 +989,7 @@ Item {
                             HeaderToggleCard {
                                 Layout.fillWidth: true
                                 title: "Track-change presentation"
-                                detail: "Briefly surface new playback in the Island"
+                                detail: "Show new playback briefly"
                                 checked: Config.media.enabled
                                 onToggled: enabled => MediaService
                                     .setPresentationsEnabled(enabled)
@@ -889,7 +998,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Presentation time"
-                                detail: "How long track changes remain visible"
+                                detail: "Visible duration"
                                 contentHeight: 36
                                 StepperRow {
                                     anchors.fill: parent
@@ -904,7 +1013,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Player priority"
-                                detail: "Choose the initial player; the current track stays selected through pause"
+                                detail: "Initial player"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -929,7 +1038,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Hover presence"
-                                detail: "Decide when media artwork and metadata use hover space"
+                                detail: "Artwork in hover view"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -973,7 +1082,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Login screen video"
-                                detail: "Add videos to ~/Videos/Zenith Login, then choose one here"
+                                detail: "~/Videos/Zenith Login"
                                 contentHeight: 82
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -982,7 +1091,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: LoginVideoService.message.length > 0
                                             ? LoginVideoService.message
-                                            : "A silent, shared copy is used by SDDM at the next login."
+                                            : "Silent H.264 · used by SDDM at the next login."
                                         color: LoginVideoService.error ? Theme.error : Theme.surfaceVariantText
                                         font.family: Config.appearance.fontFamily
                                         font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -1059,7 +1168,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Picker layout"
-                                detail: "Arrangement used by the wallpaper picker (Super + W); changes apply live while it is open"
+                                detail: "Used by Super + W"
                                 // Three layouts in one compact row, so Gallery
                                 // density below stays on screen without scrolling.
                                 contentHeight: 42
@@ -1081,7 +1190,7 @@ Item {
                                 Layout.fillWidth: true
                                 glyph: "󰉋"
                                 accent: Theme.tertiary
-                                message: "Library: ~/wallpaper and ~/Pictures/Wallpapers · Color generation remains independently controlled under Palette."
+                                message: "Library: ~/Pictures/Wallpapers"
                             }
 
                             RowLayout {
@@ -1102,7 +1211,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Overview sections"
-                                detail: "The center always retains Media or System for balance"
+                                detail: "Center keeps Media or System"
                                 contentHeight: 104
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -1183,12 +1292,6 @@ Item {
                                 }
                             }
 
-                            InfoStrip {
-                                Layout.fillWidth: true
-                                glyph: "󰕮"
-                                message: "Visible sections rebalance automatically inside the existing Dashboard size."
-                            }
-
                             RowLayout {
                                 Layout.fillWidth: true
                                 Item { Layout.fillWidth: true }
@@ -1233,7 +1336,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Zenith actions"
-                                detail: "Disabled actions remain available from the shell itself"
+                                detail: "Disabled actions still work in the shell"
                                 contentHeight: ShortcutService.entries.length * 36
                                     + (ShortcutService.entries.length - 1)
                                         * Theme.space1
@@ -1290,7 +1393,7 @@ Item {
                             InfoStrip {
                                 Layout.fillWidth: true
                                 glyph: "󰌌"
-                                message: "Enabling management writes only Zenith bindings inside Zenith's owned Hyprland integration. Turning it off removes those bindings and keeps the startup hook."
+                                message: "Managed bindings are reversible."
                             }
 
                             RowLayout {
@@ -1332,7 +1435,7 @@ Item {
                             SettingsActionCard {
                                 Layout.fillWidth: true
                                 title: "Island content"
-                                detail: "Items, spacing, font and icon sizes by Island state"
+                                detail: "Items and sizes by state"
                                 actionText: "Customize"
                                 onActivated: {
                                     root.pillPreviewMode = "rest"
@@ -1344,7 +1447,7 @@ Item {
                             SettingsActionCard {
                                 Layout.fillWidth: true
                                 title: "Placement"
-                                detail: "Top gap and workspace clearance for the Island"
+                                detail: "Gap and workspace clearance"
                                 actionText: "Edit placement"
                                 onActivated: root.islandEditor = "placement"
                             }
@@ -1411,7 +1514,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Clock format"
-                                detail: "Applies to the resting Island, hover view, and shell clock"
+                                detail: "Resting, hover, and clock"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -1473,7 +1576,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Surface density"
-                                detail: "Adjust shared spacing without changing type size"
+                                detail: "Shared spacing between items"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -1502,7 +1605,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Corner character"
-                                detail: "Affects shell cards and wallpaper picker corners"
+                                detail: "Card and picker corners"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -1531,7 +1634,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Animation"
-                                detail: "Controls morphs, fades, and feedback timing"
+                                detail: "Morph and feedback timing"
                                 inlineLayout: true
                                 contentHeight: 36
                                 RowLayout {
@@ -1561,7 +1664,7 @@ Item {
                             HeaderToggleCard {
                                 Layout.fillWidth: true
                                 title: "Reduce motion"
-                                detail: "Minimizes Island morphs, fades, and animated feedback"
+                                detail: "Reduce morphs and fades"
                                 checked: Config.appearance.reducedMotion
                                 onToggled: enabled => AppearanceService
                                     .setReducedMotion(enabled)
@@ -1701,7 +1804,7 @@ Item {
                             SettingsCard {
                                 Layout.fillWidth: true
                                 title: "Screen placement"
-                                detail: "Position the Island and reserve clear workspace below it"
+                                detail: "Placement and workspace gap"
                                 contentHeight: 52
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -1908,7 +2011,7 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.topMargin: Theme.space1
                                 glyph: "󰋼"
-                                message: "Manual means Zenith leaves that target untouched. Managed targets use reversible ownership records and refuse conflicting external edits."
+                                message: "Manual leaves the target untouched. Managed targets are reversible."
                             }
                         }
                     }
@@ -1930,7 +2033,7 @@ Item {
         default property alias content: contentHost.data
         implicitHeight: inlineLayout
             ? Math.max(cardHeader.implicitHeight, contentHeight) + Theme.space2 * 2
-            : cardHeader.implicitHeight + contentHeight + Theme.space2 * 3
+            : cardHeader.implicitHeight + contentHeight + Theme.space2 * 2
         radius: Theme.radiusMedium
         color: Qt.alpha(Theme.surfaceContainerHigh,
             Theme.dark ? 0.58 : 0.48)
@@ -1939,12 +2042,10 @@ Item {
 
         GridLayout {
             anchors.fill: parent
-            anchors.margins: Theme.space3
-            anchors.topMargin: Theme.space2
-            anchors.bottomMargin: Theme.space2
+            anchors.margins: Theme.space2
             columns: card.inlineLayout ? 2 : 1
-            columnSpacing: Theme.space3
-            rowSpacing: Theme.space2
+            columnSpacing: Theme.space2
+            rowSpacing: Theme.space1
             RowLayout {
                 id: cardHeader
                 Layout.fillWidth: true
@@ -2003,7 +2104,7 @@ Item {
 
         RowLayout {
             anchors.fill: parent
-            anchors.margins: Theme.space3
+            anchors.margins: Theme.space2
             spacing: Theme.space2
             ColumnLayout {
                 Layout.fillWidth: true

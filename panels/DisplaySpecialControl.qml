@@ -68,7 +68,7 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: "Select an extended display above to mirror or disable it. Changes move workspaces and are previewed with a 20-second recovery. The last display cannot be disabled."
+            text: "Mirror or disable a display. The last display stays on."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
@@ -114,7 +114,7 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: "For displays changed outside Zenith, Enable or Stop mirroring previews an advertised mode beside the current layout. A timed recovery restores the prior disabled or mirrored state."
+            text: "Changes preview with a 20-second recovery."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false)
         }

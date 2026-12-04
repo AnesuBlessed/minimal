@@ -152,8 +152,7 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true
-            text: "Save one preset per connector. It is not applied automatically; "
-                + "preview it after a restart. Existing monitor configuration is not changed."
+            text: "One preset per connector. Preview after a restart."
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(10, false)

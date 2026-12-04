@@ -55,13 +55,8 @@ Rectangle {
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: root.enabledAuto ? "Enabled for " + root.displayName + ". Kept display changes are saved and matching layouts are restored at login or hotplug."
-                : "Opt in to save kept settings and restore matching layouts at login or hotplug. Connected displays need manufacturer, model and serial information."
-            color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
-        }
-        Text {
-            Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: "Restores use guarded steps and stop if the topology, identity, mode or layout is unsafe. Personal monitor configuration is not changed."
+            text: root.enabledAuto ? "Enabled for " + root.displayName + ". Saved layouts restore at login or hotplug."
+                : "Save kept layouts and restore them at login or hotplug."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
         }
         Text {

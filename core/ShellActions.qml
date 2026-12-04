@@ -100,6 +100,21 @@ QtObject {
             return "SETTINGS_OPEN_SUCCESS"
         }
 
+        function appearance(): string {
+            root.settingsOpenRequested("appearance")
+            return "SETTINGS_APPEARANCE_OPEN_SUCCESS"
+        }
+
+        function account(): string {
+            root.settingsOpenRequested("account")
+            return "SETTINGS_ACCOUNT_OPEN_SUCCESS"
+        }
+
+        function integrations(): string {
+            root.settingsOpenRequested("integrations")
+            return "SETTINGS_INTEGRATIONS_OPEN_SUCCESS"
+        }
+
         function island(): string {
             root.settingsOpenRequested("island")
             return "SETTINGS_ISLAND_OPEN_SUCCESS"

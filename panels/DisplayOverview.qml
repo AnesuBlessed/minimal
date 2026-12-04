@@ -108,7 +108,7 @@ ColumnLayout {
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "Select a display to inspect it. Drag a tile to suggest a placement; preview it before applying."
+                        text: "Select or drag a display tile, then preview."
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false)
@@ -377,7 +377,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
-                    text: "Primary-only routing follows this choice and may move the Island. Desktop layout is unchanged."
+                    text: "Routes primary-only surfaces here. Desktop layout is unchanged."
                     color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
