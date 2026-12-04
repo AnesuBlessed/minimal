@@ -166,4 +166,38 @@ HOME="$tmp/home" bash --noprofile --norc -ic '
     _zenith_prompt
     [[ $_ZENITH_PROMPT_PATH == "~" ]] || exit 1
 ' 2>/dev/null
+# Installer Fish prompt deployment: clean setup, idempotence and user ownership.
+sed -n '/^# BEGIN FISH PROMPT DEPLOYMENT$/,/^# END FISH PROMPT DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fish.sh"
+run_fish_deploy() {
+    CONFIG_HOME="$1" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fish.sh"
+}
+mkdir -p "$tmp/fish-new"
+run_fish_deploy "$tmp/fish-new"
+[[ $(readlink "$tmp/fish-new/fish/functions/fish_prompt.fish") == "$root/scripts/prompt.fish" ]]
+run_fish_deploy "$tmp/fish-new"
+for existing in config.fish conf.d functions/fish_prompt.fish; do
+    cfg="$tmp/fish-custom-${existing//\//-}"
+    mkdir -p "$cfg/fish/$(dirname "$existing")"
+    if [[ $existing == conf.d ]]; then mkdir -p "$cfg/fish/$existing"; else printf 'custom\n' > "$cfg/fish/$existing"; fi
+    run_fish_deploy "$cfg" > "$tmp/fish-warning"
+    grep -q 'Preserving existing Fish configuration' "$tmp/fish-warning"
+    [[ ! -L "$cfg/fish/functions/fish_prompt.fish" ]]
+    [[ $existing != functions/fish_prompt.fish ]] || grep -qx custom "$cfg/fish/$existing"
+done
+mkdir -p "$tmp/fish-symlink/fish/functions" "$tmp/fish-target"
+ln -s "$tmp/fish-target" "$tmp/fish-symlink/fish/conf.d"
+run_fish_deploy "$tmp/fish-symlink" > "$tmp/fish-warning"
+[[ ! -e $tmp/fish-symlink/fish/functions/fish_prompt.fish ]]
+grep -q 'Preserving existing Fish configuration' "$tmp/fish-warning"
+mkdir -p "$tmp/fish-root-link" "$tmp/external-fish"
+ln -s "$tmp/external-fish" "$tmp/fish-root-link/fish"
+run_fish_deploy "$tmp/fish-root-link" > "$tmp/fish-warning"
+[[ ! -e $tmp/external-fish/functions/fish_prompt.fish ]]
+grep -q 'Preserving existing Fish configuration' "$tmp/fish-warning"
+mkdir -p "$tmp/fish-prompt-link/fish/functions"
+ln -s "$tmp/missing" "$tmp/fish-prompt-link/fish/functions/fish_prompt.fish"
+run_fish_deploy "$tmp/fish-prompt-link" > "$tmp/fish-warning"
+[[ $(readlink "$tmp/fish-prompt-link/fish/functions/fish_prompt.fish") == "$tmp/missing" ]]
+grep -q 'Preserving existing Fish configuration' "$tmp/fish-warning"
+
 printf 'Terminal design tests passed.\n'
