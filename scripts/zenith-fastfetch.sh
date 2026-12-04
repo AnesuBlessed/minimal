@@ -146,51 +146,40 @@ barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
-# Braille character art adapted from the supplied sword-and-lettering image.
-# The sword is tilted separately so the original lettering stays upright.
-# See assets/terminal-sword-reference.png; no image renderer runs at startup.
-logo=(
-''
-'            ⢠ ⣀'
-'           ⢠⣾⣾⡇'
-'          ⢀⣿⣿⣿⣷'
-'          ⢸⣿⣿⣿⡇'
-'          ⣿⣿⣿⣿'
-'         ⢰⣿⣿⣿⡿'
-'         ⣼⣿⣿⣿⡇              ⣀'
-'         ⣿⣿⣿⣿⠁      ⠐⠶⠶⠲⢶⡶⠶⢾⣿⠷'
-'        ⢸⣿⣿⣿⡿        ⣀⣀⣀⣼⣧⣀⣠⣦⡀'
-'        ⣸⣿⣿⣿⡇        ⠈⠉⢩⣿⡟⣯⡉⠛⠁'
-'     ⣀⣤⣾⣿⣿⣿⣿⣤⡀       ⢀⣴⠿⠋ ⠘⣿⣶⡦'
-'    ⢰⣿⣽⡿⢿⣿⣿⣷⣼⣿⣧⣀    ⠘⠋  ⢀  ⣈⠛⠃'
-'    ⢀⣹⣿⣷⡟⠻⠿⣿⣷⣍⣻⣿⣿⣦   ⠙⣷⣦⣉⣿⣿⣿⣿⣄'
-'   ⢰⡿⠋⠉⢉⣨⣄ ⠙⢿⡏⠉⠛⠛⠟  ⢀⣀⣭⣝⣿⡯⣿⠹⣿⡏'
-'   ⣿⠇  ⣬⣿⣿⡃ ⣸⠁      ⠈⠉⣿⠿⣿⣷⣿⢶⣿⠄'
-'  ⣸⡿ ⠐⣠⡛⠛⠛ ⣀⣿       ⢠⣴⡿⢶⣶⣿⣥⣤⣤⣤'
-' ⣜⠙⠁⢸⣿⢻⡟⠠ ⠰⡟⠉        ⠛⡁ ⠉⠛⡛⠛⠛⠃'
-' ⣿ ⠒⢸⡇⣸⠅  ⢰⠇         ⣸⣿⢿⣤⣸⣿⣻⣦⡀'
-'⢸⡇ ⣀⣿⠃⣿⠇  ⣿         ⢠⡿⣶⣿⣿⣿⣿⣯⣿⡟'
-'⢸⡧⠼⠛⢁⣼⡅ ⢀⣖⡇         ⠸⣏⣿⣿⣿⡟⢻⣟⣻⣏'
-'    ⣾⡉  ⣸⠏          ⢠⣿⣿⣿⠿⠛⣻⣟⠙⠛'
-'   ⢀⣏  ⠘⣼           ⠈⠛⠉   ⠻⠟'
-'   ⢸⠻  ⢰⡟'
-'   ⡾⡄  ⣿⠇'
-'   ⣧⠁ ⢰⡿'
-'  ⢸⣿⣡⣾⠟⠁'
-'    ⠉'
-''
-'         Z E N I T H'
-)
+# The character is HyDE's Ryuzaki image rendered into normal terminal cells.
+# See assets/hyde/README.md for source and license. Keep color sequences in a
+# separate, pre-rendered file; NO_COLOR / dumb terminals use Braille instead.
+logo=('' '')
+if [[ -n $A && -r $here/ryuzaki-ansi.txt ]]; then
+    mapfile -t character < "$here/ryuzaki-ansi.txt"
+    logo_color=1
+elif [[ -r $here/ryuzaki-mono.txt ]]; then
+    mapfile -t character < "$here/ryuzaki-mono.txt"
+    logo_color=0
+else
+    character=()
+    logo_color=0
+fi
+logo+=("${character[@]}" '' '')
 if (( side )); then
     count=${#rows[@]}; (( ${#logo[@]} > count )) && count=${#logo[@]}
     logo_offset=$(( (count - ${#logo[@]}) / 2 ))
     for ((i=0; i<count; i++)); do
         art=''
         (( i >= logo_offset && i - logo_offset < ${#logo[@]} )) && art=${logo[i-logo_offset]}
-        pad=$((30-${#art})); ((pad<0)) && pad=0
-        printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "${rows[i]:-}"
+        if (( logo_color )) && [[ -n $art ]]; then
+            # Color rows have exactly 30 visible cells; their escape sequences
+            # are stored as backslash escapes and expanded only at output time.
+            printf '%b  %s\n' "$art" "${rows[i]:-}"
+        else
+            pad=$((30-${#art})); ((pad<0)) && pad=0
+            printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "${rows[i]:-}"
+        fi
     done
 else
-    for art in "${logo[@]}"; do printf '%s%s%s\n' "$A" "$art" "$R"; done
+    for art in "${logo[@]}"; do
+        if (( logo_color )) && [[ -n $art ]]; then printf '%b\n' "$art"
+        else printf '%s%s%s\n' "$A" "$art" "$R"; fi
+    done
     for row in "${rows[@]}"; do printf '%s\n' "$row"; done
 fi
