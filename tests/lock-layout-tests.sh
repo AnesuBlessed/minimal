@@ -28,6 +28,8 @@ grep -q '^  size = 190, 109$' "$tmp/render"
 grep -q '^  font_size = 60$' "$tmp/render"
 grep -q '^  position = 0, -88$' "$tmp/render"
 grep -q '^  onclick = systemctl suspend$' "$tmp/render"
+grep -q '^  onclick = .*sessionctl.sh logout$' "$tmp/render"
+[[ $(grep -c '^  onclick = ' "$tmp/render") == 4 ]]
 grep -q '^input-field {' "$tmp/render"
 "$ROOT/scripts/lock-layout.sh" render 1 "$ROOT/hypr/hyprlock.conf" true > "$tmp/reduced"
 grep -q '^  enabled = false$' "$tmp/reduced"
@@ -54,13 +56,23 @@ def box(widget, w, h):
 for path, width, height in zip(sys.argv[1:], (1366, 800, 400), (768, 500, 325)):
     text = open(path, encoding='utf-8').read()
     shapes = widgets(text, 'shape')
-    assert len(shapes) == 5
-    weather, clock, login, separator, power = [box(shape, width, height) for shape in shapes]
+    assert len(shapes) == 9
+    weather, clock, login, separator, power = [box(shape, width, height) for shape in shapes[:5]]
+    hitboxes = [box(shape, width, height) for shape in shapes[5:]]
     field = box(widgets(text, 'input-field')[0], width, height)
     for left, bottom, right, top in (weather, clock, login, power, field):
         assert 0 <= left < right <= width and 0 <= bottom < top <= height, (path, left, bottom, right, top)
     assert clock[1] >= login[3], (path, clock, login)
     assert login[0] < field[0] < field[2] < login[2] and login[1] < field[1] < field[3] < login[3]
+    # The four transparent hitboxes must tile the power card exactly: no
+    # dead padding, no overlap that would fire two actions from one click.
+    assert all('onclick' in shape for shape in shapes[5:]), path
+    for left, bottom, right, top in hitboxes:
+        assert power[0] <= left < right <= power[2], (path, power, (left, right))
+        assert power[1] <= bottom < top <= power[3], (path, power, (bottom, top))
+    for first, second in zip(hitboxes, hitboxes[1:]):
+        assert first[2] == second[0], (path, first, second)
+    assert hitboxes[0][0] == power[0] and hitboxes[-1][2] == power[2], (path, power, hitboxes)
 PYGEOM
 # Old shipped layouts receive the new design at launch without being edited;
 # preserve the installed palette and expand HOME exactly as the installer did.

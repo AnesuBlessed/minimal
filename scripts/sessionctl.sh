@@ -45,7 +45,12 @@ case "$cmd" in
         ;;
 
     logout)
-        hyprctl dispatch exit
+        # Hyprland 0.57+ replaced the legacy dispatcher names with Lua
+        # dispatchers; older releases still accept the plain name. Try the
+        # current form first, then fall back so one helper works on both.
+        if ! hyprctl dispatch 'hl.dsp.exit()' >/dev/null 2>&1; then
+            hyprctl dispatch exit
+        fi
         ;;
 
     suspend)

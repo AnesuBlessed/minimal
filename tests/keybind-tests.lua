@@ -52,6 +52,9 @@ command("SUPER+SHIFT+R", "quickshell ipc call capture record region")
 command("Print", "capturectl.sh' screenshot region '' copy")
 command("SUPER+Print", "capturectl.sh' screenshot full '' copy")
 command("SUPER+L", "lock.sh")
+local lid = assert(binds["switch:off:Lid Switch"], "missing lid wake binding")
+assert(lid.action.type == "dpms" and lid.action.value.action == "on",
+    "lid wake must turn DPMS on, not toggle it")
 for i = 1, 9 do
     assert(binds["SUPER+" .. i] and binds["SUPER+SHIFT+" .. i], "workspace " .. i)
 end

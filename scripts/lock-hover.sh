@@ -22,10 +22,9 @@ SCALE_MILLI=$(awk -v v="${ZENITH_LOCK_LAYOUT_SCALE:-1}" 'BEGIN {
     printf "%d", v*1000+0.5
 }')
 scale_px() { echo $(( ($1 * SCALE_MILLI + 500) / 1000 )); }
-Y_TOP=$(scale_px 94); Y_BOTTOM=$(scale_px 55)
-X_259=$(scale_px 259); X_205=$(scale_px 205); X_204=$(scale_px 204)
-X_150=$(scale_px 150); X_149=$(scale_px 149); X_95=$(scale_px 95)
-X_93=$(scale_px 93); X_39=$(scale_px 39)
+Y_TOP=$(scale_px 98); Y_BOTTOM=$(scale_px 40)
+X_264=$(scale_px 264); X_208=$(scale_px 208)
+X_152=$(scale_px 152); X_96=$(scale_px 96); X_40=$(scale_px 40)
 
 usage() {
     echo "usage: $0 state|watch" >&2
@@ -71,13 +70,14 @@ detect() {
     w=$3
     h=$4
 
-    # Hitboxes of the four 54px power labels: right offsets 205/150/95/39,
-    # valign=bottom y=55, text height 39 (see hypr/hyprlock.conf).
+    # Hitboxes of the four 56px power cells: right offsets 208/152/96/40,
+    # bottom offset 40, cell height 58 (see hypr/hyprlock.conf). These match
+    # the transparent click targets, so hover and click can never disagree.
     if [ "$ly" -ge $((h - Y_TOP)) ] && [ "$ly" -le $((h - Y_BOTTOM)) ]; then
-        if   [ "$lx" -ge $((w - X_259)) ] && [ "$lx" -le $((w - X_205)) ]; then echo 1
-        elif [ "$lx" -ge $((w - X_204)) ] && [ "$lx" -le $((w - X_150)) ]; then echo 2
-        elif [ "$lx" -ge $((w - X_149)) ] && [ "$lx" -le $((w - X_95)) ];  then echo 3
-        elif [ "$lx" -ge $((w - X_93)) ]  && [ "$lx" -le $((w - X_39)) ];  then echo 4
+        if   [ "$lx" -ge $((w - X_264)) ] && [ "$lx" -lt $((w - X_208)) ]; then echo 1
+        elif [ "$lx" -ge $((w - X_208)) ] && [ "$lx" -lt $((w - X_152)) ]; then echo 2
+        elif [ "$lx" -ge $((w - X_152)) ] && [ "$lx" -lt $((w - X_96)) ];  then echo 3
+        elif [ "$lx" -ge $((w - X_96)) ]  && [ "$lx" -lt $((w - X_40)) ];  then echo 4
         else echo 0
         fi
     else

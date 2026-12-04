@@ -192,6 +192,8 @@ migrate_idle_sleep() {
 
 write_config() {
     local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6" helper locker
+    local dpms_on="hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'"
+    local dpms_off="hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'"
     printf -v helper '%q' "$CONFIG_HOME/zenith/scripts/idlectl.sh"
     printf -v locker '%q' "$CONFIG_HOME/zenith/scripts/lock.sh"
     mkdir -p "$(dirname "$CONFIG")"
@@ -204,7 +206,7 @@ write_config() {
         # Auto detection does not recognize Zenith's Hyprlock wrapper.
         printf '  inhibit_sleep = 3\n'
         printf '  before_sleep_cmd = loginctl lock-session\n'
-        printf '  after_sleep_cmd = hyprctl dispatch dpms on\n'
+        printf '  after_sleep_cmd = %s\n' "$dpms_on"
         printf '%s\n\n' "}"
         if (( dim > 0 )); then
             printf 'listener {\n  timeout = %s\n  on-timeout = %s dim %s\n  on-resume = %s restore\n}\n\n' "$dim" "$helper" "$percent" "$helper"
@@ -213,7 +215,7 @@ write_config() {
             printf 'listener {\n  timeout = %s\n  on-timeout = loginctl lock-session\n}\n\n' "$lock"
         fi
         if (( display > 0 )); then
-            printf 'listener {\n  timeout = %s\n  on-timeout = hyprctl dispatch dpms off\n  on-resume = hyprctl dispatch dpms on\n}\n\n' "$display"
+            printf 'listener {\n  timeout = %s\n  on-timeout = %s\n  on-resume = %s\n}\n\n' "$display" "$dpms_off" "$dpms_on"
         fi
         if (( suspend > 0 )); then
             printf 'listener {\n  timeout = %s\n  on-timeout = systemctl suspend\n}\n\n' "$suspend"
@@ -292,7 +294,7 @@ general {
   lock_cmd = $HOME/.config/zenith/scripts/lock.sh
   inhibit_sleep = 3
   before_sleep_cmd = loginctl lock-session
-  after_sleep_cmd = hyprctl dispatch dpms on
+  after_sleep_cmd = hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
 }
 
 listener {
@@ -302,8 +304,8 @@ listener {
 
 listener {
   timeout = 330
-  on-timeout = hyprctl dispatch dpms off
-  on-resume   = hyprctl dispatch dpms on
+  on-timeout = hyprctl dispatch 'hl.dsp.dpms({ action = "off" })'
+  on-resume   = hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
 }
 
 listener {

@@ -134,7 +134,7 @@ hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
 
 -- Laptop Lid Switch (always route through lock.sh so the SDDM snapshot exists)
 hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(zenith_lock), { locked = true })
-hl.bind("switch:off:Lid Switch", hl.dsp.dpms("on"), { locked = true })
+hl.bind("switch:off:Lid Switch", hl.dsp.dpms({ action = "on" }), { locked = true })
 
 -- =====================================================
 -- 3. Media, Audio & Hardware Controls

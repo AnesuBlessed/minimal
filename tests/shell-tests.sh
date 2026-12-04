@@ -51,9 +51,21 @@ chmod +x "$ZENITH_ROOT/scripts/lock.sh"
 for action in lock logout suspend hibernate reboot shutdown; do
     bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-printf '%s\n' 'lock-helper' 'hyprctl dispatch exit' 'systemctl suspend' \
+printf '%s\n' 'lock-helper' 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
     'systemctl hibernate' 'systemctl reboot' 'systemctl poweroff' > "$tmp/expected-session"
 cmp "$SESSION_LOG" "$tmp/expected-session"
+# Hyprland before 0.57 only knows the legacy dispatcher name; logout must
+# still work there when the Lua form is rejected.
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+printf 'hyprctl %s\n' "$*" >> "$SESSION_LOG"
+[[ "$*" != *'hl.dsp.exit()'* ]]
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+: > "$SESSION_LOG"
+bash "$ROOT/scripts/sessionctl.sh" logout
+printf '%s\n' 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' > "$tmp/expected-legacy"
+cmp "$SESSION_LOG" "$tmp/expected-legacy"
 if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
     echo 'failed reboot incorrectly reported success' >&2; exit 1
 fi

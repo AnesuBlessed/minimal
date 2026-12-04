@@ -45,6 +45,11 @@ grep -Fq 'idlectl.sh restore' "$config"
 grep -Fq 'lock_cmd = '"$tmp"'/config\ with\ spaces/zenith/scripts/lock.sh' "$config"
 grep -Fxq '  inhibit_sleep = 3' "$config"
 grep -Fxq '  before_sleep_cmd = loginctl lock-session' "$config"
+# Hyprland 0.57 removed the legacy dispatcher names; generated idle policy
+# must use the Lua DPMS dispatcher or the screen will not wake after suspend.
+grep -Fq 'hl.dsp.dpms({ action = "on" })' "$config"
+grep -Fq 'hl.dsp.dpms({ action = "off" })' "$config"
+if grep -Fq 'hyprctl dispatch dpms' "$config"; then fail 'legacy DPMS dispatcher in generated policy'; fi
 cat > "$config" <<'CONF'
 # ZENITH-MANAGED-IDLE
 # custom lines must survive
@@ -140,6 +145,8 @@ bash "$ROOT/scripts/idlectl.sh" inhibit >/dev/null
 grep -Fxq '  inhibit_sleep = 3' "$config"
 bash "$ROOT/scripts/idlectl.sh" remove >/dev/null
 grep -Fxq '  inhibit_sleep = 3' "$config"
+grep -Fq 'hl.dsp.dpms({ action = "off" })' "$config"
+if grep -Fq 'hyprctl dispatch dpms' "$config"; then fail 'legacy DPMS dispatcher in restored policy'; fi
 
 section 'OSD marker matching and consumption'
 if command -v node >/dev/null 2>&1; then
