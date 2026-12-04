@@ -146,23 +146,22 @@ barline "${data[12]:-Unavailable}" "${data[13]:-Unavailable}" '󰋊 Disk /'
 endbox
 add ''
 add "${A}●  ${S}●  ${T}●  ${M}●  ${W}●  ${E}●${R}"
-# Compact, curved atmospheric Z. Keep its proportions rather than stretching
-# the diagonal to fill the full height of the details. Braille is font-dependent.
+# A textured ASCII monogram, inspired by classic terminal distribution art.
+# Keep the 29-column budget for both side-by-side and stacked layouts.
 logo=(
 ''
-'       ⣀⣤⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣶⣤⡀'
-'     ⣰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷'
-'     ⠻⠿⠿⠿⠿⠿⠿⠿⣿⣿⣿⣿⣿⣿⠟⠋'
-'                  ⣠⣾⣿⣿⣿⡿⠋'
-'                ⣠⣾⣿⣿⣿⡿⠋'
-'              ⣠⣾⣿⣿⣿⡿⠋'
-'            ⣠⣾⣿⣿⣿⡿⠋'
-'          ⣠⣾⣿⣿⣿⡿⠋'
-'        ⣠⣾⣿⣿⣿⡿⠋'
-'      ⣠⣾⣿⣿⣿⡿⠋'
-'     ⣾⣿⣿⣿⡿⠿⠿⠿⠿⠿⠿⠿⣦⡀'
-'     ⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇'
-'      ⠉⠛⠿⠿⠿⠿⠿⠿⠿⠿⠿⠟⠋'
+'     .:+++++++++++++++++++:. '
+'     :++o+++o+++o+++o+++o++: '
+'     .:.............+o+++:.  '
+'                  .+o+++:    '
+'                .+o+++:      '
+'              .+o+++:        '
+'            .+o+++:          '
+'          .+o+++:            '
+'        .+o+++:              '
+'      .+o+++:.............:. '
+'     :++o+++o+++o+++o+++o++: '
+'     .:+++++++++++++++++++:. '
 ''
 '          Z E N I T H'
 )
