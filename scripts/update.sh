@@ -37,7 +37,24 @@ if [[ $mode == --check ]]; then
     exit 0
 fi
 for command in tar gcc cargo; do command -v "$command" >/dev/null || fail "Missing required command: $command"; done
-[[ -z $(git status --porcelain --untracked-files=all) ]] || fail 'Working tree has local or untracked changes; commit, move, or back them up before updating.'
+# Zenith's picker currently stores its layout in this tracked file. Permit
+# precisely that unstaged regular-file edit only if the update does not touch
+# it; Git can fast-forward while leaving it in place. Everything else remains
+# a hard stop, including staged edits, symlinks and incoming config changes.
+worktree_state() {
+    local status hash
+    status=$(git status --porcelain --untracked-files=all) || return 1
+    if [[ -z $status ]]; then printf 'clean\n'; return 0; fi
+    if [[ $status == ' M picker/config.json' && -f picker/config.json && ! -L picker/config.json ]] &&
+       git diff --quiet "$old" "$target" -- picker/config.json; then
+        hash=$(git hash-object -- picker/config.json) || return 1
+        printf 'picker:%s\n' "$hash"
+        return 0
+    fi
+    return 1
+}
+initial_worktree=$(worktree_state) || fail 'Working tree has local or untracked changes; commit, move, or back them up before updating.'
+[[ $initial_worktree != picker:* ]] || printf 'Preserving your wallpaper picker configuration.\n'
 if [[ ${2:-} != --yes ]]; then
     [[ -t 0 ]] || fail 'Confirmation required; run interactively or pass --yes.'
     printf '\nBuild and apply this fast-forward update? [y/N] '
@@ -58,8 +75,10 @@ cp -- "$tmp/cargo-target/release/zenith-native" "$tmp/output/zenith-native"
 chmod 755 "$tmp/output/"*
 # Check again after a potentially long build; do not overwrite a changed tree.
 [[ $(git symbolic-ref --quiet --short HEAD) == "$branch" && $(git rev-parse HEAD) == "$old" && \
-   ( $mode == --rebuild || $(git rev-parse '@{upstream}^{commit}') == "$target" ) && -z $(git status --porcelain --untracked-files=all) ]] \
+   ( $mode == --rebuild || $(git rev-parse '@{upstream}^{commit}') == "$target" ) ]] \
    || fail 'Checkout or upstream changed while building; nothing was updated.'
+current_worktree=$(worktree_state) || fail 'Checkout changed while building; nothing was updated.'
+[[ $current_worktree == "$initial_worktree" ]] || fail 'Checkout changed while building; nothing was updated.'
 [[ ! -L build && ( ! -e build || -d build ) ]] || fail 'Unsafe build directory; nothing was updated.'
 for name in zenith-ctl zenith-notifyctl zenith-native; do
     [[ ! -L build/$name && ( ! -e build/$name || -f build/$name ) ]] || fail "Unsafe build/$name; nothing was updated."

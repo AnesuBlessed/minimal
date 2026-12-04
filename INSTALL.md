@@ -142,7 +142,8 @@ cd ~/zenith
 ./scripts/update.sh --apply    # fast-forward and rebuild the native binaries
 ```
 
-The updater needs a clean checkout. It builds the new version before switching
+The updater needs a clean checkout, except for changes to the wallpaper picker
+configuration when the update does not change that file. It builds the new version before switching
 to it and keeps the previous binaries. It does **not** overwrite configuration
 that the installer copied (Hyprland, foot, SDDM). Re-run `./install.sh` to
 redeploy that; it backs everything up again first.
