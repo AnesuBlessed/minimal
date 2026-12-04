@@ -165,9 +165,9 @@ QtObject {
 
             if (action === "probe" && Config.idle.managed && !root.installed)
                 Qt.callLater(() => root.applyPolicy())
-            else if (action === "probe" && Config.idle.managed && root.installed)
+            else if (action === "probe")
                 Qt.callLater(() => {
-                    if (root.busy || !Config.idle.managed) return
+                    if (root.busy) return
                     root.busy = true
                     root.pendingAction = "migrate"
                     root.process.command = [root.helperPath, "migrate"]

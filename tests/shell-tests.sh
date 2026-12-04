@@ -196,6 +196,35 @@ grep -qx 'png-image' "$tmp/avatarcache/zenith/avatar.png"
 grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 [[ -z $(find "$tmp/avatarshared" "$tmp/avatarcache" -name '*.tmp.*' -print) ]]
 
+# Slow best-effort avatar/status updates must not delay Hyprlock or keep the
+# single-instance flock alive after a lock exits.
+section "lock starts without waiting for status helpers"
+mkdir -p "$tmp/asynclock/scripts" "$tmp/asyncruntime" "$tmp/asyncbin"
+cp "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/lock.sh"
+for script in lock-avatar.sh lock-status.sh; do
+    cat > "$tmp/asynclock/scripts/$script" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$$" >> "$ASYNC_PIDS"
+exec sleep 20
+MOCK
+done
+printf '#!/bin/sh\nexec sleep 20\n' > "$tmp/asynclock/scripts/lock-hover.sh"
+cat > "$tmp/asyncbin/hyprlock" <<'MOCK'
+#!/bin/sh
+printf 'hyprlock-started\n' >> "$ASYNC_LOG"
+MOCK
+chmod +x "$tmp/asynclock/scripts/"* "$tmp/asyncbin/hyprlock"
+export ASYNC_PIDS="$tmp/async-pids" ASYNC_LOG="$tmp/async-log"
+for _ in 1 2; do
+    env PATH="$tmp/asyncbin:$PATH" XDG_RUNTIME_DIR="$tmp/asyncruntime" \
+        timeout 4 sh "$tmp/asynclock/scripts/lock.sh"
+done
+[[ $(grep -c '^hyprlock-started$' "$ASYNC_LOG") == 2 ]]
+if [[ -f $ASYNC_PIDS ]]; then
+    while IFS= read -r pid; do kill "$pid" 2>/dev/null || true; done < "$ASYNC_PIDS"
+fi
+unset ASYNC_PIDS ASYNC_LOG
+
 # A failed locker is not hidden by cleanup; notification holds are released.
 section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
