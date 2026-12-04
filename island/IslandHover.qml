@@ -61,7 +61,7 @@ Item {
                     IslandHoverItem {
                         id: hoverItem
                         anchors.centerIn: parent
-                        width: Math.min(implicitWidth, parent.width)
+                        width: Math.min(Math.max(implicitWidth, minimumWidth), parent.width)
                         height: parent.height
                         itemId: modelData
                         monitor: root.monitor
