@@ -72,11 +72,6 @@ RowLayout {
                     color: modelData.accent
                     font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(15, true)
-                    // Mirror the crescent moon so it faces right, tilted NE.
-                    transform: [
-                        Scale { xScale: modelData.icon === Icons.moon ? -1 : 1 },
-                        Rotation { angle: modelData.icon === Icons.moon ? -18 : 0 }
-                    ]
                 }
                 Text {
                     Layout.fillWidth: true

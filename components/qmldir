@@ -12,6 +12,7 @@ MediaArtwork 1.0 MediaArtwork.qml
 MediaBackdrop 1.0 MediaBackdrop.qml
 MediaTransport 1.0 MediaTransport.qml
 RecordingDot 1.0 RecordingDot.qml
+RingGauge 1.0 RingGauge.qml
 PowerProfileChooser 1.0 PowerProfileChooser.qml
 SettingsChoice 1.0 SettingsChoice.qml
 SettingsSlider 1.0 SettingsSlider.qml
