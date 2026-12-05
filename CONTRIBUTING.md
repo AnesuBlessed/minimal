@@ -97,7 +97,8 @@ has the checklist.
   `fillHover`, `fillSelected`, `hairline`, `track`), with the wallpaper accent
   (`Theme.primary`) kept for one small signal per view (today, an active
   toggle, unread). Red/amber only for real warnings. Text uses
-  `Config.appearance.fontFamily` with tabular numbers (`font.features:
+  `Config.appearance.fontFamily` (Inter, installed by `install.sh` as
+  `inter-font`) with tabular numbers (`font.features:
   { "tnum": 1 }`) for changing figures and sentence-case labels, not
   spaced-out capitals.
 - **Icons:** use the bundled Lucide font through the `Icons` singleton
