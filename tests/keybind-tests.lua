@@ -47,7 +47,7 @@ local function command(combo, fragment)
 end
 command("SUPER+Escape", "qs-ipc.sh")
 command("SUPER+Escape", "session-page toggle")
-command("SUPER+S", "capturectl.sh' screenshot full '' copy")
+command("SUPER+S", "capturectl.sh' screenshot full '' both")
 command("SUPER+SHIFT+S", "qs-ipc.sh")
 command("SUPER+SHIFT+S", "capture screenshot region copy")
 command("SUPER+SHIFT+R", "qs-ipc.sh")
