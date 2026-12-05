@@ -4,8 +4,8 @@ import "../components"
 import "../core"
 import "../services"
 
-// A glance, not a monitor: CPU and memory, then one line of supporting
-// facts. GPU and the full readout live on the System page.
+// A glance, not a monitor: three rings (CPU, memory, disk), then one line
+// of supporting facts. GPU and the full readout live on the System page.
 DashboardCard {
     id: root
 
@@ -16,8 +16,6 @@ DashboardCard {
 
     readonly property var facts: {
         const parts = []
-        if (SystemService.storageAvailable)
-            parts.push("Disk " + SystemService.diskPercent + "%")
         if (SystemService.temperatureAvailable)
             parts.push(SystemService.temperatureInt + "°C")
         if (SystemService.uptimeLabel)
@@ -36,69 +34,84 @@ DashboardCard {
             trailing: "Details"
         }
 
-        Item { Layout.fillHeight: true }
-
-        Meter {
+        RowLayout {
             Layout.fillWidth: true
-            label: "CPU"
-            available: SystemService.cpuAvailable
-            percent: SystemService.cpuPercent
-            value: SystemService.cpuUsage
-        }
-        Meter {
-            Layout.fillWidth: true
-            Layout.topMargin: Theme.space1
-            label: "Memory"
-            available: SystemService.memoryAvailable
-            percent: SystemService.memoryPercent
-            value: SystemService.memoryUsage
-        }
+            Layout.fillHeight: true
+            spacing: Theme.space2
 
-        Item { Layout.fillHeight: true }
+            Gauge {
+                label: "CPU"
+                available: SystemService.cpuAvailable
+                percent: SystemService.cpuPercent
+                value: SystemService.cpuUsage
+            }
+            Gauge {
+                label: "Memory"
+                available: SystemService.memoryAvailable
+                percent: SystemService.memoryPercent
+                value: SystemService.memoryUsage
+            }
+            Gauge {
+                label: "Disk"
+                available: SystemService.storageAvailable
+                percent: SystemService.diskPercent
+                value: SystemService.diskUsage
+            }
+        }
 
         Text {
             Layout.fillWidth: true
+            visible: root.facts.length > 0
             text: root.facts
             color: Theme.surfaceVariantText
             elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             font.features: { "tnum": 1 }
         }
     }
 
-    component Meter: ColumnLayout {
-        id: meter
+    component Gauge: ColumnLayout {
+        id: gauge
         property string label: ""
         property bool available: true
         property int percent: 0
         property real value: 0
         readonly property bool high: available && percent >= 90
-        spacing: 5
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.preferredWidth: 1
+        spacing: Theme.space1
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label + ": " + (available ? percent + "%" : "Unavailable")
 
-        RowLayout {
+        RingGauge {
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.maximumHeight: 76
+            Layout.alignment: Qt.AlignHCenter
+            value: gauge.available ? gauge.value : 0
+            accent: gauge.high ? Theme.error : Theme.surfaceText
+
             Text {
-                Layout.fillWidth: true
-                text: meter.label
-                color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-            }
-            Text {
-                text: meter.available ? meter.percent + "%" : "—"
-                color: meter.high ? Theme.error : Theme.surfaceText
+                anchors.centerIn: parent
+                text: gauge.available ? gauge.percent + "%" : "—"
+                color: gauge.high ? Theme.error : Theme.surfaceText
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 font.weight: Font.Medium
                 font.features: { "tnum": 1 }
             }
         }
-        LevelTrack {
+        Text {
             Layout.fillWidth: true
-            implicitHeight: 4
-            value: meter.available ? meter.value : 0
-            accent: meter.high ? Theme.error : Theme.surfaceText
+            text: gauge.label
+            color: Theme.surfaceVariantText
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
     }
 }

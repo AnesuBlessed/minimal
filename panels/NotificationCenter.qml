@@ -72,11 +72,6 @@ Item {
                         color: Theme.surfaceText
                         font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
-                        // Mirror the crescent moon so it faces right, tilted NE.
-                        transform: [
-                            Scale { xScale: NotificationService.doNotDisturb ? -1 : 1 },
-                            Rotation { angle: NotificationService.doNotDisturb ? -18 : 0 }
-                        ]
                     }
 
                     Text {
