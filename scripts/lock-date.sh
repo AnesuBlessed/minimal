@@ -1,5 +1,44 @@
 #!/bin/sh
-# lock-date.sh — medium-weight date for hyprlock (Pango markup).
-# Keeps the date on Noto Sans and slightly heavier than body text so it reads
-# like the reference without needing the removed Zenith Display family.
-printf '<span weight="medium">%s</span>' "$(date '+%A, %-d %B')"
+# lock-date.sh — date pieces for hyprlock (Pango markup).
+#   (no argument)  "Saturday, 5 December", medium weight (older layouts)
+#   day            the large day number: wallpaper accent, translucent
+#   month          the month in bold, slightly tracked capitals
+#   weekday        the weekday as stacked capitals, one letter per line
+# Colours come from the wallpaper palette; defaults apply when it is missing.
+PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+ACCENT="#a5d8c8"
+
+# Palette values are interpolated into Pango markup; accept only hex colors.
+valid_color() {
+    case "$1" in
+        \#??????) case "${1#\#}" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
+        *) return 1 ;;
+    esac
+}
+
+upper() { awk '{ print toupper($0) }'; }
+
+case "${1:-}" in
+    day)
+        if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
+            mode=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
+            [ "$mode" = "light" ] || mode=dark
+            a=$(jq -r --arg g "$mode" '.[$g].primary // empty' "$PALETTE" 2>/dev/null)
+            valid_color "$a" && ACCENT="$a"
+        fi
+        printf '<span foreground="%s" alpha="58%%" weight="heavy" letter_spacing="-6144">%s</span>' \
+            "$ACCENT" "$(date +%d)"
+        ;;
+    month)
+        printf '<span weight="bold" letter_spacing="2048">%s</span>' "$(date +%B | upper)"
+        ;;
+    weekday)
+        # One letter per line reads as a vertical word without rotating
+        # the label, which keeps hyprlock's alignment exact.
+        letters=$(date +%A | upper | sed 's/./&\n/g' | sed '/^$/d')
+        printf '<span weight="semibold">%s</span>' "$letters"
+        ;;
+    *)
+        printf '<span weight="medium">%s</span>' "$(date '+%A, %-d %B')"
+        ;;
+esac

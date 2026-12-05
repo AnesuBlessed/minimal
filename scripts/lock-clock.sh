@@ -1,5 +1,6 @@
 #!/bin/sh
 # lock-clock.sh — palette-aware two-tone clock for hyprlock (Pango spans).
+# Pass "compact" for a plain single-colour time.
 # The hour follows onSurface, with a quieter separator and accented minutes.
 # Defaults are used when the wallpaper palette is unavailable or invalid.
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
@@ -42,6 +43,12 @@ if [ "$CLOCK" = 12 ]; then
     case "$H" in 0[0-9]|1[01]) SUFFIX=AM ;; *) SUFFIX=PM ;; esac
     H=$(date +%I)
     H=${H#0}
+fi
+# compact: one colour and weight, for the time line under the big date.
+if [ "${1:-}" = compact ]; then
+    printf '<span weight="semibold">%s:%s</span>' "$H" "$M"
+    [ -n "$SUFFIX" ] && printf '<span size="small"> %s</span>' "$SUFFIX"
+    exit 0
 fi
 printf '<span foreground="%s" weight="bold" letter_spacing="-1024">%s</span><span foreground="%s" weight="normal">:</span><span foreground="%s" weight="semibold" letter_spacing="-1024">%s</span>' \
     "$FG" "$H" "$MUTED" "$ACCENT" "$M"
