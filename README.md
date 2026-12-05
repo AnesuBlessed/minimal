@@ -40,6 +40,25 @@ Keep the checkout: Zenith's configuration refers to it. When installation is
 complete, log out and select **Hyprland** in SDDM. The project is under active
 development; hardware and compositor compatibility can vary.
 
+## Update
+
+Copy this into a terminal inside your Hyprland session whenever there is a new
+version. It works from any shell (bash, zsh or fish):
+
+```sh
+bash -c 'set -e; R="$(cat ~/.config/zenith/root 2>/dev/null || echo ~/zenith)"; cd "$R"; git stash push -u -m "before-update-$(date +%F-%H%M)" >/dev/null || true; git fetch origin; git checkout -q main; git reset --hard origin/main; ./install.sh; pkill -x quickshell || true; sleep 1; setsid -f quickshell -p "$R" >/dev/null 2>&1; echo; echo "Zenith is up to date: $(git log --oneline -1)"'
+```
+
+Here is what it does, step by step:
+
+1. Finds your Zenith checkout, falling back to `~/zenith`.
+2. Saves any local edits with `git stash`. Get them back with `git stash pop`.
+3. Moves the checkout to the latest `main`.
+4. Runs the installer, which adds any new packages and fonts and relinks the
+   configuration.
+5. Restarts the shell, so the changes show up straight away without logging
+   out.
+
 ## First steps
 
 | Shortcut | Opens |

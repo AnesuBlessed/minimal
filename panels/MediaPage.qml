@@ -200,14 +200,15 @@ Item {
                             border.width: seekControl.activeFocus ? 1 : 0
                             border.color: Theme.primary
                         }
-                        LevelTrack {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 3
-                            value: MediaService.progress
+                        SliderTrack {
+                            anchors.fill: parent
+                            position: MediaService.progress
                             accent: Theme.surfaceText
+                            hovered: seekHover.hovered && MediaService.canSeek
+                            focused: seekControl.activeFocus
+                            showKnob: seekHover.hovered && MediaService.canSeek
                         }
+                        HoverHandler { id: seekHover }
                         TapHandler {
                             enabled: MediaService.canSeek
                             onTapped: eventPoint => {
@@ -264,20 +265,38 @@ Item {
                         }
                     }
                     Item {
-                        Layout.preferredWidth: 76
-                        Layout.preferredHeight: 18
-                        LevelTrack {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            height: 3
-                            value: AudioService.volume
-                            accent: Theme.surfaceText
+                        id: mediaVolume
+                        property real dragLevel: 0
+                        Layout.preferredWidth: 84
+                        Layout.preferredHeight: 22
+                        function levelAt(x: real): real {
+                            const inset = volumeTrack.knobSize / 2
+                            return Math.max(0, Math.min(1,
+                                (x - inset) / Math.max(1, width - inset * 2)))
                         }
-                        MouseArea {
+                        SliderTrack {
+                            id: volumeTrack
                             anchors.fill: parent
-                            onClicked: mouse => AudioService.setVolume(
-                                Math.round(mouse.x / parent.width * 100))
+                            position: volumeArea.pressed ? mediaVolume.dragLevel
+                                : AudioService.volume
+                            accent: Theme.surfaceText
+                            hovered: volumeArea.containsMouse
+                            pressed: volumeArea.pressed
+                            valueText: Math.round(position * 100) + "%"
+                        }
+                        // Preview while dragging; apply once on release.
+                        MouseArea {
+                            id: volumeArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onPressed: mouse => mediaVolume.dragLevel = mediaVolume.levelAt(mouse.x)
+                            onPositionChanged: mouse => {
+                                if (pressed)
+                                    mediaVolume.dragLevel = mediaVolume.levelAt(mouse.x)
+                            }
+                            onReleased: AudioService.setVolume(
+                                Math.round(mediaVolume.dragLevel * 100))
                         }
                     }
                     Text {

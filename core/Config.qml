@@ -331,6 +331,9 @@ QtObject {
         readonly property int shellClearDelay: root.animations.fast
             + root.animations.surfaceMorph + 120
         readonly property int completionTimeout: 3200
+        // Longest a screenshot or recording-preparation helper may run,
+        // including an unanswered region selection.
+        readonly property int helperTimeout: 120000
     }
 
     readonly property QtObject session: QtObject {
