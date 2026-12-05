@@ -24,7 +24,7 @@ chmod +x "$tmp/bin/"*
 export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"scale":1,"transform":0}]'
 [[ $("$ROOT/scripts/lock-layout.sh" scale) == 0.769 ]]
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$ROOT/hypr/hyprlock.conf" > "$tmp/render"
-grep -q '^  size = 190, 109$' "$tmp/render"
+grep -q '^  size = 160, 22$' "$tmp/render"
 grep -q '^  font_size = 60$' "$tmp/render"
 grep -q '^  position = 0, -88$' "$tmp/render"
 grep -q '^  onclick = systemctl suspend$' "$tmp/render"
@@ -34,7 +34,7 @@ grep -q '^input-field {' "$tmp/render"
 "$ROOT/scripts/lock-layout.sh" render 1 "$ROOT/hypr/hyprlock.conf" true > "$tmp/reduced"
 grep -q '^  enabled = false$' "$tmp/reduced"
 grep -q '^  font_size = 120$' "$tmp/reduced"
-# Validate panel geometry at the user's resolution and scaled small displays.
+# Validate control geometry at the user's resolution and scaled small displays.
 "$ROOT/scripts/lock-layout.sh" render 0.769 "$ROOT/hypr/hyprlock.conf" > "$tmp/scaled-0769"
 python3 - "$ROOT/hypr/hyprlock.conf" "$tmp/scaled-0769" "$tmp/render" <<'PYGEOM'
 import re, sys
@@ -56,23 +56,29 @@ def box(widget, w, h):
 for path, width, height in zip(sys.argv[1:], (1366, 800, 400), (768, 500, 325)):
     text = open(path, encoding='utf-8').read()
     shapes = widgets(text, 'shape')
-    assert len(shapes) == 9
-    weather, clock, login, separator, power = [box(shape, width, height) for shape in shapes[:5]]
-    hitboxes = [box(shape, width, height) for shape in shapes[5:]]
+    # The decorative card backgrounds are gone; only the four transparent
+    # power hitboxes remain as shape widgets.
+    assert len(shapes) == 4
+    hitboxes = [box(shape, width, height) for shape in shapes]
     field = box(widgets(text, 'input-field')[0], width, height)
-    for left, bottom, right, top in (weather, clock, login, power, field):
+    for left, bottom, right, top in (field, *hitboxes):
         assert 0 <= left < right <= width and 0 <= bottom < top <= height, (path, left, bottom, right, top)
-    assert clock[1] >= login[3], (path, clock, login)
-    assert login[0] < field[0] < field[2] < login[2] and login[1] < field[1] < field[3] < login[3]
-    # The four transparent hitboxes must tile the power card exactly: no
+    # The four transparent hitboxes must tile the old 224x58 tab area: no
     # dead padding, no overlap that would fire two actions from one click.
-    assert all('onclick' in shape for shape in shapes[5:]), path
-    for left, bottom, right, top in hitboxes:
-        assert power[0] <= left < right <= power[2], (path, power, (left, right))
-        assert power[1] <= bottom < top <= power[3], (path, power, (bottom, top))
+    assert all('onclick' in shape for shape in shapes), path
     for first, second in zip(hitboxes, hitboxes[1:]):
         assert first[2] == second[0], (path, first, second)
-    assert hitboxes[0][0] == power[0] and hitboxes[-1][2] == power[2], (path, power, hitboxes)
+    left = hitboxes[0][0]
+    right = hitboxes[-1][2]
+    bottom = min(box[1] for box in hitboxes)
+    top = max(box[3] for box in hitboxes)
+    cell_w = hitboxes[0][2] - hitboxes[0][0]
+    cell_h = hitboxes[0][3] - hitboxes[0][1]
+    # The row stays four equal cells wide, right-aligned 40/56 of a cell from
+    # the screen edge and bottom-aligned 40/58 of a cell from the bottom.
+    assert right - left == 4 * cell_w, (path, hitboxes)
+    assert right == width - round(cell_w * 40 / 56), (path, width, hitboxes)
+    assert bottom == round(cell_h * 40 / 58) and top == bottom + cell_h, (path, hitboxes)
 PYGEOM
 # Old shipped layouts receive the new design at launch without being edited;
 # preserve the installed palette and expand HOME exactly as the installer did.
@@ -86,7 +92,7 @@ grep -Fq "$HOME/.cache/zenith/wall.lock.png" "$tmp/upgraded"
 cmp "$tmp/old-config" "$tmp/old-before"
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$tmp/upgraded" true > "$tmp/upgraded-scaled"
 grep -q '^  enabled = false$' "$tmp/upgraded-scaled"
-grep -q '^  size = 190, 109$' "$tmp/upgraded-scaled"
+grep -q '^  size = 160, 22$' "$tmp/upgraded-scaled"
 # Never substitute a user's changed layout, a malformed palette or symlink.
 printf '# my customization\n' >> "$tmp/old-config"
 if "$ROOT/scripts/lock-layout.sh" upgrade "$tmp/old-config" "$legacy" "$ROOT/hypr/hyprlock.conf" > /dev/null; then fail 'custom layout was replaced'; fi
