@@ -252,19 +252,36 @@ Singleton {
         onTriggered: root.flush()
     }
 
+    property int stateLoadAttempts: 0
+    property Timer stateRetryTimer: Timer {
+        interval: 500
+        repeat: false
+        onTriggered: stateFile.reload()
+    }
+
     property FileView stateFile: FileView {
         path: root.statePath
         watchChanges: true
         blockLoading: true
         preload: true
         printErrors: false
-        onLoaded: root.load(text())
+        onLoaded: {
+            root.stateLoadAttempts = 0
+            root.load(text())
+        }
         onFileChanged: reload()
         onLoadFailed: {
             root.cards = []
             root.active = false
             root.overflow = 0
             root.revision = -1
+            // The native daemon creates this file just after the shell starts.
+            // A watcher opened before creation never sees the file, so retry
+            // loading until it exists (then the watch is established).
+            if (root.stateLoadAttempts < 20) {
+                root.stateLoadAttempts += 1
+                stateRetryTimer.restart()
+            }
         }
     }
 }

@@ -382,6 +382,10 @@ done
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
 section "notification JavaScript"
+# The daemon creates notify-state.json after the shell starts; a watcher that
+# opened before creation must retry instead of staying empty forever.
+grep -Fq 'stateRetryTimer.restart()' "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qml"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
