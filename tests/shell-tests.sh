@@ -401,6 +401,14 @@ grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
     "$ROOT/island/NotifyCard.qml"
 grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
     "$ROOT/island/Island.qml"
+# A hotplugged output must be named explicitly to the wallpaper daemon, or
+# the new screen stays black until the user re-applies the wallpaper.
+section "hotplug wallpaper repaint"
+grep -Fq 'wallpaperHotplugRepaint.running = true' "$ROOT/shell.qml"
+grep -Fq '"wallpaper", "repaint"' "$ROOT/shell.qml"
+grep -Fq '"repaint" => wallpaper::repaint()' "$ROOT/native/src/main.rs"
+grep -Fq 'fn connected_outputs()' "$ROOT/native/src/wallpaper.rs"
+grep -Fq 'outputs.join(",")' "$ROOT/native/src/wallpaper.rs"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');

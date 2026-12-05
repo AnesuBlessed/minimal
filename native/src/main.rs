@@ -87,6 +87,7 @@ fn dispatch(args: &[String]) -> Result {
                     Ok(())
                 }
                 "ensure" => wallpaper::ensure(),
+                "repaint" => wallpaper::repaint(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
                     wallpaper::thumbnails(force)

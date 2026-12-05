@@ -12,6 +12,37 @@ use std::{
     time::Duration,
 };
 
+/// Names of the outputs Hyprland currently has enabled. A newly connected
+/// monitor is unknown to the wallpaper daemon until it is named explicitly:
+/// an unqualified `img` only reaches outputs the daemon knew at startup, so a
+/// hotplugged screen would stay black. Returns an empty list outside a
+/// Hyprland session (or when hyprctl is unavailable), leaving the old
+/// unqualified behaviour as fallback.
+fn connected_outputs() -> Vec<String> {
+    let Ok(output) = run("hyprctl", &["monitors", "-j"]) else {
+        return Vec::new();
+    };
+    if !output.status.success() {
+        return Vec::new();
+    }
+    parse_output_names(&output.stdout)
+}
+
+fn parse_output_names(raw: &[u8]) -> Vec<String> {
+    let Ok(serde_json::Value::Array(monitors)) = serde_json::from_slice(raw) else {
+        return Vec::new();
+    };
+    monitors
+        .iter()
+        .filter(|monitor| {
+            monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true)
+        })
+        .filter_map(|monitor| monitor.get("name").and_then(|value| value.as_str()))
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 #[derive(Clone, Debug)]
 pub struct WallpaperItem {
     pub path: PathBuf,
@@ -278,6 +309,14 @@ fn apply_renderer(
     if !monitor.is_empty() && monitor != "all" {
         args.push("--outputs".into());
         args.push(monitor.to_string());
+    } else {
+        // Name every current output so hotplugged screens receive the image
+        // too; the daemon's implicit output set can be stale after a hotplug.
+        let outputs = connected_outputs();
+        if !outputs.is_empty() {
+            args.push("--outputs".into());
+            args.push(outputs.join(","));
+        }
     }
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     let (cli, _) = wallpaper_daemon();
@@ -514,6 +553,22 @@ pub fn ensure() -> Result {
     applied
 }
 
+/// Re-display the current wallpaper on every connected output without
+/// rewriting palette or transaction state. Called after a monitor hotplug so
+/// the new screen is painted immediately.
+pub fn repaint() -> Result {
+    let current = current();
+    if current.is_empty() {
+        return Ok(());
+    }
+    let wall = Path::new(&current);
+    if !wall.is_file() {
+        return Ok(());
+    }
+    let _lock = MutationLock::acquire()?;
+    apply_renderer(wall, "none", "0", "", false)
+}
+
 pub fn current() -> String {
     text(&state().join("current_wallpaper"))
 }
@@ -543,6 +598,21 @@ mod tests {
         assert_eq!(parse_previous_image(&uniform, "all"), Some(p.to_string()));
         std::fs::remove_file(file).unwrap();
         assert_eq!(parse_previous_image(&uniform, "all"), None);
+    }
+
+    #[test]
+    fn connected_outputs_parse_only_enabled_monitors() {
+        let raw = br#"[
+            {"name":"eDP-1","disabled":false},
+            {"name":"HDMI-A-1"},
+            {"name":"DP-2","disabled":true},
+            {"name":""},
+            {"disabled":false}
+        ]"#;
+        assert_eq!(parse_output_names(raw), vec!["eDP-1", "HDMI-A-1"]);
+        assert!(parse_output_names(b"not json").is_empty());
+        assert!(parse_output_names(b"{}").is_empty());
+        assert!(parse_output_names(b"[]").is_empty());
     }
 
     #[test]

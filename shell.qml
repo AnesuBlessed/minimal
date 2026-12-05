@@ -70,7 +70,20 @@ ShellRoot {
         onRunningChanged: if (!running && shellRoot.hotplugPending) displayHotplugTimer.restart()
         onExited: code => {
             if (code !== 0) shellRoot.retryHotplugRestore()
-            else shellRoot.hotplugAttempts = 0
+            else {
+                shellRoot.hotplugAttempts = 0
+                wallpaperHotplugRepaint.running = true
+            }
+        }
+    }
+    // awww only knows the outputs that existed when it started; name every
+    // current output again after a hotplug so the new screen is not black.
+    Process {
+        id: wallpaperHotplugRepaint
+        command: [Quickshell.shellDir + "/build/zenith-native", "wallpaper", "repaint"]
+        onExited: code => {
+            if (code !== 0)
+                console.warn("Zenith: could not repaint wallpaper on the new display")
         }
     }
     Connections {
