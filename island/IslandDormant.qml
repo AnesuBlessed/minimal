@@ -1,42 +1,45 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 import "../services"
 
+// The resting Island: the clock plus one smart slot. The slot shows the single
+// most relevant live thing, in priority order, and is empty when nothing is
+// going on. It is chosen automatically; there is nothing to configure.
 Item {
     id: root
-    signal powerRequested()
     signal captureRequested()
-    property bool powerHovered: false
-    // The editor's first slot is left of the clock; the second is right.
-    // Filter after assigning slots so an unavailable item does not move the
-    // other item to the opposite side.
-    function isActive(itemId: string): bool {
-        return itemId !== "Weather"
-            || (Config.weather.enabled && WeatherService.available)
-    }
-    readonly property var leftDisplayOrder: Config.island.restItemOrder
-        .slice(0, 1).filter(root.isActive)
-    readonly property var rightDisplayOrder: Config.island.restItemOrder
-        .slice(1, 2).filter(root.isActive)
-    onLeftDisplayOrderChanged: powerHovered = false
-    onRightDisplayOrderChanged: powerHovered = false
+    // True while the pointer is over an interactive slot, so a click there does
+    // not also expand the Island.
+    readonly property bool slotHovered: slotHover.hovered && slotKind === "recording"
+
+    readonly property bool batteryLow: BatteryService.available
+        && BatteryService.onBattery && BatteryService.percentageInt <= 20
+    readonly property string slotKind: CaptureService.recording ? "recording"
+        : MediaService.playing ? "media"
+        : batteryLow ? "battery"
+        : IdleService.inhibited ? "awake"
+        : Config.weather.enabled && WeatherService.available ? "weather"
+        : ""
+    readonly property bool slotVisible: slotKind !== ""
+
     readonly property real horizontalPadding: Theme.space2
-    // Each flank is sized by its own content (not a shared maximum), so the
-    // whole cluster is centered and the outer gaps match on both sides.
-    readonly property real naturalContentWidth: restClock.implicitWidth
-        + leftItems.implicitWidth + rightItems.implicitWidth
-        + (leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
-        + (rightDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
+    readonly property real gap: slotVisible ? Config.island.restItemSpacing + 2 : 0
+    readonly property real naturalContentWidth: clock.implicitWidth + gap
+        + (slotVisible ? slot.implicitWidth : 0)
+    readonly property real naturalContentHeight: Math.max(clock.implicitHeight,
+        slotVisible ? slot.implicitHeight : 0)
     readonly property real availableContentWidth: Math.max(0,
         width - horizontalPadding * 2)
-    readonly property real naturalContentHeight: Math.max(restClock.implicitHeight,
-        leftItems.implicitHeight, rightItems.implicitHeight)
     // Keep tall glyphs inside the rounded body, even at maximum font scale.
     readonly property real availableContentHeight: Math.max(0, height - 4)
     readonly property real fitScale: Math.min(1,
         naturalContentWidth > 0 ? availableContentWidth / naturalContentWidth : 1,
         naturalContentHeight > 0 ? availableContentHeight / naturalContentHeight : 1)
+
+    readonly property real textSize: Math.round(12 * Config.island.restTextScale)
+    readonly property real iconSize: Math.round(13 * Config.island.restIconScale)
 
     Item {
         id: fittedContent
@@ -46,56 +49,134 @@ Item {
         height: parent.height
         scale: root.fitScale
 
-        RowLayout {
-            id: leftItems
-            anchors.right: restClock.left
-            anchors.rightMargin: root.leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Config.island.restItemSpacing
+        Behavior on width {
+            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
+        }
 
+        Text {
+            id: clock
+            objectName: "rest-clock"
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: ShellState.time
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: root.textSize
+            font.weight: Font.DemiBold
+            font.features: { "tnum": 1 }
+        }
+
+        Item {
+            id: slot
+            objectName: "rest-slot"
+            anchors.left: clock.right
+            anchors.leftMargin: root.gap
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.slotVisible
+            implicitWidth: slotLoader.item ? slotLoader.item.implicitWidth : 0
+            implicitHeight: slotLoader.item ? slotLoader.item.implicitHeight : 0
+            width: implicitWidth
+            height: implicitHeight
+
+            Loader {
+                id: slotLoader
+                anchors.centerIn: parent
+                sourceComponent: root.slotKind === "recording" ? recordingSlot
+                    : root.slotKind === "media" ? mediaSlot
+                    : root.slotKind === "battery" ? batterySlot
+                    : root.slotKind === "awake" ? awakeSlot
+                    : root.slotKind === "weather" ? weatherSlot : null
+            }
+
+            HoverHandler { id: slotHover }
+            TapHandler {
+                enabled: root.slotKind === "recording"
+                onTapped: root.captureRequested()
+            }
+        }
+    }
+
+    component SlotLabel: Text {
+        color: Theme.surfaceVariantText
+        font.family: Config.appearance.fontFamily
+        font.pixelSize: root.textSize
+        font.weight: Font.Medium
+        font.features: { "tnum": 1 }
+    }
+    component SlotIcon: Text {
+        color: Theme.surfaceVariantText
+        font.family: Icons.family
+        font.pixelSize: root.iconSize
+    }
+
+    Component {
+        id: recordingSlot
+        RowLayout {
+            spacing: 5
+            RecordingDot {
+                active: true
+                dotSize: Math.round(7 * Config.island.restIconScale)
+                Layout.preferredWidth: dotSize
+                Layout.preferredHeight: dotSize
+            }
+            SlotLabel { text: CaptureService.elapsedLabel; color: Theme.error }
+        }
+    }
+
+    Component {
+        id: mediaSlot
+        // Three quiet level bars: motion says "music is playing" without text.
+        Row {
+            id: bars
+            objectName: "rest-media-bars"
+            readonly property bool animate: !Config.appearance.reducedMotion
+            spacing: 2
+            height: root.iconSize
             Repeater {
-                model: root.leftDisplayOrder
-                delegate: IslandRestItem {
-                    required property string modelData
-                    itemId: modelData
-                    Layout.preferredWidth: implicitWidth
-                    Layout.preferredHeight: implicitHeight
-                    onPowerHoveredChanged: if (itemId === "PowerProfile")
-                        root.powerHovered = powerHovered
-                    onPowerRequested: root.powerRequested()
-                    onCaptureRequested: root.captureRequested()
+                model: [0.55, 1, 0.7]
+                Rectangle {
+                    id: bar
+                    required property real modelData
+                    required property int index
+                    property real level: modelData
+                    width: 2.5
+                    height: Math.max(3, bars.height * level)
+                    anchors.bottom: parent.bottom
+                    radius: width / 2
+                    color: Theme.primary
+                    SequentialAnimation on level {
+                        running: bars.animate
+                        loops: Animation.Infinite
+                        NumberAnimation { to: 0.3; duration: 380 + bar.index * 90; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 1; duration: 420 + bar.index * 70; easing.type: Easing.InOutSine }
+                    }
                 }
             }
         }
+    }
 
-        IslandRestItem {
-            id: restClock
-            x: leftItems.implicitWidth
-                + (root.leftDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0)
-            anchors.verticalCenter: parent.verticalCenter
-            itemId: "Clock"
-        }
-
+    Component {
+        id: batterySlot
         RowLayout {
-            id: rightItems
-            anchors.left: restClock.right
-            anchors.leftMargin: root.rightDisplayOrder.length > 0 ? Config.island.restItemSpacing : 0
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: Config.island.restItemSpacing
+            readonly property color tone: BatteryService.percentageInt <= 10
+                ? Theme.error : Theme.warning
+            spacing: 4
+            SlotIcon { text: Icons.batteryWarning; color: parent.tone }
+            SlotLabel { text: BatteryService.percentageInt + "%"; color: parent.tone }
+        }
+    }
 
-            Repeater {
-                model: root.rightDisplayOrder
-                delegate: IslandRestItem {
-                    required property string modelData
-                    itemId: modelData
-                    Layout.preferredWidth: implicitWidth
-                    Layout.preferredHeight: implicitHeight
-                    onPowerHoveredChanged: if (itemId === "PowerProfile")
-                        root.powerHovered = powerHovered
-                    onPowerRequested: root.powerRequested()
-                    onCaptureRequested: root.captureRequested()
-                }
-            }
+    Component {
+        id: awakeSlot
+        SlotIcon { text: Icons.coffee }
+    }
+
+    Component {
+        id: weatherSlot
+        RowLayout {
+            spacing: 4
+            SlotIcon { text: WeatherService.icon }
+            SlotLabel { text: WeatherService.temperatureLabel }
         }
     }
 }

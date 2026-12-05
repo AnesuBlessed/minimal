@@ -312,7 +312,6 @@ PanelWindow {
                 IslandDormant {
                     id: dormantContent
                     anchors.fill: parent
-                    onPowerRequested: islandController.openPage("control-center")
                     onCaptureRequested: islandController.openPage("capture")
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
@@ -441,7 +440,7 @@ PanelWindow {
             enabled: !islandController.expandedPresentationActive
                 && islandController.visualState !== islandController.notification
                 && !(islandController.visualState === islandController.dormant
-                    && dormantContent.powerHovered)
+                    && dormantContent.slotHovered)
             onTapped: islandController.toggleExpanded()
         }
 

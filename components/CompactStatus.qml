@@ -22,9 +22,10 @@ Item {
         spacing: Theme.space1
 
         Text {
+            Layout.alignment: Qt.AlignVCenter
             text: root.icon
             color: root.accent
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Math.round(Theme.iconSmall * root.iconScale)
             transform: Translate { y: root.iconVerticalOffset }
         }
@@ -33,9 +34,10 @@ Item {
             visible: root.showValue
             text: root.value
             color: Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
+            font.family: Config.appearance.fontFamily
             font.pixelSize: Math.round(Theme.textSmall * root.textScale)
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
+            font.features: { "tnum": 1 }
         }
     }
 }

@@ -75,11 +75,20 @@ QtObject {
         8 * Config.appearance.cornerScale)
     readonly property int radiusLarge: Math.round(
         10 * Config.appearance.cornerScale)
+    readonly property int textCaption: 11
     readonly property int textSmall: 12
     readonly property int textBody: 14
     readonly property int textTitle: 18
     readonly property int iconSmall: 16
     readonly property int iconMedium: 20
+
+    // Quiet surface tokens. Content sits on neutral layers; the palette accent
+    // marks state (active, playing, selected), not decoration.
+    readonly property color hairline: Qt.alpha(outlineVariant, dark ? 0.42 : 0.5)
+    readonly property color fillSubtle: Qt.alpha(surfaceText, dark ? 0.05 : 0.04)
+    readonly property color fillHover: Qt.alpha(surfaceText, dark ? 0.09 : 0.07)
+    readonly property color fillSelected: Qt.alpha(surfaceText, dark ? 0.13 : 0.10)
+    readonly property color track: Qt.alpha(surfaceVariantText, 0.18)
 
     function colorValue(name: string): string {
         return colors && colors[name] ? colors[name]

@@ -4,206 +4,192 @@ import "../components"
 import "../core"
 import "../services"
 
+// Battery detail, Quiet style: the charge level is the headline, the four
+// estimates sit in one calm grid, and colour appears only when something
+// needs attention (low charge, worn battery).
 Item {
     id: root
 
+    readonly property bool low: BatteryService.percentageInt <= 15 && BatteryService.onBattery
+
+    function px(size: real): real {
+        return Config.island.expandedPixelSize(size, false)
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        spacing: Theme.space2
+        spacing: Theme.space3
 
-        ColumnLayout {
+        // Now
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 30
-            spacing: 0
+            Layout.topMargin: Theme.space1
+            Layout.leftMargin: Theme.space2
+            Layout.rightMargin: Theme.space2
+            spacing: Theme.space4
 
             Text {
-                text: "Battery"
-                color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                font.weight: Font.DemiBold
+                Layout.alignment: Qt.AlignVCenter
+                text: BatteryService.icon
+                color: root.low ? Theme.error : Theme.surfaceText
+                font.family: Icons.family
+                font.pixelSize: Config.island.expandedPixelSize(40, true)
             }
-            Text {
-                text: "Power, endurance, and long-term health"
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-            }
-        }
 
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 94
-            radius: Theme.radiusLarge
-            color: Qt.alpha(Theme.surfaceContainer, 0.74)
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.42)
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+                spacing: 2
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.margins: Theme.space3
-                spacing: Theme.space3
-
-                Rectangle {
-                    Layout.preferredWidth: 60
-                    Layout.preferredHeight: 60
-                    radius: 30
-                    color: Qt.alpha(Theme.primaryContainer, 0.70)
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: BatteryService.icon
-                        color: Theme.primaryContainerText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(30, true)
-                    }
-                }
-
-                ColumnLayout {
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: Theme.space1
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text {
-                            text: BatteryService.percentageInt + "%"
-                            color: Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(28, false)
-                            font.weight: Font.DemiBold
-                        }
-                        Item { Layout.fillWidth: true }
+                    spacing: Theme.space3
+                    Text {
+                        text: BatteryService.percentageInt + "%"
+                        color: root.low ? Theme.error : Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: root.px(44)
+                        font.weight: Font.Light
+                        font.features: { "tnum": 1 }
+                    }
+                    ColumnLayout {
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 0
                         Text {
                             text: BatteryService.statusLabel
-                            color: BatteryService.percentageInt <= 15
-                                && BatteryService.onBattery
-                                ? Theme.error : Theme.surfaceVariantText
+                            color: root.low ? Theme.error : Theme.surfaceText
                             font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                            font.pixelSize: root.px(Theme.textBody)
+                            font.weight: Font.Medium
+                        }
+                        Text {
+                            text: BatteryService.sourceLabel + "  ·  " + BatteryService.modelLabel
+                            color: Theme.surfaceVariantText
+                            elide: Text.ElideRight
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: root.px(Theme.textCaption)
                         }
                     }
-
-                    LevelTrack {
-                        Layout.fillWidth: true
-                        value: BatteryService.percentage
-                        accent: BatteryService.percentageInt <= 15
-                            && BatteryService.onBattery
-                            ? Theme.error : Theme.primary
-                    }
-
-                    Text {
-                        text: BatteryService.sourceLabel + " · "
-                            + BatteryService.modelLabel
-                        color: Theme.surfaceVariantText
-                        elide: Text.ElideRight
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    }
+                    Item { Layout.fillWidth: true }
                 }
-            }
-        }
 
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            columns: 2
-            rows: 2
-            columnSpacing: Theme.space3
-            rowSpacing: Theme.space3
-
-            SystemMetricCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Battery health"
-                value: BatteryService.healthAvailable
-                    ? BatteryService.healthPercentageInt + "%" : "Unavailable"
-                valueFontSize: Theme.textSmall
-                detail: BatteryService.healthLabel
-                showLevel: BatteryService.healthAvailable
-                level: BatteryService.healthPercentage / 100
-                icon: "󰂑"
-                accent: !BatteryService.healthAvailable ? Theme.surfaceVariantText
-                    : BatteryService.healthPercentageInt < 65 ? Theme.error
-                    : BatteryService.healthPercentageInt < 80 ? Theme.warning
-                    : Theme.success
-            }
-
-            SystemMetricCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Until charged"
-                value: BatteryService.chargeTimeLabel
-                valueFontSize: Theme.textSmall
-                detail: BatteryService.charging
-                    ? "Estimated time to full" : "Connect AC power to charge"
-                showLevel: BatteryService.charging
-                level: BatteryService.percentage
-                icon: "󰔛"
-                accent: Theme.success
-            }
-
-            SystemMetricCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Time remaining"
-                value: BatteryService.emptyTimeLabel
-                valueFontSize: Theme.textSmall
-                detail: BatteryService.onBattery
-                    ? "Estimated runtime" : "Running from external power"
-                showLevel: BatteryService.onBattery
-                level: BatteryService.percentage
-                icon: "󰥔"
-                accent: BatteryService.percentageInt <= 15
-                    && BatteryService.onBattery ? Theme.error : Theme.primary
-            }
-
-            SystemMetricCard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: BatteryService.charging ? "Charge rate" : "Power draw"
-                value: BatteryService.chargeRateLabel
-                valueFontSize: Theme.textSmall
-                detail: "Live battery energy rate"
-                showLevel: false
-                icon: "󰚥"
-                accent: Theme.tertiary
+                LevelTrack {
+                    Layout.fillWidth: true
+                    implicitHeight: 4
+                    value: BatteryService.percentage
+                    accent: root.low ? Theme.error : Theme.surfaceText
+                }
             }
         }
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 40
-            radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.surfaceContainerHigh, 0.52)
+            Layout.fillHeight: true
+            radius: Theme.radiusLarge
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+            border.color: Theme.hairline
 
-            RowLayout {
+            GridLayout {
                 anchors.fill: parent
-                anchors.leftMargin: Theme.space4
-                anchors.rightMargin: Theme.space4
-                spacing: Theme.space3
+                anchors.margins: Theme.space4
+                columns: 2
+                columnSpacing: Theme.space5
+                rowSpacing: Theme.space3
 
-                Text {
-                    text: "󰁹"
-                    color: Theme.secondary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, true)
+                Stat {
+                    label: "Time remaining"
+                    value: BatteryService.emptyTimeLabel
+                    detail: BatteryService.onBattery
+                        ? "Estimated runtime" : "Running from external power"
+                    icon: Icons.clock
                 }
+                Stat {
+                    label: "Until charged"
+                    value: BatteryService.chargeTimeLabel
+                    detail: BatteryService.charging
+                        ? "Estimated time to full" : "Connect AC power to charge"
+                    icon: Icons.timer
+                }
+                Stat {
+                    label: BatteryService.charging ? "Charge rate" : "Power draw"
+                    value: BatteryService.chargeRateLabel
+                    detail: "Live battery energy rate"
+                    icon: Icons.plugZap
+                }
+                Stat {
+                    label: "Health"
+                    value: BatteryService.healthAvailable
+                        ? BatteryService.healthPercentageInt + "%" : "Unavailable"
+                    detail: BatteryService.healthLabel
+                    icon: Icons.battery
+                    valueColor: !BatteryService.healthAvailable ? Theme.surfaceText
+                        : BatteryService.healthPercentageInt < 65 ? Theme.error
+                        : BatteryService.healthPercentageInt < 80 ? Theme.warning
+                        : Theme.surfaceText
+                }
+                Stat {
+                    Layout.columnSpan: 2
+                    label: "Current capacity"
+                    value: BatteryService.capacityLabel
+                    icon: Icons.batteryFull
+                }
+            }
+        }
+    }
+
+    component Stat: RowLayout {
+        id: stat
+        property string label: ""
+        property string value: ""
+        property string detail: ""
+        property string icon: ""
+        property color valueColor: Theme.surfaceText
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: Theme.space3
+        Accessible.role: Accessible.StaticText
+        Accessible.name: label + ": " + value + (detail ? ", " + detail : "")
+
+        Text {
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: 2
+            text: stat.icon
+            color: Theme.surfaceVariantText
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
+            spacing: 1
+            RowLayout {
+                Layout.fillWidth: true
                 Text {
-                    text: "Current capacity"
+                    Layout.fillWidth: true
+                    text: stat.label
                     color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.pixelSize: root.px(Theme.textSmall)
                 }
-                Item { Layout.fillWidth: true }
                 Text {
-                    text: BatteryService.capacityLabel
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                    font.weight: Font.DemiBold
+                    text: stat.value
+                    color: stat.valueColor
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: root.px(Theme.textSmall)
+                    font.weight: Font.Medium
+                    font.features: { "tnum": 1 }
                 }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: stat.detail.length > 0
+                text: stat.detail
+                color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                elide: Text.ElideRight
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: root.px(Theme.textCaption)
             }
         }
     }

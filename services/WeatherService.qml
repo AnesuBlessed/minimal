@@ -301,17 +301,18 @@ QtObject {
     }
 
     function iconForCode(code, daylight): string {
-        if (code === 0) return daylight ? "󰖙" : "󰖔"
-        if (code === 1) return daylight ? "󰖕" : "󰼱"
-        if (code === 2) return "󰖐"
-        if (code === 3) return "󰖐"
-        if (code === 45 || code === 48) return "󰖑"
-        if (code >= 51 && code <= 67) return "󰖗"
-        if (code >= 71 && code <= 77) return "󰼶"
-        if (code >= 80 && code <= 82) return "󰖖"
-        if (code === 85 || code === 86) return "󰼶"
-        if (code >= 95) return "󰙾"
-        return "󰖐"
+        if (code === 0) return daylight ? Icons.sun : Icons.moon
+        if (code === 1) return daylight ? Icons.cloudSun : Icons.cloudMoon
+        if (code === 2) return daylight ? Icons.cloudSun : Icons.cloudMoon
+        if (code === 3) return Icons.cloud
+        if (code === 45 || code === 48) return Icons.cloudFog
+        if (code >= 51 && code <= 57) return Icons.cloudDrizzle
+        if (code >= 61 && code <= 67) return Icons.cloudRain
+        if (code >= 71 && code <= 77) return Icons.cloudSnow
+        if (code >= 80 && code <= 82) return Icons.cloudRainWind
+        if (code === 85 || code === 86) return Icons.cloudSnow
+        if (code >= 95) return Icons.cloudLightning
+        return Icons.cloud
     }
 
     property Process geocodeRequest: Process {

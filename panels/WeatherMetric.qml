@@ -9,13 +9,14 @@ Rectangle {
     property string value: ""
     property string detail: ""
     property string icon: ""
-    property color accent: Theme.primary
+    // Kept for callers that still pass one; Quiet metrics are monochrome.
+    property color accent: Theme.surfaceVariantText
 
-    implicitHeight: 74
+    implicitHeight: 66
     radius: Theme.radiusMedium
-    color: Qt.alpha(Theme.surfaceContainerHigh, Theme.dark ? 0.58 : 0.72)
+    color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+    border.color: Theme.hairline
 
     ColumnLayout {
         anchors.fill: parent
@@ -24,19 +25,20 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: Theme.space1
             Text {
                 text: root.icon
-                color: root.accent
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(12, true)
+                color: Theme.surfaceVariantText
+                font.family: Icons.family
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, true)
             }
             Text {
                 Layout.fillWidth: true
-                text: root.label.toUpperCase()
+                text: root.label
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
-                font.letterSpacing: 0.8
+                elide: Text.ElideRight
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             }
         }
         Text {
@@ -45,17 +47,18 @@ Rectangle {
             color: Theme.surfaceText
             elide: Text.ElideRight
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(13, false)
-            font.weight: Font.DemiBold
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+            font.weight: Font.Medium
+            font.features: { "tnum": 1 }
         }
         Text {
             Layout.fillWidth: true
             visible: text.length > 0
             text: root.detail
-            color: Theme.surfaceVariantText
+            color: Qt.alpha(Theme.surfaceVariantText, 0.8)
             elide: Text.ElideRight
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(8, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption - 1, false)
         }
     }
 }

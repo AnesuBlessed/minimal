@@ -108,289 +108,80 @@ Item {
         anchors.margins: Theme.space3
         spacing: Theme.space3
 
+        // Three places to browse on the left; actions on the right. Insight
+        // pages (weather, calendar, media, system, battery) open from Home
+        // cards and keep Home selected.
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 34
+            Layout.preferredHeight: 32
 
             RowLayout {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.space2
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Session"
-                    Accessible.description: "Open session"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Keys.onEnterPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Keys.onSpacePressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.sessionOpen ? Theme.primaryContainer
-                        : sessionNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
+                spacing: 2
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰐥"
-                        color: root.sessionOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: sessionNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.sessionOpen
-                            ? "overview" : "session")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-home"
+                    label: "Home"
+                    selected: root.overviewOpen || root.insightOpen
+                    onActivated: root.pageSelected("overview")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Capture"
-                    Accessible.description: "Open capture"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Keys.onEnterPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Keys.onSpacePressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.captureOpen ? Theme.primaryContainer
-                        : captureNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: CaptureService.recording ? "󰑊" : "󰄀"
-                        color: CaptureService.recording ? Theme.error
-                            : root.captureOpen ? Theme.primaryContainerText
-                            : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: captureNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.captureOpen
-                            ? "overview" : "capture")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-controls"
+                    label: "Controls"
+                    selected: root.controlCenterOpen
+                    onActivated: root.pageSelected(root.controlCenterOpen
+                        ? "overview" : "control-center")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Notifications"
-                    Accessible.description: "Open notifications"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Keys.onEnterPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Keys.onSpacePressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.notificationsOpen ? Theme.primaryContainer
-                        : notificationsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: NotificationService.unread > 0 ? "󰂚" : "󰂜"
-                        color: NotificationService.unread > 0 ? Theme.primary
-                            : root.notificationsOpen ? Theme.primaryContainerText
-                            : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: notificationsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.notificationsOpen
-                            ? "overview" : "notifications")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-alerts"
+                    label: "Alerts"
+                    badge: NotificationService.unread > 0
+                    selected: root.notificationsOpen
+                    onActivated: root.pageSelected(root.notificationsOpen
+                        ? "overview" : "notifications")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Controls"
-                    Accessible.description: "Open controls"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Keys.onEnterPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Keys.onSpacePressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.controlCenterOpen ? Theme.primaryContainer
-                        : controlsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰘮"
-                        color: root.controlCenterOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: controlsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.controlCenterOpen
-                            ? "overview" : "control-center")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Overview"
-                    Accessible.description: "Open overview"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected("overview")
-                    Keys.onEnterPressed: root.pageSelected("overview")
-                    Keys.onSpacePressed: root.pageSelected("overview")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.overviewOpen ? Theme.primaryContainer
-                        : overviewNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰕮"
-                        color: root.overviewOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: overviewNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected("overview")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Insights"
-                    Accessible.description: "Open insights"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Keys.onEnterPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Keys.onSpacePressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.insightOpen ? Theme.primaryContainer
-                        : insightsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰄨"
-                        color: root.insightOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: insightsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Settings"
-                    Accessible.description: "Open settings"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Keys.onEnterPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Keys.onSpacePressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.settingsOpen ? Theme.primaryContainer
-                        : settingsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰒓"
-                        color: root.settingsOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: settingsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.settingsOpen
-                            ? "overview" : "settings")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-
             }
 
-            Text {
+            RowLayout {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: ShellState.time
-                color: Theme.primary
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                font.weight: Font.Bold
+                spacing: 2
+
+                Text {
+                    Layout.rightMargin: Theme.space2
+                    text: ShellState.time
+                    color: Theme.surfaceVariantText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.weight: Font.Medium
+                    font.features: { "tnum": 1 }
+                }
+                NavAction {
+                    objectName: "nav-capture"
+                    label: "Capture"
+                    icon: CaptureService.recording ? Icons.record : Icons.camera
+                    tone: CaptureService.recording ? Theme.error : Theme.surfaceVariantText
+                    selected: root.captureOpen
+                    onActivated: root.pageSelected(root.captureOpen ? "overview" : "capture")
+                }
+                NavAction {
+                    objectName: "nav-settings"
+                    label: "Settings"
+                    icon: Icons.settings
+                    selected: root.settingsOpen
+                    onActivated: root.pageSelected(root.settingsOpen ? "overview" : "settings")
+                }
+                NavAction {
+                    objectName: "nav-session"
+                    label: "Power"
+                    icon: Icons.power
+                    selected: root.sessionOpen
+                    onActivated: root.pageSelected(root.sessionOpen ? "overview" : "session")
+                }
             }
         }
 
-        // Keep a visible status in the same layout cell until asynchronous
-        // construction completes (or if a component cannot be created).
         Text {
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
                 : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
@@ -553,5 +344,87 @@ Item {
             }
         }
 
+    }
+
+    component NavTab: Rectangle {
+        id: tab
+        property string label: ""
+        property bool selected: false
+        property bool badge: false
+        signal activated()
+        implicitWidth: tabLabel.implicitWidth + Theme.space3 * 2 + (badge ? 8 : 0)
+        implicitHeight: 28
+        radius: Theme.radiusSmall
+        color: selected ? Theme.fillSelected
+            : tabHover.hovered ? Theme.fillHover : "transparent"
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.primary
+        activeFocusOnTab: true
+        Accessible.role: Accessible.PageTab
+        Accessible.name: label
+        Accessible.description: badge ? "Unread notifications" : ""
+        Keys.onReturnPressed: activated()
+        Keys.onEnterPressed: activated()
+        Keys.onSpacePressed: activated()
+
+        Text {
+            id: tabLabel
+            anchors.verticalCenter: parent.verticalCenter
+            x: Theme.space3
+            text: tab.label
+            color: tab.selected ? Theme.surfaceText : Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
+            font.weight: tab.selected ? Font.DemiBold : Font.Medium
+        }
+        Rectangle {
+            visible: tab.badge
+            anchors.left: tabLabel.right
+            anchors.leftMargin: 5
+            anchors.verticalCenter: tabLabel.verticalCenter
+            anchors.verticalCenterOffset: -4
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.primary
+        }
+        HoverHandler { id: tabHover }
+        TapHandler { onTapped: tab.activated() }
+        Behavior on color { ColorAnimation { duration: Animations.fast } }
+    }
+
+    component NavAction: Rectangle {
+        id: action
+        property string label: ""
+        property string icon: ""
+        property bool selected: false
+        property color tone: Theme.surfaceVariantText
+        signal activated()
+        implicitWidth: 30
+        implicitHeight: 28
+        radius: Theme.radiusSmall
+        color: selected ? Theme.fillSelected
+            : actionHover.hovered ? Theme.fillHover : "transparent"
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.primary
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Keys.onReturnPressed: activated()
+        Keys.onEnterPressed: activated()
+        Keys.onSpacePressed: activated()
+
+        Text {
+            anchors.centerIn: parent
+            text: action.icon
+            color: action.selected ? Theme.surfaceText : action.tone
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+            scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
+        }
+        HoverHandler { id: actionHover }
+        TapHandler { onTapped: action.activated() }
+        Behavior on color { ColorAnimation { duration: Animations.fast } }
     }
 }

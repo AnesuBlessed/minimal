@@ -7,7 +7,7 @@ Rectangle {
 
     property string title: ""
     property string detail: ""
-    property string icon: "󰡺"
+    property string icon: Icons.bluetooth
     property bool selected: false
     property bool available: true
     property bool busy: false
@@ -28,7 +28,7 @@ Rectangle {
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
     color: rowHover.hovered || activeFocus
-        ? Qt.alpha(Theme.surfaceContainerHigh, 0.72) : "transparent"
+        ? Theme.fillHover : "transparent"
 
     RowLayout {
         anchors.fill: parent
@@ -51,9 +51,9 @@ Rectangle {
                     Text {
                         id: connectionIcon
                         anchors.centerIn: parent
-                        text: root.busy ? "󰡌" : root.icon
+                        text: root.busy ? Icons.spinner : root.icon
                         color: root.selected ? root.accent : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
                         RotationAnimation on rotation {
@@ -129,12 +129,12 @@ Rectangle {
             Layout.preferredHeight: 30
             radius: Theme.radiusSmall
             color: root.informationAvailable && infoHover.hovered
-                ? Theme.surfaceContainerHigh : "transparent"
+                ? Theme.fillHover : "transparent"
             Text {
                 anchors.centerIn: parent
-                text: root.informationAvailable ? "󰋼" : "󰌾"
+                text: root.informationAvailable ? Icons.info : Icons.lock
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(13, true)
             }
             HoverHandler { id: infoHover; enabled: root.informationAvailable }

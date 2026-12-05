@@ -12,7 +12,6 @@ DashboardCard {
 
     readonly property bool hasArt: MediaService.available
         && MediaService.artwork.toString().length > 0
-    readonly property color detailAccent: Theme.tertiary
     readonly property string trackKey: MediaService.available
         ? MediaService.identity + "\n" + MediaService.title + "\n"
             + MediaService.artist + "\n" + MediaService.album : ""
@@ -29,9 +28,6 @@ DashboardCard {
     keyboardInteractive: true
     accessibleName: "Open media center"
     onActivated: root.pageRequested()
-    color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.color: activeFocus ? Theme.primary
-        : SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
     onTrackKeyChanged: metadataTransition.restart()
 
     SequentialAnimation {
@@ -69,7 +65,7 @@ DashboardCard {
             anchors.fill: parent
             anchors.margins: 1
             radius: Math.max(0, root.radius - 1)
-            color: SurfaceMaterial.fill(Theme.surfaceContainer)
+            color: "transparent"
 
             MediaBackdrop {
                 anchors.fill: parent
@@ -93,9 +89,7 @@ DashboardCard {
                 Layout.preferredWidth: Math.min(118, Math.max(76, root.width * 0.26))
                 Layout.fillHeight: true
                 radius: Theme.radiusMedium
-                color: Qt.alpha(Theme.primaryContainer, 0.5)
-                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                border.color: Qt.alpha(Theme.outlineVariant, 0.55)
+                color: Theme.fillSubtle
 
                 MediaArtwork {
                     id: coverArtwork
@@ -106,10 +100,10 @@ DashboardCard {
                 Text {
                     anchors.centerIn: parent
                     visible: !coverArtwork.ready
-                    text: MediaService.available ? "󰝚" : "󰎆"
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(36, true)
+                    text: MediaService.available ? Icons.music : Icons.disc
+                    color: Theme.surfaceVariantText
+                    font.family: Icons.family
+                    font.pixelSize: Config.island.expandedPixelSize(28, true)
                 }
             }
 
@@ -119,15 +113,11 @@ DashboardCard {
                 Layout.fillHeight: true
                 spacing: Theme.space1
 
-                RowLayout {
+                DashboardLabel {
                     Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: "Media  ›"
-                        color: root.hasArt ? root.detailAccent : Theme.primary
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    }
+                    text: !MediaService.available ? "Media"
+                        : MediaService.playing ? "Now playing" : "Paused"
+                    trailing: MediaService.available ? MediaService.identity : ""
                 }
                 Item { Layout.fillHeight: true }
                 ColumnLayout {
@@ -142,42 +132,43 @@ DashboardCard {
                         maximumLineCount: 2
                         wrapMode: Text.Wrap
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(19, false)
+                        font.pixelSize: Config.island.expandedPixelSize(18, false)
                         font.weight: Font.DemiBold
                     }
                     Text {
                         Layout.fillWidth: true
                         text: root.shownArtist
-                        color: Qt.alpha(Theme.surfaceText, 0.88)
+                        color: Theme.surfaceVariantText
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(12, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     }
                     Text {
                         Layout.fillWidth: true
                         visible: MediaService.available && text.length > 0
                         text: root.shownAlbum
-                        color: Qt.alpha(Theme.surfaceText, 0.72)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                     Text {
                         Layout.fillWidth: true
                         visible: MediaService.available && MediaService.duration > 0
                         text: root.formatPosition(MediaService.position) + " / "
                             + root.formatPosition(MediaService.duration)
-                        color: Qt.alpha(Theme.surfaceText, 0.72)
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.features: { "tnum": 1 }
                     }
                 }
                 Item { Layout.fillHeight: true }
                 LevelTrack {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 4
+                    Layout.preferredHeight: 3
                     value: MediaService.progress
-                    accent: root.hasArt ? root.detailAccent : Theme.primary
+                    accent: Theme.surfaceText
                 }
                 Item {
                     Layout.preferredHeight: MediaService.available ? 56 : 0

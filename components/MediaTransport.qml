@@ -9,9 +9,7 @@ Rectangle {
     implicitWidth: 120
     implicitHeight: 38
     radius: Theme.radiusMedium
-    color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.55))
+    color: "transparent"
 
     RowLayout {
         anchors.centerIn: parent
@@ -24,8 +22,8 @@ Rectangle {
                 readonly property bool enabledAction: modelData === "previous"
                     ? MediaService.canPrevious : modelData === "next"
                     ? MediaService.canNext : MediaService.canToggle
-                Layout.preferredWidth: modelData === "toggle" ? 34 : 26
-                Layout.preferredHeight: 30
+                Layout.preferredWidth: modelData === "toggle" ? 36 : 30
+                Layout.preferredHeight: modelData === "toggle" ? 34 : 30
                 opacity: enabledAction ? 1 : 0.35
                 activeFocusOnTab: enabledAction
                 Accessible.role: Accessible.Button
@@ -44,20 +42,22 @@ Rectangle {
                 Rectangle {
                     anchors.fill: parent
                     radius: Theme.radiusSmall
-                    color: mediaPointer.containsMouse || parent.activeFocus
-                        ? Qt.alpha(Theme.primaryContainer, 0.6) : "transparent"
+                    color: parent.modelData === "toggle"
+                        ? (mediaPointer.containsMouse ? Theme.fillSelected : Theme.fillHover)
+                        : mediaPointer.containsMouse || parent.activeFocus
+                            ? Theme.fillHover : "transparent"
                     border.width: parent.activeFocus ? 1 : 0
                     border.color: Theme.primary
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    text: modelData === "previous" ? "󰒮"
-                        : modelData === "next" ? "󰒭"
-                        : MediaService.playing ? "󰏤" : "󰐊"
-                    color: modelData === "toggle" ? Theme.tertiary : Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(17, true)
+                    text: modelData === "previous" ? Icons.skipBack
+                        : modelData === "next" ? Icons.skipForward
+                        : MediaService.playing ? Icons.pause : Icons.play
+                    color: Theme.surfaceText
+                    font.family: Icons.family
+                    font.pixelSize: Config.island.expandedPixelSize(16, true)
                 }
                 MouseArea {
                     id: mediaPointer

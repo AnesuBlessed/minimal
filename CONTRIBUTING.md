@@ -92,8 +92,18 @@ has the checklist.
   Non-interactive runs (`--yes`) never remove packages unless told to.
 - **Do not replace the Rofi launcher** with a resident launcher, and do not
   add clipboard or wallpaper pages to the Island.
-- **Visual language:** subtle rounded rectangles rather than pills, colours
-  from the palette, Noto Sans and JetBrainsMono Nerd Font.
+- **Visual language ("Quiet"):** subtle rounded rectangles rather than pills;
+  near-monochrome surfaces built from the `Theme` tokens (`fillSubtle`,
+  `fillHover`, `fillSelected`, `hairline`, `track`), with the wallpaper accent
+  (`Theme.primary`) kept for one small signal per view (today, an active
+  toggle, unread). Red/amber only for real warnings. Text uses
+  `Config.appearance.fontFamily` with tabular numbers (`font.features:
+  { "tnum": 1 }`) for changing figures and sentence-case labels, not
+  spaced-out capitals.
+- **Icons:** use the bundled Lucide font through the `Icons` singleton
+  (`text: Icons.wifi`, `font.family: Icons.family`). Do not paste raw
+  Nerd Font glyphs into shell QML; add a named entry to `core/Icons.qml`
+  (codepoints from lucide-static `font/codepoints.json`) instead.
 - Shell scripts must pass `shellcheck -S warning`. Rust must pass `cargo fmt`
   and clippy with no warnings.
 

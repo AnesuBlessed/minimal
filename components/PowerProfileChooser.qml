@@ -12,9 +12,9 @@ Rectangle {
     signal profileChosen(string profileId)
 
     radius: Theme.radiusMedium
-    color: Theme.surfaceContainerHigh
+    color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.52)
+    border.color: Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -35,11 +35,11 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 radius: Theme.radiusSmall
-                color: active ? Qt.tint(Theme.primaryContainer,
+                color: active ? Qt.tint(Theme.fillSelected,
                     Qt.alpha(root.feedbackAccent,
-                        root.feedbackStrength * 0.72))
+                        root.feedbackStrength * 0.5))
                     : optionHover.hovered && selectable
-                        ? Theme.surfaceContainer : "transparent"
+                        ? Theme.fillHover : "transparent"
                 opacity: selectable ? 1 : 0.42
 
                 RowLayout {
@@ -48,19 +48,19 @@ Rectangle {
 
                     Text {
                         text: option.modelData.icon
-                        color: option.active ? Theme.primaryContainerText
+                        color: option.active ? Theme.surfaceText
                             : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                     }
 
                     Text {
                         text: option.modelData.name
-                        color: option.active ? Theme.primaryContainerText
-                            : Theme.surfaceText
+                        color: option.active ? Theme.surfaceText
+                            : Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        font.weight: option.active ? Font.DemiBold : Font.Medium
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                        font.weight: Font.Medium
                     }
                 }
 

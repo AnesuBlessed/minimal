@@ -12,7 +12,8 @@ Item {
         itemId === "Media" ? MediaService.hoverVisible
         : itemId === "Network" ? NetworkService.available
         : itemId === "Bluetooth" ? BluetoothService.available
-        : itemId === "Battery" ? BatteryService.available : true)
+        : itemId === "Battery" ? BatteryService.available
+        : itemId === "KeepAwake" ? IdleService.inhibited : true)
     readonly property int visibleItemCount: visibleOrder.length
     // Preserve the user's chosen baseline; only enlarge it when measured
     // content, spacing or padding actually needs more room.

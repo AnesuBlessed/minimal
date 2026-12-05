@@ -134,10 +134,10 @@ Rectangle {
     }
 
     implicitHeight: body.implicitHeight + Theme.space3 * 2
-    radius: Theme.radiusLarge
-    color: Qt.alpha(Theme.surfaceContainer, 0.8)
+    radius: Theme.radiusMedium
+    color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+    border.color: Theme.hairline
     ColumnLayout {
         id: body
         anchors.fill: parent
@@ -147,7 +147,7 @@ Rectangle {
             text: "Saved display preset"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(14, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
             font.weight: Font.DemiBold
         }
         Text {
@@ -155,7 +155,7 @@ Rectangle {
             text: "One preset per connector. Preview after a restart."
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Text {
@@ -171,7 +171,7 @@ Rectangle {
             textFormat: Text.PlainText
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Text {
@@ -181,7 +181,7 @@ Rectangle {
             textFormat: Text.PlainText
             color: root.profileState === "error" ? Theme.error : Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Text {
@@ -192,7 +192,7 @@ Rectangle {
                 : "Remove this display's saved preset?"
             color: Theme.warning
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Flow {
@@ -248,8 +248,8 @@ Rectangle {
         height: 30
         radius: Theme.radiusSmall
         opacity: enabled ? 1 : 0.45
-        color: buttonHover.hovered || activeFocus ? Qt.alpha(Theme.primaryContainer, 0.9)
-            : Qt.alpha(Theme.surfaceContainerHigh, 0.5)
+        color: buttonHover.hovered || activeFocus ? Theme.fillSelected
+            : Theme.fillSubtle
         border.width: activeFocus ? 1 : 0
         border.color: Theme.primary
         activeFocusOnTab: enabled && visible
@@ -257,7 +257,7 @@ Rectangle {
         Accessible.name: label
         Text { id: buttonLabel; anchors.centerIn: parent; text: button.label
             color: Theme.surfaceText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false) }
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
         HoverHandler { id: buttonHover }
         TapHandler { onTapped: { button.forceActiveFocus(); button.activated() } }
         Keys.onReturnPressed: button.activated()

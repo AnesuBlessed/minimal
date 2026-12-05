@@ -17,16 +17,13 @@ Rectangle {
     Accessible.description: available ? "Press space to toggle" : "Unavailable"
     Accessible.onPressAction: if (available) toggled(!checked)
     Accessible.onToggleAction: if (available) toggled(!checked)
-    implicitWidth: 38
+    implicitWidth: 34
     implicitHeight: 20
     radius: height / 2
     opacity: available ? 1 : 0.38
-    color: checked ? Qt.alpha(Theme.primaryContainer, 0.96)
-        : Theme.surfaceContainerHigh
-    border.width: activeFocus ? 2 : Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: activeFocus ? Theme.primary
-        : checked ? Qt.alpha(Theme.primary, 0.72)
-        : Qt.alpha(Theme.outlineVariant, 0.64)
+    color: checked ? Theme.primary : Theme.track
+    border.width: activeFocus ? 2 : 0
+    border.color: Theme.surfaceText
 
     Keys.onSpacePressed: if (available) toggled(!checked)
     Keys.onReturnPressed: if (available) toggled(!checked)
@@ -38,7 +35,7 @@ Rectangle {
         radius: 7
         y: 3
         x: root.checked ? root.width - width - 3 : 3
-        color: root.checked ? Theme.primary : Theme.surfaceVariantText
+        color: root.checked ? Theme.primaryText : Theme.surfaceText
 
         Behavior on x {
             NumberAnimation {

@@ -11,7 +11,6 @@ Item {
     readonly property bool hasArt: MediaService.available
         && MediaService.artwork.toString().length > 0
     readonly property bool compact: width < 520 || height < 320
-    readonly property color detailAccent: Theme.tertiary
     readonly property string trackKey: MediaService.available
         ? MediaService.identity + "\n" + MediaService.title + "\n"
             + MediaService.artist + "\n" + MediaService.album : ""
@@ -52,9 +51,9 @@ Item {
         ClippingRectangle {
             anchors.fill: parent
             radius: Theme.radiusLarge
-            color: SurfaceMaterial.fill(Theme.surfaceContainer)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
+            border.color: Theme.hairline
 
             MediaBackdrop {
                 anchors.fill: parent
@@ -81,10 +80,10 @@ Item {
                     Keys.onReturnPressed: MediaService.selectNextPlayer()
                     Keys.onEnterPressed: MediaService.selectNextPlayer()
                     Keys.onSpacePressed: MediaService.selectNextPlayer()
-                    text: "󰒭"
-                    color: nextPlayerHover.hovered || activeFocus ? Theme.primary : Theme.surfaceVariantText
+                    text: Icons.skipForward
+                    color: nextPlayerHover.hovered || activeFocus ? Theme.surfaceText : Theme.surfaceVariantText
                     font.underline: activeFocus
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(16, true)
                     HoverHandler { id: nextPlayerHover }
                     TapHandler { onTapped: { parent.forceActiveFocus(); MediaService.selectNextPlayer() } }
@@ -103,9 +102,9 @@ Item {
                         Math.max(105, root.height - 98))
                     Layout.alignment: Qt.AlignVCenter
                     radius: Theme.radiusLarge
-                    color: Qt.alpha(Theme.primaryContainer, 0.42)
+                    color: Theme.fillHover
                     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                    border.color: Qt.alpha(Theme.outlineVariant, 0.64)
+                    border.color: Theme.hairline
 
                     MediaArtwork {
                         id: coverArtwork
@@ -116,10 +115,10 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         visible: !coverArtwork.ready
-                        text: "󰝚"
-                        color: Theme.primary
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(56, true)
+                        text: Icons.music
+                        color: Theme.surfaceVariantText
+                        font.family: Icons.family
+                        font.pixelSize: Config.island.expandedPixelSize(44, true)
                     }
                 }
 
@@ -139,7 +138,7 @@ Item {
                         wrapMode: Text.Wrap
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(
-                            root.compact ? 19 : 27, false)
+                            root.compact ? 18 : 24, false)
                         font.weight: Font.DemiBold
                     }
                     Text {
@@ -161,7 +160,7 @@ Item {
                         color: Qt.alpha(Theme.surfaceVariantText, 0.84)
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
 
                     Item { Layout.preferredHeight: Theme.space2 }
@@ -205,9 +204,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            height: 5
+                            height: 3
                             value: MediaService.progress
-                            accent: root.hasArt ? root.detailAccent : Theme.primary
+                            accent: Theme.surfaceText
                         }
                         TapHandler {
                             enabled: MediaService.canSeek
@@ -223,14 +222,16 @@ Item {
                             Layout.fillWidth: true
                             text: root.formatPosition(MediaService.position)
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                            font.features: { "tnum": 1 }
                         }
                         Text {
                             text: root.formatPosition(MediaService.duration)
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                            font.features: { "tnum": 1 }
                         }
                     }
                     MediaTransport {
@@ -252,10 +253,10 @@ Item {
                     anchors.rightMargin: Theme.space3
                     spacing: Theme.space2
                     Text {
-                        text: AudioService.muted ? "󰝟" : "󰕾"
-                        color: AudioService.muted ? Theme.surfaceVariantText
-                            : Theme.primary
-                        font.family: Config.appearance.monoFontFamily
+                        text: AudioService.muted ? Icons.volumeMute : Icons.volume
+                        color: AudioService.muted ? Theme.error
+                            : Theme.surfaceVariantText
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(16, true)
                         MouseArea {
                             anchors.fill: parent
@@ -269,9 +270,9 @@ Item {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            height: 4
+                            height: 3
                             value: AudioService.volume
-                            accent: Theme.primary
+                            accent: Theme.surfaceText
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -280,11 +281,12 @@ Item {
                         }
                     }
                     Text {
-                        text: AudioService.muted ? "MUTE"
+                        text: AudioService.muted ? "Off"
                             : AudioService.volumePercent + "%"
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        color: AudioService.muted ? Theme.error : Theme.surfaceText
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.features: { "tnum": 1 }
                     }
                     Text {
                         Layout.fillWidth: true
@@ -292,7 +294,7 @@ Item {
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                 }
             }
@@ -308,12 +310,12 @@ Item {
                 Layout.preferredWidth: 84
                 Layout.preferredHeight: 84
                 radius: 42
-                color: Qt.alpha(Theme.primaryContainer, 0.38)
+                color: Theme.fillHover
                 Text {
                     anchors.centerIn: parent
-                    text: "󰝚"
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
+                    text: Icons.music
+                    color: Theme.surfaceVariantText
+                    font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(36, true)
                 }
             }
@@ -322,8 +324,8 @@ Item {
                 text: "Nothing playing"
                 color: Theme.surfaceText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody + 1, false)
+                font.weight: Font.Medium
             }
             Text {
                 Layout.fillWidth: true

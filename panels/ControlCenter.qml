@@ -464,32 +464,18 @@ Item {
             Layout.fillWidth: true
             spacing: Theme.space2
 
-            ColumnLayout {
-                spacing: 0
-
-                Text {
-                    text: "Control Center"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    text: root.detailOpen ? root.detailTitle() : "Focused system controls"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
-            }
-
-            Item { Layout.fillWidth: true }
-
+            // The nav tab already says "Controls"; the header only names the
+            // open detail list, and otherwise summarises the connection.
             Text {
-                text: NetworkService.statusLabel
-                color: NetworkService.connected
-                    ? Theme.success : Theme.surfaceVariantText
+                Layout.fillWidth: true
+                text: root.detailOpen ? root.detailTitle()
+                    : NetworkService.connected ? "Connected · " + NetworkService.statusLabel
+                    : NetworkService.statusLabel
+                color: Theme.surfaceVariantText
+                elide: Text.ElideRight
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
             }
 
             // Keep awake is a header chip rather than a fifth grid tile: a
@@ -497,19 +483,14 @@ Item {
             // which squeezed every tile in the grid.
             Rectangle {
                 id: keepAwakeChip
-                Layout.preferredHeight: 30
-                Layout.preferredWidth: keepAwakeLabel.implicitWidth + 26
+                Layout.preferredHeight: 28
+                Layout.preferredWidth: keepAwakeLabel.implicitWidth + 24
                 radius: Theme.radiusSmall
-                color: IdleService.inhibited
-                    ? Qt.alpha(Theme.warning, Theme.dark ? 0.22 : 0.15)
-                    : keepAwakeHover.hovered || activeFocus
-                        ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainer, 0.78)
-                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                border.color: IdleService.inhibited
-                    ? Qt.alpha(Theme.warning, 0.62)
-                    : activeFocus ? Qt.alpha(Theme.primary, 0.52)
-                    : Qt.alpha(Theme.outlineVariant, 0.48)
+                color: IdleService.inhibited ? Theme.primary
+                    : keepAwakeHover.hovered || activeFocus ? Theme.fillHover
+                    : Theme.fillSubtle
+                border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+                border.color: activeFocus ? Theme.primary : Theme.hairline
 
                 activeFocusOnTab: true
 
@@ -519,20 +500,20 @@ Item {
                     spacing: Theme.space1
 
                     Text {
-                        text: "󰅶"
+                        text: Icons.coffee
                         color: IdleService.inhibited
-                            ? Theme.warning : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
+                            ? Theme.primaryText : Theme.surfaceVariantText
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(
                             Theme.iconSmall, true)
                     }
                     Text {
                         text: "Keep awake"
                         color: IdleService.inhibited
-                            ? Theme.warning : Theme.surfaceText
+                            ? Theme.primaryText : Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.weight: Font.Medium
                     }
                 }
 
@@ -571,7 +552,7 @@ Item {
                     Layout.fillHeight: true
                     title: AudioService.muted ? "Audio muted" : "Output volume"
                     detail: AudioService.outputName
-                    icon: AudioService.muted ? "󰝟" : "󰕾"
+                    icon: AudioService.muted ? Icons.volumeMute : Icons.volume
                     level: AudioService.volume
                     available: AudioService.available
                     actionActive: AudioService.muted
@@ -588,7 +569,7 @@ Item {
                     Layout.fillHeight: true
                     title: "Display brightness"
                     detail: BrightnessService.deviceName
-                    icon: "󰃟"
+                    icon: Icons.sunMedium
                     level: BrightnessService.level
                     available: BrightnessService.available
                     accent: Theme.tertiary
@@ -648,7 +629,7 @@ Item {
                     title: "Microphone"
                     detail: AudioService.microphoneMuted ? "Muted"
                         : AudioService.inputName
-                    icon: AudioService.microphoneMuted ? "󰍭" : "󰍬"
+                    icon: AudioService.microphoneMuted ? Icons.micOff : Icons.mic
                     checked: !AudioService.microphoneMuted
                     available: AudioService.microphoneAvailable
                     accent: AudioService.microphoneMuted ? Theme.error : Theme.primary
@@ -663,7 +644,7 @@ Item {
                     Layout.fillHeight: true
                     title: "Do Not Disturb"
                     detail: NotificationService.doNotDisturb ? "Active" : "Off"
-                    icon: NotificationService.doNotDisturb ? "󰃜" : "󰂚"
+                    icon: NotificationService.doNotDisturb ? Icons.moon : Icons.bell
                     checked: NotificationService.doNotDisturb
                     accent: Theme.warning
                     onActivated: NotificationService.toggleDoNotDisturb()
@@ -679,9 +660,9 @@ Item {
             opacity: root.detailOpen ? 1 : 0
             clip: true
             radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.surfaceContainer, 0.80)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.52)
+            border.color: Theme.hairline
 
             ColumnLayout {
                 anchors.fill: parent
@@ -697,7 +678,7 @@ Item {
                         Layout.preferredHeight: 24
                         radius: Theme.radiusSmall
                         color: detailBackHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
+                            ? Theme.fillHover : "transparent"
                         Text {
                             anchors.centerIn: parent
                             text: "‹"
@@ -734,17 +715,15 @@ Item {
                                 radius: Theme.radiusSmall
                                 opacity: NetworkService.wifiProfileSaving ? 0.55 : 1
                                 color: root.wifiAutomatic === modelData.automatic
-                                    ? Theme.primaryContainer : "transparent"
-                                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                                border.color: root.wifiAutomatic === modelData.automatic
-                                    ? Qt.alpha(Theme.primary, 0.5)
-                                    : Qt.alpha(Theme.outlineVariant, 0.44)
+                                    ? Theme.fillSelected : "transparent"
+                                border.width: root.wifiAutomatic === modelData.automatic ? 1 : 0
+                                border.color: Theme.hairline
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData.label
                                     color: root.wifiAutomatic === modelData.automatic
-                                        ? Theme.primaryContainerText
+                                        ? Theme.surfaceText
                                         : Theme.surfaceVariantText
                                     font.family: Config.appearance.fontFamily
                                     font.pixelSize: Config.island.expandedPixelSize(9, false)
@@ -766,7 +745,7 @@ Item {
                         Layout.preferredWidth: 76
                         Layout.preferredHeight: 24
                         radius: Theme.radiusSmall
-                        color: scanHover.hovered ? Theme.surfaceContainerHigh
+                        color: scanHover.hovered ? Theme.fillHover
                             : "transparent"
 
                         Row {
@@ -776,10 +755,10 @@ Item {
                                 id: scanIcon
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.displayedSection === "wifi"
-                                    ? (NetworkService.scanning ? "󰑓" : "󰖩")
-                                    : (BluetoothService.discovering ? "󰑓" : "󰂯")
+                                    ? (NetworkService.scanning ? Icons.rotateCw : Icons.wifi)
+                                    : (BluetoothService.discovering ? Icons.rotateCw : Icons.bluetooth)
                                 color: Theme.primary
-                                font.family: Config.appearance.monoFontFamily
+                                font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(10, false)
                                 RotationAnimation on rotation {
                                     running: !Config.appearance.reducedMotion
@@ -849,10 +828,10 @@ Item {
                             height: 46
                             title: root.optionTitle(modelData)
                             detail: root.optionDetail(modelData)
-                            icon: root.displayedSection === "wifi" ? "󰖩"
+                            icon: root.displayedSection === "wifi" ? Icons.wifi
                                 : root.displayedSection === "bluetooth"
                                     ? BluetoothService.deviceIcon(modelData)
-                                : root.displayedSection === "input" ? "󰍬" : "󰕾"
+                                : root.displayedSection === "input" ? Icons.mic : Icons.volume
                             selected: root.optionSelected(modelData)
                             available: root.optionAvailable(modelData)
                             busy: modelData?.stateChanging || modelData?.pairing || false
@@ -885,7 +864,7 @@ Item {
                                 radius: Theme.radiusSmall
                                 color: root.wifiPasswordRejected
                                     ? Qt.alpha(Theme.error, 0.20)
-                                    : Theme.surfaceContainerHigh
+                                    : Theme.fillSubtle
                                 border.width: Config.island.expandedItemBordersEnabled
                                     && (root.wifiPasswordRejected
                                         || wifiPasswordInput.activeFocus) ? 1 : 0
@@ -986,10 +965,9 @@ Item {
                                         Layout.fillHeight: true
                                         clip: true
                                         radius: Theme.radiusSmall
-                                        color: Qt.alpha(Theme.surfaceContainerHigh,
-                                            Theme.dark ? 0.70 : 0.58)
+                                        color: Theme.fillSubtle
                                         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                                        border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+                                        border.color: Theme.hairline
 
                                         ColumnLayout {
                                             anchors.fill: parent
@@ -1059,10 +1037,9 @@ Item {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: 82
                                 radius: Theme.radiusSmall
-                                color: Qt.alpha(Theme.surfaceContainerHigh,
-                                    Theme.dark ? 0.52 : 0.42)
+                                color: Theme.fillSubtle
                                 border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                                border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+                                border.color: Theme.hairline
 
                                 ColumnLayout {
                                     anchors.fill: parent
@@ -1268,11 +1245,9 @@ Item {
                                         Layout.fillHeight: true
                                         clip: true
                                         radius: Theme.radiusSmall
-                                        color: Qt.alpha(Theme.surfaceContainerHigh,
-                                            Theme.dark ? 0.70 : 0.58)
+                                        color: Theme.fillSubtle
                                         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                                        border.color: Qt.alpha(
-                                            Theme.outlineVariant, 0.34)
+                                        border.color: Theme.hairline
 
                                         ColumnLayout {
                                             anchors.fill: parent

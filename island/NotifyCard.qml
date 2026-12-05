@@ -190,9 +190,9 @@ Item {
                     anchors.centerIn: parent
                     visible: root.iconSource.length === 0
                         || cardIcon.status === Image.Error
-                    text: root.modelData?.critical ? "󰀦" : "󰂚"
+                    text: root.modelData?.critical ? Icons.alert : Icons.bell
                     color: root.accent
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Theme.iconMedium
                 }
 

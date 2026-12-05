@@ -58,7 +58,7 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         height: 3
         radius: height / 2
-        color: Qt.alpha(Theme.outlineVariant, 0.68)
+        color: Theme.track
 
         Rectangle {
             width: parent.width * root.position
@@ -69,15 +69,15 @@ Item {
     }
 
     Rectangle {
-        width: root.activeFocus ? 15 : 11
+        width: root.activeFocus ? 14 : 12
         height: width
         radius: width / 2
         x: Math.max(0, Math.min(root.width - width,
             root.width * root.position - width / 2))
         anchors.verticalCenter: parent.verticalCenter
-        color: Theme.primary
-        border.width: root.activeFocus || Config.island.expandedItemBordersEnabled ? 2 : 0
-        border.color: root.activeFocus ? Theme.surfaceText : Theme.surfaceContainerHigh
+        color: Theme.surfaceText
+        border.width: root.activeFocus ? 2 : 0
+        border.color: Theme.primary
 
         Behavior on width { NumberAnimation { duration: Animations.fast } }
     }

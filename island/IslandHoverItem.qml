@@ -13,17 +13,17 @@ Item {
     readonly property bool available: itemId === "Media" ? MediaService.hoverVisible
         : itemId === "Network" ? NetworkService.available
         : itemId === "Bluetooth" ? BluetoothService.available
-        : itemId === "Battery" ? BatteryService.available : true
+        : itemId === "Battery" ? BatteryService.available
+        // Keep awake is a state, not a control: only show it while it is on.
+        : itemId === "KeepAwake" ? IdleService.inhibited : true
     readonly property real preferredWidth: itemId === "Workspaces" ? Math.round(54 * Math.max(1,
             Config.island.hoverIconScale))
         : itemId === "Clock" ? Math.round(74 * Math.max(1,
             Config.island.hoverTextScale))
         : itemId === "Media" ? Math.round(90 * Math.max(1,
             Config.island.hoverTextScale))
-        : itemId === "Audio" || itemId === "Network"
-            ? Math.round(42 * Config.island.hoverContentScale)
-        : itemId === "Battery" ? Math.round(48 * Config.island.hoverContentScale)
-        : Math.round(24 * Config.island.hoverContentScale)
+        : itemId === "Battery" ? Math.round(44 * Config.island.hoverContentScale)
+        : Math.round(22 * Config.island.hoverContentScale)
     implicitWidth: Math.max(preferredWidth, contentLoader.item?.implicitWidth ?? 0)
     readonly property real baselineMinimumWidth: itemId === "Workspaces"
         ? Math.round(56 * Config.island.hoverIconScale)
@@ -31,11 +31,9 @@ Item {
             ? Math.round(72 * Config.island.hoverTextScale)
         : itemId === "Media"
             ? Math.round(94 * Config.island.hoverContentScale)
-        : itemId === "Audio" || itemId === "Network"
-            ? Math.round(38 * Config.island.hoverContentScale)
         : itemId === "Battery"
-            ? Math.round(44 * Config.island.hoverContentScale)
-        : Math.round(22 * Config.island.hoverContentScale)
+            ? Math.round(40 * Config.island.hoverContentScale)
+        : Math.round(20 * Config.island.hoverContentScale)
     readonly property real minimumWidth: Math.max(baselineMinimumWidth,
         contentLoader.item?.implicitWidth ?? 0)
     implicitHeight: Math.max(Config.island.hoverHeight,
@@ -88,18 +86,21 @@ Item {
                 anchors.centerIn: parent
                 spacing: 0
                 Text {
+                    Layout.alignment: Qt.AlignHCenter
                     text: ShellState.time
                     color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Math.round(Theme.textBody
                         * Config.island.hoverTextScale)
                     font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
                 }
                 Text {
+                    Layout.alignment: Qt.AlignHCenter
                     text: ShellState.dateLabel
                     color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Math.round(Theme.textSmall
+                    font.pixelSize: Math.round(Theme.textCaption
                         * Config.island.hoverTextScale)
                 }
             }
@@ -115,13 +116,13 @@ Item {
                 spacing: Theme.space2
                 Item {
                     id: mediaArtwork
-                    Layout.preferredWidth: Math.round(30
+                    Layout.preferredWidth: Math.round(28
                         * Config.island.hoverIconScale)
                     Layout.preferredHeight: Layout.preferredWidth
                     ClippingRectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: Theme.primaryContainer
+                        color: Theme.surfaceContainerHigh
                         Image {
                             id: artworkImage
                             anchors.fill: parent
@@ -135,24 +136,12 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             visible: artworkImage.status !== Image.Ready
-                            text: "󰎆"
-                            color: Theme.primaryContainerText
-                            font.family: Config.appearance.monoFontFamily
+                            text: Icons.disc
+                            color: Theme.surfaceVariantText
+                            font.family: Icons.family
                             font.pixelSize: Math.round(Theme.iconSmall
                                 * Config.island.hoverIconScale)
                         }
-                    }
-                    Rectangle {
-                        width: 10
-                        height: 10
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: -2
-                        anchors.bottomMargin: -2
-                        radius: width / 2
-                        color: MediaService.playing ? Theme.primary : Theme.outline
-                        border.width: 2
-                        border.color: Theme.surface
                     }
                 }
                 ColumnLayout {
@@ -166,7 +155,7 @@ Item {
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Math.round(Theme.textSmall
                             * Config.island.hoverTextScale)
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                         elide: Text.ElideRight
                     }
                     Text {
@@ -176,7 +165,7 @@ Item {
                                 + MediaService.artist
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Math.round(10
+                        font.pixelSize: Math.round(Theme.textCaption
                             * Config.island.hoverTextScale)
                         elide: Text.ElideRight
                     }
@@ -190,10 +179,10 @@ Item {
         CompactStatus {
             textScale: Config.island.hoverTextScale
             iconScale: Config.island.hoverIconScale
-            icon: AudioService.muted ? "󰝟" : "󰕾"
-            value: AudioService.available
-                ? (AudioService.muted ? "OFF" : AudioService.volumePercent + "%") : "—"
-            accent: AudioService.muted ? Theme.error : Theme.primary
+            icon: AudioService.muted || !AudioService.available ? Icons.volumeMute
+                : AudioService.volumePercent < 50 ? Icons.volumeLow : Icons.volume
+            showValue: false
+            accent: AudioService.muted ? Theme.error : Theme.surfaceText
         }
     }
     Component {
@@ -202,9 +191,9 @@ Item {
             textScale: Config.island.hoverTextScale
             iconScale: Config.island.hoverIconScale
             icon: NetworkService.icon
-            value: NetworkService.wifiConnected ? NetworkService.signalPercent + "%"
-                : (NetworkService.ethernetConnected ? "LAN" : "OFF")
-            accent: NetworkService.connected ? Theme.primary : Theme.surfaceVariantText
+            showValue: false
+            accent: NetworkService.connected ? Theme.surfaceText
+                : Qt.alpha(Theme.surfaceVariantText, 0.7)
         }
     }
     Component {
@@ -216,7 +205,7 @@ Item {
             value: ""
             showValue: false
             accent: BluetoothService.connected ? Theme.primary
-                : Theme.surfaceVariantText
+                : Qt.alpha(Theme.surfaceVariantText, 0.7)
         }
     }
     Component {
@@ -224,11 +213,10 @@ Item {
         CompactStatus {
             textScale: Config.island.hoverTextScale
             iconScale: Config.island.hoverIconScale
-            iconVerticalOffset: 1
-            icon: "󰅶"
+            icon: Icons.coffee
             value: ""
             showValue: false
-            accent: IdleService.inhibited ? Theme.error : Theme.surfaceText
+            accent: Theme.primary
         }
     }
     Component {
@@ -239,7 +227,7 @@ Item {
             icon: BatteryService.icon
             value: BatteryService.percentageInt + "%"
             accent: BatteryService.percentageInt <= 15 && BatteryService.onBattery
-                ? Theme.error : Theme.primary
+                ? Theme.error : Theme.surfaceText
         }
     }
 }
