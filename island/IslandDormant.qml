@@ -38,8 +38,8 @@ Item {
         naturalContentWidth > 0 ? availableContentWidth / naturalContentWidth : 1,
         naturalContentHeight > 0 ? availableContentHeight / naturalContentHeight : 1)
 
-    readonly property real textSize: Math.round(12 * Config.island.restTextScale)
-    readonly property real iconSize: Math.round(13 * Config.island.restIconScale)
+    readonly property real textSize: Math.round(11 * Config.island.restTextScale)
+    readonly property real iconSize: Math.round(12 * Config.island.restIconScale)
 
     Item {
         id: fittedContent
@@ -62,7 +62,7 @@ Item {
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
             font.pixelSize: root.textSize
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
             font.features: { "tnum": 1 }
         }
 

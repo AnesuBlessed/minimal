@@ -11,6 +11,29 @@ Item {
         ShellState.now.getMonth(), ShellState.now.getDate())
     // Future calendar providers can populate this without changing the month UI.
     property var events: []
+
+    function isoWeek(date): int {
+        const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+        const day = d.getUTCDay() || 7
+        d.setUTCDate(d.getUTCDate() + 4 - day)
+        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+        return Math.ceil(((d - yearStart) / 86400000 + 1) / 7)
+    }
+    function dayOfYear(date): int {
+        return Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate())
+            - Date.UTC(date.getFullYear(), 0, 1)) / 86400000) + 1
+    }
+    function daysInYear(year): int {
+        return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365
+    }
+    function relativeDay(date): string {
+        const today = Date.UTC(ShellState.now.getFullYear(), ShellState.now.getMonth(), ShellState.now.getDate())
+        const diff = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - today) / 86400000)
+        if (diff === 0) return "Today"
+        if (diff === 1) return "Tomorrow"
+        if (diff === -1) return "Yesterday"
+        return diff > 0 ? "In " + diff + " days" : Math.abs(diff) + " days ago"
+    }
     readonly property var weekdayLabels: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     readonly property var monthCells: buildMonthCells()
 
@@ -99,27 +122,30 @@ Item {
                 }
 
                 Text {
-                    text: "Schedule"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                    font.weight: Font.Medium
-                }
-                Text {
                     Layout.fillWidth: true
-                    text: root.events.length > 0
-                        ? root.events.length + " events" : "Nothing scheduled"
+                    text: root.relativeDay(root.selectedDate)
                     color: Theme.surfaceText
-                    wrapMode: Text.WordWrap
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                     font.weight: Font.Medium
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: "Calendar providers will appear here when connected."
+                    text: "Week " + root.isoWeek(root.selectedDate)
+                        + " · Day " + root.dayOfYear(root.selectedDate)
+                        + " of " + root.daysInYear(root.selectedDate.getFullYear())
                     color: Theme.surfaceVariantText
                     wrapMode: Text.WordWrap
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.features: { "tnum": 1 }
+                }
+                // Shown only once a calendar source fills `events`.
+                Text {
+                    visible: root.events.length > 0
+                    Layout.fillWidth: true
+                    text: root.events.length === 1 ? "1 event" : root.events.length + " events"
+                    color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 }
@@ -209,6 +235,7 @@ Item {
                         delegate: Text {
                             required property string modelData
                             Layout.fillWidth: true
+                            Layout.preferredWidth: 1
                             horizontalAlignment: Text.AlignHCenter
                             text: modelData
                             color: Theme.surfaceVariantText
