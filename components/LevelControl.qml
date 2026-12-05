@@ -140,30 +140,18 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 24
 
-                Rectangle {
-                    id: track
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 4
-                    radius: height / 2
-                    color: Theme.track
-
-                    Rectangle {
-                        width: parent.width * root.displayedLevel
-                        height: parent.height
-                        radius: parent.radius
-                        color: Theme.surfaceText
-
-                        Behavior on width {
-                            enabled: !root.dragging
-                            NumberAnimation {
-                                duration: Animations.fast
-                                easing.type: Animations.standardEase
-                            }
-                        }
-                    }
+                SliderTrack {
+                    id: levelTrack
+                    anchors.fill: parent
+                    position: root.displayedLevel
+                    accent: root.accent
+                    hovered: levelHover.hovered
+                    pressed: root.dragging
+                    focused: root.activeFocus && !root.dragging
+                    valueText: Math.round(root.displayedLevel * 100) + "%"
                 }
+
+                HoverHandler { id: levelHover; enabled: root.available }
 
                 MouseArea {
                     anchors.fill: parent
@@ -171,8 +159,9 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
 
                     function updatePreview(mouseX) {
-                        root.previewLevel = Math.max(0,
-                            Math.min(1, mouseX / width))
+                        const inset = levelTrack.knobSize / 2
+                        root.previewLevel = Math.max(0, Math.min(1,
+                            (mouseX - inset) / Math.max(1, width - inset * 2)))
                     }
 
                     onPressed: mouse => {

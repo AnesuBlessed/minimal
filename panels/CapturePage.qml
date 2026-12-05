@@ -13,6 +13,31 @@ Item {
     property string recordingTarget: "monitor"
     property bool includeSystemAudio: true
     readonly property string monitorName: monitor?.name || ""
+    readonly property bool screenshotReady: CaptureService.screenshotAvailable
+        && !CaptureService.busy && !CaptureService.recording
+    // One line under the title that explains any disabled control.
+    readonly property bool noticeIsError: CaptureService.errorMessage.length > 0
+        && !CaptureService.busy && !CaptureService.recording
+    readonly property string notice: {
+        if (CaptureService.busy)
+            return CaptureService.statusMessage
+        if (CaptureService.recording)
+            return "Screenshots are paused while recording"
+        if (noticeIsError)
+            return CaptureService.errorMessage
+        if (CaptureService.statusMessage === "Checking capture tools…")
+            return CaptureService.statusMessage
+        if (!CaptureService.screenshotAvailable && !CaptureService.recordingAvailable)
+            return "Install grim, slurp, wl-clipboard and wf-recorder to capture"
+        if (!CaptureService.screenshotAvailable)
+            return "Screenshots need grim and wl-clipboard"
+        if (!CaptureService.recordingAvailable)
+            return "Recording needs wf-recorder"
+        return "Screenshots and screen recording"
+    }
+
+    // Tools can be installed while the shell runs; check again on open.
+    onVisibleChanged: if (visible) CaptureService.refreshAvailability()
 
     TextMetrics {
         id: screenshotTitleMetrics
@@ -87,8 +112,10 @@ Item {
                     font.weight: Font.DemiBold
                 }
                 Text {
-                    text: "Screenshots and screen recording"
-                    color: Theme.surfaceVariantText
+                    Layout.maximumWidth: root.width * 0.7
+                    text: root.notice
+                    elide: Text.ElideRight
+                    color: root.noticeIsError ? Theme.error : Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 }
@@ -190,8 +217,7 @@ Item {
                                 border.color: shotHover.hovered
                                     ? Qt.alpha(Theme.primary, 0.56)
                                     : Qt.alpha(Theme.outlineVariant, 0.34)
-                                opacity: CaptureService.screenshotAvailable
-                                    && !CaptureService.busy ? 1 : 0.44
+                                opacity: root.screenshotReady ? 1 : 0.44
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -226,8 +252,7 @@ Item {
 
                                 HoverHandler { id: shotHover }
                                 TapHandler {
-                                    enabled: CaptureService.screenshotAvailable
-                                        && !CaptureService.busy
+                                    enabled: root.screenshotReady
                                     onTapped: root.requestScreenshot(modelData.mode)
                                 }
                                 Behavior on color {

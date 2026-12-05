@@ -20,8 +20,10 @@ stamp="$(date +%Y-%m-%d_%H-%M-%S)"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Fire and forget: the shell waits for this helper to exit, so a slow
+# notification daemon must never keep the Capture page busy.
 notify() {
-    if have notify-send; then notify-send -a Zenith "$1" "$2" >/dev/null 2>&1 || true; fi
+    if have notify-send; then (notify-send -a Zenith "$1" "$2" >/dev/null 2>&1 &) ; fi
 }
 
 case "$cmd" in

@@ -12,6 +12,9 @@ Item {
     property string section: "appearance"
     property string sectionQuery: ""
     property string pillPreviewMode: "rest"
+    readonly property bool contentScaleSynced: pillPreviewMode === "rest"
+        ? Config.island.restScaleSynced
+        : pillPreviewMode === "hover" && Config.island.hoverScaleSynced
     property string islandEditor: "overview"
     property bool accentPaletteOpen: false
     // One disclosure state for the visible page; search opens it so that
@@ -1581,7 +1584,9 @@ Item {
                                     }
                                     MetricRow {
                                         Layout.fillWidth: true
-                                        label: "Font size"
+                                        // Synced: one slider drives both, so show one.
+                                        label: root.contentScaleSynced
+                                            ? "Text and icon size" : "Font size"
                                         value: (root.pillPreviewMode === "rest"
                                             ? Config.island.restTextScale
                                             : root.pillPreviewMode === "hover"
@@ -1593,6 +1598,7 @@ Item {
                                                 root.pillPreviewMode, "text", value)
                                     }
                                     MetricRow {
+                                        visible: !root.contentScaleSynced
                                         Layout.fillWidth: true
                                         label: root.pillPreviewMode === "expanded"
                                             ? "Top icon size" : "Icon size"
@@ -1905,6 +1911,8 @@ Item {
             stepSize: sliderRow.stepSize
             value: sliderRow.value
             applyOnRelease: sliderRow.applyOnRelease
+            valueText: (visualValue * sliderRow.displayScale).toFixed(sliderRow.decimals)
+                + sliderRow.suffix
             onAdjusted: value => sliderRow.adjusted(value)
         }
         Text {
@@ -2192,6 +2200,9 @@ Item {
             available: metric.available
             stepSize: 1
             applyOnRelease: metric.applyOnRelease
+            valueText: metric.displayPercent
+                ? Math.round((visualValue - metric.from) / (metric.to - metric.from) * 100) + "%"
+                : Math.round(visualValue) + metric.suffix.trim()
             onAdjusted: value => metric.adjusted(value)
         }
         Rectangle {

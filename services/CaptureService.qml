@@ -168,6 +168,61 @@ QtObject {
             probeProcess.running = true
     }
 
+    // Clears a busy state that can no longer finish on its own: the helper
+    // failed to start, its exit was missed, or a selection was abandoned.
+    // Without this the Capture page could stay disabled until a restart.
+    function recover(reason: string): void {
+        if (screenshotProcess.running)
+            screenshotProcess.signal(15)
+        if (prepareProcess.running)
+            prepareProcess.signal(15)
+        screenshotDelay.stop()
+        recordingDelay.stop()
+        screenshotBusy = false
+        preparingRecording = false
+        if (stopping && !recordProcess.running) {
+            stopping = false
+            recording = false
+        }
+        if (reason) {
+            errorMessage = reason
+            statusMessage = reason
+            console.warn("Zenith CaptureService:", reason)
+        }
+    }
+
+    readonly property bool helperRunning: screenshotProcess.running
+        || prepareProcess.running
+
+    // Checks once a second while busy. A flag whose process is not running
+    // for two checks in a row is stale; a helper that runs past the
+    // timeout (an abandoned region selection) is stopped.
+    property int staleChecks: 0
+    property double helperStartedAt: 0
+    property Timer busyGuard: Timer {
+        interval: 1000
+        repeat: true
+        running: root.screenshotBusy || root.preparingRecording || root.stopping
+        onRunningChanged: {
+            root.staleChecks = 0
+            if (running)
+                root.helperStartedAt = Date.now()
+        }
+        onTriggered: {
+            const stale = (root.screenshotBusy && !root.screenshotProcess.running)
+                || (root.preparingRecording && !root.prepareProcess.running)
+                || (root.stopping && !root.recordProcess.running)
+            root.staleChecks = stale ? root.staleChecks + 1 : 0
+            if (root.staleChecks >= 2) {
+                root.recover("")
+                root.statusMessage = "Capture tools ready"
+            } else if (root.helperRunning
+                    && Date.now() - root.helperStartedAt > Config.capture.helperTimeout) {
+                root.recover("Capture timed out, try again")
+            }
+        }
+    }
+
     property Timer screenshotDelay: Timer {
         interval: Config.capture.shellClearDelay
         onTriggered: root.takePendingScreenshot()
@@ -197,8 +252,12 @@ QtObject {
             }
         }
         onExited: exitCode => {
-            root.statusMessage = exitCode === 0
-                ? "Capture tools ready" : "Capture tools unavailable"
+            // A re-check when the page opens must not hide the last result.
+            if (exitCode !== 0)
+                root.statusMessage = "Capture tools unavailable"
+            else if (root.statusMessage === "Checking capture tools…"
+                    || root.statusMessage === "Capture tools unavailable")
+                root.statusMessage = "Capture tools ready"
         }
     }
 

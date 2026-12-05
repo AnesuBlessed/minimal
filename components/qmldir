@@ -18,6 +18,7 @@ SettingsChoice 1.0 SettingsChoice.qml
 SettingsSlider 1.0 SettingsSlider.qml
 SettingsStepper 1.0 SettingsStepper.qml
 SettingsToggle 1.0 SettingsToggle.qml
+SliderTrack 1.0 SliderTrack.qml
 Surface 1.0 Surface.qml
 StatusDot 1.0 StatusDot.qml
 TextButton 1.0 TextButton.qml
