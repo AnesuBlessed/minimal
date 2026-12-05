@@ -93,16 +93,44 @@ case "$1" in
         + (.apparentTemperature|round|tostring) + $unit' "$CACHE" 2>/dev/null
     ;;
   wicon)
-    # Nerd-font weather glyph stored in the Zenith weather cache
+    # The cache's .icon is a Lucide codepoint for the shell, which the lock
+    # screen's Nerd Font cannot draw. Map the weather code instead.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
+    KIND=$(jq -r '(.weatherCode // -1) as $c | (.isDay != false and .isDay != 0) as $d
+        | if $c == 0 then (if $d then "sun" else "moon" end)
+          elif $c == 1 or $c == 2 then (if $d then "partly" else "partly-night" end)
+          elif $c == 3 then "cloud"
+          elif $c == 45 or $c == 48 then "fog"
+          elif $c >= 51 and $c <= 57 then "drizzle"
+          elif $c >= 61 and $c <= 67 then "rain"
+          elif $c >= 80 and $c <= 82 then "pour"
+          elif ($c >= 71 and $c <= 77) or $c == 85 or $c == 86 then "snow"
+          elif $c >= 95 then "storm"
+          else "cloud" end' "$CACHE" 2>/dev/null) || KIND=sun
+    case "$KIND" in
+      sun) G='󰖙' ;; moon) G='󰖔' ;; partly) G='󰖕' ;;
+      partly-night) G='󰼱' ;; fog) G='󰖑' ;; drizzle) G='󰼳' ;;
+      rain) G='󰖗' ;; pour) G='󰖖' ;; snow) G='󰖘' ;;
+      storm) G='󰖓' ;; *) G='󰖐' ;;
+    esac
     # Pango markup, not bare text: the trailing space must survive hyprlock's
     # cmd-output trim so the icon's ink (wider than its advance) is not clipped.
-    if [ -f "$CACHE" ]; then
-      printf '<span>%s </span>' "$(jq -j '.icon' "$CACHE" 2>/dev/null)"
-    else
-      printf '<span>󰖙 </span>'
+    printf '<span>%s </span>' "$G"
+    ;;
+  hello)
+    # One quiet line above the lock screen date: "Good evening, Anesu".
+    HOUR=$(date +%H | sed 's/^0*//')
+    [ -z "$HOUR" ] && HOUR=0
+    if [ "$HOUR" -lt 5 ]; then MSG="Still up"
+    elif [ "$HOUR" -lt 12 ]; then MSG="Good morning"
+    elif [ "$HOUR" -lt 17 ]; then MSG="Good afternoon"
+    elif [ "$HOUR" -lt 21 ]; then MSG="Good evening"
+    else MSG="Good night"
     fi
+    NAME=$(getent passwd "$USER" 2>/dev/null | cut -d: -f5 | cut -d, -f1 | cut -d' ' -f1)
+    [ -n "$NAME" ] || NAME=$(printf '%s' "$USER" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
+    printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
     ;;
   power)
     # $2 is the power-tab index. lock-hover.sh publishes the index the
