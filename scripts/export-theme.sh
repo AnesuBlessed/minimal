@@ -57,6 +57,9 @@ printf '%s\n' "$mode" > "$export_dir/mode"
 
 if [[ "$hyprlock" == "true" ]]; then
     "${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
+    # Redraw the lock screen's faded day number in the new accent now, so
+    # the next lock does not have to.
+    "${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/lock-day.sh" >/dev/null 2>&1 &
 fi
 
 echo "EXPORTED=$export_dir"

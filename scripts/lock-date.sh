@@ -2,7 +2,8 @@
 # lock-date.sh — date pieces for hyprlock (Pango markup).
 #   (no argument)  "Saturday, 5 December", medium weight (older layouts)
 #   day            the large day number: wallpaper accent, translucent
-#                  (set in Bebas Neue by hyprlock.conf, so a normal weight)
+#                  (set in Bebas Neue by hyprlock.conf, so a normal weight);
+#                  empty while lock-day.sh's faded image is current
 #   month          the month in bold, slightly tracked capitals
 #   weekday        the weekday as stacked capitals, one letter per line
 # Colours come from the wallpaper palette; defaults apply when it is missing.
@@ -21,6 +22,14 @@ upper() { awk '{ print toupper($0) }'; }
 
 case "${1:-}" in
     day)
+        # The faded poster image from lock-day.sh normally draws the number;
+        # this plain one fills in while that image is missing or stale (no
+        # ImageMagick, a new day, a new wallpaper) and asks for a rebuild.
+        here=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
+        if [ -x "$here/lock-day.sh" ]; then
+            "$here/lock-day.sh" fresh && exit 0
+            "$here/lock-day.sh" >/dev/null 2>&1 &
+        fi
         if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
             mode=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
             [ "$mode" = "light" ] || mode=dark

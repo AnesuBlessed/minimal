@@ -18,6 +18,7 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 # has a time limit. Close the guard fd so a slow helper cannot keep it held
 # after the locker exits. The avatar cache is published atomically.
 "$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
+"$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
 "$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
 
 # On smaller logical screens, render a private temporary copy of Zenith's

@@ -115,7 +115,7 @@ cp "$ROOT/scripts/lock.sh" "$ROOT/scripts/lock-layout.sh" "$tmp/wrapper/scripts/
 mkdir -p "$tmp/wrapper/hypr/legacy"
 cp "$ROOT/hypr/hyprlock.conf" "$tmp/wrapper/hypr/"
 cp "$legacy" "$tmp/wrapper/hypr/legacy/"
-for s in lock-avatar.sh lock-status.sh; do printf '#!/bin/sh\nexit 0\n' > "$tmp/wrapper/scripts/$s"; done
+for s in lock-avatar.sh lock-status.sh lock-day.sh; do printf '#!/bin/sh\nexit 0\n' > "$tmp/wrapper/scripts/$s"; done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/wrapper/scripts/lock-hover.sh"
 chmod +x "$tmp/wrapper/scripts/"*
 cp "$ROOT/hypr/hyprlock.conf" "$XDG_CONFIG_HOME/hypr/hyprlock.conf"

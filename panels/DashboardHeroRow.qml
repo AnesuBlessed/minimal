@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 import "../services"
 
@@ -33,8 +34,9 @@ RowLayout {
     }
 
     // Date as a small poster, echoing the Calendar page and the lock
-    // screen: a big translucent day number (Bebas Neue) with the weekday,
-    // month and week laid over its right half. The header shows the time.
+    // screen: a big day number (Bebas Neue) fading out towards the bottom,
+    // with the weekday, month and week laid over its right half. The header
+    // shows the time.
     DashboardCard {
         id: dateCard
         Layout.preferredWidth: 196
@@ -48,22 +50,19 @@ RowLayout {
             anchors.margins: Theme.space3 + 2
             clip: true
 
-            // Bebas Neue's digits are 0.7 of the font size tall. Size them
-            // to the card and centre them by their baseline, which does not
-            // depend on how the platform reads the font's ascent.
+            // Sized to the card's height and centred on the digits' ink.
             readonly property real numberSize: Math.min(
                 Config.island.expandedPixelSize(120, false), height / 0.76)
 
-            Text {
+            PosterNumber {
                 id: dayNumber
                 x: -Math.round(poster.numberSize * 0.02)
-                y: Math.round((poster.height + poster.numberSize * 0.7) / 2
-                    - baselineOffset)
+                y: Math.round((poster.height - height) / 2)
                 text: Qt.formatDate(ShellState.now, "dd")
-                color: Qt.alpha(Theme.primary, Theme.dark ? 0.5 : 0.42)
-                font.family: Typefaces.numeral
-                font.pixelSize: poster.numberSize
-                font.letterSpacing: poster.numberSize * 0.01
+                pixelSize: poster.numberSize
+                fadeFrom: 0.3
+                fadeTo: 1
+                color: Qt.alpha(Theme.primary, Theme.dark ? 0.62 : 0.5)
             }
 
             ColumnLayout {

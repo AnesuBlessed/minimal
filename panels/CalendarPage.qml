@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 
 Item {
@@ -91,9 +92,9 @@ Item {
                 spacing: Theme.space2
 
                 // The selected day as a poster, matching the lock screen: a
-                // large translucent number in the accent (Bebas Neue), the
-                // month in wide bold capitals over it and the weekday stacked
-                // down the left edge (Montserrat).
+                // tall number in the accent (Bebas Neue) that fades out
+                // towards the bottom, the month in wide bold capitals over it
+                // and the weekday stacked down the left edge (Montserrat).
                 Item {
                     id: hero
                     // As large as the card allows: Bebas Neue's two digits are
@@ -103,16 +104,17 @@ Item {
                         Math.max(56, (width - inset) / 0.85))
                     readonly property real monthSize: Config.island.expandedPixelSize(26, false)
                     readonly property real inset: weekdayColumn.width + Theme.space2
+                    readonly property real stretch: 1.5
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(weekdayColumn.height,
-                        numberSize * 0.76 + yearText.implicitHeight)
+                    Layout.preferredHeight: Math.max(weekdayColumn.y + weekdayColumn.height,
+                        dayNumber.height, yearText.y + yearText.implicitHeight)
                     Accessible.role: Accessible.StaticText
                     Accessible.name: Qt.formatDate(root.selectedDate, "dddd d MMMM yyyy")
 
                     Column {
                         id: weekdayColumn
                         x: 0
-                        y: Math.round(hero.numberSize * 0.08)
+                        y: Math.round(dayNumber.height * 0.3)
                         spacing: 0
                         Repeater {
                             model: Qt.formatDate(root.selectedDate, "dddd").toUpperCase().split("")
@@ -130,23 +132,20 @@ Item {
                         }
                     }
 
-                    Text {
+                    PosterNumber {
                         id: dayNumber
                         x: hero.inset - Math.round(hero.numberSize * 0.02)
-                        // Bebas Neue's digits are 0.7 of the size tall; put
-                        // their tops on the card's top edge via the baseline.
-                        y: Math.round(hero.numberSize * 0.7 - baselineOffset)
+                        y: 0
                         text: Qt.formatDate(root.selectedDate, "dd")
-                        color: Qt.alpha(Theme.primary, Theme.dark ? 0.5 : 0.42)
-                        font.family: Typefaces.numeral
-                        font.pixelSize: hero.numberSize
-                        font.letterSpacing: hero.numberSize * 0.01
+                        pixelSize: hero.numberSize
+                        stretch: hero.stretch
+                        color: Qt.alpha(Theme.primary, Theme.dark ? 0.62 : 0.5)
                     }
 
                     Text {
                         id: monthText
                         x: hero.inset + Math.round(hero.numberSize * 0.16)
-                        y: Math.round(hero.numberSize * 0.3)
+                        y: Math.round(dayNumber.height * 0.3)
                         width: hero.width - x
                         height: hero.monthSize * 1.25
                         text: Qt.formatDate(root.selectedDate, "MMMM").toUpperCase()
@@ -162,9 +161,9 @@ Item {
 
                     Text {
                         id: yearText
-                        x: hero.inset + 1
-                        // Just below the digits' baseline.
-                        y: Math.round(hero.numberSize * 0.74)
+                        x: monthText.x + 2
+                        // Under the month, over the fading lower half.
+                        y: Math.round(monthText.y + monthText.height + Theme.space1)
                         text: Qt.formatDate(root.selectedDate, "yyyy")
                         color: Theme.surfaceVariantText
                         font.family: Typefaces.headingSemiBold

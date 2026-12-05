@@ -167,6 +167,40 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" sun) == *'05:32'*'18:47'* ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
+# The lock screen's faded day number: one image per day and accent, and
+# the plain fallback label steps aside only while today's image exists.
+section "lock day image"
+if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
+    im=magick; command -v magick >/dev/null 2>&1 || im=convert
+    mkdir -p "$tmp/daybin"
+    printf '#!/bin/sh\n[ "$1" = +%%d ] && { echo 07; exit 0; }\nexec /bin/date "$@"\n' > "$tmp/daybin/date"
+    chmod +x "$tmp/daybin/date"
+    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+    day_png=$(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh")
+    [[ $day_png == "$HOME/.cache/zenith/lock-day-1-07-a5d8c8.png" && -s $day_png ]]
+    cmp -s "$day_png" "$HOME/.cache/zenith/lock-day.png"
+    # Visible digits: strong alpha at the top, none at the very bottom.
+    top_alpha=$("$im" "$day_png" -alpha extract -crop 100%x20%+0+0 +repage -format '%[fx:maxima]' info:)
+    bottom_alpha=$("$im" "$day_png" -alpha extract -gravity south -crop 100%x2%+0+0 +repage -format '%[fx:maxima]' info:)
+    awk -v t="$top_alpha" -v b="$bottom_alpha" 'BEGIN { exit !(t > 0.8 && b < 0.05) }'
+    PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == "$day_png" ]]
+    [[ -z $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) ]]
+    [[ -z $(find "$HOME/.cache/zenith" -name 'lock-day.??????') ]]  # work dir cleaned up
+    printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/zenith/palette.json"
+    if PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh; then
+        echo 'image for another accent reported fresh' >&2; exit 1
+    fi
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'lock-day-1-07-336699.png' ]]
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == *'#336699'* ]]
+    PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" >/dev/null
+    sleep 1  # let the fallback's background build finish before counting files
+    [[ -s "$HOME/.cache/zenith/lock-day-1-07-336699.png" && ! -e $day_png ]]  # old day image pruned
+    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+else
+    skip 'ImageMagick not installed: lock screen day image'
+fi
+
 section "lock clock"
 mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
 cat > "$tmp/clockbin/date" <<'MOCK'
@@ -236,7 +270,7 @@ grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 section "lock starts without waiting for status helpers"
 mkdir -p "$tmp/asynclock/scripts" "$tmp/asyncruntime" "$tmp/asyncbin"
 cp "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     cat > "$tmp/asynclock/scripts/$script" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$$" >> "$ASYNC_PIDS"
@@ -264,7 +298,7 @@ unset ASYNC_PIDS ASYNC_LOG
 section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
 cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"
