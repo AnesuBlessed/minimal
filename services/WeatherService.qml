@@ -30,6 +30,9 @@ QtObject {
     property int precipitationChance: 0
     property string sunrise: ""
     property string sunset: ""
+    // Lowest hourly forecast between 19:00 and 07:00 in the next 24 hours,
+    // for the lock screen's "tonight" line. NaN until a forecast arrives.
+    property real tonightLowTemperature: NaN
     property var hourlyForecast: []
     property var forecast: []
 
@@ -88,7 +91,10 @@ QtObject {
             // Read by the lock screen (scripts/lock-status.sh).
             sunrise: sunrise,
             sunset: sunset,
+            tonightLowTemperature: Number.isFinite(tonightLowTemperature)
+                ? tonightLowTemperature : lowTemperature,
             windSpeed: Math.round(windSpeed),
+            windDegrees: windDirection,
             windDirection: compassDirection(windDirection),
             precipitationChance: precipitationChance,
             updatedAt: lastUpdated.toISOString()
@@ -119,6 +125,15 @@ QtObject {
             isDay = cached.isDay !== false
             highTemperature = cachedHigh
             lowTemperature = cachedLow
+            // Details added for the lock screen; older caches lack them.
+            if (typeof cached.sunrise === "string") sunrise = cached.sunrise
+            if (typeof cached.sunset === "string") sunset = cached.sunset
+            if (Number.isFinite(Number(cached.windSpeed))) windSpeed = Number(cached.windSpeed)
+            if (Number.isFinite(Number(cached.windDegrees))) windDirection = Number(cached.windDegrees)
+            if (Number.isFinite(Number(cached.tonightLowTemperature)))
+                tonightLowTemperature = Number(cached.tonightLowTemperature)
+            if (Number.isFinite(Number(cached.precipitationChance)))
+                precipitationChance = Number(cached.precipitationChance)
             if (typeof cached.updatedAt === "string") {
                 const cachedDate = new Date(cached.updatedAt)
                 if (!isNaN(cachedDate.getTime()))
@@ -225,6 +240,7 @@ QtObject {
             const hourly = payload.hourly || {}
             const hours = []
             const hourTimes = hourly.time || []
+            tonightLowTemperature = tonightLow(hourTimes, hourly.temperature_2m || [])
             for (let index = 0; index < Math.min(hourTimes.length, 24); index++) {
                 const date = new Date(hourTimes[index])
                 hours.push({
@@ -276,6 +292,19 @@ QtObject {
         loading = false
         errorMessage = detail && detail.length > 0
             ? "Weather service unavailable" : "Forecast unavailable"
+    }
+
+    function tonightLow(times, temperatures): real {
+        let low = NaN
+        for (let index = 0; index < Math.min(times.length, 24); index++) {
+            // Open-Meteo returns local wall-clock times ("2026-12-05T21:00").
+            const hour = Number(String(times[index]).substring(11, 13))
+            const value = Number(temperatures[index])
+            if (!Number.isFinite(hour) || !Number.isFinite(value) || (hour >= 7 && hour < 19))
+                continue
+            low = Number.isFinite(low) ? Math.min(low, value) : value
+        }
+        return low
     }
 
     function formatClock(value): string {

@@ -43,6 +43,11 @@ QtObject {
     property real previousNetworkRx: -1
     property real previousNetworkTx: -1
     property real previousNetworkTime: 0
+    property var previousInterfaceBytes: ({})
+    // Interfaces whose traffic is already counted on a physical link:
+    // loopback, bridges, container/VM links and VPN tunnels.
+    readonly property var virtualInterfacePattern:
+        /^(lo|br|veth|docker|virbr|vnet|tap|tun|wg|tailscale|zt|vmnet|vboxnet|podman|cni|flannel)/
 
     // Short rolling histories for the System page graphs: one sample per
     // metrics tick, oldest first. Recorded in the background (see
@@ -109,15 +114,14 @@ QtObject {
     function parseNetwork(text, now): void {
         let rx = 0
         let tx = 0
-        let busiest = ""
-        let busiestBytes = -1
         let found = false
+        const perInterface = {}
         for (const raw of text.split("\n")) {
             const colon = raw.indexOf(":")
             if (colon < 0)
                 continue
             const name = raw.substring(0, colon).trim()
-            if (!name.length || /^(lo|veth|docker|br-|virbr|vnet|tap)/.test(name))
+            if (!name.length || virtualInterfacePattern.test(name))
                 continue
             const fields = raw.substring(colon + 1).trim().split(/\s+/)
             if (fields.length < 9)
@@ -126,24 +130,46 @@ QtObject {
             const ifaceTx = Number(fields[8]) || 0
             rx += ifaceRx
             tx += ifaceTx
+            perInterface[name] = ifaceRx + ifaceTx
             found = true
-            if (ifaceRx + ifaceTx > busiestBytes) {
-                busiestBytes = ifaceRx + ifaceTx
-                busiest = name
-            }
         }
         if (!found) {
             networkAvailable = false
+            networkDownRate = 0
+            networkUpRate = 0
+            previousInterfaceBytes = {}
             return
         }
-        networkInterface = busiest
+        // Name the interface moving the most bytes since the last sample.
+        // While everything is idle keep the current name, or start with the
+        // interface that has carried the most traffic overall.
+        let busiest = (networkInterface in perInterface) ? networkInterface : ""
+        let busiestDelta = 0
+        let largest = ""
+        for (const name in perInterface) {
+            if (!largest.length || perInterface[name] > perInterface[largest])
+                largest = name
+            const previous = previousInterfaceBytes[name]
+            const delta = previous === undefined ? 0 : perInterface[name] - previous
+            if (delta > busiestDelta) {
+                busiest = name
+                busiestDelta = delta
+            }
+        }
+        networkInterface = busiest.length ? busiest : largest
+        previousInterfaceBytes = perInterface
+
         const elapsed = (now - previousNetworkTime) / 1000
-        // Counters reset when an interface goes away; skip that sample.
         if (previousNetworkRx >= 0 && elapsed > 0 && rx >= previousNetworkRx
                 && tx >= previousNetworkTx) {
             networkDownRate = (rx - previousNetworkRx) / elapsed
             networkUpRate = (tx - previousNetworkTx) / elapsed
             networkAvailable = true
+        } else if (previousNetworkRx >= 0) {
+            // Counters went backwards (an interface was removed or reset):
+            // drop this sample rather than show the previous rate as current.
+            networkDownRate = 0
+            networkUpRate = 0
         }
         previousNetworkRx = rx
         previousNetworkTx = tx
@@ -157,12 +183,14 @@ QtObject {
         return next
     }
 
+    // Unavailable readings record as zero once a history exists, so old
+    // samples keep scrolling out instead of posing as recent ones.
     function recordHistory(): void {
-        if (cpuAvailable)
-            cpuHistory = appendHistory(cpuHistory, cpuUsage)
-        if (networkAvailable) {
-            downHistory = appendHistory(downHistory, networkDownRate)
-            upHistory = appendHistory(upHistory, networkUpRate)
+        if (cpuAvailable || cpuHistory.length)
+            cpuHistory = appendHistory(cpuHistory, cpuAvailable ? cpuUsage : 0)
+        if (networkAvailable || downHistory.length) {
+            downHistory = appendHistory(downHistory, networkAvailable ? networkDownRate : 0)
+            upHistory = appendHistory(upHistory, networkAvailable ? networkUpRate : 0)
         }
     }
 

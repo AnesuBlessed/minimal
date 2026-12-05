@@ -158,12 +158,12 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" temp) == *'70°F'* ]]
 [[ $(sh "$ROOT/scripts/lock-status.sh" hilo) == 'H 75°F  L 55°F · feels 72°F' ]]
 # Older caches have no wind or sun times: the lines shrink instead of lying.
-[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Tonight 55°F' ]]
+[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Tonight 55°F' ]]  # falls back to the daily low
 [[ -z $(sh "$ROOT/scripts/lock-status.sh" sun) ]]
 cat > "$tmp/state/zenith/weather.json" <<'JSON'
-{"temperatureUnit":"celsius","lowTemperature":14.4,"windSpeed":9,"windDirection":"NE","sunrise":"05:32","sunset":"18:47","weatherCode":2,"isDay":true}
+{"temperatureUnit":"celsius","lowTemperature":11,"tonightLowTemperature":14.4,"windSpeed":9,"windDirection":"NE","sunrise":"05:32","sunset":"18:47","weatherCode":2,"isDay":true}
 JSON
-[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Tonight 14°C · wind 9 km/h NE' ]]
+[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Wind 9 km/h NE · tonight 14°C' ]]
 [[ $(sh "$ROOT/scripts/lock-status.sh" sun) == *'05:32'*'18:47'* ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
@@ -697,29 +697,41 @@ metrics.parseMemory('MemTotal: 100 kB\nMemAvailable: 25 kB');
 assert.equal(metrics.memoryAvailable, true); assert.equal(metrics.memoryUsage, 0.75);
 metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
 // Network rates: per-second deltas, virtual interfaces ignored, and a
-// counter reset is skipped instead of drawn as a huge spike.
+// counter reset clears the rate instead of repeating the last one.
 Object.assign(metrics, {networkDownRate:0, networkUpRate:0, networkAvailable:false,
   networkInterface:'', previousNetworkRx:-1, previousNetworkTx:-1, previousNetworkTime:0,
-  historyLength:3, cpuHistory:[], downHistory:[], upHistory:[]});
-const netdev = (wlan, docker) => 'Inter-|   Receive\n face |bytes\n'
-  + '    lo: 999 1 0 0 0 0 0 0 999 1 0 0 0 0 0 0\n'
-  + ' wlan0: ' + wlan[0] + ' 1 0 0 0 0 0 0 ' + wlan[1] + ' 1 0 0 0 0 0 0\n'
-  + 'docker0: ' + docker + ' 1 0 0 0 0 0 0 ' + docker + ' 1 0 0 0 0 0 0\n';
-metrics.parseNetwork(netdev([1000, 500], 0), 10000);
-assert.equal(metrics.networkAvailable, false); assert.equal(metrics.networkInterface, 'wlan0');
-metrics.parseNetwork(netdev([5096, 2548], 7777777), 12000);
+  previousInterfaceBytes:{}, historyLength:3, cpuHistory:[], downHistory:[], upHistory:[],
+  virtualInterfacePattern:/^(lo|br|veth|docker|virbr|vnet|tap|tun|wg|tailscale|zt|vmnet|vboxnet|podman|cni|flannel)/});
+const iface = (name, rx, tx) => ' ' + name + ': ' + rx + ' 1 0 0 0 0 0 0 ' + tx + ' 1 0 0 0 0 0 0\n';
+const netdev = (wlan, eth, virtualBytes) => 'Inter-|   Receive\n face |bytes\n'
+  + iface('lo', virtualBytes, virtualBytes) + iface('wlan0', wlan[0], wlan[1])
+  + iface('eth0', eth, eth) + iface('docker0', virtualBytes, virtualBytes)
+  + iface('br0', virtualBytes, virtualBytes) + iface('wg0', virtualBytes, virtualBytes);
+metrics.parseNetwork(netdev([1000, 500], 900000, 1000), 10000);
+assert.equal(metrics.networkAvailable, false);
+assert.equal(metrics.networkInterface, 'eth0');  // most traffic overall, before any deltas
+metrics.parseNetwork(netdev([5096, 2548], 900000, 7777777), 12000);
 assert.equal(metrics.networkAvailable, true);
 assert.equal(metrics.networkDownRate, 2048); assert.equal(metrics.networkUpRate, 1024);
-metrics.parseNetwork(netdev([10, 10], 0), 14000);
-assert.equal(metrics.networkDownRate, 2048);
-metrics.parseNetwork('garbage', 16000); assert.equal(metrics.networkAvailable, false);
+assert.equal(metrics.networkInterface, 'wlan0');  // the one moving bytes now
+metrics.parseNetwork(netdev([5096, 2548], 900000, 9999999), 14000);
+assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkInterface, 'wlan0');
+metrics.parseNetwork(netdev([10, 10], 10, 0), 16000);
+assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkUpRate, 0);
+metrics.parseNetwork('garbage', 18000); assert.equal(metrics.networkAvailable, false);
 assert.equal(metrics.formatRate(0), '0 KB/s'); assert.equal(metrics.formatRate(512), '512 B/s');
 assert.equal(metrics.formatRate(5427), '5.3 KB/s'); assert.equal(metrics.formatRate(3 * 1048576), '3.0 MB/s');
-// Histories keep only the newest historyLength samples, oldest first.
+// Histories keep the newest historyLength samples, oldest first, and keep
+// moving (as zeros) while a reading is unavailable.
 metrics.cpuAvailable = true; metrics.networkAvailable = true;
+metrics.networkDownRate = 100; metrics.networkUpRate = 50;
 for (const value of [0.1, 0.2, 0.3, 0.4]) { metrics.cpuUsage = value; metrics.recordHistory(); }
 assert.deepStrictEqual(metrics.cpuHistory, [0.2, 0.3, 0.4]);
-assert.equal(metrics.downHistory.length, 3);
+assert.deepStrictEqual(metrics.downHistory, [100, 100, 100]);
+assert.deepStrictEqual(metrics.upHistory, [50, 50, 50]);
+metrics.networkAvailable = false; metrics.recordHistory();
+assert.deepStrictEqual(metrics.downHistory, [100, 100, 0]);
+assert.deepStrictEqual(metrics.upHistory, [50, 50, 0]);
 // The standalone wallpaper picker follows the same persisted corner choice.
 const picker = {validTransitions:['fade','slide'], settingsCornerStyle:'balanced',
   settingsTransition:'fade', settingsDuration:0.9, settingsReducedMotion:false,

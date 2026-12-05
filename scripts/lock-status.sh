@@ -134,16 +134,21 @@ case "$1" in
     printf '<span>%s </span>' "$G"
     ;;
   tonight)
-    # "Tonight 14°C · wind 9 km/h NE" from the Zenith weather cache.
+    # "Wind 9 km/h NE · tonight 14°C": the wind now and the overnight low
+    # (hourly forecast, 19:00–07:00) from the Zenith weather cache.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
     [ -f "$CACHE" ] || exit 0
     jq -j '(if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
-        | "Tonight " + (.lowTemperature|round|tostring) + $unit
-        + (if (.windSpeed|type) == "number"
-           then " · wind " + (.windSpeed|round|tostring) + " km/h"
-             + (if (.windDirection // "") != "" then " " + .windDirection else "" end)
-           else "" end)' "$CACHE" 2>/dev/null
+        | ((.tonightLowTemperature // .lowTemperature)) as $low
+        | [ (if (.windSpeed|type) == "number"
+             then "Wind " + (.windSpeed|round|tostring) + " km/h"
+               + (if (.windDirection|type) == "string" and .windDirection != ""
+                  then " " + .windDirection else "" end)
+             else empty end),
+            (if ($low|type) == "number"
+             then "tonight " + ($low|round|tostring) + $unit else empty end) ]
+        | join(" · ") | if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else . end' "$CACHE" 2>/dev/null
     ;;
   sun)
     # Sunrise and sunset, with Lucide's sunrise/sunset icons when available.

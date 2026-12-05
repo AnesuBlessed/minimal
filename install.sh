@@ -678,7 +678,6 @@ chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
 # give it the poster typefaces and the Lucide icon font as user fonts.
-rm -rf "$DATA_HOME/fonts/zenith"
 mkdir -p "$DATA_HOME/fonts/zenith"
 cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
     "$DATA_HOME/fonts/zenith/"
