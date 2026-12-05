@@ -2,6 +2,7 @@
 # lock-date.sh — date pieces for hyprlock (Pango markup).
 #   (no argument)  "Saturday, 5 December", medium weight (older layouts)
 #   day            the large day number: wallpaper accent, translucent
+#                  (set in Bebas Neue by hyprlock.conf, so a normal weight)
 #   month          the month in bold, slightly tracked capitals
 #   weekday        the weekday as stacked capitals, one letter per line
 # Colours come from the wallpaper palette; defaults apply when it is missing.
@@ -26,7 +27,7 @@ case "${1:-}" in
             a=$(jq -r --arg g "$mode" '.[$g].primary // empty' "$PALETTE" 2>/dev/null)
             valid_color "$a" && ACCENT="$a"
         fi
-        printf '<span foreground="%s" alpha="58%%" weight="heavy" letter_spacing="-6144">%s</span>' \
+        printf '<span foreground="%s" alpha="58%%" letter_spacing="1024">%s</span>' \
             "$ACCENT" "$(date +%d)"
         ;;
     month)

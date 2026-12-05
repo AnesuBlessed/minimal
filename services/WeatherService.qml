@@ -85,6 +85,12 @@ QtObject {
             condition: condition,
             icon: icon,
             isDay: isDay,
+            // Read by the lock screen (scripts/lock-status.sh).
+            sunrise: sunrise,
+            sunset: sunset,
+            windSpeed: Math.round(windSpeed),
+            windDirection: compassDirection(windDirection),
+            precipitationChance: precipitationChance,
             updatedAt: lastUpdated.toISOString()
         }, null, 2))
     }

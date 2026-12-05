@@ -217,6 +217,9 @@ QtObject {
         readonly property int metricsInterval: 2000
         readonly property int temperatureInterval: 5000
         readonly property int storageInterval: 30000
+        // Keep sampling CPU and network while the island is closed so the
+        // System page graphs open full instead of empty.
+        readonly property bool backgroundHistory: true
         readonly property string temperaturePath: "/sys/class/thermal/thermal_zone0/temp"
         readonly property string storagePath: "/"
     }

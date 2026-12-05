@@ -4,9 +4,10 @@ import "../components"
 import "../core"
 import "../services"
 
-// System detail, Quiet style: usage as four thin rings on the left,
-// temperatures (small rings) and the machine's identity on the right.
-// Only a reading at or above 90 turns red; everything else stays neutral.
+// System detail, Quiet style. Left: live graphs for the processor and the
+// network (the last two minutes, recorded in the background by
+// SystemService). Right: memory, storage and graphics as thin rings, then
+// the machine's identity. Only a reading at or above 90 turns red.
 Item {
     id: root
 
@@ -14,54 +15,101 @@ Item {
         return Config.island.expandedPixelSize(size, false)
     }
 
+    readonly property bool cpuHot: SystemService.temperatureAvailable
+        && SystemService.temperatureInt >= 90
+
     RowLayout {
         anchors.fill: parent
         spacing: Theme.space2
 
-        Panel {
+        ColumnLayout {
             Layout.fillWidth: true
-            Layout.preferredWidth: 1
+            Layout.preferredWidth: 1.15
             Layout.fillHeight: true
-            title: "Usage"
+            spacing: Theme.space2
 
-            GridLayout {
+            Panel {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                columns: 2
-                columnSpacing: Theme.space3
-                rowSpacing: Theme.space4
+                Layout.preferredHeight: 1
+                title: "Processor"
+                trailing: SystemService.temperatureAvailable
+                    ? SystemService.temperatureInt + "°C" : ""
+                trailingAlert: root.cpuHot
 
-                Dial {
-                    label: "Processor"
-                    available: SystemService.cpuAvailable
-                    valueText: SystemService.cpuPercent + "%"
-                    detail: SystemService.cpuAvailable ? "Current load" : "Waiting for samples"
-                    level: SystemService.cpuUsage
-                    high: SystemService.cpuPercent >= 90
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space2
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: "Processor load: " + (SystemService.cpuAvailable
+                        ? SystemService.cpuPercent + " percent" : "waiting for samples")
+
+                    BigReading {
+                        text: SystemService.cpuAvailable ? SystemService.cpuPercent + "%" : "—"
+                        alert: SystemService.cpuAvailable && SystemService.cpuPercent >= 90
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignBaseline
+                        text: SystemService.cpuModel
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: root.px(Theme.textCaption)
+                    }
                 }
-                Dial {
-                    label: "Memory"
-                    available: SystemService.memoryAvailable
-                    valueText: SystemService.memoryPercent + "%"
-                    detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
-                    level: SystemService.memoryUsage
-                    high: SystemService.memoryPercent >= 90
+                HistoryGraph {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 28
+                    capacity: SystemService.historyLength
+                    values: SystemService.cpuHistory
+                    maxValue: 1
+                    lineColor: root.cpuHot || SystemService.cpuPercent >= 90
+                        ? Theme.error : Theme.surfaceText
                 }
-                Dial {
-                    label: "Storage"
-                    available: SystemService.storageAvailable
-                    valueText: SystemService.diskPercent + "%"
-                    detail: SystemService.diskLabel
-                    level: SystemService.diskUsage
-                    high: SystemService.diskPercent >= 90
+            }
+
+            Panel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
+                title: "Network"
+                trailing: SystemService.networkInterface
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space4
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: SystemService.networkAvailable
+                        ? "Download " + SystemService.downRateLabel
+                            + ", upload " + SystemService.upRateLabel
+                        : "Network: waiting for samples"
+
+                    Rate {
+                        arrow: "↓"
+                        value: SystemService.networkAvailable ? SystemService.downRateLabel : "—"
+                        tint: Theme.primary
+                    }
+                    Rate {
+                        arrow: "↑"
+                        value: SystemService.networkAvailable ? SystemService.upRateLabel : "—"
+                        tint: Theme.surfaceVariantText
+                    }
+                    Item { Layout.fillWidth: true }
                 }
-                Dial {
-                    label: "Graphics"
-                    available: SystemService.gpuUsageAvailable
-                    valueText: SystemService.gpuPercent + "%"
-                    detail: SystemService.gpuUsageAvailable ? "Current load" : "No readable sensor"
-                    level: SystemService.gpuUsage
-                    high: SystemService.gpuPercent >= 90
+                HistoryGraph {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 28
+                    capacity: SystemService.historyLength
+                    values: SystemService.downHistory
+                    secondValues: SystemService.upHistory
+                    maxValue: 0
+                    minimumScale: 16384
+                    lineColor: Theme.primary
+                    secondColor: Qt.alpha(Theme.surfaceVariantText, 0.85)
+                    showHead: false
                 }
             }
         }
@@ -74,22 +122,42 @@ Item {
 
             Panel {
                 Layout.fillWidth: true
-                title: "Temperature"
-                trailing: "0–100°C scale"
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1.7
+                title: "Usage"
 
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     spacing: Theme.space3
 
-                    TempDial {
-                        label: "Processor"
-                        available: SystemService.temperatureAvailable
-                        degrees: SystemService.temperature
+                    Dial {
+                        label: "Memory"
+                        available: SystemService.memoryAvailable
+                        valueText: SystemService.memoryPercent + "%"
+                        detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
+                        level: SystemService.memoryUsage
+                        high: SystemService.memoryPercent >= 90
                     }
-                    TempDial {
+                    Dial {
+                        label: "Storage"
+                        available: SystemService.storageAvailable
+                        valueText: SystemService.diskPercent + "%"
+                        detail: SystemService.diskLabel
+                        level: SystemService.diskUsage
+                        high: SystemService.diskPercent >= 90
+                    }
+                    Dial {
                         label: "Graphics"
-                        available: SystemService.gpuTemperatureAvailable
-                        degrees: SystemService.gpuTemperature
+                        available: SystemService.gpuUsageAvailable
+                        valueText: SystemService.gpuPercent + "%"
+                        detail: SystemService.gpuTemperatureAvailable
+                            ? SystemService.gpuTemperatureInt + "°C"
+                            : SystemService.gpuUsageAvailable ? "Current load" : "No readable sensor"
+                        level: SystemService.gpuUsage
+                        high: SystemService.gpuPercent >= 90
+                            || (SystemService.gpuTemperatureAvailable
+                                && SystemService.gpuTemperatureInt >= 90)
                     }
                 }
             }
@@ -97,9 +165,9 @@ Item {
             Panel {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.preferredHeight: 1
                 title: "This device"
 
-                SystemInfoRow { Layout.fillWidth: true; label: "CPU"; value: SystemService.cpuModel }
                 SystemInfoRow { Layout.fillWidth: true; label: "GPU"; value: SystemService.gpuModel }
                 SystemInfoRow { Layout.fillWidth: true; label: "OS"; value: SystemService.osName }
                 SystemInfoRow { Layout.fillWidth: true; label: "Uptime"; value: SystemService.uptimeLabel }
@@ -108,10 +176,47 @@ Item {
         }
     }
 
+    // The headline number of a graph panel: large, light, tabular.
+    component BigReading: Text {
+        property bool alert: false
+        Layout.alignment: Qt.AlignBaseline
+        color: alert ? Theme.error : Theme.surfaceText
+        font.family: Config.appearance.fontFamily
+        font.pixelSize: root.px(30)
+        font.weight: Font.Light
+        font.features: { "tnum": 1 }
+    }
+
+    // One direction of network throughput: a tinted arrow and the rate.
+    component Rate: Row {
+        property string arrow: ""
+        property string value: ""
+        property color tint: Theme.surfaceText
+        spacing: 4
+        Text {
+            anchors.baseline: rateText.baseline
+            text: parent.arrow
+            color: parent.tint
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: root.px(Theme.textBody)
+            font.weight: Font.DemiBold
+        }
+        Text {
+            id: rateText
+            text: parent.value
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: root.px(Theme.textBody + 2)
+            font.weight: Font.Medium
+            font.features: { "tnum": 1 }
+        }
+    }
+
     component Panel: Rectangle {
         id: panel
         property string title: ""
         property string trailing: ""
+        property bool trailingAlert: false
         default property alias content: body.data
         implicitHeight: body.implicitHeight + heading.implicitHeight + Theme.space3 * 2 + Theme.space2
         radius: Theme.radiusLarge
@@ -136,7 +241,7 @@ Item {
             Text {
                 visible: panel.trailing.length > 0
                 text: panel.trailing
-                color: Qt.alpha(Theme.surfaceVariantText, 0.75)
+                color: panel.trailingAlert ? Theme.error : Qt.alpha(Theme.surfaceVariantText, 0.75)
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: root.px(Theme.textCaption - 1)
             }
@@ -212,49 +317,6 @@ Item {
             font.family: Config.appearance.fontFamily
             font.pixelSize: root.px(Theme.textCaption)
             font.features: { "tnum": 1 }
-        }
-    }
-
-    // A temperature on a 0–100 °C ring, with the label and reading beside it.
-    component TempDial: RowLayout {
-        id: temp
-        property string label: ""
-        property bool available: true
-        property real degrees: 0
-        readonly property bool alert: available && Math.round(degrees) >= 90
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        spacing: Theme.space2
-        Accessible.role: Accessible.StaticText
-        Accessible.name: label + " temperature: "
-            + (available ? Math.round(degrees) + " degrees Celsius" : "Unavailable")
-
-        RingGauge {
-            Layout.preferredWidth: root.px(34)
-            Layout.preferredHeight: root.px(34)
-            thickness: 3
-            value: temp.available ? temp.degrees / 100 : 0
-            accent: temp.alert ? Theme.error : Theme.surfaceText
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 0
-            Text {
-                Layout.fillWidth: true
-                text: temp.label
-                color: Theme.surfaceVariantText
-                elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: root.px(Theme.textCaption)
-            }
-            Text {
-                text: temp.available ? Math.round(temp.degrees) + "°C" : "—"
-                color: temp.alert ? Theme.error : Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: root.px(Theme.textBody)
-                font.weight: Font.Medium
-                font.features: { "tnum": 1 }
-            }
         }
     }
 }

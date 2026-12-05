@@ -17,6 +17,11 @@ xml_escape() {
     printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
+# Lucide is the shell's icon font; install.sh also installs it for fontconfig.
+has_lucide() {
+    command -v fc-list >/dev/null 2>&1 && fc-list lucide family 2>/dev/null | grep -q .
+}
+
 case "$1" in
   battery)
     # Try upower first, fall back to sysfs
@@ -93,8 +98,8 @@ case "$1" in
         + (.apparentTemperature|round|tostring) + $unit' "$CACHE" 2>/dev/null
     ;;
   wicon)
-    # The cache's .icon is a Lucide codepoint for the shell, which the lock
-    # screen's Nerd Font cannot draw. Map the weather code instead.
+    # The shell's Lucide outline icons when the font is installed (install.sh
+    # copies it to ~/.local/share/fonts/zenith); Nerd Font glyphs otherwise.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
     CACHE="$STATE/zenith/weather.json"
     KIND=$(jq -r '(.weatherCode // -1) as $c | (.isDay != false and .isDay != 0) as $d
@@ -108,6 +113,16 @@ case "$1" in
           elif ($c >= 71 and $c <= 77) or $c == 85 or $c == 86 then "snow"
           elif $c >= 95 then "storm"
           else "cloud" end' "$CACHE" 2>/dev/null) || KIND=sun
+    if has_lucide; then
+      case "$KIND" in
+        sun) G='' ;; moon) G='' ;; partly) G='' ;;
+        partly-night) G='' ;; fog) G='' ;; drizzle) G='' ;;
+        rain) G='' ;; pour) G='' ;; snow) G='' ;;
+        storm) G='' ;; *) G='' ;;
+      esac
+      printf '<span font_family="lucide">%s </span>' "$G"
+      exit 0
+    fi
     case "$KIND" in
       sun) G='󰖙' ;; moon) G='󰖔' ;; partly) G='󰖕' ;;
       partly-night) G='󰼱' ;; fog) G='󰖑' ;; drizzle) G='󰼳' ;;
@@ -117,6 +132,33 @@ case "$1" in
     # Pango markup, not bare text: the trailing space must survive hyprlock's
     # cmd-output trim so the icon's ink (wider than its advance) is not clipped.
     printf '<span>%s </span>' "$G"
+    ;;
+  tonight)
+    # "Tonight 14°C · wind 9 km/h NE" from the Zenith weather cache.
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+    CACHE="$STATE/zenith/weather.json"
+    [ -f "$CACHE" ] || exit 0
+    jq -j '(if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
+        | "Tonight " + (.lowTemperature|round|tostring) + $unit
+        + (if (.windSpeed|type) == "number"
+           then " · wind " + (.windSpeed|round|tostring) + " km/h"
+             + (if (.windDirection // "") != "" then " " + .windDirection else "" end)
+           else "" end)' "$CACHE" 2>/dev/null
+    ;;
+  sun)
+    # Sunrise and sunset, with Lucide's sunrise/sunset icons when available.
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+    CACHE="$STATE/zenith/weather.json"
+    [ -f "$CACHE" ] || exit 0
+    RISE=$(jq -r '.sunrise // empty' "$CACHE" 2>/dev/null)
+    SET=$(jq -r '.sunset // empty' "$CACHE" 2>/dev/null)
+    case "$RISE" in [0-9]*:[0-9]*) ;; *) exit 0 ;; esac
+    case "$SET" in [0-9]*:[0-9]*) ;; *) exit 0 ;; esac
+    if has_lucide; then
+      printf '<span font_family="lucide"></span>  %s     <span font_family="lucide"></span>  %s' "$RISE" "$SET"
+    else
+      printf 'Sunrise %s  ·  Sunset %s' "$RISE" "$SET"
+    fi
     ;;
   hello)
     # One quiet line above the lock screen date: "Good evening, Anesu".
@@ -223,7 +265,7 @@ case "$1" in
     }
     ;;
   *)
-    echo "Usage: lock-status.sh battery|wifi|weather|media|snapshot" >&2
+    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|snapshot" >&2
     exit 1
     ;;
 esac
