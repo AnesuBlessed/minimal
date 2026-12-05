@@ -27,8 +27,8 @@ export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"sca
 grep -q '^  size = 160, 22$' "$tmp/render"
 grep -q '^  font_size = 120$' "$tmp/render"  # the 240pt day number at half scale
 grep -q '^  position = 0, -88$' "$tmp/render"
-grep -q '^  onclick = systemctl suspend$' "$tmp/render"
-grep -q '^  onclick = .*sessionctl.sh logout$' "$tmp/render"
+grep -q '^  onclick = .*lock-confirm.sh suspend$' "$tmp/render"
+grep -q '^  onclick = .*lock-confirm.sh logout$' "$tmp/render"
 [[ $(grep -c '^  onclick = ' "$tmp/render") == 4 ]]
 grep -q '^input-field {' "$tmp/render"
 "$ROOT/scripts/lock-layout.sh" render 1 "$ROOT/hypr/hyprlock.conf" true > "$tmp/reduced"

@@ -234,6 +234,75 @@ printf '2\n' > "$tmp/hover-runtime/zenith-lock-hover"
 hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2)
 reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" ZENITH_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
+# Hover names the action in the caption; nothing is shown at rest.
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2) == *'rise="3072"'* ]]
+rm -f "$tmp/hover-runtime/zenith-lock-hover"
+[[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
+# The legacy V1 layout keeps its own glyph order (cell 2 is Power off there).
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2) == *$'\U000F0425'* ]]
+grep -q 'lock-status.sh power 2$' "$ROOT/hypr/legacy/hyprlock-v1.conf"
+if grep -q 'lock-status.sh power ' "$ROOT/hypr/hyprlock.conf"; then fail 'new layout uses the legacy power labels'; fi
+
+# Restart and Shut down need a deliberate second click on the lock screen.
+section "lock power confirm"
+mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
+chmod 700 "$tmp/power-runtime"
+cat > "$tmp/powerbin/systemctl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$POWER_CALLS"
+MOCK
+chmod +x "$tmp/powerbin/systemctl"
+power() { PATH="$tmp/powerbin:$PATH" POWER_CALLS="$tmp/power-calls" XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" "$@"; }
+calls() { cat "$tmp/power-calls" 2>/dev/null; }
+power poweroff
+[[ -z $(calls) && $(power state) == poweroff ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
+power poweroff  # a double-click is too quick to count as the confirmation
+[[ -z $(calls) ]]
+sleep 0.25
+power poweroff  # a bounce: >400 ms after arming but <400 ms after the last click
+[[ -z $(calls) ]]
+sleep 0.5
+power reboot    # another button re-arms instead of confirming
+[[ -z $(calls) && $(power state) == reboot ]]
+sleep 0.5
+power reboot
+[[ $(calls) == reboot && -z $(power state) ]]
+# Sleep clears a pending arm, so it cannot be confirmed after resuming.
+power poweroff
+power suspend
+[[ $(calls) == $'reboot\nsuspend' && -z $(power state) ]]
+sleep 0.5
+power poweroff
+[[ $(calls) == $'reboot\nsuspend' && $(power state) == poweroff ]]
+power clear
+# An expired or malformed arm never confirms, and is removed when seen.
+printf 'poweroff 1 1\n' > "$tmp/power-runtime/zenith-lock-arm"
+[[ -z $(power state) && ! -e $tmp/power-runtime/zenith-lock-arm ]]
+power poweroff
+[[ $(calls) == $'reboot\nsuspend' ]]
+printf 'reboot; rm\n' > "$tmp/power-runtime/zenith-lock-arm"
+[[ -z $(power state) ]]
+# Without a private runtime directory the arm lives under ~/.cache, and a
+# planted symlink is replaced rather than written through.
+mkdir -p "$tmp/powerhome/.cache/zenith"
+printf 'keep\n' > "$tmp/power-victim"
+ln -s "$tmp/power-victim" "$tmp/powerhome/.cache/zenith/lock-arm"
+HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" PATH="$tmp/powerbin:$PATH" sh "$ROOT/scripts/lock-confirm.sh" reboot
+[[ $(cat "$tmp/power-victim") == keep && ! -L $tmp/powerhome/.cache/zenith/lock-arm ]]
+[[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" sh "$ROOT/scripts/lock-confirm.sh" state) == reboot ]]
+# A runtime directory owned by someone else is not trusted either.
+if [[ $(id -u) != 0 ]]; then
+    [[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR=/ sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/powerhome/.cache/zenith/lock-arm" ]]
+fi
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/power-runtime/zenith-lock-arm" ]]
+for action in suspend logout reboot poweroff; do
+    grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
+done
+if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"

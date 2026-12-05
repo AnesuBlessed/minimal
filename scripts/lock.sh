@@ -92,6 +92,12 @@ release_lock_resources() {
 }
 trap release_lock_resources 0
 
+# A Restart/Shut down arm must never carry over between locks. Resolve its
+# private path once for the polling labels and the click handlers.
+ZENITH_LOCK_ARM=$("$SCRIPT_DIR/lock-confirm.sh" path 2>/dev/null) || ZENITH_LOCK_ARM=
+export ZENITH_LOCK_ARM
+"$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
+
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # labels poll this file. The watcher exits by itself when hyprlock goes away.
 "$SCRIPT_DIR/lock-hover.sh" watch >/dev/null 2>&1 &
@@ -106,6 +112,7 @@ else
     hyprlock 9>&-
 fi
 LOCK_STATUS=$?
+"$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
 
 kill "$HOVER_PID" 2>/dev/null || true
 wait "$HOVER_PID" 2>/dev/null || true

@@ -29,7 +29,7 @@ The user plans to do the physical desktop test; another agent may assist with pe
 | Area | Main files |
 | --- | --- |
 | Shell and Island | `shell.qml`, `island/`, `panels/`, `components/`, `services/`, `core/` |
-| Hyprland and lock | `hypr/`, `scripts/lock.sh`, `scripts/lock-layout.sh`, `scripts/lock-hover.sh`, `scripts/lock-status.sh` |
+| Hyprland and lock | `hypr/`, `scripts/lock.sh`, `scripts/lock-layout.sh`, `scripts/lock-hover.sh`, `scripts/lock-confirm.sh`, `scripts/lock-status.sh` |
 | Displays | `scripts/displayctl.sh`, `scripts/display-autostart.sh`, `panels/Display*.qml`, `panels/DisplayModel.js`, `services/HyprlandService.qml` |
 | Wallpaper, palette and notifications | `native/src/wallpaper.rs`, `palette.rs`, `theme.rs`, `notify.rs`, `thumbs.rs`, `transaction.rs` |
 | Dispatch and picker | `native/zenith-ctl.c`, `native/zenith-notifyctl.c`, `picker/`, `rofi/` |

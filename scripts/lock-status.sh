@@ -180,6 +180,8 @@ case "$1" in
     printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
     ;;
   power)
+    # Legacy V1 layout (hypr/legacy/hyprlock-v1.conf) kept for customised
+    # installs that still use it: Log out, Power off, Suspend, Reboot.
     # $2 is the power-tab index. lock-hover.sh publishes the index the
     # pointer is over; hyprlock 0.9.7 has no onhover colour, so the labels
     # poll this and mark the hovered glyph with the palette's warning tone.
@@ -213,6 +215,84 @@ case "$1" in
         "$ACCENT" "$RISE" "$GLYPH"
     else
       printf '<span> %s </span>' "$GLYPH"
+    fi
+    ;;
+  powericon|powerhint)
+    # Cells, left to right: Sleep, Log out | Restart, Shut down. The order
+    # matches the onclick hitboxes in hypr/hyprlock.conf and lock-hover.sh's
+    # indices. lock-hover.sh publishes the cell under the pointer (hyprlock
+    # has no onhover colour) and lock-confirm.sh arms Restart/Shut down on a
+    # first click; these labels poll both files about five times a second,
+    # so the resting path is builtins only, with no forks.
+    RUN="${XDG_RUNTIME_DIR:-/tmp}"
+    CUR=
+    [ -r "$RUN/zenith-lock-hover" ] && read -r CUR < "$RUN/zenith-lock-hover" 2>/dev/null
+    # Same private arm path as lock-confirm.sh; lock.sh exports it so the
+    # polling path does not fork. Only fork for the state when it exists.
+    ARM=${ZENITH_LOCK_ARM:-$("$(dirname -- "$0")/lock-confirm.sh" path)}
+    ARMED=
+    if [ -e "$ARM" ]; then
+      ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
+    fi
+    accent() {
+      # The wallpaper accent, as used by the lock screen's day number.
+      PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+      ACCENT=$(jq -r '(.mode // "dark") as $m
+        | (if $m == "light" then "light" else "dark" end) as $g
+        | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
+      case $ACCENT in
+        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+        *) ACCENT="#a5d8c8" ;;
+      esac
+    }
+    if [ "$1" = powerhint ]; then
+      # A small caption above the row, in the poster's wide capitals: the
+      # hovered action, or the confirmation prompt while a button is armed.
+      SPACING=1843
+      case "$ARMED" in
+        reboot) WORD="CLICK AGAIN TO RESTART" ;;
+        poweroff) WORD="CLICK AGAIN TO SHUT DOWN" ;;
+      esac
+      if [ -n "$ARMED" ]; then
+        accent
+        printf '<span foreground="%s" weight="semibold" letter_spacing="%s">%s</span>' \
+          "$ACCENT" "$SPACING" "$WORD"
+        exit 0
+      fi
+      case "$CUR" in
+        1) WORD="SLEEP" ;; 2) WORD="LOG OUT" ;;
+        3) WORD="RESTART" ;; 4) WORD="SHUT DOWN" ;;
+        *) exit 0 ;;
+      esac
+      printf '<span alpha="72%%" weight="semibold" letter_spacing="%s">%s</span>' "$SPACING" "$WORD"
+      exit 0
+    fi
+    # Lucide outlines (the shell's session icons) when install.sh has
+    # installed the font; Nerd Font glyphs otherwise. A file test, not
+    # fc-list, keeps the polling path fork-free.
+    LUCIDE=false
+    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ] && LUCIDE=true
+    case "$2" in
+      1) L='' N='󰖔' ACTION=suspend ;;
+      2) L='' N='󰗽' ACTION=logout ;;
+      3) L='' N='󰜉' ACTION=reboot ;;
+      4) L='' N='󰐥' ACTION=poweroff ;;
+      *) exit 0 ;;
+    esac
+    if [ "$LUCIDE" = true ]; then
+      OPEN='<span font_family="lucide"' G=$L
+    else
+      OPEN='<span font_family="JetBrainsMono Nerd Font"' G=" $N "
+    fi
+    # Hover and armed use the wallpaper accent at full strength with a small
+    # lift (none with reduced motion); at rest the icons sit back at 72%.
+    if [ "$ARMED" = "$ACTION" ] || [ "$CUR" = "$2" ]; then
+      accent
+      RISE=3072
+      [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
+      printf '%s foreground="%s" rise="%s">%s</span>' "$OPEN" "$ACCENT" "$RISE" "$G"
+    else
+      printf '%s alpha="72%%">%s</span>' "$OPEN" "$G"
     fi
     ;;
   greeting)
@@ -270,7 +350,7 @@ case "$1" in
     }
     ;;
   *)
-    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|snapshot" >&2
+    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powericon N|powerhint|snapshot" >&2
     exit 1
     ;;
 esac
