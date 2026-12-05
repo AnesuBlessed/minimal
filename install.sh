@@ -227,7 +227,7 @@ PACKAGES=(
     base-devel rust cargo gcc make pkg-config lua git
 
     # Fonts
-    ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
+    inter-font ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
 
     # Display manager and OCR
     # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;

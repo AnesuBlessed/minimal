@@ -17,7 +17,7 @@ QtObject {
             return SettingsStore.validMaterials.indexOf(candidate) >= 0
                 ? candidate : "solid"
         }
-        readonly property string fontFamily: "Adwaita Sans"
+        readonly property string fontFamily: "Inter"
         readonly property string monoFontFamily: "JetBrainsMono Nerd Font"
         readonly property string stateRoot: {
             const configured = Quickshell.env("XDG_STATE_HOME") || ""
