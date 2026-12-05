@@ -112,7 +112,8 @@ Item {
                     anchors.centerIn: parent
                     text: "Recording  " + CaptureService.elapsedLabel
                     color: Theme.error
-                    font.family: Config.appearance.monoFontFamily
+                    font.features: { "tnum": 1 }
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 }
             }
@@ -142,9 +143,9 @@ Item {
                             + screenshotSubtitleMetrics.height
                         Text {
                             Layout.alignment: Qt.AlignVCenter
-                            text: "󰄀"
+                            text: Icons.camera
                             color: Theme.primary
-                            font.family: Config.appearance.monoFontFamily
+                            font.family: Icons.family
                             font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                         }
                         Text {
@@ -167,13 +168,13 @@ Item {
 
                         Repeater {
                             model: [
-                                { mode: "full", icon: "󰍹", title: "All displays",
+                                { mode: "full", icon: Icons.monitor, title: "All displays",
                                     detail: "The complete desktop" },
-                                { mode: "monitor", icon: "󰍺", title: "This display",
+                                { mode: "monitor", icon: Icons.layers, title: "This display",
                                     detail: root.monitorName || "Focused display" },
-                                { mode: "region", icon: "󰒉", title: "Select region",
+                                { mode: "region", icon: Icons.scan, title: "Select region",
                                     detail: "Draw an area to capture" },
-                                { mode: "active", icon: "󰖯", title: "Active window",
+                                { mode: "active", icon: Icons.appWindow, title: "Active window",
                                     detail: "The currently focused window" }
                             ]
 
@@ -199,7 +200,7 @@ Item {
                                     Text {
                                         text: modelData.icon
                                         color: Theme.primary
-                                        font.family: Config.appearance.monoFontFamily
+                                        font.family: Icons.family
                                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                                     }
                                     ColumnLayout {
@@ -257,17 +258,17 @@ Item {
                                     Layout.preferredHeight: 30
                                     radius: Theme.radiusSmall
                                     color: root.screenshotOutputMode === modelData.value
-                                        ? Theme.primaryContainer
+                                        ? Theme.fillSelected
                                         : outputHover.hovered
-                                            ? Theme.surfaceContainerHigh : "transparent"
+                                            ? Theme.fillHover : "transparent"
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.label
                                         color: root.screenshotOutputMode === modelData.value
-                                            ? Theme.primaryContainerText
+                                            ? Theme.surfaceText
                                             : Theme.surfaceVariantText
                                         font.family: Config.appearance.fontFamily
-                                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                                         font.weight: Font.Medium
                                     }
                                     HoverHandler { id: outputHover }
@@ -287,11 +288,10 @@ Item {
                 Layout.preferredWidth: 228
                 Layout.fillHeight: true
                 radius: Theme.radiusLarge
-                color: Qt.alpha(Theme.surfaceContainer, 0.74)
-                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+                color: Theme.fillSubtle
+                border.width: Config.island.expandedItemBordersEnabled || CaptureService.recording ? 1 : 0
                 border.color: CaptureService.recording
-                    ? Qt.alpha(Theme.error, 0.58)
-                    : Qt.alpha(Theme.outlineVariant, 0.42)
+                    ? Qt.alpha(Theme.error, 0.5) : Theme.hairline
 
                 ColumnLayout {
                     anchors.fill: parent
@@ -304,9 +304,9 @@ Item {
                             + recordingSubtitleMetrics.height
                         Text {
                             Layout.alignment: Qt.AlignVCenter
-                            text: "󰑊"
-                            color: CaptureService.recording ? Theme.error : Theme.tertiary
-                            font.family: Config.appearance.monoFontFamily
+                            text: Icons.record
+                            color: CaptureService.recording ? Theme.error : Theme.surfaceText
+                            font.family: Icons.family
                             font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                         }
                         Text {
@@ -324,16 +324,16 @@ Item {
                         Layout.fillWidth: true
                         spacing: Theme.space1
                         Text {
-                            text: "CAPTURE"
+                            text: "Capture"
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(9, false)
-                            font.letterSpacing: 1.2
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                            font.weight: Font.Medium
                         }
                         Repeater {
                             model: [
-                                { value: "monitor", icon: "󰍺", label: "This display" },
-                                { value: "region", icon: "󰒉", label: "Selected region" }
+                                { value: "monitor", icon: Icons.layers, label: "This display" },
+                                { value: "region", icon: Icons.scan, label: "Selected region" }
                             ]
                             delegate: Rectangle {
                                 required property var modelData
@@ -341,20 +341,17 @@ Item {
                                 Layout.preferredHeight: 42
                                 radius: Theme.radiusMedium
                                 color: root.recordingTarget === modelData.value
-                                    ? Qt.alpha(Theme.tertiary, 0.18)
-                                    : targetHover.hovered
-                                        ? Theme.surfaceContainerHigh : "transparent"
+                                    ? Theme.fillSelected
+                                    : targetHover.hovered ? Theme.fillHover : "transparent"
                                 border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                                border.color: root.recordingTarget === modelData.value
-                                    ? Qt.alpha(Theme.tertiary, 0.50)
-                                    : Qt.alpha(Theme.outlineVariant, 0.28)
+                                border.color: Theme.hairline
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.margins: Theme.space2
                                     Text {
                                         text: modelData.icon
-                                        color: Theme.tertiary
-                                        font.family: Config.appearance.monoFontFamily
+                                        color: Theme.surfaceVariantText
+                                        font.family: Icons.family
                                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                                     }
                                     Text {
@@ -366,9 +363,9 @@ Item {
                                     }
                                     Text {
                                         visible: root.recordingTarget === modelData.value
-                                        text: "󰄬"
-                                        color: Theme.tertiary
-                                        font.family: Config.appearance.monoFontFamily
+                                        text: Icons.check
+                                        color: Theme.surfaceText
+                                        font.family: Icons.family
                                         font.pixelSize: Config.island.expandedPixelSize(
                                             Theme.textBody, true)
                                     }
@@ -386,16 +383,14 @@ Item {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 42
                         radius: Theme.radiusMedium
-                        color: audioHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
+                        color: audioHover.hovered ? Theme.fillHover : "transparent"
                         RowLayout {
                             anchors.fill: parent
                             anchors.margins: Theme.space2
                             Text {
-                                text: root.includeSystemAudio ? "󰕾" : "󰝟"
-                                color: root.includeSystemAudio
-                                    ? Theme.primary : Theme.surfaceVariantText
-                                font.family: Config.appearance.monoFontFamily
+                                text: root.includeSystemAudio ? Icons.volume : Icons.volumeMute
+                                color: Theme.surfaceVariantText
+                                font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                             }
                             Text {
@@ -407,12 +402,12 @@ Item {
                                 font.weight: Font.Normal
                             }
                             Text {
-                                text: root.includeSystemAudio ? "ON" : "OFF"
+                                text: root.includeSystemAudio ? "On" : "Off"
                                 color: root.includeSystemAudio
-                                    ? Theme.primary : Theme.surfaceVariantText
-                                font.family: Config.appearance.monoFontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                font.weight: Font.Normal
+                                    ? Theme.surfaceText : Theme.surfaceVariantText
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                                font.weight: Font.Medium
                             }
                         }
                         HoverHandler { id: audioHover }
@@ -429,9 +424,9 @@ Item {
                         Layout.preferredHeight: 48
                         radius: Theme.radiusMedium
                         color: CaptureService.recording
-                            ? Qt.alpha(Theme.error, recordHover.hovered ? 0.34 : 0.26)
+                            ? Qt.alpha(Theme.error, recordHover.hovered ? 0.30 : 0.22)
                             : recordHover.hovered
-                                ? Theme.tertiary : Qt.alpha(Theme.tertiary, 0.82)
+                                ? Theme.surfaceText : Qt.alpha(Theme.surfaceText, 0.9)
                         border.width: Config.island.expandedItemBordersEnabled && CaptureService.recording ? 1 : 0
                         border.color: Qt.alpha(Theme.error, 0.72)
                         opacity: CaptureService.recordingAvailable
@@ -442,8 +437,7 @@ Item {
                             RecordingDot {
                                 active: CaptureService.recording
                                 dotSize: CaptureService.recording ? 14 : 10
-                                color: CaptureService.recording
-                                    ? Theme.error : Theme.primaryText
+                                color: Theme.error
                             }
                             Text {
                                 text: CaptureService.recording
@@ -451,9 +445,9 @@ Item {
                                     : CaptureService.preparingRecording
                                         ? "Starting…" : "Start recording"
                                 color: CaptureService.recording
-                                    ? Theme.error : Theme.primaryText
+                                    ? Theme.error : Theme.surface
                                 font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                                 font.weight: Font.DemiBold
                             }
                         }

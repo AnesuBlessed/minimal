@@ -11,13 +11,9 @@ Rectangle {
     signal activated()
 
     radius: Theme.radiusLarge
-    color: cardHover.hovered && interactive
-        ? Theme.surfaceContainerHigh
-        : Qt.alpha(Theme.surfaceContainerHigh, 0.58)
+    color: cardHover.hovered && interactive ? Theme.fillHover : Theme.fillSubtle
     border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: activeFocus && keyboardInteractive ? Theme.primary
-        : cardHover.hovered && interactive ? Qt.alpha(accent, 0.52)
-        : Qt.alpha(Theme.outlineVariant, 0.36)
+    border.color: activeFocus && keyboardInteractive ? Theme.primary : Theme.hairline
     activeFocusOnTab: keyboardInteractive && visible
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName

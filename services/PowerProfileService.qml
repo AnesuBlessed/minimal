@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../core"
 import Quickshell.Io
 import Quickshell.Services.UPower
 
@@ -54,10 +55,10 @@ QtObject {
 
     function iconFor(value): string {
         if (value === PowerProfile.PowerSaver)
-            return "󰌪"
+            return Icons.leaf
         if (value === PowerProfile.Performance)
-            return "󰓅"
-        return "󰾅"
+            return Icons.zap
+        return Icons.gauge
     }
 
     function levelFor(value): real {

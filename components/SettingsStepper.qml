@@ -29,6 +29,7 @@ RowLayout {
         Layout.preferredWidth: 26
         Layout.preferredHeight: 26
         compact: true
+        showBorder: false
         text: "−"
         accessibleName: "Decrease " + root.accessibleName
         enabled: root.available && root.value > root.from
@@ -40,12 +41,9 @@ RowLayout {
         Layout.preferredWidth: 62
         Layout.preferredHeight: 26
         radius: Theme.radiusSmall
-        color: valueInput.activeFocus
-            ? Qt.alpha(Theme.primaryContainer, 0.42)
-            : Qt.alpha(Theme.surfaceContainerHigh, 0.72)
-        border.width: valueInput.activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-        border.color: valueInput.activeFocus
-            ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.54)
+        color: valueInput.activeFocus ? Theme.fillHover : Theme.fillSubtle
+        border.width: 1
+        border.color: valueInput.activeFocus ? Theme.primary : Theme.hairline
 
         RowLayout {
             anchors.centerIn: parent
@@ -57,7 +55,8 @@ RowLayout {
                 Accessible.description: "Value from " + root.from + " to " + root.to + root.suffix
                 property bool cancelEdit: false
                 Layout.preferredWidth: Math.max(12, implicitWidth)
-                color: Theme.primary
+                color: Theme.surfaceText
+                font.features: { "tnum": 1 }
                 selectionColor: Theme.primaryContainer
                 selectedTextColor: Theme.primaryContainerText
                 horizontalAlignment: TextInput.AlignHCenter
@@ -67,9 +66,9 @@ RowLayout {
                 validator: RegularExpressionValidator {
                     regularExpression: /[0-9]{0,9}/
                 }
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                font.weight: Font.DemiBold
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
 
                 function restoreValue(): void {
                     text = Math.round(root.value).toString()
@@ -134,6 +133,7 @@ RowLayout {
         Layout.preferredWidth: 26
         Layout.preferredHeight: 26
         compact: true
+        showBorder: false
         text: "+"
         accessibleName: "Increase " + root.accessibleName
         enabled: root.available && root.value < root.to

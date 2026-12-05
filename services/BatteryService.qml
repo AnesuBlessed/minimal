@@ -97,18 +97,18 @@ QtObject {
     signal powerDisconnected()
     readonly property string icon: {
         if (charging)
-            return "󰂄"
+            return Icons.batteryCharging
         if (percentageInt <= 10)
-            return "󰁺"
+            return Icons.batteryWarning
         if (percentageInt <= 25)
-            return "󰁻"
+            return Icons.batteryLow
         if (percentageInt <= 50)
-            return "󰁾"
+            return Icons.batteryMedium
         if (percentageInt <= 75)
-            return "󰂀"
+            return Icons.batteryMedium
         if (percentageInt < 95)
-            return "󰂂"
-        return "󰁹"
+            return Icons.batteryFull
+        return Icons.battery
     }
 
     function formatDuration(seconds): string {

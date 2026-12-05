@@ -11,7 +11,7 @@ Item {
         ShellState.now.getMonth(), ShellState.now.getDate())
     // Future calendar providers can populate this without changing the month UI.
     property var events: []
-    readonly property var weekdayLabels: ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
+    readonly property var weekdayLabels: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     readonly property var monthCells: buildMonthCells()
 
     function sameDay(first, second): bool {
@@ -58,9 +58,9 @@ Item {
             Layout.preferredWidth: 188
             Layout.fillHeight: true
             radius: Theme.radiusLarge
-            color: Qt.alpha(Theme.primaryContainer, Theme.dark ? 0.25 : 0.42)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.primary, 0.24)
+            border.color: Theme.hairline
 
             ColumnLayout {
                 anchors.fill: parent
@@ -68,40 +68,42 @@ Item {
                 spacing: Theme.space2
 
                 Text {
-                    text: Qt.formatDate(root.selectedDate, "dddd").toUpperCase()
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    font.letterSpacing: 1.1
-                    font.weight: Font.DemiBold
+                    text: Qt.formatDate(root.selectedDate, "dddd")
+                    color: Theme.surfaceVariantText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.weight: Font.Medium
                 }
                 Text {
                     text: Qt.formatDate(root.selectedDate, "d")
+                    Layout.topMargin: -Theme.space1
                     color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(54, false)
-                    font.weight: Font.DemiBold
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(52, false)
+                    font.weight: Font.Light
+                    font.features: { "tnum": 1 }
                 }
                 Text {
                     text: Qt.formatDate(root.selectedDate, "MMMM yyyy")
                     color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(12, false)
-                    font.weight: Font.Medium
+                    Layout.topMargin: -Theme.space2
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
+                    Layout.topMargin: Theme.space1
                     Layout.preferredHeight: 1
-                    color: Qt.alpha(Theme.outlineVariant, 0.42)
+                    color: Theme.hairline
                 }
 
                 Text {
-                    text: "SCHEDULE"
+                    text: "Schedule"
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(8, false)
-                    font.letterSpacing: 1
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.weight: Font.Medium
                 }
                 Text {
                     Layout.fillWidth: true
@@ -110,8 +112,8 @@ Item {
                     color: Theme.surfaceText
                     wrapMode: Text.WordWrap
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(11, false)
-                    font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.weight: Font.Medium
                 }
                 Text {
                     Layout.fillWidth: true
@@ -119,7 +121,7 @@ Item {
                     color: Theme.surfaceVariantText
                     wrapMode: Text.WordWrap
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 }
 
                 Item { Layout.fillHeight: true }
@@ -127,17 +129,19 @@ Item {
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 30
+                    // Only useful once you have wandered away from today.
+                    visible: !root.sameDay(root.selectedDate, ShellState.now)
+                        || root.displayedMonth.getMonth() !== ShellState.now.getMonth()
+                        || root.displayedMonth.getFullYear() !== ShellState.now.getFullYear()
                     radius: Theme.radiusSmall
-                    color: todayHover.hovered ? Theme.primaryContainer
-                        : Theme.surfaceContainerHigh
+                    color: todayHover.hovered ? Theme.fillSelected : Theme.fillHover
                     Text {
                         anchors.centerIn: parent
-                        text: "Return to today"
-                        color: todayHover.hovered ? Theme.primaryContainerText
-                            : Theme.surfaceText
+                        text: "Back to today"
+                        color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.weight: Font.Medium
                     }
                     HoverHandler { id: todayHover }
                     TapHandler { onTapped: root.returnToToday() }
@@ -150,9 +154,9 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radiusLarge
-            color: Qt.alpha(Theme.surfaceContainerHigh, 0.52)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+            border.color: Theme.hairline
 
             ColumnLayout {
                 anchors.fill: parent
@@ -168,27 +172,26 @@ Item {
                         text: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
                         color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textBody + 1, false)
                         font.weight: Font.DemiBold
                     }
                     Repeater {
                         model: [
-                            { icon: "‹", offset: -1 },
-                            { icon: "›", offset: 1 }
+                            { icon: Icons.chevronLeft, offset: -1 },
+                            { icon: Icons.chevronRight, offset: 1 }
                         ]
                         delegate: Rectangle {
                             required property var modelData
-                            Layout.preferredWidth: 30
-                            Layout.preferredHeight: 30
-                            radius: Theme.radiusSmall
-                            color: monthHover.hovered
-                                ? Theme.surfaceContainerHigh : "transparent"
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            radius: width / 2
+                            color: monthHover.hovered ? Theme.fillHover : "transparent"
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.icon
                                 color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(18, true)
+                                font.family: Icons.family
+                                font.pixelSize: Config.island.expandedPixelSize(16, true)
                             }
                             HoverHandler { id: monthHover }
                             TapHandler { onTapped: root.changeMonth(modelData.offset) }
@@ -209,9 +212,8 @@ Item {
                             horizontalAlignment: Text.AlignHCenter
                             text: modelData
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(7, false)
-                            font.weight: Font.DemiBold
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         }
                     }
                 }
@@ -231,24 +233,33 @@ Item {
                             required property var modelData
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            radius: Theme.radiusSmall
-                            color: modelData.selected ? Theme.primary
-                                : modelData.today ? Qt.alpha(Theme.primary, 0.16)
-                                : dayHover.hovered ? Theme.surfaceContainerHigh
-                                : "transparent"
-                            border.width: Config.island.expandedItemBordersEnabled && modelData.today && !modelData.selected ? 1 : 0
-                            border.color: Qt.alpha(Theme.primary, 0.54)
+                            color: "transparent"
+
+                            // Today is the one accent on the page; a different
+                            // selected day gets a neutral disc.
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, parent.height, 32)
+                                height: width
+                                radius: width / 2
+                                color: dayCell.modelData.today ? Theme.primary
+                                    : dayCell.modelData.selected ? Theme.fillSelected
+                                    : dayHover.hovered ? Theme.fillHover
+                                    : "transparent"
+                                Behavior on color { ColorAnimation { duration: Animations.fast } }
+                            }
 
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.day
-                                color: modelData.selected ? Theme.primaryText
+                                color: modelData.today ? Theme.primaryText
                                     : modelData.inMonth ? Theme.surfaceText
-                                    : Qt.alpha(Theme.surfaceVariantText, 0.38)
-                                font.family: Config.appearance.monoFontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                    : Qt.alpha(Theme.surfaceVariantText, 0.45)
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                                 font.weight: modelData.today || modelData.selected
-                                    ? Font.Bold : Font.Normal
+                                    ? Font.DemiBold : Font.Normal
+                                font.features: { "tnum": 1 }
                             }
                             HoverHandler { id: dayHover }
                             TapHandler {

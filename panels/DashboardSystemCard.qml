@@ -4,170 +4,101 @@ import "../components"
 import "../core"
 import "../services"
 
+// A glance, not a monitor: CPU and memory, then one line of supporting
+// facts. GPU and the full readout live on the System page.
 DashboardCard {
     id: root
 
     signal pageRequested()
-    readonly property color systemAccent: SystemService.cpuPercent >= 90
-        || SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
 
-    accent: systemAccent
     accessibleName: "Open system overview"
     onActivated: root.pageRequested()
 
+    readonly property var facts: {
+        const parts = []
+        if (SystemService.storageAvailable)
+            parts.push("Disk " + SystemService.diskPercent + "%")
+        if (SystemService.temperatureAvailable)
+            parts.push(SystemService.temperatureInt + "°C")
+        if (SystemService.uptimeLabel)
+            parts.push("Up " + SystemService.uptimeLabel)
+        return parts.join("  ·  ")
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.space3
+        anchors.margins: Theme.space3 + 2
         spacing: Theme.space2
+
+        DashboardLabel {
+            Layout.fillWidth: true
+            text: "System"
+            trailing: "Details"
+        }
+
+        Item { Layout.fillHeight: true }
+
+        Meter {
+            Layout.fillWidth: true
+            label: "CPU"
+            available: SystemService.cpuAvailable
+            percent: SystemService.cpuPercent
+            value: SystemService.cpuUsage
+        }
+        Meter {
+            Layout.fillWidth: true
+            Layout.topMargin: Theme.space1
+            label: "Memory"
+            available: SystemService.memoryAvailable
+            percent: SystemService.memoryPercent
+            value: SystemService.memoryUsage
+        }
+
+        Item { Layout.fillHeight: true }
+
+        Text {
+            Layout.fillWidth: true
+            text: root.facts
+            color: Theme.surfaceVariantText
+            elide: Text.ElideRight
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            font.features: { "tnum": 1 }
+        }
+    }
+
+    component Meter: ColumnLayout {
+        id: meter
+        property string label: ""
+        property bool available: true
+        property int percent: 0
+        property real value: 0
+        readonly property bool high: available && percent >= 90
+        spacing: 5
 
         RowLayout {
             Layout.fillWidth: true
             Text {
-                text: "󰍛"
-                color: root.systemAccent
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(18, true)
-            }
-            Text {
                 Layout.fillWidth: true
-                text: "SYSTEM"
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.letterSpacing: 1
-            }
-            Text {
-                text: "Details  ›"
-                color: root.systemAccent
+                text: meter.label
+                color: Theme.surfaceText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
             }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: Theme.space2
-
-            RowLayout {
-                Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: "CPU"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
-                Text {
-                    text: SystemService.cpuAvailable ? SystemService.cpuPercent + "%" : "—"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, false)
-                    font.weight: Font.Bold
-                }
-            }
-            LevelTrack {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 5
-                value: SystemService.cpuAvailable ? SystemService.cpuUsage : 0
-                accent: SystemService.cpuPercent >= 90 ? Theme.error : Theme.primary
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: "MEMORY"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
-                Text {
-                    text: SystemService.memoryAvailable ? SystemService.memoryPercent + "%" : "—"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, false)
-                    font.weight: Font.Bold
-                }
-            }
-            LevelTrack {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 5
-                value: SystemService.memoryAvailable ? SystemService.memoryUsage : 0
-                accent: SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2
-                columnSpacing: Theme.space3
-                rowSpacing: Theme.space1
-
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "STORAGE"
-                    value: SystemService.storageAvailable
-                        ? SystemService.diskPercent + "%" : "—"
-                    accent: SystemService.diskPercent >= 90
-                        ? Theme.error : Theme.secondary
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "CPU TEMP"
-                    value: SystemService.temperatureAvailable
-                        ? SystemService.temperatureInt + "°C" : "—"
-                    accent: SystemService.temperatureInt >= 90
-                        ? Theme.error : Theme.warning
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "GPU LOAD"
-                    value: SystemService.gpuUsageAvailable
-                        ? SystemService.gpuPercent + "%" : "—"
-                    accent: SystemService.gpuPercent >= 90
-                        ? Theme.error : Theme.secondary
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "GPU TEMP"
-                    value: SystemService.gpuTemperatureAvailable
-                        ? SystemService.gpuTemperatureInt + "°C" : "—"
-                    accent: SystemService.gpuTemperatureInt >= 90
-                        ? Theme.error : Theme.tertiary
-                }
-            }
-            Item { Layout.fillHeight: true }
             Text {
-                Layout.fillWidth: true
-                text: "UPTIME  " + SystemService.uptimeLabel
-                color: Theme.surfaceVariantText
-                elide: Text.ElideRight
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                text: meter.available ? meter.percent + "%" : "—"
+                color: meter.high ? Theme.error : Theme.surfaceText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
+                font.features: { "tnum": 1 }
             }
         }
-    }
-
-    component MetricValue: RowLayout {
-        id: metric
-        property string label: ""
-        property string value: "—"
-        property color accent: Theme.primary
-        spacing: Theme.space1
-
-        Text {
+        LevelTrack {
             Layout.fillWidth: true
-            text: metric.label
-            color: Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
-            font.letterSpacing: 0.5
-        }
-        Text {
-            text: metric.value
-            color: metric.accent
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
-            font.weight: Font.Bold
+            implicitHeight: 4
+            value: meter.available ? meter.value : 0
+            accent: meter.high ? Theme.error : Theme.surfaceText
         }
     }
 }

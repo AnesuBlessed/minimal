@@ -44,10 +44,9 @@ Rectangle {
     activeFocusOnTab: available
     opacity: available ? 1 : 0.42
     radius: Theme.radiusMedium
-    color: Qt.alpha(Theme.surfaceContainer, 0.78)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: activeFocus ? Qt.alpha(Theme.primary, 0.52)
-        : Qt.alpha(Theme.outlineVariant, 0.48)
+    color: Theme.fillSubtle
+    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+    border.color: activeFocus ? Theme.primary : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -55,18 +54,17 @@ Rectangle {
         spacing: Theme.space2
 
         Rectangle {
-            Layout.preferredWidth: 38
-            Layout.preferredHeight: 38
-            radius: Theme.radiusSmall
-            color: root.actionActive ? Qt.alpha(Theme.error, 0.20)
-                : actionHover.hovered ? Theme.surfaceContainerHigh
-                : Qt.alpha(root.accent, 0.14)
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            radius: width / 2
+            color: root.actionActive ? Qt.alpha(Theme.error, 0.18)
+                : actionHover.hovered ? Theme.fillSelected : Theme.fillHover
 
             Text {
                 anchors.centerIn: parent
                 text: root.icon
-                color: root.actionActive ? Theme.error : root.accent
-                font.family: Config.appearance.monoFontFamily
+                color: root.actionActive ? Theme.error : Theme.surfaceText
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
             }
 
@@ -95,8 +93,8 @@ Rectangle {
                         color: Theme.surfaceText
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(11, false)
-                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                        font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true
@@ -104,23 +102,24 @@ Rectangle {
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                 }
 
                 Text {
                     text: Math.round(root.displayedLevel * 100) + "%"
-                    color: root.accent
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                    font.weight: Font.DemiBold
+                    color: Theme.surfaceText
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.weight: Font.Medium
+                    font.features: { "tnum": 1 }
                 }
                 Text {
                     visible: root.expandable
-                    text: "󰅀"
-                    color: root.expanded ? root.accent : Theme.surfaceVariantText
+                    text: Icons.chevronDown
+                    color: root.expanded ? Theme.surfaceText : Theme.surfaceVariantText
                     rotation: root.expanded ? 180 : 0
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(13, true)
 
                     Behavior on rotation {
@@ -148,13 +147,13 @@ Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     height: 4
                     radius: height / 2
-                    color: Theme.surfaceContainerHigh
+                    color: Theme.track
 
                     Rectangle {
                         width: parent.width * root.displayedLevel
                         height: parent.height
                         radius: parent.radius
-                        color: root.accent
+                        color: Theme.surfaceText
 
                         Behavior on width {
                             enabled: !root.dragging

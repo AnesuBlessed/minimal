@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../core"
 import Quickshell.Bluetooth
 import Quickshell.Io
 
@@ -75,7 +76,7 @@ QtObject {
         return pairedDevices.length > 0
             ? pairedDevices.length + " paired" : (adapter.name || "Ready")
     }
-    readonly property string icon: !enabled ? "󰂲" : (connected ? "󰂱" : "󰂯")
+    readonly property string icon: !enabled ? Icons.bluetoothOff : (connected ? Icons.bluetoothConnected : Icons.bluetooth)
 
     Component.onCompleted: Qt.callLater(() => syncConnectedDevices(false))
 
@@ -220,14 +221,14 @@ QtObject {
         const identity = ((device?.icon || "") + " " + deviceName(device)).toLowerCase()
         if (identity.includes("head") || identity.includes("audio")
                 || identity.includes("airpod"))
-            return "󰋋"
+            return Icons.headphones
         if (identity.includes("mouse"))
-            return "󰍽"
+            return Icons.mouse
         if (identity.includes("keyboard"))
-            return "󰌌"
+            return Icons.keyboard
         if (identity.includes("phone"))
-            return "󰄜"
-        return "󰂯"
+            return Icons.smartphone
+        return Icons.bluetooth
     }
 
     function startPhase(device, phase: string, timeout: int): void {

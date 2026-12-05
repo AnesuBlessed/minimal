@@ -160,10 +160,10 @@ QtObject {
             return Math.max(1, Math.round(baseSize * expandedIconScale
                 / expandedScale))
         }
-        readonly property int osdWidth: 360
-        readonly property int osdHeight: 72
+        readonly property int osdWidth: 320
+        readonly property int osdHeight: 46
         readonly property int mediaWidth: 460
-        readonly property int mediaHeight: 88
+        readonly property int mediaHeight: 76
         readonly property int collapseDelay: 420
         readonly property bool autoHide: SettingsStore.boolValue(
             "island", "autoHide", false)
@@ -261,8 +261,9 @@ QtObject {
             "dashboard", "showMedia", true)
         readonly property bool showSystem: SettingsStore.boolValue(
             "dashboard", "showSystem", true) || !showMedia
+        // Off by default: the strip repeats what Controls already shows.
         readonly property bool showQuickStrip: SettingsStore.boolValue(
-            "dashboard", "showQuickStrip", true)
+            "dashboard", "showQuickStrip", false)
     }
 
     readonly property QtObject notifications: QtObject {

@@ -7,7 +7,7 @@ Rectangle {
 
     property string title: ""
     property string detail: ""
-    property string icon: "󰡺"
+    property string icon: Icons.bluetooth
     property bool selected: false
     property bool available: true
     property bool busy: false
@@ -22,12 +22,11 @@ Rectangle {
     Accessible.onPressAction: if (available) activated()
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
-    color: selected ? Qt.alpha(accent, Theme.dark ? 0.19 : 0.13)
+    color: selected ? Theme.fillSelected
         : optionHover.hovered || activeFocus
-            ? Theme.surfaceContainerHigh : "transparent"
-    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: selected ? Qt.alpha(accent, 0.56)
-        : activeFocus ? Qt.alpha(Theme.primary, 0.44) : "transparent"
+            ? Theme.fillHover : "transparent"
+    border.width: activeFocus || selected ? 1 : 0
+    border.color: activeFocus ? Qt.alpha(Theme.primary, 0.6) : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -35,9 +34,9 @@ Rectangle {
         spacing: Theme.space2
 
         Text {
-            text: root.busy ? "󰡌" : root.icon
+            text: root.busy ? Icons.spinner : root.icon
             color: root.selected ? root.accent : Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
             RotationAnimation on rotation {

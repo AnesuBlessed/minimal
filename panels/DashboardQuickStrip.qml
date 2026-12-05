@@ -13,7 +13,7 @@ RowLayout {
     readonly property var statuses: [
         { label: "Audio", value: AudioService.available
                 ? (AudioService.muted ? "Muted" : AudioService.volumePercent + "%")
-                : "Unavailable", icon: AudioService.muted ? "󰝟" : "󰕾",
+                : "Unavailable", icon: AudioService.muted ? Icons.volumeMute : Icons.volume,
             accent: AudioService.muted ? Theme.error : Theme.primary,
             page: "control-center", available: true },
         { label: "Network", value: NetworkService.available
@@ -27,7 +27,7 @@ RowLayout {
                 : Theme.surfaceVariantText,
             page: "control-center", available: BluetoothService.available },
         { label: "Do Not Disturb", value: NotificationService.doNotDisturb ? "Active" : "Off",
-            icon: NotificationService.doNotDisturb ? "󰃜" : "󰂚",
+            icon: NotificationService.doNotDisturb ? Icons.moon : Icons.bell,
             accent: NotificationService.doNotDisturb ? Theme.tertiary : Theme.primary,
             page: "notifications", available: true },
         { label: "Power", value: PowerProfileService.profileName,
@@ -36,7 +36,7 @@ RowLayout {
                 ? Theme.warning : Theme.success,
             page: "control-center", available: PowerProfileService.available },
         { label: "Wallpaper", value: WallpaperService.currentName,
-            icon: "󰸉", accent: Theme.tertiary,
+            icon: Icons.image, accent: Theme.tertiary,
             page: "wallpaper", available: true }
     ]
 
@@ -70,12 +70,12 @@ RowLayout {
                     Layout.alignment: Qt.AlignVCenter
                     text: modelData.icon
                     color: modelData.accent
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(15, true)
                     // Mirror the crescent moon so it faces right, tilted NE.
                     transform: [
-                        Scale { xScale: modelData.icon === "󰃜" ? -1 : 1 },
-                        Rotation { angle: modelData.icon === "󰃜" ? -18 : 0 }
+                        Scale { xScale: modelData.icon === Icons.moon ? -1 : 1 },
+                        Rotation { angle: modelData.icon === Icons.moon ? -18 : 0 }
                     ]
                 }
                 Text {

@@ -57,10 +57,8 @@ Item {
                 Layout.preferredWidth: dndContent.implicitWidth + Theme.space3 * 2
                 Layout.preferredHeight: 30
                 radius: Theme.radiusSmall
-                color: dndHover.hovered
-                    ? (NotificationService.doNotDisturb
-                        ? Theme.primaryContainer : Theme.surfaceContainerHigh)
-                    : "transparent"
+                color: NotificationService.doNotDisturb ? Theme.fillSelected
+                    : dndHover.hovered ? Theme.fillHover : "transparent"
                 border.width: Config.island.expandedItemBordersEnabled && dndHover.hovered ? 1 : 0
                 border.color: Qt.alpha(Theme.outlineVariant, 0.54)
 
@@ -70,9 +68,9 @@ Item {
                     spacing: Theme.space1
 
                     Text {
-                        text: NotificationService.doNotDisturb ? "󰃜" : "󰂚"
+                        text: NotificationService.doNotDisturb ? Icons.moon : Icons.bell
                         color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                         // Mirror the crescent moon so it faces right, tilted NE.
                         transform: [

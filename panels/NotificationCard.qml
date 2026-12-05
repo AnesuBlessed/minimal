@@ -8,7 +8,7 @@ Rectangle {
     id: root
 
     required property var entry
-    readonly property color accent: entry?.critical ? Theme.error : Theme.primary
+    readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
     readonly property string iconSource: {
         if (entry?.image)
@@ -19,10 +19,9 @@ Rectangle {
     implicitHeight: 60
     radius: Theme.radiusMedium
     color: cardHover.hovered && NotificationService.canActivate(entry)
-        ? Theme.surfaceContainerHigh
-        : Qt.alpha(Theme.surfaceContainerHigh, Theme.dark ? 0.78 : 0.68)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(root.accent, entry?.critical ? 0.38 : 0.12)
+        ? Theme.fillHover : Theme.fillSubtle
+    border.width: Config.island.expandedItemBordersEnabled || entry?.critical ? 1 : 0
+    border.color: entry?.critical ? Qt.alpha(Theme.error, 0.4) : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -32,8 +31,8 @@ Rectangle {
         Rectangle {
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
-            radius: Theme.radiusSmall
-            color: Qt.alpha(root.accent, Theme.dark ? 0.16 : 0.10)
+            radius: width / 2
+            color: entry?.critical ? Qt.alpha(Theme.error, 0.16) : Theme.fillHover
             clip: true
 
             Image {
@@ -49,9 +48,9 @@ Rectangle {
             Text {
                 anchors.centerIn: parent
                 visible: root.iconSource.length === 0 || cardIcon.status === Image.Error
-                text: root.entry?.critical ? "󰀦" : "󰂚"
+                text: root.entry?.critical ? Icons.alert : Icons.bell
                 color: root.accent
-                font.family: Config.appearance.monoFontFamily
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
             }
         }
@@ -68,18 +67,19 @@ Rectangle {
                     Layout.fillWidth: true
                     text: root.entry?.appName || "Application"
                     textFormat: Text.PlainText
-                    color: root.accent
+                    color: entry?.critical ? Theme.error : Theme.surfaceVariantText
                     elide: Text.ElideRight
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    font.weight: Font.DemiBold
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.weight: Font.Medium
                 }
 
                 Text {
                     text: Qt.formatTime(new Date(root.entry?.timestamp || 0), "HH:mm")
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.features: { "tnum": 1 }
                 }
             }
 
@@ -92,7 +92,7 @@ Rectangle {
                 maximumLineCount: 1
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
 
             Text {
@@ -119,8 +119,7 @@ Rectangle {
                     width: Math.min(70, cardAction.implicitWidth + Theme.space3)
                     height: 24
                     radius: Theme.radiusSmall
-                    color: actionHover.hovered ? Theme.primaryContainer
-                        : Theme.surfaceContainer
+                    color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
                     Text {
                         id: cardAction
                         anchors.fill: parent
@@ -130,8 +129,7 @@ Rectangle {
                         elide: Text.ElideRight
                         text: NotificationService.plainText(parent.modelData.text)
                         textFormat: Text.PlainText
-                        color: actionHover.hovered
-                            ? Theme.primaryContainerText : Theme.surfaceText
+                        color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(10, false)
                         font.weight: Font.Medium
@@ -143,9 +141,9 @@ Rectangle {
         }
 
         Text {
-            text: "󰆴"
+            text: Icons.trash
             color: removeHover.hovered ? Theme.error : Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
             HoverHandler { id: removeHover }

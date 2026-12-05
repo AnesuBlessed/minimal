@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../core"
 import Quickshell.Io
 import Quickshell.Networking
 
@@ -72,14 +73,14 @@ QtObject {
     }
     readonly property string icon: {
         if (ethernetConnected)
-            return "󰈀"
+            return Icons.ethernet
         if (!wifiConnected)
-            return "󰖪"
+            return Icons.wifiOff
         if (signalPercent >= 67)
-            return "󰖩"
+            return Icons.wifi
         if (signalPercent >= 34)
-            return "󰖩"
-        return "󰤟"
+            return Icons.wifiHigh
+        return Icons.wifiLow
     }
 
     function setWifiEnabled(value: bool): void {

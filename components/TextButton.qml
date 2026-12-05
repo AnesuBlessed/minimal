@@ -19,14 +19,13 @@ Rectangle {
     Accessible.onPressAction: if (enabled && !busy) clicked()
     implicitWidth: label.implicitWidth
         + (compact ? Theme.space3 * 2 : Theme.space4 * 2)
-    implicitHeight: compact ? 26 : 30
+    implicitHeight: compact ? 26 : 28
     radius: Theme.radiusSmall
-    color: pointer.hovered ? Theme.primaryContainer
-        : Qt.alpha(Theme.surfaceContainerHigh, 0.76)
-    border.width: (activeFocus && showFocusIndicator) || (showBorder && Config.island.expandedItemBordersEnabled) ? 1 : 0
+    color: pointer.hovered ? Theme.fillHover : Theme.fillSubtle
+    border.width: (activeFocus && showFocusIndicator) || showBorder ? 1 : 0
     border.color: activeFocus && showFocusIndicator
         ? Qt.alpha(Theme.primary, 0.78)
-        : Qt.alpha(Theme.outlineVariant, 0.34)
+        : Theme.hairline
 
     Keys.onReturnPressed: if (!busy) clicked()
     Keys.onEnterPressed: if (!busy) clicked()
@@ -35,9 +34,9 @@ Rectangle {
     Text {
         id: label
         anchors.centerIn: parent
-        color: pointer.hovered ? Theme.primaryContainerText : Theme.surfaceText
+        color: Theme.surfaceText
         font.family: Config.appearance.fontFamily
-        font.pixelSize: Config.island.expandedPixelSize(root.compact ? Theme.textSmall : Theme.textBody, false)
+        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
         font.weight: Font.Medium
     }
 

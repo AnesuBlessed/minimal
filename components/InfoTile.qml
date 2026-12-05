@@ -31,7 +31,7 @@ Rectangle {
         Text {
             text: root.icon
             color: root.accent
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
         }
 

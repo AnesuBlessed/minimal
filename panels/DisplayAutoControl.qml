@@ -44,24 +44,24 @@ Rectangle {
         onRunningChanged: if (!running && root.inFlight) { root.inFlight = false; root.errorText = "Could not start display helper." }
     }
     implicitHeight: body.implicitHeight + Theme.space3 * 2
-    radius: Theme.radiusLarge; color: Qt.alpha(Theme.surfaceContainer, 0.8)
+    radius: Theme.radiusMedium; color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+    border.color: Theme.hairline
     ColumnLayout {
         id: body; anchors.fill: parent; anchors.margins: Theme.space3; spacing: Theme.space2
         Text {
             text: "Automatic display restore"; color: Theme.surfaceText
-            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(14, false); font.weight: Font.DemiBold
+            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false); font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: root.enabledAuto ? "Enabled for " + root.displayName + ". Saved layouts restore at login or hotplug."
                 : "Save kept layouts and restore them at login or hotplug."
-            color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+            color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Text {
             visible: root.errorText.length > 0; Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: root.errorText; color: Theme.error; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+            text: root.errorText; color: Theme.error; font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         TextButton {
             text: root.enabledAuto ? "Turn off automatic restore" : "Enable automatic restore"

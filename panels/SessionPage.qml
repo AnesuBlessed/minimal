@@ -18,7 +18,7 @@ FocusScope {
             action: "lock",
             title: "Lock",
             detail: "Secure this session",
-            icon: "󰌾",
+            icon: Icons.lock,
             confirmation: false,
             destructive: false
         },
@@ -26,7 +26,7 @@ FocusScope {
             action: "suspend",
             title: "Suspend",
             detail: "Sleep in memory",
-            icon: "󰒲",
+            icon: Icons.moon,
             confirmation: false,
             destructive: false
         },
@@ -34,7 +34,7 @@ FocusScope {
             action: "hibernate",
             title: "Hibernate",
             detail: "Save session to disk",
-            icon: "󰤄",
+            icon: Icons.snowflake,
             confirmation: true,
             destructive: false
         },
@@ -42,7 +42,7 @@ FocusScope {
             action: "logout",
             title: "Log out",
             detail: "End the Hyprland session",
-            icon: "󰍃",
+            icon: Icons.logOut,
             confirmation: true,
             destructive: false
         },
@@ -50,7 +50,7 @@ FocusScope {
             action: "reboot",
             title: "Restart",
             detail: "Restart this computer",
-            icon: "󰜉",
+            icon: Icons.rotateCcw,
             confirmation: true,
             destructive: false
         },
@@ -58,7 +58,7 @@ FocusScope {
             action: "shutdown",
             title: "Shut down",
             detail: "Power off this computer",
-            icon: "󰐥",
+            icon: Icons.power,
             confirmation: true,
             destructive: true
         }
@@ -258,7 +258,7 @@ FocusScope {
                                 text: modelData.icon
                                 color: modelData.destructive
                                     ? Theme.error : Theme.primary
-                                font.family: Config.appearance.monoFontFamily
+                                font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                             }
                         }
@@ -340,7 +340,7 @@ FocusScope {
                     text: root.pendingDetails.icon
                     color: root.pendingDetails.destructive
                         ? Theme.error : Theme.warning
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(24, true)
                 }
             }
@@ -389,8 +389,8 @@ FocusScope {
                             ? (modelData.confirm
                                 ? (root.pendingDetails.destructive
                                     ? Theme.error : Theme.warning)
-                                : Theme.primaryContainer)
-                            : Theme.surfaceContainerHigh
+                                : Theme.fillSelected)
+                            : Theme.fillHover
                         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
                         border.color: root.confirmationChoice === index
                             ? Qt.alpha(Theme.surfaceText, 0.42)
@@ -402,7 +402,7 @@ FocusScope {
                                 ? (modelData.confirm && root.pendingDetails.destructive
                                     ? Theme.primaryText
                                     : modelData.confirm ? Theme.surface
-                                    : Theme.primaryContainerText)
+                                    : Theme.surfaceText)
                                 : Theme.surfaceText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)

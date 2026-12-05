@@ -10,11 +10,11 @@ Item {
     signal pageRequested(string page)
 
     readonly property var pages: [
-        { id: "weather", label: "Weather", icon: "󰖐" },
-        { id: "calendar", label: "Calendar", icon: "󰃭" },
-        { id: "media-center", label: "Media", icon: "󰎆" },
-        { id: "system", label: "System", icon: "󰍛" },
-        { id: "battery", label: "Battery", icon: "󰁹" }
+        { id: "weather", label: "Weather", icon: Icons.cloud },
+        { id: "calendar", label: "Calendar", icon: Icons.calendar },
+        { id: "media-center", label: "Media", icon: Icons.disc },
+        { id: "system", label: "System", icon: Icons.memory },
+        { id: "battery", label: "Battery", icon: Icons.battery }
     ]
     readonly property int pageIndex: Math.max(0,
         pages.findIndex(option => option.id === selectedPage))
@@ -28,11 +28,11 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 38
+            Layout.preferredHeight: 34
             radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.surfaceContainerHigh, 0.58)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+            border.color: Theme.hairline
 
             RowLayout {
                 anchors.fill: parent
@@ -50,8 +50,8 @@ Item {
                         Layout.fillWidth: visible
                         Layout.fillHeight: true
                         radius: Theme.radiusSmall
-                        color: selected ? Theme.primaryContainer
-                            : tabHover.hovered ? Theme.surfaceContainerHigh : "transparent"
+                        color: selected ? Theme.fillSelected
+                            : tabHover.hovered ? Theme.fillHover : "transparent"
 
                         RowLayout {
                             anchors.centerIn: parent
@@ -61,18 +61,18 @@ Item {
                                 Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                             Text {
                                 text: modelData.icon
-                                color: selected ? Theme.primaryContainerText
+                                color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
-                                font.family: Config.appearance.monoFontFamily
+                                font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(12, true)
                             }
                             Text {
                                 text: modelData.label
-                                color: selected ? Theme.primaryContainerText
+                                color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
                                 font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                                font.weight: selected ? Font.DemiBold : Font.Medium
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                                font.weight: Font.Medium
                             }
                         }
 
