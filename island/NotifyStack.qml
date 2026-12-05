@@ -4,11 +4,19 @@ import "../core"
 import "../services"
 
 // The head stays in place while liquid cards grow out of it and each other.
+// With auto hide on there is no resting head: cards float on their own.
 // The native engine owns the morph, countdown and queue clock.
 Item {
     id: root
     signal openHistory()
     readonly property alias overflowItem: overflowBadge
+    // Auto hide leaves no resting Island behind, so cards must not use a
+    // leftover pill as their connector or border.
+    readonly property bool detached: Config.island.autoHide
+    readonly property int topInset: detached
+        ? Config.notifications.cardGap
+        : Config.island.dormantHeight + Config.island.restHeightIncrease
+            + Config.notifications.cardGap
 
     HoverHandler {
         id: stackHover
@@ -20,6 +28,7 @@ Item {
 
     IslandSurface {
         id: notificationHead
+        visible: !root.detached
         anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
         bodyWidth: Math.min(root.width, Math.max(Config.island.dormantWidth,
@@ -57,7 +66,9 @@ Item {
         delegate: NotifyCard {
             required property int index
             modelData: NotificationBridge.cards[index]
-            hostHasDrip: index + 1 < NotificationBridge.cards.length
+            detached: root.detached
+            hostHasDrip: !root.detached
+                && index + 1 < NotificationBridge.cards.length
                 && Number(NotificationBridge.cards[index + 1]?.morph || 0) < 0.62
         }
     }
@@ -66,8 +77,7 @@ Item {
         id: overflowBadge
         visible: NotificationBridge.overflow > 0
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Config.island.dormantHeight + Config.island.restHeightIncrease
-            + Config.notifications.cardGap
+        y: root.topInset
             + (Config.notifications.cardHeight + Config.notifications.cardGap)
                 * Config.notifications.stackMax
         width: overflowText.implicitWidth + 24

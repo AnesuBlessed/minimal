@@ -149,8 +149,7 @@ PanelWindow {
     function notificationRegions(): var {
         if (!notificationInput) return []
         const centerX = surface.x + surface.width / 2
-        const top = surface.y + Config.island.dormantHeight
-            + Config.island.restHeightIncrease + Config.notifications.cardGap
+        const top = surface.y + islandController.notificationTopInset
         return (NotificationBridge.cards || []).slice(0, Config.notifications.stackMax)
             .map(card => {
                 const usable = Number(card?.morph || 0) >= 0.92 && !card?.exiting
@@ -173,8 +172,10 @@ PanelWindow {
         Region {
             x: Math.round(surface.x + (surface.width - window.notificationHeadWidth) / 2)
             y: Math.round(surface.y)
-            width: window.notificationInput ? Math.ceil(window.notificationHeadWidth) : 0
-            height: window.notificationInput ? Math.ceil(window.notificationHeadHeight) : 0
+            width: window.notificationInput && !islandController.notificationDetached
+                ? Math.ceil(window.notificationHeadWidth) : 0
+            height: window.notificationInput && !islandController.notificationDetached
+                ? Math.ceil(window.notificationHeadHeight) : 0
         }
         Region {
             x: window.notificationInputRects[0]?.x || 0

@@ -13,6 +13,9 @@ Item {
     Accessible.name: String(modelData?.app || "Application") + ": "
         + String(modelData?.title || "Notification")
     property bool hostHasDrip: false
+    // Auto hide presents notifications as free-floating cards. There is no
+    // resting pill to attach to, so no connector and no head offset.
+    property bool detached: false
 
     // Guard action buttons while a card is changing identity or moving into
     // place, so an accidental click cannot answer the next notification.
@@ -82,7 +85,8 @@ Item {
     readonly property real contentOpacity: smooth(0.63, 0.92, morph)
     readonly property real remaining: Math.max(0, Math.min(1,
         Number(modelData?.remaining ?? 1)))
-    readonly property real pillY: (-Config.notifications.cardGap - 8) * (1 - fall)
+    readonly property real pillY: (root.detached
+        ? -4 : (-Config.notifications.cardGap - 8)) * (1 - fall)
     readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
     function smooth(start: real, end: real, value: real): real {
         const t = Math.max(0, Math.min(1, (value - start) / (end - start)))
@@ -90,8 +94,9 @@ Item {
     }
 
     x: Math.round((parent.width - width) / 2)
-    y: Config.island.dormantHeight + Config.island.restHeightIncrease
-        + Config.notifications.cardGap + Number(modelData?.y ?? 0)
+    y: (root.detached ? Config.notifications.cardGap
+        : Config.island.dormantHeight + Config.island.restHeightIncrease
+            + Config.notifications.cardGap) + Number(modelData?.y ?? 0)
     z: 100 - Number(modelData?.depth || 0)
     width: Number(modelData?.width ?? parent.width)
     height: Number(modelData?.height ?? 74)
@@ -104,7 +109,7 @@ Item {
         y: -Config.notifications.cardGap - 8
         width: 80
         height: Config.notifications.cardGap + 34
-        visible: root.morph > 0 && root.morph < 0.62
+        visible: !root.detached && root.morph > 0 && root.morph < 0.62
         antialiasing: true
         property real progress: root.morph
         property real dropY: root.pillY

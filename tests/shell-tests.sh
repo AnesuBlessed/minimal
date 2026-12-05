@@ -386,6 +386,21 @@ section "notification JavaScript"
 # opened before creation must retry instead of staying empty forever.
 grep -Fq 'stateRetryTimer.restart()' "$ROOT/services/NotificationBridge.qml"
 grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qml"
+# Auto hide leaves no resting Island, so popups must be free-floating: no
+# leftover pill, no drip connector, and no phantom input region on top.
+section "detached notification cards"
+grep -Fq 'readonly property bool notificationDetached: Config.island.autoHide' \
+    "$ROOT/island/IslandController.qml"
+grep -Fq 'notificationContentHeight: notificationTopInset' \
+    "$ROOT/island/IslandController.qml"
+grep -Fq 'readonly property bool detached: Config.island.autoHide' \
+    "$ROOT/island/NotifyStack.qml"
+grep -Fq 'visible: !root.detached' "$ROOT/island/NotifyStack.qml"
+grep -Fq 'property bool detached: false' "$ROOT/island/NotifyCard.qml"
+grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
+    "$ROOT/island/NotifyCard.qml"
+grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
+    "$ROOT/island/Island.qml"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -508,6 +523,7 @@ const head = stackSource.slice(stackSource.indexOf('id: notificationHead'), stac
 assert(head.includes('IslandDormant {') && head.includes('onTapped: root.openHistory()'));
 // Notification input regions follow actual cards, not the transparent stack.
 const geometry = {notificationInput:true, surface:{x:100, y:5, width:460},
+  islandController:{notificationTopInset:36},
   Config:{island:{dormantHeight:28, restHeightIncrease:0},
     notifications:{cardGap:8, stackMax:3}},
   NotificationBridge:{cards:[
@@ -525,6 +541,9 @@ assert.equal(regions[1].width, 0); assert.equal(regions[2].width, 0);
 geometry.surface.x=200; geometry.surface.y=7;
 assert.equal(geometry.notificationRegions()[0].x, 212);
 assert.equal(geometry.notificationRegions()[0].y, 43);
+// Detached cards sit at the top gap, not under a resting pill.
+geometry.islandController.notificationTopInset=8;
+assert.equal(geometry.notificationRegions()[0].y, 15);
 geometry.notificationInput=false; assert.equal(geometry.notificationRegions().length, 0);
 
 // All popup body and close interactions must go through the same action gate.

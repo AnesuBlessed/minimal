@@ -34,9 +34,14 @@ QtObject {
     // Zero means screen geometry is not yet available.
     property real availableExpandedWidth: 0
     property real availableExpandedHeight: 0
-    readonly property int notificationContentHeight:
-        Config.island.dormantHeight + Config.island.restHeightIncrease
-        + Config.notifications.cardGap
+    // Auto hide means there is no resting Island on screen. Notifications then
+    // float as independent cards instead of hanging from a leftover pill.
+    readonly property bool notificationDetached: Config.island.autoHide
+    readonly property int notificationTopInset: notificationDetached
+        ? Config.notifications.cardGap
+        : Config.island.dormantHeight + Config.island.restHeightIncrease
+            + Config.notifications.cardGap
+    readonly property int notificationContentHeight: notificationTopInset
         + Math.min(Config.notifications.stackMax, NotificationBridge.visibleCount)
             * (Config.notifications.cardHeight + Config.notifications.cardGap)
         + (NotificationBridge.overflow > 0 ? 24 : 0)
