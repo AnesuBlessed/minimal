@@ -300,10 +300,12 @@ cat > "$XDG_CONFIG_HOME/hypr/shortcuts.lua" <<'OLD'
 -- ZENITH-MANAGED-SHORTCUTS
 hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))
 bind("SUPER + V", "keep-clipboard")
+bind("SUPER + comma", "quickshell ipc call settings open")
 OLD
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + V", "keep-clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + comma", paths.script("qs-ipc.sh") .. " call settings open")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
 grep -Fxq 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
@@ -316,6 +318,12 @@ section "lock shortcut"
 grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))' "$ROOT/hypr/keybinds.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' >/dev/null
 grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# Quickshell IPC must name the checkout: the shell is started with
+# `quickshell -p <checkout>`, so plain `quickshell ipc` finds no instance.
+[[ -x "$ROOT/scripts/qs-ipc.sh" ]]
+grep -Fq 'quickshell -p "$root" ipc' "$ROOT/scripts/qs-ipc.sh"
+grep -Fq 'paths.script("qs-ipc.sh") .. " call settings open"' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -Rqs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts"
 # Validate every default registration and the generated managed overrides using
 # the actual Lua module with a fake Hyprland API (not a real compositor).
 lua_bin=""

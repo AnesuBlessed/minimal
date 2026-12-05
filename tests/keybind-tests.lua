@@ -45,10 +45,20 @@ local function command(combo, fragment)
     assert(binding.action.type == "exec" and binding.action.value:find(fragment, 1, true),
         combo .. " has wrong command")
 end
-command("SUPER+Escape", "quickshell ipc call session-page toggle")
+command("SUPER+Escape", "qs-ipc.sh")
+command("SUPER+Escape", "session-page toggle")
 command("SUPER+S", "capturectl.sh' screenshot full '' copy")
-command("SUPER+SHIFT+S", "quickshell ipc call capture screenshot region copy")
-command("SUPER+SHIFT+R", "quickshell ipc call capture record region")
+command("SUPER+SHIFT+S", "qs-ipc.sh")
+command("SUPER+SHIFT+S", "capture screenshot region copy")
+command("SUPER+SHIFT+R", "qs-ipc.sh")
+command("SUPER+SHIFT+R", "capture record region")
+-- Plain `quickshell ipc` cannot find a shell started with `-p <checkout>`.
+for combo, binding in pairs(binds) do
+    if binding.action.type == "exec" then
+        assert(not binding.action.value:find("quickshell ipc", 1, true),
+            combo .. " must route IPC through qs-ipc.sh")
+    end
+end
 command("Print", "capturectl.sh' screenshot region '' copy")
 command("SUPER+Print", "capturectl.sh' screenshot full '' copy")
 command("SUPER+L", "lock.sh")

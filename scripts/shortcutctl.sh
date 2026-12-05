@@ -23,13 +23,13 @@ Combos=("SUPER + A" "SUPER + V" "SUPER + comma" "SUPER + SHIFT + N" "SUPER + W" 
 Commands=(
     'paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher"'
     'paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle clipboard"'
-    '"quickshell ipc call settings open"'
-    '"quickshell ipc call notifications toggle"'
+    'paths.script("qs-ipc.sh") .. " call settings open"'
+    'paths.script("qs-ipc.sh") .. " call notifications toggle"'
     'paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle picker"'
-    '"quickshell ipc call control-center toggle"'
+    'paths.script("qs-ipc.sh") .. " call control-center toggle"'
     'paths.quote(paths.root .. "/scripts/lock.sh")'
-    '"quickshell ipc call capture screenshot region copy"'
-    '"quickshell ipc call capture record region"'
+    'paths.script("qs-ipc.sh") .. " call capture screenshot region copy"'
+    'paths.script("qs-ipc.sh") .. " call capture record region"'
 )
 
 case "$cmd" in
@@ -76,6 +76,9 @@ case "$cmd" in
         # Migrate only Zenith-generated files, preserving all other bindings.
         if [[ -f "$TARGET" && ! -L "$TARGET" ]] && grep -qF -- "$MARKER" "$TARGET"; then
             sed -i 's|^hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))$|bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")|' "$TARGET"
+            # Older generated files called plain `quickshell ipc`, which cannot
+            # find a shell started with `-p <checkout>`.
+            sed -i 's|"quickshell ipc call |paths.script("qs-ipc.sh") .. " call |g' "$TARGET"
             if ! grep -qF '" toggle launcher")' "$TARGET" \
                     && ! grep -qF 'pcall(hl.unbind, "SUPER+A")' "$TARGET"; then
                 printf 'pcall(hl.unbind, "SUPER+A")\n' >> "$TARGET"

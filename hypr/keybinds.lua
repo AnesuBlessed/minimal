@@ -8,6 +8,9 @@ local paths   = require("paths")
 
 local zenith_ctl = paths.quote(paths.root .. "/build/zenith-ctl")
 local zenith_lock = paths.script("lock.sh")
+-- Quickshell runs with `-p <checkout>`, so plain `quickshell ipc` cannot find
+-- the instance. This wrapper always passes the same checkout directory.
+local qs_ipc = paths.script("qs-ipc.sh")
 
 -- Hyprland's bind parser expects modifier strings without spaces around
 -- the plus ("SUPER+SHIFT+Q"). Normalize every combo through here so a
@@ -116,10 +119,10 @@ hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("firefox"))
 hl.bind(mainMod .. " + O", hl.dsp.exec_cmd(shell("codium || code")))
 
 -- Island Control Center (WiFi, Bluetooth, Settings)
-hl.bind(mainMod .. " + N", hl.dsp.exec_cmd(shell("quickshell ipc call control-center toggle")))
-hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(shell("quickshell ipc call control-center toggle")))
-hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell("quickshell ipc call settings open")))
-hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell("quickshell ipc call notifications toggle")))
+hl.bind(mainMod .. " + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call control-center toggle")))
+hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(shell(qs_ipc .. " call control-center toggle")))
+hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell(qs_ipc .. " call settings open")))
+hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifications toggle")))
 
 -- Wallpaper picker (standalone hyprquickpaper layouts + native backend)
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(zenith_ctl .. " toggle picker"))
@@ -128,7 +131,7 @@ hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("zenith-native") ..
 -- System & Session (Island Session Overlay)
 -- Super+L is the only lock shortcut (so L is not used for focus).
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))
-hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell("quickshell ipc call session-page toggle")))
+hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-page toggle")))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
     "hyprctl reload && " .. paths.quote(paths.root .. "/build/zenith-native") .. " align")))
 
@@ -147,8 +150,8 @@ hl.bind("Print",               hl.dsp.exec_cmd(capture .. " screenshot region ''
 hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && grim -g \"$geometry\" - | swappy -f -")))
 hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
 hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell("quickshell ipc call capture screenshot region copy")))
-hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell("quickshell ipc call capture record region")))
+hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture screenshot region copy")))
+hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture record region")))
 hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | tesseract - - | wl-copy")))
 
 -- Audio Hardware Controls
