@@ -4,18 +4,20 @@
 # Bebas Neue in the wallpaper accent, stretched tall, solid at the top and
 # fading into the wallpaper towards the bottom. Hyprlock text can only be one
 # flat colour, so the number is drawn with ImageMagick and shown by an image
-# widget. The image is rebuilt only when the day, the accent or this design
-# changes, and is published atomically. Prints the image path (hyprlock's
-# reload_cmd reads it). `lock-date.sh day` draws a plain number whenever the
-# image is missing or stale, so the lock screen never loses the date.
+# widget. Each image is named after what it shows (design, day, accent), so a
+# file can never be paired with the wrong date; `lock-day.png` is a copy of
+# the newest one for Hyprlock's initial path. `lock-date.sh day` draws a
+# plain number whenever today's image is missing, so the date never vanishes.
 #
-#   lock-day.sh          rebuild if needed, print the path
-#   lock-day.sh fresh    exit 0 when today's image is ready (used by lock-date.sh)
+#   lock-day.sh          build today's image if needed, print its path
+#   lock-day.sh path     print today's image path without building
+#                        (Hyprlock's reload_cmd: a missing file shows nothing,
+#                        so yesterday's number disappears at midnight)
+#   lock-day.sh fresh    exit 0 when today's image exists
 
 DESIGN=1
-CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zenith"
-OUT="$CACHE/lock-day.png"
-STAMP="$CACHE/lock-day.stamp"
+# Hyprlock's config names $HOME/.cache, so this ignores XDG_CACHE_HOME.
+CACHE="$HOME/.cache/zenith"
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
 SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 ACCENT="#a5d8c8"
@@ -28,23 +30,20 @@ valid_color() {
 }
 
 if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
-    mode=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
-    [ "$mode" = "light" ] || mode=dark
-    a=$(jq -r --arg g "$mode" '.[$g].primary // empty' "$PALETTE" 2>/dev/null)
+    a=$(jq -r '(if .mode == "light" then "light" else "dark" end) as $g
+        | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
     valid_color "$a" && ACCENT="$a"
 fi
 
 DAY=$(date +%d)
-KEY="$DESIGN $DAY $ACCENT"
-current=
-[ -r "$STAMP" ] && read -r current < "$STAMP" 2>/dev/null
+OUT="$CACHE/lock-day-$DESIGN-$DAY-${ACCENT#\#}.png"
 
-if [ "${1:-}" = fresh ]; then
-    [ -s "$OUT" ] && [ "$current" = "$KEY" ]
-    exit
-fi
+case "${1:-}" in
+    path) printf '%s\n' "$OUT"; exit 0 ;;
+    fresh) [ -s "$OUT" ]; exit ;;
+esac
 
-if [ -s "$OUT" ] && [ "$current" = "$KEY" ]; then
+if [ -s "$OUT" ]; then
     printf '%s\n' "$OUT"
     exit 0
 fi
@@ -56,8 +55,16 @@ elif command -v convert >/dev/null 2>&1; then MAGICK=convert
 else exit 0
 fi
 [ -r "$FONT" ] || exit 0
-
 mkdir -p "$CACHE" || exit 0
+
+# One build at a time: the lock, the fallback label and the shell may all
+# ask at once. A caller that finds a build running leaves it to finish.
+if command -v flock >/dev/null 2>&1; then
+    exec 8>"$CACHE/lock-day.lock" || exit 0
+    flock -n 8 || exit 0
+    if [ -s "$OUT" ]; then printf '%s\n' "$OUT"; exit 0; fi
+fi
+
 WORK=$(mktemp -d "$CACHE/lock-day.XXXXXX") || exit 0
 trap 'rm -rf "$WORK"' EXIT INT TERM
 
@@ -85,6 +92,10 @@ case "$W$H" in ''|*[!0-9]*) exit 0 ;; esac
 "$MAGICK" -size "${W}x${H}" "xc:$ACCENT" "$WORK/mask.png" -alpha off \
     -compose copy_opacity -composite "PNG32:$WORK/out.png" 2>/dev/null || exit 0
 
+cp -f "$WORK/out.png" "$WORK/current.png" || exit 0
 mv -f "$WORK/out.png" "$OUT" || exit 0
-printf '%s\n' "$KEY" > "$STAMP.tmp" && mv -f "$STAMP.tmp" "$STAMP"
+mv -f "$WORK/current.png" "$CACHE/lock-day.png" || true
+for old in "$CACHE"/lock-day-*.png; do
+    [ "$old" = "$OUT" ] || rm -f "$old"
+done
 printf '%s\n' "$OUT"
