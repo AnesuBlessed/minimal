@@ -106,7 +106,7 @@ case "$1" in
             fi
             sleep "$TICK"
         done
-        rm -f "$STATE" "${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-arm"
+        rm -f "$STATE"
         ;;
     *)
         usage

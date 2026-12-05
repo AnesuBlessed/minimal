@@ -179,7 +179,45 @@ case "$1" in
     [ -n "$NAME" ] || NAME=$(printf '%s' "$USER" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
     printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
     ;;
-  power|powerhint)
+  power)
+    # Legacy V1 layout (hypr/legacy/hyprlock-v1.conf) kept for customised
+    # installs that still use it: Log out, Power off, Suspend, Reboot.
+    # $2 is the power-tab index. lock-hover.sh publishes the index the
+    # pointer is over; hyprlock 0.9.7 has no onhover colour, so the labels
+    # poll this and mark the hovered glyph with the palette's warning tone.
+    case "$2" in
+      1) GLYPH=󰗽 ;;
+      2) GLYPH=󰐥 ;;
+      3) GLYPH=󰖔 ;;
+      4) GLYPH=󰜉 ;;
+      *) exit 0 ;;
+    esac
+    HOVER="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
+    # Builtin read, no fork: these labels run ~7x/second per icon.
+    CUR=
+    [ -r "$HOVER" ] && read -r CUR < "$HOVER" 2>/dev/null
+    if [ "$CUR" = "$2" ]; then
+      STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+      PALETTE="$STATE/zenith/palette.json"
+      MODE=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
+      [ "$MODE" = "light" ] || MODE=dark
+      # `warning` rather than `primary`: the monochrome scheme's primary
+      # (#d5d2cd) is indistinguishable from onSurface (#eeeded), so a primary
+      # hover would dim the icon instead of highlighting it. The fallback is
+      # only for a missing/broken palette.
+      ACCENT=$(jq -r --arg g "$MODE" '.[$g].warning // empty' "$PALETTE" 2>/dev/null)
+      [ -n "$ACCENT" ] || ACCENT="#f4c46b"
+      # The same accent and gentle lift apply to all four controls. Keep
+      # the fixed hitboxes, and skip the lift when reduced motion is enabled.
+      RISE=3072
+      [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
+      printf '<span foreground="%s" weight="bold" rise="%s"> %s </span>' \
+        "$ACCENT" "$RISE" "$GLYPH"
+    else
+      printf '<span> %s </span>' "$GLYPH"
+    fi
+    ;;
+  powericon|powerhint)
     # Cells, left to right: Sleep, Log out | Restart, Shut down. The order
     # matches the onclick hitboxes in hypr/hyprlock.conf and lock-hover.sh's
     # indices. lock-hover.sh publishes the cell under the pointer (hyprlock
@@ -189,8 +227,11 @@ case "$1" in
     RUN="${XDG_RUNTIME_DIR:-/tmp}"
     CUR=
     [ -r "$RUN/zenith-lock-hover" ] && read -r CUR < "$RUN/zenith-lock-hover" 2>/dev/null
+    # Same private arm path as lock-confirm.sh; lock.sh exports it so the
+    # polling path does not fork. Only fork for the state when it exists.
+    ARM=${ZENITH_LOCK_ARM:-$("$(dirname -- "$0")/lock-confirm.sh" path)}
     ARMED=
-    if [ -e "$RUN/zenith-lock-arm" ]; then
+    if [ -e "$ARM" ]; then
       ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
     fi
     accent() {
@@ -309,7 +350,7 @@ case "$1" in
     }
     ;;
   *)
-    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powerhint|snapshot" >&2
+    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powericon N|powerhint|snapshot" >&2
     exit 1
     ;;
 esac
