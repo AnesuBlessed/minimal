@@ -234,6 +234,42 @@ printf '2\n' > "$tmp/hover-runtime/zenith-lock-hover"
 hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2)
 reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" ZENITH_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
+# Hover names the action in the caption; nothing is shown at rest.
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
+rm -f "$tmp/hover-runtime/zenith-lock-hover"
+[[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 4) == *'alpha="72%"'* ]]
+
+# Restart and Shut down need a deliberate second click on the lock screen.
+section "lock power confirm"
+mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
+cat > "$tmp/powerbin/systemctl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$POWER_CALLS"
+MOCK
+chmod +x "$tmp/powerbin/systemctl"
+power() { PATH="$tmp/powerbin:$PATH" POWER_CALLS="$tmp/power-calls" XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" "$@"; }
+power poweroff
+[[ ! -e $tmp/power-calls && $(power state) == poweroff ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
+power poweroff  # a double-click is too quick to count as the confirmation
+[[ ! -e $tmp/power-calls ]]
+sleep 0.5
+power reboot    # another button re-arms instead of confirming
+[[ ! -e $tmp/power-calls && $(power state) == reboot ]]
+sleep 0.5
+power reboot
+[[ $(cat "$tmp/power-calls") == reboot && -z $(power state) ]]
+# An expired or malformed arm never confirms.
+printf 'poweroff %s\n' "$(( $(date +%s) * 1000 - 5000 ))" > "$tmp/power-runtime/zenith-lock-arm"
+[[ -z $(power state) ]]
+power poweroff
+[[ $(cat "$tmp/power-calls") == reboot ]]
+printf 'reboot; rm\n' > "$tmp/power-runtime/zenith-lock-arm"
+[[ -z $(power state) ]]
+grep -q '^  onclick = .*/lock-confirm.sh reboot$' "$ROOT/hypr/hyprlock.conf"
+grep -q '^  onclick = .*/lock-confirm.sh poweroff$' "$ROOT/hypr/hyprlock.conf"
+if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"

@@ -179,40 +179,79 @@ case "$1" in
     [ -n "$NAME" ] || NAME=$(printf '%s' "$USER" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
     printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
     ;;
-  power)
-    # $2 is the power-tab index. lock-hover.sh publishes the index the
-    # pointer is over; hyprlock 0.9.7 has no onhover colour, so the labels
-    # poll this and mark the hovered glyph with the palette's warning tone.
+  power|powerhint)
+    # Cells, left to right: Sleep, Log out | Restart, Shut down. The order
+    # matches the onclick hitboxes in hypr/hyprlock.conf and lock-hover.sh's
+    # indices. lock-hover.sh publishes the cell under the pointer (hyprlock
+    # has no onhover colour) and lock-confirm.sh arms Restart/Shut down on a
+    # first click; these labels poll both files about five times a second,
+    # so the resting path is builtins only, with no forks.
+    RUN="${XDG_RUNTIME_DIR:-/tmp}"
+    CUR=
+    [ -r "$RUN/zenith-lock-hover" ] && read -r CUR < "$RUN/zenith-lock-hover" 2>/dev/null
+    ARMED=
+    if [ -e "$RUN/zenith-lock-arm" ]; then
+      ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
+    fi
+    accent() {
+      # The wallpaper accent, as used by the lock screen's day number.
+      PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+      ACCENT=$(jq -r '(.mode // "dark") as $m
+        | (if $m == "light" then "light" else "dark" end) as $g
+        | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
+      case $ACCENT in
+        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+        *) ACCENT="#a5d8c8" ;;
+      esac
+    }
+    if [ "$1" = powerhint ]; then
+      # A small caption above the row, in the poster's wide capitals: the
+      # hovered action, or the confirmation prompt while a button is armed.
+      SPACING=1843
+      case "$ARMED" in
+        reboot) WORD="CLICK AGAIN TO RESTART" ;;
+        poweroff) WORD="CLICK AGAIN TO SHUT DOWN" ;;
+      esac
+      if [ -n "$ARMED" ]; then
+        accent
+        printf '<span foreground="%s" weight="semibold" letter_spacing="%s">%s</span>' \
+          "$ACCENT" "$SPACING" "$WORD"
+        exit 0
+      fi
+      case "$CUR" in
+        1) WORD="SLEEP" ;; 2) WORD="LOG OUT" ;;
+        3) WORD="RESTART" ;; 4) WORD="SHUT DOWN" ;;
+        *) exit 0 ;;
+      esac
+      printf '<span alpha="72%%" weight="semibold" letter_spacing="%s">%s</span>' "$SPACING" "$WORD"
+      exit 0
+    fi
+    # Lucide outlines (the shell's session icons) when install.sh has
+    # installed the font; Nerd Font glyphs otherwise. A file test, not
+    # fc-list, keeps the polling path fork-free.
+    LUCIDE=false
+    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ] && LUCIDE=true
     case "$2" in
-      1) GLYPH=󰗽 ;;
-      2) GLYPH=󰐥 ;;
-      3) GLYPH=󰖔 ;;
-      4) GLYPH=󰜉 ;;
+      1) L='' N='󰖔' ACTION=suspend ;;
+      2) L='' N='󰗽' ACTION=logout ;;
+      3) L='' N='󰜉' ACTION=reboot ;;
+      4) L='' N='󰐥' ACTION=poweroff ;;
       *) exit 0 ;;
     esac
-    HOVER="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
-    # Builtin read, no fork: these labels run ~7x/second per icon.
-    CUR=
-    [ -r "$HOVER" ] && read -r CUR < "$HOVER" 2>/dev/null
-    if [ "$CUR" = "$2" ]; then
-      STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-      PALETTE="$STATE/zenith/palette.json"
-      MODE=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
-      [ "$MODE" = "light" ] || MODE=dark
-      # `warning` rather than `primary`: the monochrome scheme's primary
-      # (#d5d2cd) is indistinguishable from onSurface (#eeeded), so a primary
-      # hover would dim the icon instead of highlighting it. The fallback is
-      # only for a missing/broken palette.
-      ACCENT=$(jq -r --arg g "$MODE" '.[$g].warning // empty' "$PALETTE" 2>/dev/null)
-      [ -n "$ACCENT" ] || ACCENT="#f4c46b"
-      # The same accent and gentle lift apply to all four controls. Keep
-      # the fixed hitboxes, and skip the lift when reduced motion is enabled.
+    if [ "$LUCIDE" = true ]; then
+      OPEN='<span font_family="lucide"' G=$L
+    else
+      OPEN='<span font_family="JetBrainsMono Nerd Font"' G=" $N "
+    fi
+    # Hover and armed use the wallpaper accent at full strength with a small
+    # lift (none with reduced motion); at rest the icons sit back at 72%.
+    if [ "$ARMED" = "$ACTION" ] || [ "$CUR" = "$2" ]; then
+      accent
       RISE=3072
       [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
-      printf '<span foreground="%s" weight="bold" rise="%s"> %s </span>' \
-        "$ACCENT" "$RISE" "$GLYPH"
+      printf '%s foreground="%s" rise="%s">%s</span>' "$OPEN" "$ACCENT" "$RISE" "$G"
     else
-      printf '<span> %s </span>' "$GLYPH"
+      printf '%s alpha="72%%">%s</span>' "$OPEN" "$G"
     fi
     ;;
   greeting)
@@ -270,7 +309,7 @@ case "$1" in
     }
     ;;
   *)
-    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|snapshot" >&2
+    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powerhint|snapshot" >&2
     exit 1
     ;;
 esac

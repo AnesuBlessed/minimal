@@ -92,6 +92,9 @@ release_lock_resources() {
 }
 trap release_lock_resources 0
 
+# A Restart/Shut down arm from an earlier lock must never carry over.
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-arm"
+
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # labels poll this file. The watcher exits by itself when hyprlock goes away.
 "$SCRIPT_DIR/lock-hover.sh" watch >/dev/null 2>&1 &
