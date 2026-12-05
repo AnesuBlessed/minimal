@@ -167,6 +167,27 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" sun) == *'05:32'*'18:47'* ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
+# The lock screen's faded day number: built once per day and accent, and
+# the plain fallback label steps aside only while that image is current.
+section "lock day image"
+if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
+    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+    day_png=$(sh "$ROOT/scripts/lock-day.sh")
+    [[ $day_png == "$XDG_CACHE_HOME/zenith/lock-day.png" && -s $day_png ]]
+    sh "$ROOT/scripts/lock-day.sh" fresh
+    grep -qx "1 $(date +%d) #a5d8c8" "$XDG_CACHE_HOME/zenith/lock-day.stamp"
+    [[ -z $(sh "$ROOT/scripts/lock-date.sh" day) ]]
+    [[ -z $(find "$XDG_CACHE_HOME/zenith" -name 'lock-day.??????') ]]  # work dir cleaned up
+    printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/zenith/palette.json"
+    if sh "$ROOT/scripts/lock-day.sh" fresh; then echo 'stale lock day image reported fresh' >&2; exit 1; fi
+    [[ $(sh "$ROOT/scripts/lock-date.sh" day) == *'#336699'*"$(date +%d)"* ]]
+    sh "$ROOT/scripts/lock-day.sh" >/dev/null
+    grep -qx "1 $(date +%d) #336699" "$XDG_CACHE_HOME/zenith/lock-day.stamp"
+    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+else
+    skip 'ImageMagick not installed: lock screen day image'
+fi
+
 section "lock clock"
 mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
 cat > "$tmp/clockbin/date" <<'MOCK'
@@ -236,7 +257,7 @@ grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 section "lock starts without waiting for status helpers"
 mkdir -p "$tmp/asynclock/scripts" "$tmp/asyncruntime" "$tmp/asyncbin"
 cp "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     cat > "$tmp/asynclock/scripts/$script" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$$" >> "$ASYNC_PIDS"
@@ -264,7 +285,7 @@ unset ASYNC_PIDS ASYNC_LOG
 section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
 cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"

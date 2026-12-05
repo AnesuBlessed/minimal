@@ -20,6 +20,7 @@ SettingsStepper 1.0 SettingsStepper.qml
 SettingsToggle 1.0 SettingsToggle.qml
 SliderTrack 1.0 SliderTrack.qml
 HistoryGraph 1.0 HistoryGraph.qml
+PosterNumber 1.0 PosterNumber.qml
 Surface 1.0 Surface.qml
 StatusDot 1.0 StatusDot.qml
 TextButton 1.0 TextButton.qml
