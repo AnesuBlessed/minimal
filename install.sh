@@ -676,6 +676,16 @@ ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/zenith/scripts"
 ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
+# Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
+# give it the poster typefaces and the Lucide icon font as user fonts.
+mkdir -p "$DATA_HOME/fonts/zenith"
+cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
+    "$DATA_HOME/fonts/zenith/"
+if command -v fc-cache >/dev/null 2>&1; then
+    fc-cache -f "$DATA_HOME/fonts/zenith" >/dev/null 2>&1 \
+        || log_warn "Could not refresh the font cache; the lock screen may use fallback fonts until next login."
+fi
+
 # Create a discoverable personal wallpaper library without replacing anything.
 if bash "$ROOT_DIR/scripts/wallpaper-library.sh"; then
     log_info "Personal wallpapers: $HOME/Pictures/Wallpapers"

@@ -32,37 +32,80 @@ RowLayout {
         return hours < 24 ? hours + "h" : Math.floor(hours / 24) + "d"
     }
 
-    // Date: the header already shows the time, so this card is just the day.
+    // Date as a small poster, echoing the Calendar page and the lock
+    // screen: a big translucent day number (Bebas Neue) with the weekday,
+    // month and week laid over its right half. The header shows the time.
     DashboardCard {
-        Layout.preferredWidth: 174
+        id: dateCard
+        Layout.preferredWidth: 196
         Layout.fillHeight: true
-        accessibleName: "Open calendar"
+        accessibleName: "Open calendar, " + Qt.formatDate(ShellState.now, "dddd d MMMM")
         onActivated: root.pageRequested("calendar")
 
-        ColumnLayout {
+        Item {
+            id: poster
             anchors.fill: parent
             anchors.margins: Theme.space3 + 2
-            spacing: 0
+            clip: true
 
-            DashboardLabel {
-                Layout.fillWidth: true
-                text: Qt.formatDate(ShellState.now, "dddd")
-            }
-            Item { Layout.fillHeight: true }
+            // Bebas Neue's digits are 0.7 of the font size tall. Size them
+            // to the card and centre them by their baseline, which does not
+            // depend on how the platform reads the font's ascent.
+            readonly property real numberSize: Math.min(
+                Config.island.expandedPixelSize(120, false), height / 0.76)
+
             Text {
-                text: Qt.formatDate(ShellState.now, "d MMMM")
-                color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(22, false)
-                font.weight: Font.DemiBold
+                id: dayNumber
+                x: -Math.round(poster.numberSize * 0.02)
+                y: Math.round((poster.height + poster.numberSize * 0.7) / 2
+                    - baselineOffset)
+                text: Qt.formatDate(ShellState.now, "dd")
+                color: Qt.alpha(Theme.primary, Theme.dark ? 0.5 : 0.42)
+                font.family: Typefaces.numeral
+                font.pixelSize: poster.numberSize
+                font.letterSpacing: poster.numberSize * 0.01
             }
-            Text {
-                text: Qt.formatDate(ShellState.now, "yyyy") + "  ·  Week "
-                    + root.isoWeek(ShellState.now)
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                font.features: { "tnum": 1 }
+
+            ColumnLayout {
+                anchors.left: parent.left
+                anchors.leftMargin: Math.round(dayNumber.implicitWidth * 0.6)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: Math.round(poster.numberSize * 0.04)
+                spacing: 1
+
+                Text {
+                    Layout.fillWidth: true
+                    text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.headingSemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption - 1, false)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1.5
+                }
+                Text {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Config.island.expandedPixelSize(24, false)
+                    text: Qt.formatDate(ShellState.now, "MMMM").toUpperCase()
+                    color: Theme.surfaceText
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 11
+                    verticalAlignment: Text.AlignVCenter
+                    font.family: Typefaces.heading
+                    font.pixelSize: Config.island.expandedPixelSize(19, false)
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: Qt.formatDate(ShellState.now, "yyyy") + "  ·  Week "
+                        + root.isoWeek(ShellState.now)
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
+                }
             }
         }
     }

@@ -91,20 +91,21 @@ Item {
                 spacing: Theme.space2
 
                 // The selected day as a poster, matching the lock screen: a
-                // large translucent number in the accent, the month in bold
-                // capitals over it, the weekday stacked down the left edge.
+                // large translucent number in the accent (Bebas Neue), the
+                // month in wide bold capitals over it and the weekday stacked
+                // down the left edge (Montserrat).
                 Item {
                     id: hero
-                    // As large as the card allows: two heavy digits are
-                    // roughly 1.2 times as wide as the font size.
+                    // As large as the card allows: Bebas Neue's two digits are
+                    // about 0.85 times as wide as the font size.
                     readonly property real numberSize: Math.min(
-                        Config.island.expandedPixelSize(124, false),
-                        Math.max(48, (width - inset) / 1.2))
+                        Config.island.expandedPixelSize(200, false),
+                        Math.max(56, (width - inset) / 0.85))
                     readonly property real monthSize: Config.island.expandedPixelSize(26, false)
                     readonly property real inset: weekdayColumn.width + Theme.space2
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.max(weekdayColumn.height,
-                        numberSize * 0.82 + yearText.implicitHeight)
+                        numberSize * 0.76 + yearText.implicitHeight)
                     Accessible.role: Accessible.StaticText
                     Accessible.name: Qt.formatDate(root.selectedDate, "dddd d MMMM yyyy")
 
@@ -121,7 +122,7 @@ Item {
                                 horizontalAlignment: Text.AlignHCenter
                                 text: modelData
                                 color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
+                                font.family: Typefaces.headingSemiBold
                                 font.pixelSize: Config.island.expandedPixelSize(9, false)
                                 font.weight: Font.DemiBold
                                 lineHeight: 0.92
@@ -131,23 +132,21 @@ Item {
 
                     Text {
                         id: dayNumber
-                        x: hero.inset - Math.round(hero.numberSize * 0.04)
-                        // Inter's digits start about a fifth of the size below
-                        // the line top; pull them up to the card's top edge.
-                        y: -Math.round(hero.numberSize * 0.18)
+                        x: hero.inset - Math.round(hero.numberSize * 0.02)
+                        // Bebas Neue's digits are 0.7 of the size tall; put
+                        // their tops on the card's top edge via the baseline.
+                        y: Math.round(hero.numberSize * 0.7 - baselineOffset)
                         text: Qt.formatDate(root.selectedDate, "dd")
                         color: Qt.alpha(Theme.primary, Theme.dark ? 0.5 : 0.42)
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.numeral
                         font.pixelSize: hero.numberSize
-                        font.weight: Font.Black
-                        font.letterSpacing: -hero.numberSize * 0.04
-                        font.features: { "tnum": 1 }
+                        font.letterSpacing: hero.numberSize * 0.01
                     }
 
                     Text {
                         id: monthText
-                        x: hero.inset + Math.round(hero.numberSize * 0.12)
-                        y: Math.round(hero.numberSize * 0.38)
+                        x: hero.inset + Math.round(hero.numberSize * 0.16)
+                        y: Math.round(hero.numberSize * 0.3)
                         width: hero.width - x
                         height: hero.monthSize * 1.25
                         text: Qt.formatDate(root.selectedDate, "MMMM").toUpperCase()
@@ -155,23 +154,23 @@ Item {
                         fontSizeMode: Text.HorizontalFit
                         minimumPixelSize: 11
                         verticalAlignment: Text.AlignVCenter
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.heading
                         font.pixelSize: hero.monthSize
                         font.weight: Font.Bold
-                        font.letterSpacing: 0.6
+                        font.letterSpacing: 1
                     }
 
                     Text {
                         id: yearText
                         x: hero.inset + 1
                         // Just below the digits' baseline.
-                        y: Math.round(hero.numberSize * 0.82)
+                        y: Math.round(hero.numberSize * 0.74)
                         text: Qt.formatDate(root.selectedDate, "yyyy")
                         color: Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                        font.weight: Font.Medium
-                        font.features: { "tnum": 1 }
+                        font.family: Typefaces.headingSemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 2
                     }
                 }
 
@@ -188,8 +187,8 @@ Item {
                     Layout.fillWidth: true
                     text: root.relativeDay(root.selectedDate)
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.family: Typefaces.softMedium
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
                 }
                 Text {

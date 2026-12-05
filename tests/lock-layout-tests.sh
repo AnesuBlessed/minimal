@@ -25,7 +25,7 @@ export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"sca
 [[ $("$ROOT/scripts/lock-layout.sh" scale) == 0.769 ]]
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$ROOT/hypr/hyprlock.conf" > "$tmp/render"
 grep -q '^  size = 160, 22$' "$tmp/render"
-grep -q '^  font_size = 85$' "$tmp/render"  # the 170pt day number at half scale
+grep -q '^  font_size = 120$' "$tmp/render"  # the 240pt day number at half scale
 grep -q '^  position = 0, -88$' "$tmp/render"
 grep -q '^  onclick = systemctl suspend$' "$tmp/render"
 grep -q '^  onclick = .*sessionctl.sh logout$' "$tmp/render"
@@ -33,7 +33,7 @@ grep -q '^  onclick = .*sessionctl.sh logout$' "$tmp/render"
 grep -q '^input-field {' "$tmp/render"
 "$ROOT/scripts/lock-layout.sh" render 1 "$ROOT/hypr/hyprlock.conf" true > "$tmp/reduced"
 grep -q '^  enabled = false$' "$tmp/reduced"
-grep -q '^  font_size = 170$' "$tmp/reduced"
+grep -q '^  font_size = 240$' "$tmp/reduced"
 # Validate control geometry at the user's resolution and scaled small displays.
 "$ROOT/scripts/lock-layout.sh" render 0.769 "$ROOT/hypr/hyprlock.conf" > "$tmp/scaled-0769"
 python3 - "$ROOT/hypr/hyprlock.conf" "$tmp/scaled-0769" "$tmp/render" <<'PYGEOM'
