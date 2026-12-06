@@ -19,6 +19,9 @@ QtObject {
             Theme.dark ? 0.22 : 0.40)), Theme.dark ? 0.76 : 0.68)
     readonly property color innerHighlight: Qt.alpha("#ffffff",
         Theme.dark ? 0.24 : 0.52)
+    // Top-down gloss for glass surfaces (components/Surface.qml).
+    readonly property color sheen: Qt.alpha("#ffffff",
+        Theme.dark ? 0.075 : 0.22)
     readonly property color depthEdge: Qt.alpha("#000000",
         Theme.dark ? 0.24 : 0.12)
     readonly property color compactHighlight: Qt.alpha(

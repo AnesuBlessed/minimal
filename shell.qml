@@ -3,6 +3,7 @@ import Quickshell.Io
 import QtQuick
 import "core"
 import "island"
+import "panels"
 import "services"
 
 ShellRoot {
@@ -100,6 +101,16 @@ ShellRoot {
         model: Quickshell.screens
 
         IslandHost {
+            required property var modelData
+            screen: modelData
+        }
+    }
+
+    // Full-screen power menu (Super+Escape, the Island's power icon).
+    Variants {
+        model: Quickshell.screens
+
+        PowerOverlay {
             required property var modelData
             screen: modelData
         }

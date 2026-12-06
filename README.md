@@ -68,9 +68,16 @@ Here is what it does, step by step:
 | `Super + W` | Wallpaper picker |
 | `Super + ,` | Settings |
 | `Super + Space` | Control Center |
-| `Super + Escape` | Island power options |
+| `Super + Escape` | Power menu (Lock, Suspend, Log out, Restart, Shut down) |
 | `Super + S` | Save and copy a full-screen screenshot instantly |
 | `Super + Shift + S` | Copy a selected-area screenshot |
+
+Two terminal commands come with it:
+
+| Command | Does |
+| --- | --- |
+| `zenith-login-preview` | Shows the login screen in a window for 60 seconds (`zenith-login-preview 20` for 20) |
+| `zenith-fetch` | The terminal greeting with live readings; any key stops it |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
 updates, backups, troubleshooting and more shortcuts, see the

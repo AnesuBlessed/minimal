@@ -201,6 +201,112 @@ fn ensure_daemon() -> Result {
     Err(error(format!("{} did not become ready", daemon)))
 }
 
+/// One curated transition: the daemon's type plus the parameters that give
+/// it a character of its own. Without explicit curves and origins most of
+/// the daemon's types read as the same centred circle.
+struct Transition {
+    kind: &'static str,
+    angle: Option<&'static str>,
+    pos: Option<&'static str>,
+    wave: Option<&'static str>,
+    bezier: &'static str,
+    /// Relative length: sweeps read best a little quicker than blooms.
+    pace: f64,
+}
+
+/// The order "Varied" cycles through, so consecutive changes always differ.
+const VARIED: [&str; 7] = [
+    "fade",
+    "wave",
+    "expand",
+    "slide",
+    "contract",
+    "wipe",
+    "spotlight",
+];
+
+fn transition_for(kind: &str) -> Transition {
+    match kind {
+        // A slow dissolve that eases in and settles gently.
+        "fade" => Transition {
+            kind: "fade",
+            angle: None,
+            pos: None,
+            wave: None,
+            bezier: "0.45,0,0.2,1",
+            pace: 1.1,
+        },
+        // A soft sheet drawn down the screen.
+        "slide" => Transition {
+            kind: "wipe",
+            angle: Some("270"),
+            pos: None,
+            wave: None,
+            bezier: "0.65,0,0.35,1",
+            pace: 1.0,
+        },
+        // A diagonal sweep, quick through the middle.
+        "wipe" => Transition {
+            kind: "wipe",
+            angle: Some("30"),
+            pos: None,
+            wave: None,
+            bezier: "0.76,0,0.24,1",
+            pace: 0.95,
+        },
+        // A gentle ripple travelling across at a slight tilt.
+        "wave" => Transition {
+            kind: "wave",
+            angle: Some("20"),
+            pos: None,
+            wave: Some("34,12"),
+            bezier: "0.33,0,0.2,1",
+            pace: 1.15,
+        },
+        // Blooms from the centre fast, then slows as it reaches the edges.
+        "expand" => Transition {
+            kind: "grow",
+            angle: None,
+            pos: Some("center"),
+            wave: None,
+            bezier: "0.16,1,0.3,1",
+            pace: 1.2,
+        },
+        // An iris closing in from the edges.
+        "contract" => Transition {
+            kind: "outer",
+            angle: None,
+            pos: Some("center"),
+            wave: None,
+            bezier: "0.5,0,0.2,1",
+            pace: 1.1,
+        },
+        // Light spilling in from the upper right, like a window at dawn.
+        "spotlight" => Transition {
+            kind: "grow",
+            angle: None,
+            pos: Some("0.86,0.82"),
+            wave: None,
+            bezier: "0.22,1,0.36,1",
+            pace: 1.3,
+        },
+        _ => transition_for("fade"),
+    }
+}
+
+/// The next entry of VARIED after the one used last, remembered in the
+/// state directory. A missing or unreadable file starts at the beginning.
+fn next_varied() -> &'static str {
+    let file = state().join("wallpaper-transition-index");
+    let last: usize = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(VARIED.len() - 1);
+    let next = (last + 1) % VARIED.len();
+    let _ = std::fs::write(&file, format!("{next}\n"));
+    VARIED[next]
+}
+
 fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
     let mut flags: Vec<String> = Vec::new();
     if reduced {
@@ -208,35 +314,39 @@ fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
         flags.push("none".into());
         return flags;
     }
-    let (name, angle) = match kind {
-        "fade" => ("fade", None),
-        "slide" => ("wipe", Some("90")),
-        "wipe" => ("wipe", Some("45")),
-        "wave" => ("wave", Some("0")),
-        "expand" => ("grow", None),
-        "contract" => ("outer", None),
-        "spotlight" => ("center", None),
-        "random" => ("random", None),
-        _ => ("grow", None),
+    let name = match kind {
+        "random" => next_varied(),
+        other => other,
     };
-    flags.push("--transition-type".into());
-    flags.push(name.into());
-    if let Some(angle) = angle {
+    flags.extend(curated_flags(&transition_for(name), duration));
+    flags
+}
+
+fn curated_flags(transition: &Transition, duration: &str) -> Vec<String> {
+    let mut flags: Vec<String> = vec!["--transition-type".into(), transition.kind.into()];
+    if let Some(angle) = transition.angle {
         flags.push("--transition-angle".into());
         flags.push(angle.into());
     }
+    if let Some(pos) = transition.pos {
+        flags.push("--transition-pos".into());
+        flags.push(pos.into());
+    }
+    if let Some(wave) = transition.wave {
+        flags.push("--transition-wave".into());
+        flags.push(wave.into());
+    }
+    flags.push("--transition-bezier".into());
+    flags.push(transition.bezier.into());
+    let base: f64 = duration.parse().unwrap_or(0.9);
+    let seconds = (base * transition.pace).clamp(0.3, 3.0);
     flags.push("--transition-duration".into());
-    flags.push(duration.into());
+    flags.push(format!("{seconds:.2}"));
     flags.push("--transition-fps".into());
-    // Frame rate is the main transition cost on weak GPUs. Long fades are
-    // imperceptibly smoother at 60fps, so drop to 30 for them (and when the
-    // user asked for reduced motion) to halve the redraw load.
-    let duration_value: f64 = duration.parse().unwrap_or(0.9);
-    let fps = if reduced || duration_value >= 1.5 {
-        "30"
-    } else {
-        "60"
-    };
+    // Frame rate is the main transition cost on weak GPUs. Long transitions
+    // are imperceptibly smoother at 60fps, so drop to 30 for them to halve
+    // the redraw load.
+    let fps = if seconds >= 1.6 { "30" } else { "60" };
     flags.push(fps.into());
     flags
 }
@@ -611,6 +721,28 @@ mod tests {
         assert!(parse_output_names(b"not json").is_empty());
         assert!(parse_output_names(b"{}").is_empty());
         assert!(parse_output_names(b"[]").is_empty());
+    }
+
+    #[test]
+    fn every_transition_has_its_own_character() {
+        let mut seen = HashSet::new();
+        for name in VARIED {
+            let flags = curated_flags(&transition_for(name), "1");
+            assert!(flags.windows(2).any(|w| w[0] == "--transition-bezier"), "{name}");
+            // No two named transitions may produce the same animation.
+            let signature: Vec<String> = flags
+                .iter()
+                .filter(|flag| !flag.starts_with("--"))
+                .cloned()
+                .collect();
+            assert!(seen.insert(signature), "{name} duplicates another transition");
+        }
+        let reduced = transition_flags("expand", "1", true);
+        assert_eq!(reduced, vec!["--transition-type", "none"]);
+        let long = curated_flags(&transition_for("spotlight"), "2.5");
+        assert!(long.ends_with(&["--transition-fps".to_string(), "30".to_string()]));
+        let unknown = curated_flags(&transition_for("bogus"), "1");
+        assert_eq!(unknown, curated_flags(&transition_for("fade"), "1"));
     }
 
     #[test]

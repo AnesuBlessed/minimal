@@ -29,6 +29,10 @@ assert "source \"$ROOT_DIR/scripts/install-ui.sh\"" not in installer
 assert "bibata-cursor-theme-bin" in installer
 assert 'Wallpapers: %bSUPER + W%b\\n' in installer
 assert "(standalone picker)" not in installer
+# The exit notice is armed before the first prompt and cleared only once the
+# greeter is copied, so a cancelled [y/N] still warns about the login screen.
+assert installer.index("trap 'zenith_sddm_notice >&2' EXIT") < installer.index("Back up existing configuration and continue?")
+assert installer.index("SDDM_DEPLOYED=1") > installer.index('sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/')
 assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
 look = (ROOT / "hypr/looknfeel.lua").read_text()
 assert "enable_hyprcursor    = false" in look
@@ -110,9 +114,10 @@ sleep .4
         clean = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", text)
         assert "#" not in clean, "hash progress bar returned"
         if locale == "C":
-            assert "o o . . . . .  2 / 7 stages complete" in clean
+            assert "=" * 8 + "-" * 20 + "  2 / 7" in clean
         else:
-            assert "● ● · · · · ·  2 / 7 stages complete" in clean
+            assert "━" * 8 + "─" * 20 + "  2 / 7" in clean
+            assert height < 20 or "✓  Backing up your configuration" in clean
         assert toggled and "[L] Hide log" in text, "live log toggle did not respond"
         if height >= 30:
             assert "fixture output only in private log" in text, "log view did not show output"
@@ -125,10 +130,12 @@ sleep .4
         assert "Full log:" in text
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
         if mode == "success":
-            assert rc == 0 and "Zenith installation complete" in text and "1 warning(s)" in text
+            assert rc == 0 and "Zenith is installed." in text and "1 warning(s)" in text
             assert "Fastfetch configuration was preserved" in text
         elif mode == "failure":
             assert rc == 23 and "Installation stopped (exit 23)" in text and "fixture failure" in text
+            # Stopping before the SDDM copy is announced, never silent.
+            assert "THE LOGIN SCREEN WAS NOT UPDATED" in text
             assert "Stage: Verifying installation" in text
         else:
             assert rc == 130 and "Installation stopped (exit 130)" in text, (rc, text[-1000:])

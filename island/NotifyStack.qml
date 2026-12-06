@@ -81,19 +81,20 @@ Item {
             + (Config.notifications.cardHeight + Config.notifications.cardGap)
                 * Config.notifications.stackMax
         width: overflowText.implicitWidth + 24
-        height: 22
-        radius: Theme.radiusSmall
-        color: overflowHover.hovered ? Theme.primaryContainer : Theme.surfaceContainerHigh
+        height: 24
+        radius: height / 2
+        color: Qt.tint(Qt.alpha(Theme.surfaceContainerHigh, 0.96),
+            overflowHover.hovered ? Theme.fillHover : "transparent")
         border.width: 1
-        border.color: Qt.alpha(Theme.primary, 0.25)
+        border.color: Theme.hairline
         Accessible.role: Accessible.Button
         Accessible.name: "Open notification history"
         Text {
             id: overflowText
             anchors.centerIn: parent
             text: "+" + NotificationBridge.overflow + " waiting"
-            color: Theme.surfaceText
-            font.family: Config.appearance.fontFamily
+            color: overflowHover.hovered ? Theme.surfaceText : Theme.surfaceVariantText
+            font.family: Typefaces.softMedium
             font.pixelSize: Theme.textSmall
         }
         HoverHandler { id: overflowHover }

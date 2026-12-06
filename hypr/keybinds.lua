@@ -128,7 +128,7 @@ hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifi
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(zenith_ctl .. " toggle picker"))
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("zenith-native") .. " wallpaper random"))
 
--- System & Session (Island Session Overlay)
+-- System & Session (full-screen power menu)
 -- Super+L is the only lock shortcut (so L is not used for focus).
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-page toggle")))

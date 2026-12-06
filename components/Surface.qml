@@ -25,6 +25,22 @@ Rectangle {
         opacity: SurfaceMaterial.glass ? 1 : 0
     }
 
+    // Gloss: a soft sheen across the upper part of the glass, as if lit
+    // from above. One static gradient; nothing animates.
+    Rectangle {
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: Math.max(1, root.border.width)
+        height: Math.min(parent.height * 0.42, 120)
+        visible: SurfaceMaterial.glass
+        radius: Math.max(0, root.radius - anchors.margins)
+        gradient: Gradient {
+            GradientStop { position: 0; color: SurfaceMaterial.sheen }
+            GradientStop { position: 1; color: "transparent" }
+        }
+    }
+
     Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right

@@ -7,6 +7,9 @@ import "../core"
 QtObject {
     id: root
 
+    // Probe once at startup so the power menu opens with its keys ready.
+    Component.onCompleted: refresh()
+
     property bool lockAvailable: false
     property bool logoutAvailable: false
     property bool suspendAvailable: false

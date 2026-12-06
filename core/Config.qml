@@ -340,9 +340,8 @@ QtObject {
     }
 
     readonly property QtObject session: QtObject {
-        readonly property int width: root.island.expandedWidth
-        readonly property int height: 440
-        readonly property int shellClearDelay: 520
+        // Time for the power menu to fade before the action runs.
+        readonly property int shellClearDelay: 260
     }
 
     readonly property QtObject settings: QtObject {
@@ -392,9 +391,9 @@ QtObject {
             "Pictures/wallpapers"
         ]
         readonly property string transition: {
-            const candidate = SettingsStore.value("wallpaper", "transition", "fade")
+            const candidate = SettingsStore.value("wallpaper", "transition", "random")
             return SettingsStore.validWallpaperTransitions.indexOf(candidate) >= 0
-                ? candidate : "fade"
+                ? candidate : "random"
         }
         readonly property int cardHeight: 126
         readonly property string fitMode: "cover"

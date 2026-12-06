@@ -33,7 +33,7 @@ QtObject {
         "fade", "slide", "wipe", "wave", "expand", "contract",
         "spotlight", "random"
     ]
-    property string settingsTransition: "fade"
+    property string settingsTransition: "random"
     property real settingsDuration: 0.9
     property bool settingsReducedMotion: false
     property bool settingsTargetAll: false
@@ -118,7 +118,7 @@ QtObject {
             settingsCornerStyle = ["subtle", "balanced", "round"].includes(cornerStyle)
                 ? cornerStyle : "balanced"
             settingsTransition = validTransitions.includes(wallpaper.transition)
-                ? wallpaper.transition : "fade"
+                ? wallpaper.transition : "random"
             const duration = Number(wallpaper.transitionDuration)
             settingsDuration = Number.isFinite(duration)
                 ? Math.max(0.3, Math.min(2.5, duration)) : 0.9

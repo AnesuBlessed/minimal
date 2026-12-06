@@ -63,6 +63,17 @@ hl.layer_rule({
     ignore_alpha = 0.5,
 })
 
+-- Power menu: the whole screen frosts behind the keys. ignore_alpha 0 blurs
+-- under the faint tint too, so the desktop melts rather than just dims.
+hl.layer_rule({
+    name  = "zenith_power_menu",
+    match = {
+        namespace = "^(zenith:power)$",
+    },
+    blur         = true,
+    ignore_alpha = 0,
+})
+
 -- Quickshell Dynamic Island & Overlays: Frosted Glass
 hl.layer_rule({
     name  = "quickshell_island",
