@@ -34,9 +34,7 @@ fn parse_output_names(raw: &[u8]) -> Vec<String> {
     };
     monitors
         .iter()
-        .filter(|monitor| {
-            monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true)
-        })
+        .filter(|monitor| monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true))
         .filter_map(|monitor| monitor.get("name").and_then(|value| value.as_str()))
         .filter(|name| !name.is_empty())
         .map(str::to_string)
