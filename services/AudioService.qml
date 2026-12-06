@@ -157,9 +157,17 @@ QtObject {
     }
 
     // Devices worth switching to on arrival: what you put on your head.
+    // Bluetooth and USB speakers, soundbars and car kits report themselves
+    // through their form factor or icon and never take over.
     function shouldAutoSelect(node): bool {
         const kind = deviceKind(node)
-        return kind === "bluetooth" || kind === "usb" || kind === "headphones"
+        if (kind !== "bluetooth" && kind !== "usb" && kind !== "headphones")
+            return false
+        const props = node?.properties || {}
+        const hint = [props["device.form-factor"], props["device.icon-name"],
+            props["media.icon-name"], node?.description, node?.nickname]
+            .filter(Boolean).join(" ").toLowerCase()
+        return !/speaker|soundbar|\bcar\b|\btv\b|television/.test(hint)
     }
 
     function keySet(nodes): var {
@@ -275,6 +283,16 @@ QtObject {
         if (!node || !outputDevices.includes(node))
             return false
         Pipewire.preferredDefaultAudioSink = node
+        return true
+    }
+
+    // A choice made in Controls: it also settles every device present now, so
+    // a just-connected device's pending automatic switch cannot override it.
+    function chooseOutputDevice(node): bool {
+        if (!setOutputDevice(node))
+            return false
+        knownOutputKeys = keySet(outputDevices)
+        pendingOutputAddress = ""
         return true
     }
 
@@ -407,7 +425,11 @@ QtObject {
             const f = line.split("\t")
             if (f[0] === "sink" && f.length >= 4) {
                 labels[f[1]] = f[2]
+                // Only a jack whose output node exists counts as seen, so a
+                // plug reported before PipeWire publishes the node still
+                // switches once it appears (output changes refresh this).
                 jacks[f[1]] = f[3] === "1" && !f[1].startsWith("bluez_")
+                    && (outputDevices || []).some(node => node.name === f[1])
             } else if (f[0] === "card" && f.length >= 4) {
                 cards[f[1].toUpperCase()] = { headset: f[2] === "1", headsetActive: f[3] === "1" }
             }

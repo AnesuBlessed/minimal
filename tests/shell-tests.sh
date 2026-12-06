@@ -810,7 +810,7 @@ const audio = {Config: {audio: {autoSwitchOutput: true}}, Icons: {headphones: 'H
   outputSettle: {restart() { audio.settleRestarted = true; }}};
 audio.root = audio; vm.createContext(audio);
 vm.runInContext(methods('/services/AudioService.qml', 'function displayName(', 'function setVolume('), audio);
-vm.runInContext(methods('/services/AudioService.qml', 'function setInputDevice(', 'function refreshRoutingState('), audio);
+vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevice(', 'function refreshRoutingState('), audio);
 audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
 const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
 const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
@@ -862,6 +862,15 @@ audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs()
 audio.Pipewire = {}; audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
 assert.equal(audio.Pipewire.preferredDefaultAudioSource, undefined);
 audio.selected.length = 2;
+// Speakers, soundbars and car kits never take over, over Bluetooth or USB.
+const btSpeaker = node(96, 'bluez_output.12_34_56_78_9A_BC.1', 'JBL Flip 5', {'device.form-factor': 'speaker'});
+const usbBar = node(97, 'alsa_output.usb-Creative_Soundbar-00.analog-stereo', 'Soundbar', {'device.icon-name': 'audio-speakers'});
+assert.deepStrictEqual([pods, usb, btSpeaker, usbBar].map(audio.shouldAutoSelect), [true, true, false, false]);
+// A manual choice settles everything present, so a pending automatic switch
+// for a device that just appeared cannot override it.
+audio.outputDevices = [speakers, pods]; audio.knownOutputKeys = audio.keySet([speakers, pods]);
+audio.outputDevices = [speakers, pods, usb]; audio.chooseOutputDevice(speakers); audio.evaluateOutputs();
+assert.equal(audio.sink, speakers); audio.selected.length = 2;
 // The switch can be turned off.
 audio.Config.audio.autoSwitchOutput = false; audio.outputDevices = [speakers, usb];
 audio.settleAttempts = 0; audio.evaluateOutputs(); assert.equal(audio.selected.length, 2);
@@ -878,6 +887,15 @@ assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
 assert.equal(audio.kindLabel(speakers), 'Wired headphones');
 assert.equal(audio.deviceIcon(speakers, false), 'H');
 assert.equal(audio.headphoneJacks[pods.name], false);
+// A jack reported before its output node exists switches once it appears.
+const split = node(45, 'alsa_output.pci-0000_00_1f.3.analog-headphones', 'Headphones');
+audio.sink = pods; audio.outputDevices = [speakers, pods]; let n0 = audio.selected.length;
+const splitState = 'sink\t' + speakers.name + '\tHeadphones\t1\nsink\t' + split.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n';
+audio.applyRoutingState(splitState); assert.equal(audio.selected.length, n0);
+audio.outputDevices = [speakers, pods, split]; audio.applyRoutingState(splitState);
+assert.deepStrictEqual(audio.selected.slice(n0), [split.name]);
+audio.sink = speakers; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n');
 // A failed query (no "end" line) keeps the last good state.
 audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\n');
 assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
@@ -1351,6 +1369,11 @@ for case in '3 11:22:33:44:55:66 headset' '4 99:99:99:99:99:99 hifi' '2 not-an-a
     code=0; audioctl profile "$addr" "$mode" >/dev/null 2>&1 || code=$?
     [[ "$code" == "$want" ]] || { printf 'audioctl profile %s %s: exit %s, want %s\n' "$addr" "$mode" "$code" "$want" >&2; exit 1; }
 done
+# Without pactl (or jq) the state is valid and empty, never an error loop.
+mkdir -p "$tmp/audio/nopactl"
+[[ "$(PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" state)" == end ]]
+code=0; PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" profile AA:BB:CC:DD:EE:FF hifi 2>/dev/null || code=$?
+[[ $code == 5 ]]
 # Profiles reported as "no" (older pactl) are not offered or selected.
 sed -i 's/"headset-head-unit":{"priority":30,"available":true}/"headset-head-unit":{"priority":30,"available":"no"}/;
     s/"headset-head-unit-cvsd":{"priority":20,"available":true}/"headset-head-unit-cvsd":{"priority":20,"available":"no"}/' \

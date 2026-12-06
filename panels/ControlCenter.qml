@@ -179,7 +179,7 @@ Item {
 
     function activateOption(option): void {
         if (displayedSection === "output")
-            AudioService.setOutputDevice(option)
+            AudioService.chooseOutputDevice(option)
         else if (displayedSection === "input")
             AudioService.setInputDevice(option)
         else if (displayedSection === "wifi") {
