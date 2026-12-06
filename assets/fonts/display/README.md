@@ -1,7 +1,10 @@
 # Poster typefaces
 
-Used for the poster-style date on the lock screen, the Calendar card and the
-Dashboard date card. Everyday UI text is Inter (installed by `install.sh`).
+Used for the poster moments: the big date on the lock screen, the Calendar
+card and the Dashboard date card, the Weather view, headline readings
+(gauges, battery, processor) and the tracked capitals that label sections.
+Everyday UI text is Inter (installed by `install.sh`). See
+`core/Typefaces.qml` for which face goes where.
 
 | File | Family | Source |
 | --- | --- | --- |

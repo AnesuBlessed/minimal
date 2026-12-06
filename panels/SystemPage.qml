@@ -176,15 +176,14 @@ Item {
         }
     }
 
-    // The headline number of a graph panel: large, light, tabular.
+    // The headline number of a graph panel: a tall Bebas Neue figure.
     component BigReading: Text {
         property bool alert: false
         Layout.alignment: Qt.AlignBaseline
         color: alert ? Theme.error : Theme.surfaceText
-        font.family: Config.appearance.fontFamily
-        font.pixelSize: root.px(30)
-        font.weight: Font.Light
-        font.features: { "tnum": 1 }
+        font.family: Typefaces.numeral
+        font.pixelSize: root.px(38)
+        font.letterSpacing: 0.5
     }
 
     // One direction of network throughput: a tinted arrow and the rate.
@@ -230,13 +229,9 @@ Item {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.margins: Theme.space3
-            Text {
+            Kicker {
                 Layout.fillWidth: true
                 text: panel.title
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: root.px(Theme.textCaption)
-                font.weight: Font.Medium
             }
             Text {
                 visible: panel.trailing.length > 0
@@ -292,20 +287,16 @@ Item {
                 anchors.centerIn: parent
                 text: dial.available ? dial.valueText : "—"
                 color: dial.alert ? Theme.error : Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: root.px(Theme.textBody)
-                font.weight: Font.Medium
-                font.features: { "tnum": 1 }
+                font.family: Typefaces.numeral
+                font.pixelSize: root.px(22)
+                font.letterSpacing: 0.5
             }
         }
-        Text {
+        Kicker {
             Layout.fillWidth: true
             text: dial.label
             color: Theme.surfaceText
             horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: root.px(Theme.textSmall)
         }
         Text {
             Layout.fillWidth: true

@@ -20,6 +20,8 @@ Item {
     // fadeTo, both as fractions of the digits' height.
     property real fadeFrom: 0.38
     property real fadeTo: 0.96
+    // Opacity the figures fade down to; 0 fades them out completely.
+    property real fadeOpacity: 0
     property real letterSpacing: pixelSize * 0.01
 
     // Bebas Neue's figures are 0.7 of the font size tall; round ones
@@ -45,6 +47,7 @@ Item {
     onStretchChanged: canvas.requestPaint()
     onFadeFromChanged: canvas.requestPaint()
     onFadeToChanged: canvas.requestPaint()
+    onFadeOpacityChanged: canvas.requestPaint()
 
     Connections {
         target: Typefaces
@@ -74,8 +77,9 @@ Item {
             const gradient = ctx.createLinearGradient(0, 0, 0, root.digitHeight)
             gradient.addColorStop(0, root.color)
             gradient.addColorStop(Math.max(0, Math.min(1, root.fadeFrom)), root.color)
-            gradient.addColorStop(Math.max(0, Math.min(1, root.fadeTo)), Qt.alpha(root.color, 0))
-            gradient.addColorStop(1, Qt.alpha(root.color, 0))
+            const faded = Qt.alpha(root.color, root.color.a * root.fadeOpacity)
+            gradient.addColorStop(Math.max(0, Math.min(1, root.fadeTo)), faded)
+            gradient.addColorStop(1, faded)
             ctx.fillStyle = gradient
             ctx.font = root.pixelSize + "px \"" + Typefaces.numeral + "\""
             ctx.textBaseline = "alphabetic"

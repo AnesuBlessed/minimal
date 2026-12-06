@@ -1,36 +1,20 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 import "../services"
 
-// Weather detail, Quiet style. The first screen answers "what is it like
-// now and over the next hours" — big temperature, the hourly strip and the
-// three stats people actually check. The week and the remaining readings
-// sit below under "More", one scroll away.
+// Weather detail, set like a poster. The first screen answers "what is it
+// like now and over the next hours": the temperature as a big Bebas Neue
+// figure in the one accent colour, the condition and a one-line outlook in
+// Jost, then the hours as a temperature line and the four readings people
+// check. The week, the sun's path and the rest sit one scroll below.
+// Labels are tracked Montserrat capitals; everything else stays monochrome.
 Item {
     id: root
 
-    readonly property var keyMetrics: [
-        { label: "Wind", value: WeatherService.windLabel, icon: Icons.wind },
-        { label: "Humidity", value: WeatherService.humidity + "%", icon: Icons.droplets },
-        { label: "Rain", value: WeatherService.precipitationChance + "%", icon: Icons.cloudRain }
-    ]
-    readonly property var moreMetrics: [
-        { label: "Precipitation", value: WeatherService.precipitation.toFixed(1) + " mm",
-            detail: "Falling now", icon: Icons.cloudDrizzle },
-        { label: "UV index", value: WeatherService.uvIndex.toString(),
-            detail: WeatherService.uvIndex >= 6 ? "Use sun protection"
-                : WeatherService.uvIndex >= 3 ? "Moderate exposure" : "Low exposure",
-            icon: Icons.sun },
-        { label: "Visibility", value: WeatherService.visibilityLabel,
-            detail: "Horizontal range", icon: Icons.eye },
-        { label: "Pressure", value: WeatherService.pressureLabel,
-            detail: "Surface pressure", icon: Icons.gauge },
-        { label: "Sunrise", value: WeatherService.sunrise,
-            detail: "Local time", icon: Icons.sunrise },
-        { label: "Sunset", value: WeatherService.sunset,
-            detail: "Local time", icon: Icons.sunset }
-    ]
+    readonly property var hours: WeatherService.hourlyForecast.slice(0,
+        Config.insights.hourlyPreviewCount)
     readonly property var days: WeatherService.forecast.slice(0,
         Config.insights.dailyPreviewCount)
     // The week's range, so each day's bar sits on a shared scale.
@@ -38,6 +22,81 @@ Item {
         ? Math.min.apply(null, days.map(day => day.low)) : 0
     readonly property real weekHigh: days.length > 0
         ? Math.max.apply(null, days.map(day => day.high)) : 1
+
+    readonly property var readings: [
+        { label: "Wind", value: Math.round(WeatherService.windSpeed).toString(),
+            unit: "km/h", icon: Icons.arrowLeft,
+            // The arrow points where the wind blows to (lucide's points west).
+            rotation: WeatherService.windDirection + 270,
+            detail: "from " + WeatherService.compassDirection(WeatherService.windDirection),
+            level: Math.min(1, WeatherService.windSpeed / 60) },
+        { label: "Humidity", value: WeatherService.humidity.toString(), unit: "%",
+            icon: Icons.droplets, rotation: 0,
+            detail: WeatherService.humidity < 30 ? "Dry"
+                : WeatherService.humidity < 65 ? "Comfortable" : "Humid",
+            level: WeatherService.humidity / 100 },
+        { label: "Rain", value: WeatherService.precipitationChance.toString(), unit: "%",
+            icon: Icons.cloudRain, rotation: 0,
+            detail: WeatherService.precipitationChance >= 60 ? "Likely"
+                : WeatherService.precipitationChance >= 30 ? "Possible" : "Unlikely",
+            level: WeatherService.precipitationChance / 100 },
+        { label: "UV index", value: WeatherService.uvIndex.toString(), unit: "",
+            icon: Icons.sun, rotation: 0,
+            detail: WeatherService.uvIndex >= 11 ? "Extreme"
+                : WeatherService.uvIndex >= 8 ? "Very high"
+                : WeatherService.uvIndex >= 6 ? "High"
+                : WeatherService.uvIndex >= 3 ? "Moderate" : "Low",
+            level: Math.min(1, WeatherService.uvIndex / 11) }
+    ]
+    readonly property var details: [
+        { label: "Precipitation", value: WeatherService.precipitation.toFixed(1), unit: "mm",
+            icon: Icons.cloudDrizzle,
+            detail: WeatherService.precipitation > 0 ? "Falling now" : "Dry right now" },
+        { label: "Visibility",
+            value: WeatherService.visibilityDistance > 0
+                ? (WeatherService.visibilityDistance / 1000).toFixed(1) : "—",
+            unit: WeatherService.visibilityDistance > 0 ? "km" : "",
+            icon: Icons.eye,
+            detail: WeatherService.visibilityDistance >= 10000 ? "Clear"
+                : WeatherService.visibilityDistance >= 4000 ? "Hazy"
+                : WeatherService.visibilityDistance > 0 ? "Poor" : "Unavailable" },
+        { label: "Pressure", value: Math.round(WeatherService.pressure).toString(), unit: "hPa",
+            icon: Icons.gauge,
+            detail: WeatherService.pressure >= 1022 ? "High"
+                : WeatherService.pressure > 0 && WeatherService.pressure <= 1005 ? "Low" : "Steady" }
+    ]
+
+    // A one-line outlook for the next hours, read from the hourly forecast.
+    readonly property string outlook: {
+        const ahead = hours.slice(0, 12)
+        if (ahead.length === 0)
+            return WeatherService.feelsLikeLabel
+        const wet = ahead.find(hour => hour.precipitation >= 50)
+        if (wet)
+            return wet === ahead[0] ? "Rain likely now" : "Rain likely around " + wet.time
+        const showers = ahead.find(hour => hour.precipitation >= 25)
+        if (showers)
+            return showers === ahead[0] ? "A chance of rain now"
+                : "A chance of rain around " + showers.time
+        const now = WeatherService.temperatureInt
+        const peak = ahead.reduce((best, hour) => hour.temperature > best.temperature ? hour : best)
+        if (peak.temperature >= now + 2)
+            return "Dry, warming to " + peak.temperature + "° by " + peak.time
+        const dip = ahead.reduce((best, hour) => hour.temperature < best.temperature ? hour : best)
+        if (dip.temperature <= now - 3)
+            return "Dry, cooling to " + dip.temperature + "° by " + dip.time
+        return "Dry for the next " + ahead.length + " hours"
+    }
+
+    // Wall-clock time for the sun's path; ticks only while the page shows.
+    property date now: new Date()
+    Timer {
+        interval: 60000
+        repeat: true
+        running: root.visible && WeatherService.available
+        triggeredOnStart: true
+        onTriggered: root.now = new Date()
+    }
 
     function px(size: real): real {
         return Config.island.expandedPixelSize(size, false)
@@ -57,64 +116,87 @@ Item {
             width: weatherScroll.width - Theme.space3
             spacing: Theme.space3
 
-            // Now
+            // Now: the poster
             RowLayout {
                 Layout.fillWidth: true
                 Layout.topMargin: Theme.space1
                 Layout.leftMargin: Theme.space2
-                spacing: Theme.space4
+                Layout.rightMargin: Theme.space1
+                spacing: Theme.space5
 
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: WeatherService.icon
-                    color: Theme.surfaceText
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(44, true)
+                ColumnLayout {
+                    Layout.alignment: Qt.AlignBottom
+                    spacing: Theme.space2
+                    Kicker {
+                        text: Config.weather.locationName
+                        color: Theme.surfaceText
+                        size: Theme.textCaption
+                        tracking: 0.2
+                        font.family: Typefaces.heading
+                        font.weight: Font.Bold
+                    }
+                    Row {
+                        spacing: 2
+                        PosterNumber {
+                            id: heroNumber
+                            text: WeatherService.temperatureInt.toString()
+                            pixelSize: root.px(118)
+                            color: Theme.primary
+                            fadeFrom: 0.42
+                            fadeTo: 1
+                            fadeOpacity: 0.18
+                        }
+                        Text {
+                            // Bebas Neue's degree sign sits at cap height.
+                            y: -heroNumber.pixelSize * 0.16
+                            text: "°"
+                            color: Theme.primary
+                            font.family: Typefaces.numeral
+                            font.pixelSize: heroNumber.pixelSize * 0.6
+                        }
+                    }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: Config.weather.locationName + ", "
+                        + WeatherService.temperatureLabel
                 }
 
                 ColumnLayout {
-                    Layout.alignment: Qt.AlignVCenter
-                    spacing: 0
+                    Layout.alignment: Qt.AlignBottom
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 2
+                    spacing: 3
                     Text {
-                        text: WeatherService.temperatureLabel
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: root.px(48)
-                        font.weight: Font.Light
-                        font.features: { "tnum": 1 }
-                    }
-                    Text {
-                        Layout.topMargin: -2
+                        Layout.fillWidth: true
                         text: WeatherService.condition
                         color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: root.px(Theme.textBody)
+                        elide: Text.ElideRight
+                        font.family: Typefaces.softMedium
                         font.weight: Font.Medium
+                        font.pixelSize: root.px(28)
                     }
                     Text {
-                        text: WeatherService.feelsLikeLabel + "  ·  "
-                            + WeatherService.highLowLabel
-                        color: Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: root.px(Theme.textCaption)
-                        font.features: { "tnum": 1 }
+                        Layout.fillWidth: true
+                        text: root.outlook
+                        color: Theme.surfaceText
+                        opacity: 0.86
+                        elide: Text.ElideRight
+                        font.family: Typefaces.soft
+                        font.pixelSize: root.px(Theme.textBody + 1)
+                    }
+                    RowLayout {
+                        Layout.topMargin: Theme.space1
+                        spacing: Theme.space3
+                        HeroFigure { label: "High"; value: Math.round(WeatherService.highTemperature) + "°" }
+                        HeroFigure { label: "Low"; value: Math.round(WeatherService.lowTemperature) + "°" }
+                        HeroFigure { label: "Feels"; value: Math.round(WeatherService.apparentTemperature) + "°" }
                     }
                 }
-
-                Item { Layout.fillWidth: true }
 
                 ColumnLayout {
                     Layout.alignment: Qt.AlignTop | Qt.AlignRight
-                    Layout.topMargin: Theme.space1
-                    spacing: 2
-                    Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: Config.weather.locationName
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: root.px(Theme.textBody)
-                        font.weight: Font.Medium
-                    }
+                    Layout.fillHeight: true
+                    spacing: Theme.space2
+
                     Rectangle {
                         id: refreshForecast
                         Layout.alignment: Qt.AlignRight
@@ -136,12 +218,10 @@ Item {
                             id: refreshRow
                             anchors.centerIn: parent
                             spacing: Theme.space1
-                            Text {
+                            Kicker {
                                 text: "Updated " + Qt.formatTime(WeatherService.lastUpdated, "HH:mm")
-                                color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: root.px(Theme.textCaption)
-                                font.features: { "tnum": 1 }
+                                color: refreshHover.hovered || refreshForecast.activeFocus
+                                    ? Theme.surfaceText : Theme.surfaceVariantText
                             }
                             Text {
                                 text: WeatherService.loading ? Icons.spinner : Icons.refresh
@@ -160,126 +240,64 @@ Item {
                         HoverHandler { id: refreshHover }
                         TapHandler { onTapped: { refreshForecast.forceActiveFocus(); WeatherService.refresh() } }
                     }
+
+                    Item { Layout.fillHeight: true }
+
+                    Text {
+                        Layout.alignment: Qt.AlignRight
+                        Layout.rightMargin: Theme.space1
+                        text: WeatherService.icon
+                        color: Theme.surfaceText
+                        font.family: Icons.family
+                        font.pixelSize: Config.island.expandedPixelSize(58, true)
+                    }
                 }
             }
 
             // Next hours
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: hourlyColumn.implicitHeight + Theme.space3 * 2
+                Layout.preferredHeight: hourly.implicitHeight + Theme.space3 * 2 + 2
+                visible: root.hours.length > 0
                 radius: Theme.radiusLarge
                 color: Theme.fillSubtle
                 border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
                 border.color: Theme.hairline
 
-                ColumnLayout {
-                    id: hourlyColumn
-                    anchors.fill: parent
-                    anchors.margins: Theme.space3
-                    spacing: Theme.space2
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Repeater {
-                            model: WeatherService.hourlyForecast.slice(0,
-                                Config.insights.hourlyPreviewCount)
-                            delegate: ColumnLayout {
-                                required property var modelData
-                                required property int index
-                                Layout.fillWidth: true
-                                Layout.preferredWidth: 1
-                                spacing: 3
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.time
-                                    color: index === 0 ? Theme.surfaceText : Theme.surfaceVariantText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textCaption)
-                                    font.weight: index === 0 ? Font.Medium : Font.Normal
-                                    font.features: { "tnum": 1 }
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.icon
-                                    color: Theme.surfaceText
-                                    font.family: Icons.family
-                                    font.pixelSize: Config.island.expandedPixelSize(16, true)
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    text: modelData.temperature + "°"
-                                    color: Theme.surfaceText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textSmall)
-                                    font.weight: Font.Medium
-                                    font.features: { "tnum": 1 }
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    // Keep the row height stable whether or not rain is due.
-                                    opacity: modelData.precipitation > 0 ? 1 : 0
-                                    text: modelData.precipitation + "%"
-                                    color: Theme.primary
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textCaption - 1)
-                                    font.features: { "tnum": 1 }
-                                }
-                            }
-                        }
-                    }
+                WeatherHourly {
+                    id: hourly
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.leftMargin: Theme.space2
+                    anchors.rightMargin: Theme.space2
+                    height: implicitHeight
+                    hours: root.hours
                 }
             }
 
-            // The three readings worth a glance
+            // The four readings worth a glance
             RowLayout {
                 Layout.fillWidth: true
                 spacing: Theme.space2
                 Repeater {
-                    model: root.keyMetrics
-                    delegate: Rectangle {
+                    model: root.readings
+                    delegate: WeatherMetric {
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        radius: Theme.radiusMedium
-                        color: Theme.fillSubtle
-                        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                        border.color: Theme.hairline
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: Theme.space3
-                            anchors.rightMargin: Theme.space3
-                            spacing: Theme.space2
-                            Text {
-                                text: modelData.icon
-                                color: Theme.surfaceVariantText
-                                font.family: Icons.family
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: modelData.label
-                                color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: root.px(Theme.textSmall)
-                            }
-                            Text {
-                                text: modelData.value
-                                color: Theme.surfaceText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: root.px(Theme.textSmall)
-                                font.weight: Font.Medium
-                                font.features: { "tnum": 1 }
-                            }
-                        }
+                        Layout.preferredWidth: 1
+                        label: modelData.label
+                        value: modelData.value
+                        unit: modelData.unit
+                        detail: modelData.detail
+                        icon: modelData.icon
+                        iconRotation: modelData.rotation
+                        level: modelData.level
                     }
                 }
             }
 
-            // More: the week and the remaining readings
+            // More: the week, the sun and the remaining readings
             SectionLabel { text: "This week" }
 
             Rectangle {
@@ -303,8 +321,9 @@ Item {
                             id: dailyRow
                             required property var modelData
                             required property int index
+                            readonly property bool today: index === 0
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 30
+                            Layout.preferredHeight: 34
 
                             Rectangle {
                                 anchors.left: parent.left
@@ -322,13 +341,14 @@ Item {
                                 anchors.leftMargin: Theme.space2
                                 anchors.rightMargin: Theme.space2
                                 spacing: Theme.space3
-                                Text {
-                                    Layout.preferredWidth: 56
+                                Kicker {
+                                    Layout.preferredWidth: 64
                                     text: dailyRow.modelData.day
-                                    color: Theme.surfaceText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textSmall)
-                                    font.weight: dailyRow.index === 0 ? Font.DemiBold : Font.Medium
+                                    size: Theme.textCaption
+                                    tracking: 0.16
+                                    color: dailyRow.today ? Theme.surfaceText : Theme.surfaceVariantText
+                                    font.family: dailyRow.today ? Typefaces.heading : Typefaces.headingSemiBold
+                                    font.weight: dailyRow.today ? Font.Bold : Font.DemiBold
                                 }
                                 Text {
                                     Layout.preferredWidth: 22
@@ -336,16 +356,27 @@ Item {
                                     text: dailyRow.modelData.icon
                                     color: Theme.surfaceText
                                     font.family: Icons.family
-                                    font.pixelSize: Config.island.expandedPixelSize(15, true)
+                                    font.pixelSize: Config.island.expandedPixelSize(16, true)
                                 }
-                                Text {
-                                    Layout.preferredWidth: 40
-                                    text: dailyRow.modelData.precipitation > 0
-                                        ? dailyRow.modelData.precipitation + "%" : ""
-                                    color: Theme.primary
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textCaption)
-                                    font.features: { "tnum": 1 }
+                                Row {
+                                    Layout.preferredWidth: 48
+                                    spacing: 3
+                                    visible: dailyRow.modelData.precipitation > 0
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: Icons.droplets
+                                        color: Theme.surfaceVariantText
+                                        font.family: Icons.family
+                                        font.pixelSize: Config.island.expandedPixelSize(10, true)
+                                    }
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: dailyRow.modelData.precipitation + "%"
+                                        color: Theme.surfaceVariantText
+                                        font.family: Config.appearance.fontFamily
+                                        font.pixelSize: root.px(Theme.textCaption)
+                                        font.features: { "tnum": 1 }
+                                    }
                                 }
                                 Item { Layout.fillWidth: true }
                                 Text {
@@ -353,35 +384,58 @@ Item {
                                     horizontalAlignment: Text.AlignRight
                                     text: dailyRow.modelData.low + "°"
                                     color: Theme.surfaceVariantText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textSmall)
-                                    font.features: { "tnum": 1 }
+                                    font.family: Typefaces.soft
+                                    font.pixelSize: root.px(Theme.textBody)
                                 }
-                                Rectangle {
+                                Item {
                                     id: rangeTrack
                                     readonly property real span: Math.max(1, root.weekHigh - root.weekLow)
-                                    Layout.preferredWidth: 150
-                                    Layout.preferredHeight: 4
-                                    radius: 2
-                                    color: Theme.track
+                                    function at(value: real): real {
+                                        return width * (value - root.weekLow) / span
+                                    }
+                                    Layout.preferredWidth: 180
+                                    Layout.preferredHeight: 10
+
                                     Rectangle {
-                                        x: parent.width * (dailyRow.modelData.low - root.weekLow) / rangeTrack.span
-                                        width: Math.max(parent.height, parent.width
-                                            * (dailyRow.modelData.high - dailyRow.modelData.low) / rangeTrack.span)
-                                        height: parent.height
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width
+                                        height: 4
                                         radius: 2
+                                        color: Theme.track
+                                    }
+                                    Rectangle {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        x: rangeTrack.at(dailyRow.modelData.low)
+                                        width: Math.max(height, rangeTrack.at(dailyRow.modelData.high) - x)
+                                        height: 4
+                                        radius: 2
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0; color: Qt.alpha(Theme.surfaceText, 0.35) }
+                                            GradientStop { position: 1; color: Qt.alpha(Theme.surfaceText, 0.92) }
+                                        }
+                                    }
+                                    // Today: where the temperature is right now.
+                                    Rectangle {
+                                        visible: dailyRow.today
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        x: Math.max(0, Math.min(rangeTrack.width,
+                                            rangeTrack.at(WeatherService.temperature))) - width / 2
+                                        width: 10
+                                        height: 10
+                                        radius: 5
                                         color: Theme.surfaceText
-                                        opacity: 0.8
+                                        border.width: 2
+                                        border.color: Theme.surfaceContainer
                                     }
                                 }
                                 Text {
                                     Layout.preferredWidth: 30
                                     text: dailyRow.modelData.high + "°"
                                     color: Theme.surfaceText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: root.px(Theme.textSmall)
+                                    font.family: Typefaces.softMedium
                                     font.weight: Font.Medium
-                                    font.features: { "tnum": 1 }
+                                    font.pixelSize: root.px(Theme.textBody)
                                 }
                             }
                         }
@@ -389,21 +443,42 @@ Item {
                 }
             }
 
+            SectionLabel { text: "Sun" }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: daylight.implicitHeight + Theme.space3 * 2
+                radius: Theme.radiusLarge
+                color: Theme.fillSubtle
+                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+                border.color: Theme.hairline
+
+                WeatherDaylight {
+                    id: daylight
+                    anchors.fill: parent
+                    anchors.margins: Theme.space3
+                    anchors.leftMargin: Theme.space4
+                    anchors.rightMargin: Theme.space4
+                    sunrise: WeatherService.sunrise
+                    sunset: WeatherService.sunset
+                    now: root.now
+                }
+            }
+
             SectionLabel { text: "Details" }
 
-            GridLayout {
+            RowLayout {
                 Layout.fillWidth: true
-                columns: 3
-                columnSpacing: Theme.space2
-                rowSpacing: Theme.space2
-
+                spacing: Theme.space2
                 Repeater {
-                    model: root.moreMetrics
+                    model: root.details
                     delegate: WeatherMetric {
                         required property var modelData
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         label: modelData.label
                         value: modelData.value
+                        unit: modelData.unit
                         detail: modelData.detail
                         icon: modelData.icon
                     }
@@ -432,7 +507,7 @@ Item {
             text: WeatherService.loading ? Icons.spinner : Icons.cloud
             color: Theme.surfaceVariantText
             font.family: Icons.family
-            font.pixelSize: Config.island.expandedPixelSize(32, true)
+            font.pixelSize: Config.island.expandedPixelSize(36, true)
             RotationAnimation on rotation {
                 running: WeatherService.loading
                     && !Config.appearance.reducedMotion
@@ -442,13 +517,17 @@ Item {
                 duration: 900
             }
         }
+        Kicker {
+            Layout.alignment: Qt.AlignHCenter
+            text: Config.weather.locationName.length > 0 ? Config.weather.locationName : "Weather"
+        }
         Text {
             Layout.alignment: Qt.AlignHCenter
             text: WeatherService.statusLabel
             color: Theme.surfaceText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: root.px(Theme.textBody)
+            font.family: Typefaces.softMedium
             font.weight: Font.Medium
+            font.pixelSize: root.px(Theme.textTitle)
         }
         Text {
             visible: !WeatherService.loading
@@ -474,13 +553,29 @@ Item {
         }
     }
 
-    component SectionLabel: Text {
+    component SectionLabel: Kicker {
         Layout.fillWidth: true
-        Layout.topMargin: Theme.space1
-        Layout.leftMargin: Theme.space1
-        color: Theme.surfaceVariantText
-        font.family: Config.appearance.fontFamily
-        font.pixelSize: root.px(Theme.textCaption)
-        font.weight: Font.Medium
+        Layout.topMargin: Theme.space2
+        Layout.leftMargin: Theme.space2
+    }
+
+    // A small figure under the condition: "HIGH 26°".
+    component HeroFigure: Row {
+        id: figure
+        property string label: ""
+        property string value: ""
+        spacing: 5
+        Kicker {
+            anchors.baseline: figureValue.baseline
+            text: figure.label
+        }
+        Text {
+            id: figureValue
+            text: figure.value
+            color: Theme.surfaceText
+            font.family: Typefaces.softMedium
+            font.weight: Font.Medium
+            font.pixelSize: root.px(Theme.textBody + 1)
+        }
     }
 }
