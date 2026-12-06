@@ -147,9 +147,9 @@ Item {
                         opacity: root.metadataOpacity
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.softMedium
                         font.pixelSize: Config.island.expandedPixelSize(
-                            root.compact ? 11 : 14, false)
+                            root.compact ? 12 : 15, false)
                         font.weight: Font.Medium
                     }
                     Text {
@@ -159,7 +159,7 @@ Item {
                         opacity: root.metadataOpacity
                         color: Qt.alpha(Theme.surfaceVariantText, 0.84)
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.soft
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
 
@@ -302,17 +302,18 @@ Item {
                     Text {
                         text: AudioService.muted ? "Off"
                             : AudioService.volumePercent + "%"
-                        color: AudioService.muted ? Theme.error : Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         font.features: { "tnum": 1 }
+                        color: AudioService.muted ? Theme.surfaceVariantText : Theme.surfaceText
+                        font.family: Typefaces.softMedium
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true
                         text: AudioService.outputName
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.soft
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                 }
@@ -342,9 +343,10 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Nothing playing"
                 color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody + 1, false)
-                font.weight: Font.Medium
+                font.family: Typefaces.numeral
+                font.pixelSize: Config.island.expandedPixelSize(28, false)
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.8
             }
             Text {
                 Layout.fillWidth: true
@@ -352,8 +354,8 @@ Item {
                 color: Theme.surfaceVariantText
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
         }
     }

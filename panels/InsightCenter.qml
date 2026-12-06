@@ -49,7 +49,7 @@ Item {
                             || BatteryService.available
                         Layout.fillWidth: visible
                         Layout.fillHeight: true
-                        radius: Theme.radiusSmall
+                        radius: height / 2
                         color: selected ? Theme.fillSelected
                             : tabHover.hovered ? Theme.fillHover : "transparent"
 
@@ -70,9 +70,11 @@ Item {
                                 text: modelData.label
                                 color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                                font.weight: Font.Medium
+                                font.family: Typefaces.headingSemiBold
+                                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                font.weight: Font.DemiBold
+                                font.capitalization: Font.AllUppercase
+                                font.letterSpacing: 1.2
                             }
                         }
 

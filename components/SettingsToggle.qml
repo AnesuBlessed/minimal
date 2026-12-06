@@ -21,9 +21,10 @@ Rectangle {
     implicitHeight: 20
     radius: height / 2
     opacity: available ? 1 : 0.38
-    color: checked ? Theme.primary : Theme.track
+    // Monochrome switch: on is an inverted capsule; focus gets the accent ring.
+    color: checked ? Theme.surfaceText : Theme.track
     border.width: activeFocus ? 2 : 0
-    border.color: Theme.surfaceText
+    border.color: Theme.primary
 
     Keys.onSpacePressed: if (available) toggled(!checked)
     Keys.onReturnPressed: if (available) toggled(!checked)
@@ -35,7 +36,7 @@ Rectangle {
         radius: 7
         y: 3
         x: root.checked ? root.width - width - 3 : 3
-        color: root.checked ? Theme.primaryText : Theme.surfaceText
+        color: root.checked ? Theme.surface : Theme.surfaceText
 
         Behavior on x {
             NumberAnimation {

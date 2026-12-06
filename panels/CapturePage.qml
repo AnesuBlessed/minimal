@@ -107,16 +107,17 @@ Item {
                 Text {
                     text: "Capture"
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                    font.weight: Font.DemiBold
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(26, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.8
                 }
                 Text {
                     Layout.maximumWidth: root.width * 0.7
                     text: root.notice
                     elide: Text.ElideRight
                     color: root.noticeIsError ? Theme.error : Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 }
             }
@@ -131,7 +132,7 @@ Item {
                 Layout.preferredWidth: recordingHeaderText.implicitWidth
                     + Theme.space4 * 2
                 Layout.preferredHeight: 30
-                radius: Theme.radiusSmall
+                radius: height / 2
                 color: Qt.alpha(Theme.error, 0.14)
 
                 Text {
@@ -140,8 +141,9 @@ Item {
                     text: "Recording  " + CaptureService.elapsedLabel
                     color: Theme.error
                     font.features: { "tnum": 1 }
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.softMedium
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.weight: Font.Medium
                 }
             }
         }
@@ -171,7 +173,7 @@ Item {
                         Text {
                             Layout.alignment: Qt.AlignVCenter
                             text: Icons.camera
-                            color: Theme.primary
+                            color: Theme.surfaceText
                             font.family: Icons.family
                             font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                         }
@@ -179,10 +181,12 @@ Item {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: "Screenshot"
-                            color: Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                            color: Theme.surfaceVariantText
+                            font.family: Typefaces.headingSemiBold
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
                             font.weight: Font.DemiBold
+                            font.capitalization: Font.AllUppercase
+                            font.letterSpacing: 1.1
                         }
                     }
 
@@ -215,7 +219,7 @@ Item {
                                     : Qt.alpha(Theme.surfaceContainerHigh, 0.50)
                                 border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
                                 border.color: shotHover.hovered
-                                    ? Qt.alpha(Theme.primary, 0.56)
+                                    ? Theme.hairline
                                     : Qt.alpha(Theme.outlineVariant, 0.34)
                                 opacity: root.screenshotReady ? 1 : 0.44
 
@@ -225,7 +229,7 @@ Item {
                                     spacing: Theme.space2
                                     Text {
                                         text: modelData.icon
-                                        color: Theme.primary
+                                        color: Theme.surfaceText
                                         font.family: Icons.family
                                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
                                     }
@@ -235,17 +239,17 @@ Item {
                                         Text {
                                             text: modelData.title
                                             color: Theme.surfaceText
-                                            font.family: Config.appearance.fontFamily
+                                            font.family: Typefaces.softMedium
                                             font.pixelSize: Config.island.expandedPixelSize(12, false)
-                                            font.weight: Font.DemiBold
+                                            font.weight: Font.Medium
                                         }
                                         Text {
                                             Layout.fillWidth: true
                                             text: modelData.detail
                                             color: Theme.surfaceVariantText
                                             elide: Text.ElideRight
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                            font.family: Typefaces.soft
+                                            font.pixelSize: Config.island.expandedPixelSize(10, false)
                                         }
                                     }
                                 }
@@ -281,7 +285,7 @@ Item {
                                     required property var modelData
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: 30
-                                    radius: Theme.radiusSmall
+                                    radius: height / 2
                                     color: root.screenshotOutputMode === modelData.value
                                         ? Theme.fillSelected
                                         : outputHover.hovered
@@ -292,7 +296,7 @@ Item {
                                         color: root.screenshotOutputMode === modelData.value
                                             ? Theme.surfaceText
                                             : Theme.surfaceVariantText
-                                        font.family: Config.appearance.fontFamily
+                                        font.family: Typefaces.softMedium
                                         font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                                         font.weight: Font.Medium
                                     }
@@ -338,10 +342,12 @@ Item {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
                             text: "Screen recording"
-                            color: Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                            color: Theme.surfaceVariantText
+                            font.family: Typefaces.headingSemiBold
+                            font.pixelSize: Config.island.expandedPixelSize(9, false)
                             font.weight: Font.DemiBold
+                            font.capitalization: Font.AllUppercase
+                            font.letterSpacing: 1.1
                         }
                     }
 
@@ -351,9 +357,11 @@ Item {
                         Text {
                             text: "Capture"
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                            font.weight: Font.Medium
+                            font.family: Typefaces.headingSemiBold
+                            font.pixelSize: Config.island.expandedPixelSize(7, false)
+                            font.weight: Font.DemiBold
+                            font.capitalization: Font.AllUppercase
+                            font.letterSpacing: 1.1
                         }
                         Repeater {
                             model: [
@@ -383,8 +391,9 @@ Item {
                                         Layout.fillWidth: true
                                         text: modelData.label
                                         color: Theme.surfaceText
-                                        font.family: Config.appearance.fontFamily
+                                        font.family: Typefaces.softMedium
                                         font.pixelSize: Config.island.expandedPixelSize(11, false)
+                                        font.weight: Font.Medium
                                     }
                                     Text {
                                         visible: root.recordingTarget === modelData.value
@@ -422,9 +431,9 @@ Item {
                                 Layout.fillWidth: true
                                 text: "System audio"
                                 color: Theme.surfaceText
-                                font.family: Config.appearance.fontFamily
+                                font.family: Typefaces.softMedium
                                 font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                font.weight: Font.Normal
+                                font.weight: Font.Medium
                             }
                             Text {
                                 text: root.includeSystemAudio ? "On" : "Off"
@@ -471,9 +480,9 @@ Item {
                                         ? "Starting…" : "Start recording"
                                 color: CaptureService.recording
                                     ? Theme.error : Theme.surface
-                                font.family: Config.appearance.fontFamily
+                                font.family: Typefaces.softMedium
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
-                                font.weight: Font.DemiBold
+                                font.weight: Font.Medium
                             }
                         }
                         HoverHandler { id: recordHover }

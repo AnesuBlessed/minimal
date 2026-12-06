@@ -44,9 +44,10 @@ Rectangle {
                 text: root.label.toUpperCase()
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.letterSpacing: 1
+                font.family: Typefaces.headingSemiBold
+                font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.letterSpacing: 1.1
             }
 
             Text {
@@ -54,9 +55,9 @@ Rectangle {
                 text: root.value
                 color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
+                font.family: Typefaces.softMedium
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
             }
 
             Text {
@@ -65,8 +66,8 @@ Rectangle {
                 text: root.detail
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
         }
     }

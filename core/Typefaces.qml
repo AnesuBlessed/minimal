@@ -1,15 +1,16 @@
 pragma Singleton
 import QtQuick
 
-// Poster typefaces. Inter stays the everyday UI face (rows, buttons, body
-// text, tabular readings in lists); these three are for the moments that
-// should read like a poster:
-//   numeral  Bebas Neue  tall condensed figures: the day number, the weather
-//                        temperature, headline readings (gauges, battery, CPU)
-//   heading  Montserrat  wide geometric capitals: month and weekday, and the
-//                        tracked section kickers (components/Kicker.qml)
-//   soft     Jost        round geometric text: greeting, weather condition and
-//                        outlook, media title, units next to Bebas figures
+// Poster typefaces, used across the shell:
+//   numeral  Bebas Neue  tall condensed figures and mastheads: clocks, the day
+//                        number, temperatures, slider levels, page titles
+//                        ("Notifications", "Capture") and empty states
+//   heading  Montserrat  wide geometric capitals: month and weekday, nav tabs
+//                        and every tracked label/kicker (components/Kicker.qml)
+//   soft     Jost        round geometric text: names and values in rows, tiles
+//                        and cards, notification titles and bodies, buttons
+// Inter stays for dense or editable text: inputs, IP and DNS fields, the
+// power menu labels, and readings that need tabular figures in lists.
 // Bebas has no lowercase, so anything with a unit like "Wh" or "4h 20m" uses
 // Jost instead. The lock screen uses the same fonts through fontconfig.
 // All SIL OFL 1.1, subset to Latin; see assets/fonts/display/.

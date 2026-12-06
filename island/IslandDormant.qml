@@ -60,9 +60,10 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: ShellState.time
             color: Theme.surfaceText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: root.textSize
-            font.weight: Font.Medium
+            // Bebas runs narrow; a few pixels more keeps the same optical size.
+            font.family: Typefaces.numeral
+            font.pixelSize: Math.round(root.textSize * 1.3)
+            font.letterSpacing: 0.4
             font.features: { "tnum": 1 }
         }
 
@@ -143,7 +144,7 @@ Item {
                     height: Math.max(3, bars.height * level)
                     anchors.bottom: parent.bottom
                     radius: width / 2
-                    color: Theme.primary
+                    color: Theme.surfaceText
                     SequentialAnimation on level {
                         running: bars.animate
                         loops: Animation.Infinite

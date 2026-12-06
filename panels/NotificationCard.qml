@@ -76,16 +76,21 @@ Rectangle {
                     textFormat: Text.PlainText
                     color: entry?.critical ? Theme.error : Theme.surfaceVariantText
                     elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                    font.weight: Font.Medium
+                    font.family: Typefaces.headingSemiBold
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(7, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 1.1
                 }
 
                 Text {
                     text: Qt.formatTime(new Date(root.entry?.timestamp || 0), "HH:mm")
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.family: Typefaces.headingSemiBold
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(7, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 1.1
                     font.features: { "tnum": 1 }
                 }
             }
@@ -97,8 +102,8 @@ Rectangle {
                 color: Theme.surfaceText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                 font.weight: Font.Medium
             }
 
@@ -110,8 +115,8 @@ Rectangle {
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
         }
 
@@ -125,8 +130,10 @@ Rectangle {
                     required property int index
                     width: Math.min(70, cardAction.implicitWidth + Theme.space3)
                     height: 24
-                    radius: Theme.radiusSmall
+                    radius: height / 2
                     color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
+                    border.width: 1
+                    border.color: Theme.hairline
                     Text {
                         id: cardAction
                         anchors.fill: parent
@@ -137,7 +144,7 @@ Rectangle {
                         text: NotificationService.plainText(parent.modelData.text)
                         textFormat: Text.PlainText
                         color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.softMedium
                         font.pixelSize: Config.island.expandedPixelSize(10, false)
                         font.weight: Font.Medium
                     }

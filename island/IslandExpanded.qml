@@ -148,10 +148,11 @@ Item {
                     Layout.rightMargin: Theme.space2
                     text: ShellState.time
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                    font.weight: Font.Medium
                     font.features: { "tnum": 1 }
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(16, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.8
                 }
                 NavAction {
                     objectName: "nav-capture"
@@ -192,7 +193,7 @@ Item {
             verticalAlignment: Text.AlignVCenter
             text: currentLoader.status === Loader.Error ? "Unable to load this page" : "Loading…"
             color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
+            font.family: Typefaces.soft
             font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
         }
 
@@ -331,7 +332,7 @@ Item {
         signal activated()
         implicitWidth: tabLabel.implicitWidth + Theme.space3 * 2 + (badge ? 8 : 0)
         implicitHeight: 28
-        radius: Theme.radiusSmall
+        radius: height / 2
         color: selected ? Theme.fillSelected
             : tabHover.hovered ? Theme.fillHover : "transparent"
         border.width: activeFocus ? 1 : 0
@@ -350,9 +351,12 @@ Item {
             x: Theme.space3
             text: tab.label
             color: tab.selected ? Theme.surfaceText : Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
-            font.weight: tab.selected ? Font.DemiBold : Font.Medium
+            // Poster navigation: tracked Montserrat capitals.
+            font.family: Typefaces.headingSemiBold
+            font.pixelSize: Config.island.expandedPixelSize(9, false)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 1.3
         }
         Rectangle {
             visible: tab.badge
@@ -379,7 +383,7 @@ Item {
         signal activated()
         implicitWidth: 30
         implicitHeight: 28
-        radius: Theme.radiusSmall
+        radius: height / 2
         color: selected ? Theme.fillSelected
             : actionHover.hovered ? Theme.fillHover : "transparent"
         border.width: activeFocus ? 1 : 0
