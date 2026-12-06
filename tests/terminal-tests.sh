@@ -15,10 +15,17 @@ fi
 [[ $* == *'--format json'* && $* == *'/fastfetch/data.jsonc'* ]] || exit 2
 [[ $1 == --config && -f $2 ]] || exit 2
 disk_bytes=${DISK_BYTES:-'{"used":'"${DISK_USED:-96}"',"total":100}'}
+# Live-mode tests count calls so every refresh reports a later uptime.
+uptime=7200000
+if [[ -n ${LIVE_COUNTER:-} ]]; then
+    calls=$(( $(cat "$LIVE_COUNTER" 2>/dev/null || echo 0) + 1 ))
+    printf '%s\n' "$calls" > "$LIVE_COUNTER"
+    uptime=$((7200000 + calls * 60000))
+fi
 cat <<JSON
 [{"type":"OS","result":{"prettyName":"Arch Linux"}},
  {"type":"Kernel","result":{"name":"Linux","release":"6.test"}},
- {"type":"Uptime","result":{"uptime":7200000}},
+ {"type":"Uptime","result":{"uptime":${uptime}}},
  {"type":"Packages","result":{"all":123}},
  {"type":"WM","result":{"prettyName":"Hyprland"}},
  {"type":"Shell","result":{"prettyName":"bash"}},
@@ -46,25 +53,25 @@ first_art=$(grep -m1 '[^ ]' "$root/fastfetch/ryuzaki-mono.txt")
 grep -Fq "$first_art" "$tmp/plain"
 grep -Fq $'\033[38;2;' "$tmp/output"
 grep -Fq '▀' "$tmp/output"
-grep -q '███████░░░░░░░░░░░░░  35%' "$tmp/plain"
-grep -q '███████████████████░  96%' "$tmp/plain"
+grep -q '█████░░░░░░░░░   35%' "$tmp/plain"
+grep -q '█████████████░   96%' "$tmp/plain"
 # Newer Fastfetch reports total and free but omits bytes.used.
 DISK_BYTES='{"total":100,"free":4}' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/free-disk"
-grep -q '███████████████████░  96%' "$tmp/free-disk"
+grep -q '█████████████░   96%' "$tmp/free-disk"
 DISK_BYTES='{"total":100,"free":120}' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/bad-disk"
-grep -q 'Disk /  Unavailable' "$tmp/bad-disk"
+grep -q 'Disk /    Unavailable' "$tmp/bad-disk"
 # Exercise the path used by Fastfetch after installation, with only config.jsonc
 # in the managed configuration directory and the scripts directory symlinked.
 mkdir -p "$tmp/installed/zenith/fastfetch"
 ln -s "$root/scripts" "$tmp/installed/zenith/scripts"
 NO_COLOR=1 COLUMNS=100 bash "$tmp/installed/zenith/scripts/zenith-fastfetch.sh" > "$tmp/installed-output"
 grep -q 'Arch Linux' "$tmp/installed-output"
-grep -q '███████████████████░  96%' "$tmp/installed-output"
+grep -q '█████████████░   96%' "$tmp/installed-output"
 ! grep -q '⠗ ⠊ ⠎ ⠑' "$tmp/output" || fail 'RISE label should not appear above the logo'
 grep -Fq $'\033[38;2;18;52;86m' "$tmp/output"
-grep -Fq $'\033[38;2;255;17;34m'"███████████████████" "$tmp/output"
+grep -Fq $'\033[38;2;255;17;34m'"█████████████" "$tmp/output"
 MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/warning"
-grep -Fq $'\033[38;2;171;205;239m'"█████████████████" "$tmp/warning"
+grep -Fq $'\033[38;2;171;205;239m'"████████████" "$tmp/warning"
 NO_COLOR=1 COLUMNS=45 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/narrow"
 ! grep -Fq $'\033' "$tmp/narrow"
 # Compact art must remain within the terminal in stacked and side-by-side mode.
@@ -72,7 +79,7 @@ for width in 30 45 76 100; do
     NO_COLOR=1 COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/width-$width"
     while IFS= read -r row; do (( ${#row} <= width )) || fail "terminal output overflows width $width"; done < "$tmp/width-$width"
 done
-# Source artwork has 23 rows of 30 cells, centered near the 27-row details.
+# Source artwork has 23 rows of 30 cells; the details are centred beside it.
 [[ $(wc -l < "$root/fastfetch/ryuzaki-ansi.txt") == 23 ]]
 [[ $(wc -l < "$root/fastfetch/ryuzaki-mono.txt") == 23 ]]
 while IFS= read -r encoded; do
@@ -80,8 +87,10 @@ while IFS= read -r encoded; do
     (( ${#decoded} == 30 )) || fail 'color artwork row must be exactly 30 cells'
 done < "$root/fastfetch/ryuzaki-ansi.txt"
 logo_start=$(grep -nF "$first_art" "$tmp/plain" | head -1 | cut -d: -f1)
-info_start=$(grep -n 'System' "$tmp/plain" | head -1 | cut -d: -f1)
-(( logo_start >= info_start - 2 && logo_start <= info_start + 3 )) || fail 'logo and information should start near each other'
+info_start=$(grep -n 'SYSTEM' "$tmp/plain" | head -1 | cut -d: -f1)
+(( logo_start <= 3 && info_start >= logo_start && info_start <= 6 )) || fail 'logo and information should start near each other'
+# The details are compact: one column, no boxes, at most 18 rows.
+(( $(grep -c '[│╭╰]' "$tmp/plain") == 0 )) || fail 'details must not be boxed'
 # Color control sequences must not affect the layout or overflow either mode.
 for width in 30 45 76 100; do
     COLUMNS=$width bash "$root/scripts/zenith-fastfetch.sh" | sed -E $'s/\033\[[0-9;]*m//g' > "$tmp/color-width-$width"
@@ -101,12 +110,12 @@ COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/follow-shell"
 grep -Fq $'\033[38;2;171;205;239m' "$tmp/follow-shell"
 rm -f "$tmp/state/zenith/app-theme/disabled"
 # The first detail row is after the logo when the terminal is narrow.
-[[ $(grep -nF "$first_art" "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'System' "$tmp/narrow" | cut -d: -f1) ]]
+[[ $(grep -nF "$first_art" "$tmp/narrow" | cut -d: -f1) -lt $(grep -n 'SYSTEM' "$tmp/narrow" | cut -d: -f1) ]]
 MEM_USED=0 DISK_USED=0 NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/zero"
 grep -q '0%' "$tmp/zero"
 MEM_USED=null DISK_USED=null NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/missing"
-grep -q 'Memory  Unavailable' "$tmp/missing"
-grep -q 'Disk /  Unavailable' "$tmp/missing"
+grep -q 'Memory    Unavailable' "$tmp/missing"
+grep -q 'Disk /    Unavailable' "$tmp/missing"
 NO_COLOR=1 COLUMNS=12 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/tiny"
 while IFS= read -r row; do (( ${#row} <= 12 )) || exit 1; done < "$tmp/tiny"
 TERM_NAME=fastfetch TERM_PROGRAM=$'evil\033[31m' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/zenith-fastfetch.sh" > "$tmp/untrusted"
@@ -118,10 +127,11 @@ cat > "$tmp/bin/magick" <<'MOCK'
 #!/usr/bin/env bash
 [[ $1 == */assets/hyde/ryuzaki.png ]] || exit 2
 [[ ${FAIL_MAGICK:-0} != 1 ]] || exit 1
+printf '%s\n' "$*" > "${MAGICK_LOG:-/dev/null}"
 printf '\033P0;1;0q"1;1;16;16#0;2;100;100;100~\033\\'
 MOCK
 chmod +x "$tmp/bin/magick"
-python3 "$root/tools/terminal-image-tests.py" "$root" "$tmp"
+MAGICK_LOG="$tmp/magick-args" python3 "$root/tools/terminal-image-tests.py" "$root" "$tmp"
 # Exercise the actual installer block without installing anything system-wide.
 sed -n '/^# BEGIN FASTFETCH DEPLOYMENT$/,/^# END FASTFETCH DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fastfetch.sh"
 [[ -s $tmp/install-fastfetch.sh ]]

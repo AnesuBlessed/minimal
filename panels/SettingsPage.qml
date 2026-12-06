@@ -963,10 +963,10 @@ Item {
                                         rowSpacing: Theme.space1
                                         Repeater {
                                             model: [
-                                                { id: "fade", label: "Fade" }, { id: "slide", label: "Slide" },
-                                                { id: "wipe", label: "Wipe" }, { id: "wave", label: "Wave" },
-                                                { id: "expand", label: "Expand" }, { id: "contract", label: "Contract" },
-                                                { id: "spotlight", label: "Spotlight" }, { id: "random", label: "Random" }
+                                                { id: "fade", label: "Dissolve" }, { id: "slide", label: "Curtain" },
+                                                { id: "wipe", label: "Sweep" }, { id: "wave", label: "Ripple" },
+                                                { id: "expand", label: "Bloom" }, { id: "contract", label: "Iris" },
+                                                { id: "spotlight", label: "Dawn" }, { id: "random", label: "Varied" }
                                             ]
                                             delegate: SettingsChoice {
                                                 required property var modelData

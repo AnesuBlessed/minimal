@@ -55,7 +55,6 @@ Item {
     readonly property bool overviewOpen: page === "overview"
     readonly property bool notificationsOpen: page === "notifications"
     readonly property bool captureOpen: page === "capture"
-    readonly property bool sessionOpen: page === "session"
     readonly property bool settingsOpen: page === "settings"
     readonly property bool settingsLivePreviewActive: active && settingsOpen
         && (settingsLoader.item ? settingsLoader.item.livePreviewActive : false)
@@ -94,9 +93,6 @@ Item {
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
 
     function closeTransientUi(): bool {
-        const session = sessionLoader.item
-        if (sessionOpen && session && session.cancelConfirmation())
-            return true
         const control = controlCenterLoader.item
         if (controlCenterOpen && control && control.closeExpandedSection())
             return true
@@ -172,19 +168,20 @@ Item {
                     selected: root.settingsOpen
                     onActivated: root.pageSelected(root.settingsOpen ? "overview" : "settings")
                 }
+                // Power opens the full-screen menu (panels/PowerOverlay.qml).
                 NavAction {
                     objectName: "nav-session"
                     label: "Power"
                     icon: Icons.power
-                    selected: root.sessionOpen
-                    onActivated: root.pageSelected(root.sessionOpen ? "overview" : "session")
+                    selected: false
+                    onActivated: ShellActions.sessionOpenRequested()
                 }
             }
         }
 
         Text {
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
-                : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
+                : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
             visible: root.active && (currentLoader.status === Loader.Loading
@@ -239,26 +236,6 @@ Item {
                 Layout.fillHeight: true
                 onDismissRequested: forceDormant =>
                     root.dismissRequested(forceDormant)
-            }
-        }
-
-        Loader {
-            asynchronous: true
-            id: sessionLoader
-            active: root.isWarm("session")
-            visible: root.sessionOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.sessionOpen)
-            sourceComponent: SessionPage {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onDismissRequested: root.dismissRequested(false)
             }
         }
 

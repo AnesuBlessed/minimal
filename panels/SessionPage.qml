@@ -3,6 +3,21 @@ import QtQuick.Layouts
 import "../core"
 import "../services"
 
+// The power menu's content: one row of glass keys over the blurred desktop.
+//
+//        ┌────┐   ┌────┐   ┌────┐   ┌────┐   ┌────┐
+//        │lock│   │moon│   │exit│   │ ↻  │   │ ⏻  │
+//        └────┘   └────┘   └────┘   └────┘   └────┘
+//         Lock    Suspend  Log out  Restart  Shut down
+//
+//                 ← → choose · Enter · Esc closes
+//
+// Lock and Suspend run at once. The others arm first: the key lifts, the
+// caption asks "Restart now?", and a second click (or Enter) confirms while
+// Esc, or any other key, steps back. Letters work as shortcuts too:
+// L lock, S suspend, E log out, R restart, P shut down, and H hibernate,
+// which has no key of its own. Actions this machine cannot perform are left
+// out rather than greyed.
 FocusScope {
     id: root
 
@@ -11,57 +26,26 @@ FocusScope {
     property int currentIndex: -1
     property bool confirmationVisible: false
     property string confirmationAction: ""
-    property int confirmationChoice: 0
+    // 1 = confirm: a second Enter or click on the armed key goes ahead.
+    property int confirmationChoice: 1
+    // 0..1, driven by the overlay so the keys can rise in one after another.
+    property real reveal: 1
 
     readonly property var actions: [
-        {
-            action: "lock",
-            title: "Lock",
-            detail: "Secure this session",
-            icon: Icons.lock,
-            confirmation: false,
-            destructive: false
-        },
-        {
-            action: "suspend",
-            title: "Suspend",
-            detail: "Sleep in memory",
-            icon: Icons.moon,
-            confirmation: false,
-            destructive: false
-        },
-        {
-            action: "hibernate",
-            title: "Hibernate",
-            detail: "Save session to disk",
-            icon: Icons.snowflake,
-            confirmation: true,
-            destructive: false
-        },
-        {
-            action: "logout",
-            title: "Log out",
-            detail: "End the Hyprland session",
-            icon: Icons.logOut,
-            confirmation: true,
-            destructive: false
-        },
-        {
-            action: "reboot",
-            title: "Restart",
-            detail: "Restart this computer",
-            icon: Icons.rotateCcw,
-            confirmation: true,
-            destructive: false
-        },
-        {
-            action: "shutdown",
-            title: "Shut down",
-            detail: "Power off this computer",
-            icon: Icons.power,
-            confirmation: true,
-            destructive: true
-        }
+        { action: "lock", title: "Lock", key: "L", icon: Icons.lock,
+            confirmation: false, destructive: false },
+        { action: "suspend", title: "Suspend", key: "S", icon: Icons.moon,
+            confirmation: false, destructive: false },
+        // Hibernate keeps no key of its own (the row stays at the five the
+        // menu is about); H still reaches it where the system supports it.
+        { action: "hibernate", title: "Hibernate", key: "H", icon: Icons.snowflake,
+            confirmation: true, destructive: false, hidden: true },
+        { action: "logout", title: "Log out", key: "E", icon: Icons.logOut,
+            confirmation: true, destructive: false },
+        { action: "reboot", title: "Restart", key: "R", icon: Icons.rotateCcw,
+            confirmation: true, destructive: false },
+        { action: "shutdown", title: "Shut down", key: "P", icon: Icons.power,
+            confirmation: true, destructive: true }
     ]
 
     readonly property var pendingDetails: {
@@ -72,14 +56,27 @@ FocusScope {
         return ({ title: "", action: "", icon: "", destructive: false })
     }
 
+    readonly property string caption: {
+        if (SessionService.actionError.length > 0)
+            return SessionService.actionError
+        if (confirmationVisible)
+            return pendingDetails.title + " now?"
+        return ""
+    }
+
     signal dismissRequested()
+
+    function available(index: int): bool {
+        const entry = actions[index]
+        return !!entry && !entry.hidden && SessionService.isAvailable(entry.action)
+    }
 
     function cancelConfirmation(): bool {
         if (!confirmationVisible)
             return false
         confirmationVisible = false
         confirmationAction = ""
-        confirmationChoice = 0
+        confirmationChoice = 1
         return true
     }
 
@@ -89,11 +86,17 @@ FocusScope {
             return
         currentIndex = index
         if (entry.confirmation) {
+            // A second press on the armed key is the confirmation.
+            if (confirmationVisible && confirmationAction === entry.action) {
+                chooseConfirmation(true)
+                return
+            }
             confirmationAction = entry.action
-            confirmationChoice = 0
+            confirmationChoice = 1
             confirmationVisible = true
             return
         }
+        cancelConfirmation()
         if (SessionService.schedule(entry.action))
             dismissRequested()
     }
@@ -119,320 +122,242 @@ FocusScope {
         }
     }
 
-    function moveSelection(horizontal: int, vertical: int): void {
+    // Left/right step over the keys that are actually shown.
+    function moveSelection(step: int): void {
+        cancelConfirmation()
         if (currentIndex < 0) {
-            currentIndex = 0
+            currentIndex = step < 0 ? lastAvailable() : firstAvailable()
             return
         }
-        const columns = 3
-        const row = Math.floor(currentIndex / columns)
-        const column = currentIndex % columns
-        const nextRow = Math.max(0, Math.min(1, row + vertical))
-        const nextColumn = Math.max(0, Math.min(columns - 1, column + horizontal))
-        currentIndex = nextRow * columns + nextColumn
-    }
-
-    onVisibleChanged: {
-        if (visible) {
-            currentIndex = -1
-            confirmationVisible = false
-            confirmationAction = ""
-            confirmationChoice = 0
-            SessionService.refresh()
-            Qt.callLater(() => root.forceActiveFocus())
+        let next = currentIndex
+        for (let i = 0; i < actions.length; ++i) {
+            next = (next + step + actions.length) % actions.length
+            if (available(next)) {
+                currentIndex = next
+                return
+            }
         }
     }
+
+    function firstAvailable(): int {
+        for (let i = 0; i < actions.length; ++i)
+            if (available(i)) return i
+        return -1
+    }
+
+    function lastAvailable(): int {
+        for (let i = actions.length - 1; i >= 0; --i)
+            if (available(i)) return i
+        return -1
+    }
+
+    function reset(): void {
+        currentIndex = -1
+        confirmationVisible = false
+        confirmationAction = ""
+        confirmationChoice = 1
+        SessionService.refresh()
+        Qt.callLater(() => root.forceActiveFocus())
+    }
+
+    onVisibleChanged: if (visible) reset()
 
     Keys.onPressed: event => {
-        if (confirmationVisible) {
-            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right
-                    || event.key === Qt.Key_Tab) {
-                confirmationChoice = confirmationChoice === 0 ? 1 : 0
-                event.accepted = true
-            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
-                    || event.key === Qt.Key_Space) {
-                finishConfirmation()
-                event.accepted = true
-            }
+        // A held key never counts as a second press: auto-repeat must not
+        // confirm Restart or Shut down. Arrows may repeat to move.
+        const arrow = event.key === Qt.Key_Left || event.key === Qt.Key_Right
+            || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+        if (event.isAutoRepeat && !arrow) {
+            event.accepted = true
             return
         }
-
-        if (event.key === Qt.Key_Left) {
-            moveSelection(-1, 0)
+        if (event.key === Qt.Key_Left || event.key === Qt.Key_Up
+                || event.key === Qt.Key_Backtab) {
+            moveSelection(-1)
             event.accepted = true
-        } else if (event.key === Qt.Key_Right) {
-            moveSelection(1, 0)
-            event.accepted = true
-        } else if (event.key === Qt.Key_Up) {
-            moveSelection(0, -1)
-            event.accepted = true
-        } else if (event.key === Qt.Key_Down) {
-            moveSelection(0, 1)
+        } else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down
+                || event.key === Qt.Key_Tab) {
+            moveSelection(1)
             event.accepted = true
         } else if (event.key === Qt.Key_Home) {
-            currentIndex = 0
+            cancelConfirmation()
+            currentIndex = firstAvailable()
             event.accepted = true
         } else if (event.key === Qt.Key_End) {
-            currentIndex = actions.length - 1
+            cancelConfirmation()
+            currentIndex = lastAvailable()
             event.accepted = true
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter
                 || event.key === Qt.Key_Space) {
-            requestAction(currentIndex)
+            if (confirmationVisible)
+                finishConfirmation()
+            else
+                requestAction(currentIndex)
             event.accepted = true
+        } else if (event.text.length === 1) {
+            const letter = event.text.toUpperCase()
+            const index = actions.findIndex(entry => entry.key === letter)
+            if (index >= 0) {
+                // While something is armed, another letter only steps back.
+                if (confirmationVisible && actions[index].action !== confirmationAction)
+                    cancelConfirmation()
+                else
+                    requestAction(index)
+                event.accepted = true
+            } else if (cancelConfirmation()) {
+                event.accepted = true
+            }
         }
     }
 
     ColumnLayout {
-        anchors.fill: parent
-        spacing: Theme.space4
+        anchors.centerIn: parent
+        spacing: Theme.space5
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Theme.space3
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                Text {
-                    text: "Session"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    text: SessionService.actionError.length > 0
-                        ? SessionService.actionError : "Secure, pause, or end this session"
-                    color: SessionService.actionError.length > 0
-                        ? Theme.error : Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                }
-            }
-        }
-
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            columns: 3
-            columnSpacing: Theme.space3
-            rowSpacing: Theme.space3
+        Row {
+            id: keys
+            Layout.alignment: Qt.AlignHCenter
+            // No gaps: each cell is its key's whole click target, so only
+            // clicks clear of the row reach the backdrop and close the menu.
+            spacing: 0
 
             Repeater {
                 model: root.actions
 
-                Rectangle {
+                Item {
+                    id: cell
                     required property var modelData
                     required property int index
+                    readonly property bool shown: !modelData.hidden
+                        && SessionService.isAvailable(modelData.action)
                     readonly property bool selected: index === root.currentIndex
+                    readonly property bool armed: root.confirmationVisible
+                        && root.confirmationAction === modelData.action
+                    readonly property bool lit: selected || armed || keyHover.hovered
+                    readonly property color tone: armed && modelData.destructive
+                        ? Theme.error : armed ? Theme.warning : "#ffffff"
+                    // Stagger: each key rises a beat after the one before.
+                    readonly property real rise: Math.max(0, Math.min(1,
+                        root.reveal * 1.6 - index * 0.12))
 
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    radius: Theme.radiusLarge
-                    opacity: SessionService.isAvailable(modelData.action) ? 1 : 0.42
-                    color: selected || actionHover.hovered
-                        ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainer, 0.74)
-                    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                    border.color: selected
-                        ? Qt.alpha(modelData.destructive ? Theme.error : Theme.primary, 0.62)
-                        : Qt.alpha(Theme.outlineVariant, 0.44)
+                    visible: shown
+                    width: 106
+                    height: keyFace.height + Theme.space3 + label.height
+                    opacity: rise * (root.confirmationVisible && !armed ? 0.38 : 1)
+                    transform: Translate { y: (1 - cell.rise) * 18 }
 
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: Theme.space4
-                        spacing: Theme.space2
+                    Behavior on opacity {
+                        NumberAnimation { duration: Animations.fast }
+                    }
+
+                    Rectangle {
+                        id: keyFace
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 76
+                        height: 76
+                        radius: 22
+                        scale: cell.lit ? 1.05 : 1
+                        // Glass key: a faint fill, a hairline rim that brightens
+                        // when lit, and a soft sheen across the top half.
+                        color: Qt.alpha(cell.armed ? cell.tone : "#ffffff",
+                            cell.armed ? 0.16 : cell.lit ? 0.14 : 0.06)
+                        border.width: 1
+                        border.color: Qt.alpha(cell.armed ? cell.tone : "#ffffff",
+                            cell.lit ? 0.42 : 0.14)
 
                         Rectangle {
-                            Layout.preferredWidth: 44
-                            Layout.preferredHeight: 44
-                            radius: Theme.radiusMedium
-                            color: Qt.alpha(modelData.destructive
-                                ? Theme.error : Theme.primary,
-                                Theme.dark ? 0.16 : 0.10)
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.icon
-                                color: modelData.destructive
-                                    ? Theme.error : Theme.primary
-                                font.family: Icons.family
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.iconMedium, true)
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 1
+                            height: parent.height * 0.5
+                            radius: parent.radius - 1
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: Qt.alpha("#ffffff", cell.lit ? 0.14 : 0.07) }
+                                GradientStop { position: 1; color: Qt.alpha("#ffffff", 0) }
                             }
                         }
 
-                        Item { Layout.fillHeight: true }
-
                         Text {
-                            Layout.fillWidth: true
-                            text: modelData.title
-                            color: Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                            font.weight: Font.DemiBold
+                            anchors.centerIn: parent
+                            text: cell.modelData.icon
+                            color: cell.armed ? cell.tone : Qt.alpha("#ffffff", cell.lit ? 1 : 0.78)
+                            font.family: Icons.family
+                            font.pixelSize: 26
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: SessionService.isAvailable(modelData.action) ? modelData.detail : "Unavailable"
-                            color: Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                            elide: Text.ElideRight
+
+                        Behavior on scale {
+                            NumberAnimation { duration: Animations.normal; easing.type: Easing.OutBack }
+                        }
+                        Behavior on color {
+                            ColorAnimation { duration: Animations.fast }
+                        }
+                        Behavior on border.color {
+                            ColorAnimation { duration: Animations.fast }
+                        }
+                    }
+
+                    Text {
+                        id: label
+                        anchors.top: keyFace.bottom
+                        anchors.topMargin: Theme.space3
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        text: cell.modelData.title
+                        color: Qt.alpha("#ffffff", cell.lit ? 0.96 : 0.62)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Theme.textSmall
+                        font.weight: cell.lit ? Font.DemiBold : Font.Medium
+                        Behavior on color {
+                            ColorAnimation { duration: Animations.fast }
                         }
                     }
 
                     HoverHandler {
-                        id: actionHover
-                        enabled: SessionService.isAvailable(modelData.action)
+                        id: keyHover
+                        enabled: cell.shown
+                        cursorShape: Qt.PointingHandCursor
                         onHoveredChanged: {
-                            if (hovered)
-                                root.currentIndex = index
+                            if (hovered && !root.confirmationVisible)
+                                root.currentIndex = cell.index
                         }
                     }
                     TapHandler {
-                        enabled: SessionService.isAvailable(modelData.action) && !root.confirmationVisible
-                        onTapped: root.requestAction(index)
-                    }
-
-                    Behavior on color {
-                        ColorAnimation { duration: Animations.fast }
-                    }
-                    Behavior on border.color {
-                        ColorAnimation { duration: Animations.fast }
+                        enabled: cell.shown
+                        // Exclusive on press, so the backdrop never sees it.
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
+                        onTapped: root.requestAction(cell.index)
                     }
                 }
             }
         }
-    }
 
-    Rectangle {
-        anchors.fill: parent
-        visible: root.confirmationVisible
-        opacity: visible ? 1 : 0
-        radius: Theme.radiusLarge
-        // Fully opaque. This used to be `Qt.alpha(surfaceContainerLow, 0.98)`,
-        // which left the Session page visible at 2% underneath: the heading and
-        // the six action cards ghosted through the confirmation ("a screen just
-        // slapped on top"). A confirmation must not compete with the content it
-        // is covering.
-        color: Theme.surfaceContainerLow
-        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-        border.color: Qt.alpha(Theme.outlineVariant, 0.34)
-        // Consume clicks so the covered action grid can never receive one.
-        MouseArea { anchors.fill: parent }
-
-        ColumnLayout {
-            anchors.centerIn: parent
-            width: Math.min(parent.width - Theme.space5 * 2, 430)
-            spacing: Theme.space4
-
-            Rectangle {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 56
-                Layout.preferredHeight: 56
-                radius: 28
-                color: Qt.alpha(root.pendingDetails.destructive
-                    ? Theme.error : Theme.warning, Theme.dark ? 0.18 : 0.12)
-                Text {
-                    anchors.centerIn: parent
-                    text: root.pendingDetails.icon
-                    color: root.pendingDetails.destructive
-                        ? Theme.error : Theme.warning
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(24, true)
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: root.pendingDetails.title + "?"
-                color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                font.weight: Font.DemiBold
-            }
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-                text: root.confirmationAction === "hibernate"
-                    ? "Open applications will remain available when the computer resumes."
-                    : root.confirmationAction === "logout"
-                        ? "Open applications in this Hyprland session will be closed."
-                        : root.confirmationAction === "reboot"
-                            ? "Open applications will be closed before the computer restarts."
-                            : "Open applications will be closed before the computer powers off."
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-            }
-
-            RowLayout {
-                Layout.alignment: Qt.AlignHCenter
-                spacing: Theme.space3
-
-                Repeater {
-                    model: [
-                        { label: "Cancel", confirm: false },
-                        { label: root.pendingDetails.title, confirm: true }
-                    ]
-                    Rectangle {
-                        required property var modelData
-                        required property int index
-                        Layout.preferredWidth: 132
-                        Layout.preferredHeight: 42
-                        radius: Theme.radiusMedium
-                        color: root.confirmationChoice === index
-                            ? (modelData.confirm
-                                ? (root.pendingDetails.destructive
-                                    ? Theme.error : Theme.warning)
-                                : Theme.fillSelected)
-                            : Theme.fillHover
-                        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                        border.color: root.confirmationChoice === index
-                            ? Qt.alpha(Theme.surfaceText, 0.42)
-                            : Qt.alpha(Theme.outlineVariant, 0.42)
-                        Text {
-                            anchors.centerIn: parent
-                            text: modelData.label
-                            color: root.confirmationChoice === index
-                                ? (modelData.confirm && root.pendingDetails.destructive
-                                    ? Theme.primaryText
-                                    : modelData.confirm ? Theme.surface
-                                    : Theme.surfaceText)
-                                : Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                            font.weight: Font.DemiBold
-                        }
-                        HoverHandler {
-                            onHoveredChanged: {
-                                if (hovered)
-                                    root.confirmationChoice = index
-                            }
-                        }
-                        TapHandler {
-                            onTapped: root.chooseConfirmation(modelData.confirm)
-                        }
-                    }
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                horizontalAlignment: Text.AlignHCenter
-                text: "see you later."
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-            }
+        // The caption names the key in focus, asks for confirmation, or
+        // reports a failed action. Below it, the keyboard hint.
+        Text {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredHeight: Theme.textBody * 1.6
+            text: root.caption
+            opacity: root.reveal
+            color: SessionService.actionError.length > 0 ? Theme.error
+                : root.confirmationVisible
+                    ? (root.pendingDetails.destructive ? Theme.error : Theme.warning)
+                    : Qt.alpha("#ffffff", 0.9)
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Theme.textBody
+            font.weight: Font.DemiBold
+            font.letterSpacing: 0.4
         }
 
-        Behavior on opacity {
-            NumberAnimation { duration: Animations.normal }
+        Text {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: -Theme.space4
+            opacity: root.reveal * 0.9
+            text: root.confirmationVisible
+                ? "Enter or click again to confirm · Esc to go back"
+                : "← → to choose · Enter · Esc to close"
+            color: Qt.alpha("#ffffff", 0.42)
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Theme.textCaption
         }
     }
 }

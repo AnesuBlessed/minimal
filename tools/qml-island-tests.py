@@ -288,4 +288,16 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             session.chooseConfirmation(True)
         assert session.scheduled() == action, action
         assert session.property("dismissals") == index + 1
+    # A second press on the armed key confirms; arrows step and disarm.
+    session.cancelConfirmation()
+    session.requestAction(5)
+    assert session.property("confirmationVisible")
+    session.moveSelection(-1)
+    assert not session.property("confirmationVisible") and session.property("currentIndex") == 4
+    session.requestAction(4)
+    session.requestAction(4)
+    assert session.scheduled() == "reboot" and session.property("dismissals") == 7
+    session.moveSelection(1)
+    session.moveSelection(1)
+    assert session.property("currentIndex") == 0, "selection wraps around"
     print("Offscreen Island, Control Center and session action tests passed.")

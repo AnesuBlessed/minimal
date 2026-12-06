@@ -17,19 +17,50 @@ log_err()   { printf "%b[ERROR]%b %s\n" "$red" "$reset" "$*" >&2; }
 die()       { log_err "$*"; exit 1; }
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-[[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
 # BEGIN INSTALLER PRESENTATION
 # Full-screen mode starts only after confirmation and sudo authentication.
 # A compact, original block-letter wordmark. Plain ASCII is used when UTF-8
 # or a suitably wide terminal is unavailable.
 zenith_ui_brand() {
-    local cols=$1 rows=$2 unicode=$3
+    local cols=$1 rows=$2 unicode=$3 i
+    # Each row of the wordmark steps one shade from lilac to periwinkle.
+    local -a shades=(225 219 183 147 111) art=(
+        '█████ █████ █   █ █████ █████ █   █'
+        '   █  █     ██  █   █     █   █   █'
+        '  █   ████  █ █ █   █     █   █████'
+        ' █    █     █  ██   █     █   █   █'
+        '█████ █████ █   █ █████   █   █   █')
     if (( cols >= 44 && rows >= 20 )) && [[ $unicode == 1 ]]; then
-        printf '\033[1;38;5;183m\n  █████ █████ █   █ █████ █████ █   █\n     █  █     ██  █   █     █   █   █\n    █   ████  █ █ █   █     █   █████\n   █    █     █  ██   █     █   █   █\n  █████ █████ █   █ █████   █   █   █\033[0m\n'
+        printf '\n'
+        for i in "${!art[@]}"; do
+            printf '  \033[1;38;5;%sm%s\033[0m\n' "${shades[i]}" "${art[i]}"
+        done
     else
         printf '\033[1;35m\n  Z E N I T H\033[0m\n'
     fi
+}
+
+# A thin rule under the wordmark, as wide as the art.
+zenith_ui_rule() {
+    if [[ $1 == 1 ]]; then
+        printf '  \033[38;5;60m───────────────────────────────────\033[0m\n'
+    else
+        printf '  \033[2m-----------------------------------\033[0m\n'
+    fi
+}
+
+# Shown whenever the installer ends before the login screen was copied, so
+# a cancelled prompt or an early failure can never pass as a full update.
+zenith_sddm_notice() {
+    [[ ${SDDM_DEPLOYED:-0} == 1 ]] && return 0
+    printf '\n\033[1;33m  ============================================================\033[0m\n'
+    printf '\033[1;33m    !!  THE LOGIN SCREEN WAS NOT UPDATED\033[0m\n'
+    printf '\033[1;33m  ============================================================\033[0m\n'
+    printf '  The installer stopped before it copied the SDDM theme, so the\n'
+    printf '  login screen still shows the previous version (or none).\n'
+    printf '  Fix the cause above and run \033[1m./install.sh\033[0m again;\n'
+    printf '  answer \033[1my\033[0m at the prompts (Enter alone means "no").\n\n'
 }
 
 ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
@@ -38,8 +69,9 @@ ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
 
 zenith_ui_render() {
     local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
-    local done_mark pending_mark
+    local done_mark pending_mark bar_width filled elapsed started=$SECONDS
     local -a spin=('|' '/' '-' '\')
+    if [[ $ZENITH_UI_UNICODE == 1 ]]; then spin=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); fi
     while :; do
         IFS= read -r current < "$ZENITH_UI_STATE" || current=1
         [[ $current =~ ^[1-7]$ ]] || current=1
@@ -49,25 +81,37 @@ zenith_ui_render() {
         [[ $rows =~ ^[0-9]+$ ]] && (( rows > 0 )) || rows=24
         printf '\033[H\033[2J' >&"$ZENITH_UI_TTY"
         zenith_ui_brand "$cols" "$rows" "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
-        printf '\n  Your desktop, taking shape.\n\n' >&"$ZENITH_UI_TTY"
+        zenith_ui_rule "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
+        elapsed=$((SECONDS - started))
+        printf '  \033[3;38;5;189mYour desktop, taking shape.\033[0m   \033[2m%d:%02d\033[0m\n\n' \
+            $((elapsed / 60)) $((elapsed % 60)) >&"$ZENITH_UI_TTY"
         completed=$((current - 1))
-        done_mark='o'; pending_mark='.'
-        if [[ $ZENITH_UI_UNICODE == 1 ]]; then done_mark='●'; pending_mark='·'; fi
+        done_mark='='; pending_mark='-'
+        if [[ $ZENITH_UI_UNICODE == 1 ]]; then done_mark='━'; pending_mark='─'; fi
+        # A 28-cell bar; the filled part fades from lilac to periwinkle.
+        bar_width=28
+        filled=$((completed * bar_width / 7))
         printf '  ' >&"$ZENITH_UI_TTY"
-        for (( i=0; i<7; i++ )); do
-            if (( i < completed )); then
-                printf '\033[35m%s\033[0m ' "$done_mark" >&"$ZENITH_UI_TTY"
+        for (( i=0; i<bar_width; i++ )); do
+            if (( i < filled )); then
+                printf '\033[38;5;%sm%s' $(( i < bar_width / 2 ? 183 : 147 )) "$done_mark" >&"$ZENITH_UI_TTY"
             else
-                printf '\033[2m%s\033[0m ' "$pending_mark" >&"$ZENITH_UI_TTY"
+                printf '\033[38;5;238m%s' "$pending_mark" >&"$ZENITH_UI_TTY"
             fi
         done
-        printf ' %s / 7 stages complete\n\n' "$completed" >&"$ZENITH_UI_TTY"
+        printf '\033[0m  \033[1m%s\033[0m\033[2m / 7\033[0m\n\n' "$completed" >&"$ZENITH_UI_TTY"
         for i in "${!ZENITH_UI_STAGES[@]}"; do
             # A short console shows only the active row, without overflowing.
             if (( rows < 20 && i + 1 != current )); then continue; fi
-            if (( i + 1 < current )); then mark='+'; color='\033[32m'
-            elif (( i + 1 == current )); then mark=${spin[tick % 4]}; color='\033[1;35m'
-            else mark='.'; color='\033[2m'; fi
+            if (( i + 1 < current )); then
+                mark='+'; [[ $ZENITH_UI_UNICODE == 1 ]] && mark='✓'
+                color='\033[38;5;151m'
+            elif (( i + 1 == current )); then
+                mark=${spin[tick % ${#spin[@]}]}; color='\033[1;38;5;225m'
+            else
+                mark='.'; [[ $ZENITH_UI_UNICODE == 1 ]] && mark='·'
+                color='\033[38;5;241m'
+            fi
             printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${ZENITH_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$ZENITH_UI_TTY"
         done
         if (( cols < 70 )); then
@@ -85,13 +129,13 @@ zenith_ui_render() {
         elif (( show_log )); then
             printf '  Enlarge the terminal to see recent output.\n' >&"$ZENITH_UI_TTY"
         fi
-        printf '\n  [L] %s log  |  Ctrl+C to interrupt\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$ZENITH_UI_TTY"
+        printf '\n  \033[2m[L] %s log   ·   Ctrl+C to interrupt\033[0m\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$ZENITH_UI_TTY"
         tick=$((tick + 1))
-        if (( tick % 80 == 0 )); then
+        if (( tick % 120 == 0 )); then
             "$ZENITH_REAL_SUDO" -n -v </dev/null >/dev/null 2>&1 || true
         fi
         key=''
-        if IFS= read -r -s -n 1 -t 0.25 -u "$ZENITH_UI_TTY" key; then
+        if IFS= read -r -s -n 1 -t 0.16 -u "$ZENITH_UI_TTY" key; then
             if [[ $key == [lL] ]]; then show_log=$((1 - show_log)); fi
         fi
     done
@@ -165,10 +209,13 @@ zenith_ui_finish() {
     warning_count=$(grep -c '\[WARN\]' "$ZENITH_UI_LOG" 2>/dev/null) || true
     printf '\n' >&"$ZENITH_UI_TTY"
     if (( rc == 0 )); then
-        printf '\033[1;32m  Zenith installation complete.\033[0m\n' >&"$ZENITH_UI_TTY"
+        zenith_ui_brand 80 24 "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
+        zenith_ui_rule "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
+        printf '\033[1;38;5;151m  Zenith is installed.\033[0m\n' >&"$ZENITH_UI_TTY"
         printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$ZENITH_UI_TTY"
         printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$ZENITH_UI_TTY"
-        printf '  Settings: Super+,\n' >&"$ZENITH_UI_TTY"
+        printf '  Settings: Super+,   Power: Super+Esc\n' >&"$ZENITH_UI_TTY"
+        printf '  Preview the login screen: zenith-login-preview\n' >&"$ZENITH_UI_TTY"
         if (( warning_count > 0 )); then
             printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$ZENITH_UI_TTY"
         fi
@@ -189,9 +236,17 @@ zenith_ui_finish() {
         printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
     fi
     printf '  Full log: %s\n\n' "$(printf '%s' "$ZENITH_UI_LOG" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
+    zenith_sddm_notice >&"$ZENITH_UI_TTY"
     rm -rf -- "$ZENITH_UI_TMP"
 }
 # END INSTALLER PRESENTATION
+
+# Every failed exit from here on reports a login screen that was not
+# copied, including a cancelled prompt. The full-screen view replaces this
+# trap and prints the notice itself.
+SDDM_DEPLOYED=0
+trap 'rc=$?; (( rc == 0 )) || zenith_sddm_notice >&2' EXIT
+[[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
 # BEGIN INSTALLER PACKAGE HELPERS
 # Package lists and pure helpers. tests/installer-tests.sh extracts this block
@@ -676,6 +731,21 @@ ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/zenith/scripts"
 ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
+# User commands. A file the user put there under the same name is kept.
+mkdir -p "$HOME/.local/bin"
+for user_cmd in zenith-login-preview:login-preview.sh zenith-fetch:zenith-fetch.sh; do
+    cmd_path="$HOME/.local/bin/${user_cmd%%:*}"
+    if [[ -L $cmd_path || ! -e $cmd_path ]]; then
+        ln -sfn "$ROOT_DIR/scripts/${user_cmd#*:}" "$cmd_path"
+    else
+        log_warn "Keeping your own $cmd_path; run scripts/${user_cmd#*:} instead."
+    fi
+done
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) log_warn "Add ~/.local/bin to PATH to use zenith-login-preview and zenith-fetch." ;;
+esac
+
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
 # give it the poster typefaces and the Lucide icon font as user fonts.
 mkdir -p "$DATA_HOME/fonts/zenith"
@@ -788,6 +858,8 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
         || die "SDDM metadata Theme-Id '$theme_id' does not match the installed 'zenith' directory"
     [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
         || die "SDDM theme copy is incomplete (Main.qml missing)"
+    # The theme itself is in place; later steps only refresh its data.
+    SDDM_DEPLOYED=1
 
     # Older Zenith installers copied the engine to `silent/` (the repo folder
     # name). Remove that stale copy, but only if it is ours — never an
@@ -899,6 +971,8 @@ QML
 
     sudo fc-cache -f >/dev/null 2>&1 || true
     log_ok "SDDM greeter deployed (login screen matches the lock screen)."
+else
+    log_warn "sddm/silent is missing from this checkout; the login screen was not updated."
 fi
 
 # -----------------------------------------------------------------------------
@@ -1021,18 +1095,16 @@ install_stage 7
 log_info "Verifying installation..."
 bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
 
-printf "\n%b" "$bold$green"
-cat << "EOF"
-  ======================================================
-     PROJECT ZENITH INSTALLATION COMPLETE
-  ======================================================
-EOF
-printf "%b\n" "$reset"
+zenith_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+zenith_ui_rule "$brand_unicode"
+printf "%b  Zenith is installed.%b\n\n" "$bold$green" "$reset"
 printf "  • Start:      %bHyprland%b (or log out and pick Hyprland in SDDM)\n" "$bold$blue" "$reset"
 printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
 printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
 printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
-printf "  • Settings:   %bSUPER + ,%b\n\n" "$bold$green" "$reset"
+printf "  • Settings:   %bSUPER + ,%b\n" "$bold$green" "$reset"
+printf "  • Power menu: %bSUPER + Esc%b\n" "$bold$green" "$reset"
+printf "  • Login preview: %bzenith-login-preview%b\n\n" "$bold$green" "$reset"
 printf "  Your previous configuration was saved to:\n    %s\n" "$backup"
 printf "  Put back an item (e.g. your old Hyprland config):\n"
 printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"

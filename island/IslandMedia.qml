@@ -33,7 +33,9 @@ Item {
             Layout.preferredWidth: height
             Layout.fillHeight: true
             radius: Theme.radiusMedium
-            color: Theme.surfaceContainerHigh
+            color: Theme.fillSubtle
+            border.width: islandArtwork.status === Image.Ready ? 0 : 1
+            border.color: Theme.hairline
 
             Image {
                 id: islandArtwork
@@ -96,7 +98,7 @@ Item {
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Config.appearance.fontFamily
+                font.family: Typefaces.soft
                 font.pixelSize: Theme.textSmall
             }
 

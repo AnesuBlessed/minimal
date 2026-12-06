@@ -127,7 +127,7 @@ PanelWindow {
     readonly property real desiredHeight: Math.max(Math.round((Math.max(
             Config.island.expandedHeight,
             Config.controlCenter.detailExpandedHeight, Config.insights.height,
-            Config.dashboard.height, Config.session.height,
+            Config.dashboard.height,
             Config.settings.height)) * Config.island.expandedScale),
         Config.island.hoverHeight + Config.island.hoverHeightIncrease,
         Config.island.dormantHeight + Config.island.restHeightIncrease,
@@ -606,16 +606,13 @@ PanelWindow {
         function onControlCenterCloseRequested(): void {
             islandController.closePage("control-center")
         }
+        // The power menu is its own full-screen surface; opening it
+        // tucks the Island away.
         function onSessionToggleRequested(): void {
-            if (window.presentationTarget)
-                islandController.togglePage("session")
+            islandController.dismiss(false)
         }
         function onSessionOpenRequested(): void {
-            if (window.presentationTarget)
-                islandController.openPage("session")
-        }
-        function onSessionCloseRequested(): void {
-            islandController.closePage("session")
+            islandController.dismiss(false)
         }
         function onNotificationsToggleRequested(): void {
             if (window.presentationTarget)
@@ -666,15 +663,6 @@ PanelWindow {
                     && !(islandController.expandedActive
                         && islandController.expandedPage === "capture"))
                 islandController.showCaptureFeedback()
-        }
-    }
-
-    // A failed system action must not disappear with the dismissed page.
-    Connections {
-        target: SessionService
-        function onActionFailed(action, message): void {
-            if (window.presentationTarget)
-                islandController.openPage("session")
         }
     }
 

@@ -421,8 +421,8 @@ grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
 
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
 section "foot config"
-grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
-grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
+grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
+grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
 grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 
 # A minimal PATH guarantees that mandatory desktop commands are unavailable.
@@ -477,10 +477,19 @@ if [[ -n $lua_bin ]]; then
 else
     skip "Lua not installed: keybinding execution tests"
 fi
-# The shortcut targets a registered IPC method and the Island's session page.
+# The shortcut targets a registered IPC method and the full-screen power menu,
+# which Hyprland blurs through its own layer namespace.
 grep -Fq 'target: "session-page"' "$ROOT/core/ShellActions.qml"
 grep -Fq 'root.sessionToggleRequested()' "$ROOT/core/ShellActions.qml"
-grep -Fq 'islandController.togglePage("session")' "$ROOT/island/Island.qml"
+# The toggle handler must really open and close the overlay.
+awk '/function onSessionToggleRequested\(\)/,/^        }$/' "$ROOT/panels/PowerOverlay.qml" > "$tmp/power-toggle"
+grep -Fq 'overlay.hide()' "$tmp/power-toggle"
+grep -Fq 'overlay.show()' "$tmp/power-toggle"
+grep -Fq 'WlrLayershell.namespace: "zenith:power"' "$ROOT/panels/PowerOverlay.qml"
+# ...and the layer rule that matches its namespace must enable blur.
+awk '/namespace = "\^\(zenith:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
+grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
+grep -Fq 'PowerOverlay {' "$ROOT/shell.qml"
 
 ! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"

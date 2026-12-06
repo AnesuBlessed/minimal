@@ -67,7 +67,6 @@ QtObject {
         || expandedPage === "system" || expandedPage === "battery"
     readonly property bool dashboardPage: expandedPage === "overview"
     readonly property bool capturePage: expandedPage === "capture"
-    readonly property bool sessionPage: expandedPage === "session"
     readonly property bool settingsPage: expandedPage === "settings"
     readonly property bool shouldShow: !fullscreen || !Config.island.hideInFullscreen
         || transientActive || recordingActive || dismissing
@@ -77,7 +76,6 @@ QtObject {
         ? (dashboardPage ? Config.dashboard.width
             : expandedPage === "notifications" ? Config.notifications.width
             : capturePage ? Config.capture.width
-            : sessionPage ? Config.session.width
             : settingsPage ? Config.settings.width
             : insightPage ? Config.insights.width
             : Config.island.expandedWidth)
@@ -97,7 +95,6 @@ QtObject {
         ? (dashboardPage ? Config.dashboard.height
             : expandedPage === "notifications" ? Config.notifications.height
             : capturePage ? Config.capture.height
-            : sessionPage ? Config.session.height
             : settingsPage ? Config.settings.height
             : insightPage ? Config.insights.height
             : expandedPage === "control-center"

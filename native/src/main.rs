@@ -66,7 +66,7 @@ fn dispatch(args: &[String]) -> Result {
                 }
                 "set" | "apply" => {
                     let path = rest.get(1).ok_or("Expected wallpaper path")?;
-                    let transition = flag(rest, "--transition").unwrap_or_else(|| "fade".into());
+                    let transition = flag(rest, "--transition").unwrap_or_else(|| "random".into());
                     let duration = flag(rest, "--duration").unwrap_or_else(|| "1.0".into());
                     let monitor = flag(rest, "--monitor").unwrap_or_default();
                     let reduced = rest.iter().any(|a| a == "--reduced-motion");

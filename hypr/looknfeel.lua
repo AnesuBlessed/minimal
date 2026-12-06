@@ -30,11 +30,19 @@ hl.config({
             enabled      = false,
         },
 
-        -- Dual-pass optimized blur: ~70% lower GPU shader load than 4-pass Gaussian
+        -- Frosted glass: a wider three-pass Kawase blur, lifted a touch with
+        -- vibrancy so colour survives the frosting, and a whisper of noise
+        -- that keeps large soft areas from banding. Still dual-filter (not
+        -- Gaussian) and only redrawn when something behind changes.
+        -- hardware.lua turns it off on weak GPUs.
         blur = {
             enabled           = (hardware.blur ~= false),
-            size              = 5,
-            passes            = 2,
+            size              = 7,
+            passes            = 3,
+            vibrancy          = 0.18,
+            noise             = 0.012,
+            contrast          = 0.95,
+            brightness        = 0.92,
             new_optimizations = true,
             ignore_opacity    = true,
             xray              = false,

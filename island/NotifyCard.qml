@@ -157,7 +157,24 @@ Item {
         antialiasing: true
         color: root.liquidColor
         border.width: root.morph >= 0.8 && !root.hostHasDrip ? 1 : 0
-        border.color: Qt.alpha(root.accent, root.modelData?.critical ? 0.55 : 0.26)
+        // A hairline, not an accent ring; only critical alerts carry colour.
+        border.color: root.modelData?.critical ? Qt.alpha(Theme.error, 0.55)
+            : Theme.hairline
+
+        // Soft top sheen, matching the glass surfaces.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 1
+            height: parent.height * 0.5
+            radius: Math.max(0, parent.radius - 1)
+            visible: root.expansion > 0.9
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha("#ffffff", Theme.dark ? 0.05 : 0.18) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
     }
 
     RowLayout {
@@ -172,10 +189,12 @@ Item {
                 visible: root.showsIcon
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 44
-                radius: Theme.radiusSmall
-                color: Qt.alpha(root.accent, Theme.dark ? 0.18 : 0.12)
+                radius: Theme.radiusMedium
+                color: root.modelData?.critical
+                    ? Qt.alpha(Theme.error, 0.14) : Theme.fillSubtle
                 border.width: 1
-                border.color: Qt.alpha(root.accent, 0.30)
+                border.color: root.modelData?.critical
+                    ? Qt.alpha(Theme.error, 0.35) : Theme.hairline
                 clip: true
                 TapHandler { onTapped: root.activateCard() }
 
@@ -211,24 +230,25 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.space2
 
+                    // App name as a quiet poster kicker.
                     Text {
                         Layout.fillWidth: true
-                        text: root.modelData?.app || "Application"
+                        text: String(root.modelData?.app || "Application").toUpperCase()
                         textFormat: Text.PlainText
-                        color: root.accent
+                        color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
+                        font.family: Typefaces.headingSemiBold
+                        font.pixelSize: 9
+                        font.letterSpacing: 1.3
                     }
 
                     Text {
                         visible: !!root.modelData?.critical
                         text: "CRITICAL"
                         color: Theme.error
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Typefaces.heading
                         font.pixelSize: 9
-                        font.weight: Font.Bold
+                        font.letterSpacing: 1.3
                     }
                 }
 
@@ -269,13 +289,14 @@ Item {
                         required property string modelData
                         required property int index
                         Layout.alignment: Qt.AlignVCenter
-                        width: Math.min(70, actionText.implicitWidth + Theme.space3)
-                        height: 30
-                        radius: Theme.radiusSmall
+                        width: Math.min(76, actionText.implicitWidth + Theme.space4)
+                        height: 28
+                        radius: height / 2
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData
-                        color: actionPointer.hovered ? Theme.primaryContainer
-                            : Theme.surfaceContainer
+                        color: actionPointer.hovered ? Theme.fillHover : Theme.fillSubtle
+                        border.width: 1
+                        border.color: Theme.hairline
 
                         Text {
                             id: actionText
@@ -286,8 +307,7 @@ Item {
                             elide: Text.ElideRight
                             text: parent.modelData
                             textFormat: Text.PlainText
-                            color: actionPointer.hovered
-                                ? Theme.primaryContainerText : Theme.surfaceText
+                            color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Theme.textSmall
                             font.weight: Font.Medium
@@ -324,7 +344,7 @@ Item {
                     const radius = Math.min(width, height) / 2 - 2
                     ctx.lineWidth = 2
                     ctx.lineCap = "round"
-                    ctx.strokeStyle = Qt.alpha(root.accent, 0.2)
+                    ctx.strokeStyle = Theme.track
                     ctx.beginPath()
                     ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2)
                     ctx.stroke()
@@ -345,9 +365,10 @@ Item {
 
             Text {
                 Layout.preferredWidth: 18
-                text: "×"
-                color: closePointer.hovered ? Theme.error : Theme.outline
-                font.pixelSize: 18
+                text: Icons.x
+                color: closePointer.hovered ? Theme.surfaceText : Theme.surfaceVariantText
+                font.family: Icons.family
+                font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.role: Accessible.Button
                 Accessible.name: "Dismiss notification"

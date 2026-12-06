@@ -32,6 +32,11 @@ QtObject {
     property string pendingRecordingMode: ""
     property string pendingRecordingMonitor: ""
     property bool pendingRecordingAudio: true
+    // The tool check runs as soon as the shell starts. A shortcut pressed
+    // before it finishes is held and replayed, so the very first
+    // Super+Shift+S after login opens the selection instead of doing nothing.
+    property bool probed: false
+    property var queuedRequests: []
 
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/capturectl.sh"
@@ -72,6 +77,12 @@ QtObject {
 
     function scheduleScreenshot(mode: string, monitorName: string,
             outputMode: string): bool {
+        if (!probed) {
+            queuedRequests = queuedRequests.concat([{ kind: "screenshot", mode: mode,
+                monitor: monitorName || "", output: outputMode }])
+            refreshAvailability()
+            return true
+        }
         if (!screenshotAvailable || screenshotBusy || screenshotDelay.running
                 || recording
                 || !validScreenshotMode(mode) || !validOutputMode(outputMode))
@@ -102,6 +113,12 @@ QtObject {
 
     function scheduleRecording(mode: string, monitorName: string,
             includeSystemAudio: bool): bool {
+        if (!probed) {
+            queuedRequests = queuedRequests.concat([{ kind: "recording", mode: mode,
+                monitor: monitorName || "", audio: includeSystemAudio }])
+            refreshAvailability()
+            return true
+        }
         if (!recordingAvailable || recording || preparingRecording
                 || recordingDelay.running
                 || screenshotBusy || (mode !== "monitor" && mode !== "region"))
@@ -258,6 +275,17 @@ QtObject {
             else if (root.statusMessage === "Checking capture tools…"
                     || root.statusMessage === "Capture tools unavailable")
                 root.statusMessage = "Capture tools ready"
+            root.probed = true
+            // Replay in order. A capture already in progress makes a later
+            // request return false, exactly as a second key press would.
+            const requests = root.queuedRequests
+            root.queuedRequests = []
+            for (const request of requests) {
+                if (request.kind === "screenshot")
+                    root.scheduleScreenshot(request.mode, request.monitor, request.output)
+                else
+                    root.scheduleRecording(request.mode, request.monitor, request.audio)
+            }
         }
     }
 
