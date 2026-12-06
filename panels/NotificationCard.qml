@@ -10,8 +10,11 @@ Rectangle {
     required property var entry
     readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
-    readonly property string iconSource: NotificationService.iconSourceFor(
+    readonly property var iconCandidates: NotificationService.iconCandidates(
         entry?.image || "", entry?.appIcon || "")
+    property int iconAttempt: 0
+    onIconCandidatesChanged: iconAttempt = 0
+    readonly property string iconSource: iconCandidates[iconAttempt] || ""
     // No placeholder bell: a card without a real picture simply starts with
     // its text. Critical alerts keep their warning glyph.
     readonly property bool showsIcon: entry?.critical
@@ -45,6 +48,8 @@ Rectangle {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
+                // A broken picture falls through to the next candidate.
+                onStatusChanged: if (status === Image.Error) root.iconAttempt += 1
             }
 
             Text {
