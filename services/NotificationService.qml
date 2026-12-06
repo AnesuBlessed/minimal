@@ -40,6 +40,27 @@ Singleton {
     signal activationCompleted()
     signal preferencesChanged()
 
+    // The picture to show beside a notification, or "" when there is no
+    // real one. Apps often name a theme icon that is not installed (fish's
+    // `done` plugin, for one); Quickshell would draw its magenta-and-black
+    // "missing" checkerboard for those, so every icon name is checked first.
+    function iconSourceFor(image: string, appIcon: string): string {
+        return resolveIcon(image) || resolveIcon(appIcon)
+    }
+
+    function resolveIcon(value: string): string {
+        const text = String(value || "").trim()
+        if (text.length === 0)
+            return ""
+        if (text.startsWith("image://icon/"))
+            return Quickshell.iconPath(decodeURIComponent(text.slice(13)), true) || ""
+        if (text.startsWith("/"))
+            return "file://" + text
+        if (text.includes("://"))
+            return text
+        return Quickshell.iconPath(text, true) || ""
+    }
+
     function plainText(value: string): string {
         return (value || "")
             .replace(/<img\b[^>]*>/gi, "")
