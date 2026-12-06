@@ -282,24 +282,31 @@ power poweroff
 [[ -z $(calls) && $(power state) == poweroff ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
+# Timing is driven by explicit timestamps (and a wide gap via the test hook)
+# so slow CI runners cannot turn a "too quick" click into a confirmation.
+export ZENITH_LOCK_CONFIRM_GAP_MS=2000
+arm_at() {  # action, ms since arming, ms since the last click
+    local now; now=$(date +%s%3N)
+    printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/zenith-lock-arm"
+}
 power poweroff  # a double-click is too quick to count as the confirmation
-[[ -z $(calls) ]]
-sleep 0.25
-power poweroff  # a bounce: >400 ms after arming but <400 ms after the last click
-[[ -z $(calls) ]]
-sleep 0.5
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 0
+power poweroff  # a bounce: well after arming but right after the last click
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 2500
 power reboot    # another button re-arms instead of confirming
 [[ -z $(calls) && $(power state) == reboot ]]
-sleep 0.5
+arm_at reboot 2500 2500
 power reboot
 [[ $(calls) == reboot && -z $(power state) ]]
 # Sleep clears a pending arm, so it cannot be confirmed after resuming.
-power poweroff
+arm_at poweroff 2500 2500
 power suspend
 [[ $(calls) == $'reboot\nsuspend' && -z $(power state) ]]
-sleep 0.5
 power poweroff
 [[ $(calls) == $'reboot\nsuspend' && $(power state) == poweroff ]]
+unset ZENITH_LOCK_CONFIRM_GAP_MS
 power clear
 # An expired or malformed arm never confirms, and is removed when seen.
 printf 'poweroff 1 1\n' > "$tmp/power-runtime/zenith-lock-arm"

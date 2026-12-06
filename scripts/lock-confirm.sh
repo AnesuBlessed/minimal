@@ -21,12 +21,16 @@
 #        lock-confirm.sh path    print the arm file's path
 
 WINDOW_MS=3000
-# Test hook: slow CI runners widen the window so timing cannot flake.
+GAP_MS=400
+# Test hooks: tests widen both so slow CI runners cannot flake.
 case ${ZENITH_LOCK_CONFIRM_WINDOW_MS:-} in
     ''|*[!0-9]*) ;;
     *) WINDOW_MS=$ZENITH_LOCK_CONFIRM_WINDOW_MS ;;
 esac
-GAP_MS=400
+case ${ZENITH_LOCK_CONFIRM_GAP_MS:-} in
+    ''|*[!0-9]*) ;;
+    *) GAP_MS=$ZENITH_LOCK_CONFIRM_GAP_MS ;;
+esac
 
 arm_path() {
     # lock.sh works this out once and exports it to hyprlock's commands.
