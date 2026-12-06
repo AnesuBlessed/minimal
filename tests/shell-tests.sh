@@ -245,8 +245,30 @@ rm -f "$tmp/hover-runtime/zenith-lock-hover"
 grep -q 'lock-status.sh power 2$' "$ROOT/hypr/legacy/hyprlock-v1.conf"
 if grep -q 'lock-status.sh power ' "$ROOT/hypr/hyprlock.conf"; then fail 'new layout uses the legacy power labels'; fi
 
+# Password field: keyhole at rest; Caps Lock swaps the icon and caption to
+# the accent. The LED read is fork-free and tolerates missing LEDs.
+mkdir -p "$tmp/leds/input3::capslock" "$tmp/leds/input3::numlock" "$tmp/fieldhome/.local/share/fonts/zenith"
+printf '0\n' > "$tmp/leds/input3::capslock/brightness"
+printf '1\n' > "$tmp/leds/input3::numlock/brightness"
+: > "$tmp/fieldhome/.local/share/fonts/zenith/lucide.ttf"
+field() { HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/leds" sh "$ROOT/scripts/lock-status.sh" "$@"; }
+[[ $(field lockglyph) == *'font_family="lucide" alpha="60%"'*$'\ue531'* ]]
+[[ $(field unlockhint) == *'>PRESS ENTER TO UNLOCK<'* ]]
+[[ $(field enterglyph) == *$'\ue0a1'* ]]
+printf '1\n' > "$tmp/leds/input3::capslock/brightness"
+[[ $(field lockglyph) == *'foreground="#'*$'\ue1e4'* ]]
+[[ $(field unlockhint) == *'>CAPS LOCK IS ON<'* ]]
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
+# Without the Lucide font the Nerd Font glyphs are used instead.
+[[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
+grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+# fontconfig's answer from lock.sh wins over the font file being present.
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LOCK_LUCIDE=false ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"
+export ZENITH_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
 mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
 chmod 700 "$tmp/power-runtime"
 cat > "$tmp/powerbin/systemctl" <<'MOCK'
@@ -260,24 +282,31 @@ power poweroff
 [[ -z $(calls) && $(power state) == poweroff ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
+# Timing is driven by explicit timestamps (and a wide gap via the test hook)
+# so slow CI runners cannot turn a "too quick" click into a confirmation.
+export ZENITH_LOCK_CONFIRM_GAP_MS=2000
+arm_at() {  # action, ms since arming, ms since the last click
+    local now; now=$(date +%s%3N)
+    printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/zenith-lock-arm"
+}
 power poweroff  # a double-click is too quick to count as the confirmation
-[[ -z $(calls) ]]
-sleep 0.25
-power poweroff  # a bounce: >400 ms after arming but <400 ms after the last click
-[[ -z $(calls) ]]
-sleep 0.5
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 0
+power poweroff  # a bounce: well after arming but right after the last click
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 2500
 power reboot    # another button re-arms instead of confirming
 [[ -z $(calls) && $(power state) == reboot ]]
-sleep 0.5
+arm_at reboot 2500 2500
 power reboot
 [[ $(calls) == reboot && -z $(power state) ]]
 # Sleep clears a pending arm, so it cannot be confirmed after resuming.
-power poweroff
+arm_at poweroff 2500 2500
 power suspend
 [[ $(calls) == $'reboot\nsuspend' && -z $(power state) ]]
-sleep 0.5
 power poweroff
 [[ $(calls) == $'reboot\nsuspend' && $(power state) == poweroff ]]
+unset ZENITH_LOCK_CONFIRM_GAP_MS
 power clear
 # An expired or malformed arm never confirms, and is removed when seen.
 printf 'poweroff 1 1\n' > "$tmp/power-runtime/zenith-lock-arm"
@@ -303,6 +332,7 @@ for action in suspend logout reboot poweroff; do
     grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
 done
 if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
+unset ZENITH_LOCK_CONFIRM_WINDOW_MS
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"
