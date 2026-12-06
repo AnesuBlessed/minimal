@@ -109,11 +109,11 @@ bar_fits() {
     [[ -n $2 ]] && n=$((n + 2 + ${#2}))
     (( n <= box ))
 }
-# "  Memory    ━━━━━─────────   35%  5.1/16G": one row per reading. The bar
-# is a slim heavy/light rule (like the section hairlines and the installer),
-# not full-cell blocks, which fuse into a solid slab and merge with the row
-# above in most terminal fonts. A narrow column shortens the bar, then drops
-# the size, never overflows.
+# "  Memory    ▰▰▰▰▰▱▱▱▱▱▱▱▱▱   35%  5.1/16G": one row per reading. The bar
+# is a row of small segments with gaps (filled used, outlined free), not
+# full-cell blocks, which fuse into a solid slab and merge with the row above
+# in most terminal fonts. Both glyphs are single-width. A narrow column
+# shortens the bar, then drops the size, never overflows.
 barline() {
     local used=${1:-Unavailable} total=${2:-Unavailable} label=$3 pct filled empty col size width
     [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || { line "$label  Unavailable"; return; }
@@ -127,7 +127,7 @@ barline() {
     bar_fits "$width" "$size" || { line "$label  ${pct}%"; return; }
     filled=$(( (pct*width+50)/100 )); empty=$((width-filled)); col=$A
     ((pct >= 80)) && col=$W; ((pct >= 95)) && col=$E
-    add "  ${label}  ${col}$(repeat '━' "$filled")${M}$(repeat '─' "$empty")${R}  $(printf '%3d' "$pct")%${size:+  ${M}${size}${R}}"
+    add "  ${label}  ${col}$(repeat '▰' "$filled")${M}$(repeat '▱' "$empty")${R}  $(printf '%3d' "$pct")%${size:+  ${M}${size}${R}}"
 }
 build_rows() {
     rows=()
