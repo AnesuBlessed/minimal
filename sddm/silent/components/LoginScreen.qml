@@ -77,6 +77,10 @@ Item {
         : Zenith.muted
 
     function login() {
+        // One request at a time: repeated Return presses while SDDM is
+        // still checking must not queue more logins.
+        if (state === "authenticating")
+            return
         const user = foundUsers ? userName : userField.text
         if (user && user !== "") {
             message = ""
@@ -128,7 +132,9 @@ Item {
     }
 
     function selectUser(index: int): void {
-        if (!foundUsers)
+        // Never switch while a login is pending: the answer belongs to the
+        // account that asked.
+        if (!foundUsers || state === "authenticating")
             return
         const count = userModel.rowCount()
         userIndex = ((index % count) + count) % count
@@ -141,6 +147,9 @@ Item {
         passwordField.failed = false
         message = ""
 
+        // Each account starts from its own preference (or the last session),
+        // never the previous account's.
+        menuArea.customSessionIndex = -1
         const preferred = Config.getUserOption(userName, "preferred-session")
         if (preferred) {
             for (let i = 0; i < sessionModel.count; ++i) {
@@ -447,6 +456,8 @@ Item {
     ZenithPower {
         id: powerRow
         u: loginScreen.u
+        enabled: loginScreen.state !== "authenticating"
+        opacity: enabled ? 1 : 0.4
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.rightMargin: 56 * loginScreen.u

@@ -10,8 +10,8 @@ import QtQuick
 //                      into the installed theme by install.sh
 //   /var/lib/zenith/   palette.qml (written by the native engine on every
 //                      wallpaper change) and lock-status.qml (written by
-//                      scripts/lock-status.sh snapshot whenever the shell
-//                      refreshes the weather)
+//                      scripts/lock-status.sh snapshot at lock time), both
+//                      read as text, never executed
 // Every value has a fallback, so a missing file only drops a detail.
 QtObject {
     id: root
@@ -64,32 +64,93 @@ QtObject {
     readonly property string iconRight: "\ue06f"        // chevron-right
     readonly property string iconUser: "\ue19f"         // user
 
-    // Palette --------------------------------------------------------------
-    readonly property Component paletteComponent: Qt.createComponent("file://" + shared + "/palette.qml")
-    readonly property QtObject palette: paletteComponent.status === Component.Ready
-        ? paletteComponent.createObject(root) : null
+    // Shared files ---------------------------------------------------------
+    // Both files are QML-shaped, but /var/lib/zenith belongs to the desktop
+    // user, so the greeter never runs them: it reads them as text and picks
+    // out literal `property <type> <name>: <value>` lines. Anything else in
+    // the file is ignored. (File reads need QML_XHR_ALLOW_FILE_READ=1, which
+    // install.sh sets in the greeter environment.)
+    property var paletteValues: ({})
+    property var statusValues: ({})
 
-    readonly property color accent: palette ? palette.accent : "#c7c3ff"
+    function readValues(file: string, apply): void {
+        const request = new XMLHttpRequest()
+        request.onreadystatechange = function () {
+            if (request.readyState !== XMLHttpRequest.DONE)
+                return
+            apply(parseValues(request.responseText || ""))
+        }
+        try {
+            request.open("GET", "file://" + shared + "/" + file)
+            request.send()
+        } catch (error) {
+            apply({})
+        }
+    }
+
+    function parseValues(text: string): var {
+        const values = {}
+        const pattern = /^\s*(?:readonly\s+)?property\s+(string|color|real|int)\s+([A-Za-z][A-Za-z0-9]*)\s*:\s*(.+?)\s*;?\s*$/
+        for (const line of text.split("\n")) {
+            const match = pattern.exec(line)
+            if (!match)
+                continue
+            const raw = match[3]
+            if (match[1] === "real" || match[1] === "int") {
+                if (/^-?[0-9]+(\.[0-9]+)?$/.test(raw))
+                    values[match[2]] = Number(raw)
+            } else if (/^"(?:[^"\\]|\\.)*"$/.test(raw)) {
+                try {
+                    values[match[2]] = JSON.parse(raw)
+                } catch (error) {
+                }
+            }
+        }
+        return values
+    }
+
+    function stringValue(values, name: string): string {
+        return values && typeof values[name] === "string" ? values[name] : ""
+    }
+
+    function colorValue(values, name: string, fallback: color): color {
+        const value = stringValue(values, name)
+        return /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value) ? value : fallback
+    }
+
+    Component.onCompleted: {
+        readValues("palette.qml", values => root.paletteValues = values)
+        readValues("lock-status.qml", values => root.statusValues = values)
+    }
+
+    // Palette --------------------------------------------------------------
+    readonly property color accent: colorValue(paletteValues, "accent", "#c7c3ff")
     readonly property color text: "#f2f0f5"
     readonly property color muted: Qt.rgba(text.r, text.g, text.b, 0.62)
     readonly property color faint: Qt.rgba(text.r, text.g, text.b, 0.38)
-    readonly property color critical: palette ? palette.error : "#ffb4ab"
+    readonly property color critical: colorValue(paletteValues, "error", "#ffb4ab")
     readonly property color glass: Qt.rgba(0.04, 0.04, 0.055, 0.42)
     readonly property color hairline: Qt.rgba(1, 1, 1, 0.16)
 
     // Weather snapshot -----------------------------------------------------
-    readonly property Component statusComponent: Qt.createComponent("file://" + shared + "/lock-status.qml")
-    readonly property QtObject status: statusComponent.status === Component.Ready
-        ? statusComponent.createObject(root) : null
-
     function statusValue(name: string): string {
-        return status && status[name] !== undefined ? String(status[name]) : ""
+        return stringValue(statusValues, name)
+    }
+
+    // A minute clock so an old reading drops out while the greeter is open.
+    property real nowSeconds: Date.now() / 1000
+    readonly property Timer clock: Timer {
+        interval: 60000
+        repeat: true
+        running: true
+        onTriggered: root.nowSeconds = Date.now() / 1000
     }
 
     // Only a recent reading is worth showing; after a night off it would be
     // yesterday's weather.
-    readonly property real weatherAge: status && Number(status.weatherUpdated) > 0
-        ? Date.now() / 1000 - Number(status.weatherUpdated) : Infinity
+    readonly property real weatherUpdated: typeof statusValues.weatherUpdated === "number"
+        ? statusValues.weatherUpdated : 0
+    readonly property real weatherAge: weatherUpdated > 0 ? nowSeconds - weatherUpdated : Infinity
     readonly property bool weatherFresh: weatherAge < 6 * 3600
         && statusValue("weatherTemperature").length > 0
     readonly property string weatherIcon: statusValue("weatherIcon")

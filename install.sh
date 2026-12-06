@@ -808,9 +808,10 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
 [General]
 # The SilentSDDM engine loads its keyboard style from components/ and needs
 # the Qt virtual-keyboard input module; both are resolved through the greeter
-# environment, not the desktop session.
+# environment, not the desktop session. QML_XHR_ALLOW_FILE_READ lets Zenith's
+# greeter read /var/lib/zenith/palette.qml and lock-status.qml as plain text.
 InputMethod=qtvirtualkeyboard
-GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard
+GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard,QML_XHR_ALLOW_FILE_READ=1
 
 [Theme]
 Current=zenith

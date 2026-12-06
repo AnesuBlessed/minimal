@@ -37,6 +37,8 @@ Item {
     }
 
     function run(action): void {
+        if (!power.enabled)
+            return
         if (action.confirm && armed !== action.id) {
             armed = action.id
             disarm.restart()
@@ -91,8 +93,10 @@ Item {
                 activeFocusOnTab: true
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.label
-                Keys.onReturnPressed: power.run(modelData)
-                Keys.onSpacePressed: power.run(modelData)
+                // A held key repeats; only a fresh press counts, so holding
+                // Return cannot arm and confirm in one go.
+                Keys.onReturnPressed: event => { if (!event.isAutoRepeat) power.run(modelData) }
+                Keys.onSpacePressed: event => { if (!event.isAutoRepeat) power.run(modelData) }
                 onActiveFocusChanged: power.hovered = activeFocus ? modelData.id
                     : (power.hovered === modelData.id ? "" : power.hovered)
 
