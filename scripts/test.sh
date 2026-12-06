@@ -125,7 +125,13 @@ for current in "${selected[@]}"; do
         printf '%s-- %s FAILED (exit %s, %ss)%s\n' "$red" "$current" "$status" "$((SECONDS - started))" "$reset"
         # On GitHub Actions, surface the end of the output as an annotation.
         if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-            tail_text=$(tail -n 60 "$log" | sed 's/\x1b\[[0-9;]*m//g')
+            # The error itself can scroll out of the tail behind a long
+            # failing command, so lead with the lines that name it.
+            tail_text=$({
+                grep -E -m 12 'Traceback|Error|assert|panicked|^FAIL' "$log" || true
+                printf -- '----\n'
+                tail -n 40 "$log"
+            } | sed 's/\x1b\[[0-9;]*m//g')
             tail_text=${tail_text//'%'/'%25'}
             tail_text=${tail_text//$'\r'/'%0D'}
             tail_text=${tail_text//$'\n'/'%0A'}
