@@ -117,13 +117,27 @@ grep -q 'Theme-Id=zenith' "$metadata" \
     || log_fail "Missing SilentSDDM LoginScreen component"
 
 # Our theme is wired through metadata.desktop -> configs/zenith.conf and
-# uses Noto Sans everywhere the rei preset set RedHatDisplay.
+# uses Jost (the shell's soft poster face) everywhere the rei preset set
+# RedHatDisplay; Zenith's own greeter screen lives in components/Zenith*.qml.
 grep -q '^ConfigFile=configs/zenith.conf' "$metadata" \
     || log_fail "SDDM metadata must point ConfigFile at configs/zenith.conf"
 [[ -f "$sddm_theme/configs/zenith.conf" ]] \
     || log_fail "Missing sddm/silent/configs/zenith.conf"
-grep -q 'font-family = "Noto Sans"' "$sddm_theme/configs/zenith.conf" \
-    || log_fail "Zenith greeter config does not use Noto Sans"
+grep -q 'font-family = "Jost"' "$sddm_theme/configs/zenith.conf" \
+    || log_fail "Zenith greeter config does not use Jost"
+for part in Zenith ZenithPoster ZenithField ZenithPower; do
+    [[ -f "$sddm_theme/components/$part.qml" ]] \
+        || log_fail "Missing Zenith greeter component components/$part.qml"
+done
+grep -q '^singleton Zenith ' "$sddm_theme/components/qmldir" \
+    || log_fail "components/qmldir does not register the Zenith singleton"
+# install.sh copies these into the theme's fonts/zenith/ for the greeter.
+for font in display/BebasNeue-Regular.ttf display/Montserrat-Bold.ttf \
+        display/Montserrat-SemiBold.ttf display/Jost-Regular.ttf \
+        display/Jost-Medium.ttf lucide.ttf; do
+    [[ -f "$ZENITH_ROOT/assets/fonts/$font" ]] \
+        || log_fail "Missing greeter font assets/fonts/$font"
+done
 [[ -f "$sddm_theme/backgrounds/rei.mp4" ]] \
     || log_fail "Missing SilentSDDM Rei background video"
 [[ -f "$sddm_theme/backgrounds/rei.png" ]] \

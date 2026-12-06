@@ -775,6 +775,12 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
     sudo rm -rf /usr/share/sddm/themes/zenith
     sudo mkdir -p /usr/share/sddm/themes/zenith
     sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/
+    # The greeter loads Zenith's poster typefaces and Lucide from inside the
+    # theme (FontLoader, fonts/zenith/); the repo keeps one copy in assets/.
+    sudo mkdir -p /usr/share/sddm/themes/zenith/fonts/zenith
+    sudo cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
+        "$ROOT_DIR/assets/fonts/display/"OFL-*.txt "$ROOT_DIR/assets/fonts/LICENSE-lucide.txt" \
+        /usr/share/sddm/themes/zenith/fonts/zenith/
     sudo chmod -R a+rX /usr/share/sddm/themes/zenith
 
     theme_id=$(sed -n 's/^Theme-Id=//p' "$ROOT_DIR/sddm/silent/metadata.desktop" | head -n1)
