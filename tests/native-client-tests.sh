@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behavior of the C clients (zenith-ctl, zenith-notifyctl) with fake rofi and
+# Behavior of the C clients (minimal-ctl, minimal-notifyctl) with fake rofi and
 # a fake notification daemon. No desktop, compositor or real daemon needed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 cleanup() {
     local target
     for target in launcher clipboard; do
-        [[ -f $tmp/runtime/zenith/$target.pid ]] && kill "$(cut -d' ' -f1 "$tmp/runtime/zenith/$target.pid")" 2>/dev/null || true
+        [[ -f $tmp/runtime/minimal/$target.pid ]] && kill "$(cut -d' ' -f1 "$tmp/runtime/minimal/$target.pid")" 2>/dev/null || true
     done
     rm -rf "$tmp"
 }
@@ -18,8 +18,8 @@ mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/root/build" "$tmp/root/rofi"
 chmod 700 "$tmp/runtime"
 
 CFLAGS=(-Wall -Wextra -Werror)
-gcc "${CFLAGS[@]}" "$ROOT/native/zenith-ctl.c" -o "$tmp/root/build/zenith-ctl"
-gcc "${CFLAGS[@]}" "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
+gcc "${CFLAGS[@]}" "$ROOT/native/minimal-ctl.c" -o "$tmp/root/build/minimal-ctl"
+gcc "${CFLAGS[@]}" "$ROOT/native/minimal-notifyctl.c" -o "$tmp/minimal-notifyctl"
 
 # A fake rofi. Its process name must be `rofi` for the toggle to recognize
 # it, so it is a compiled program (an `env` script would be named `bash`).
@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
 C
 gcc "${CFLAGS[@]}" "$tmp/fake-rofi.c" -o "$tmp/bin/rofi"
 export PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/runtime" MOCK_LOG="$tmp/rofi.log"
-unset ZENITH_ROOT
+unset MINIMAL_ROOT
 
 wait_for() {
     local _
@@ -47,14 +47,14 @@ wait_for() {
     return 1
 }
 
-section "zenith-ctl toggle"
-ctl="$tmp/root/build/zenith-ctl"
+section "minimal-ctl toggle"
+ctl="$tmp/root/build/minimal-ctl"
 "$ctl" toggle launcher
 wait_for '[[ -s $tmp/rofi.log ]]' || fail "launcher did not start"
 grep -q -- "-theme $tmp/root/rofi/launcher.rasi" "$tmp/rofi.log" || fail "root not derived from the executable"
-pid_file="$tmp/runtime/zenith/launcher.pid"
+pid_file="$tmp/runtime/minimal/launcher.pid"
 [[ -f $pid_file ]] || fail "pid file missing"
-[[ $(stat -c %a "$tmp/runtime/zenith") == 700 ]] || fail "runtime directory is not private"
+[[ $(stat -c %a "$tmp/runtime/minimal") == 700 ]] || fail "runtime directory is not private"
 pid=$(cut -d' ' -f1 "$pid_file")
 wait_for "[[ \$(cat /proc/$pid/comm 2>/dev/null) == rofi ]]" || fail "fake rofi not running"
 "$ctl" toggle launcher
@@ -66,13 +66,13 @@ section "standalone clipboard launch"
 wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 2 ]]' || fail "clipboard did not start"
 grep -Fq -- "-no-config -show clipboard" "$tmp/rofi.log" || fail "clipboard must use standalone Rofi"
 grep -Fq -- "-theme $tmp/root/rofi/clipboard.rasi" "$tmp/rofi.log" || fail "clipboard theme not selected"
-clipboard_pid=$(cut -d' ' -f1 "$tmp/runtime/zenith/clipboard.pid")
+clipboard_pid=$(cut -d' ' -f1 "$tmp/runtime/minimal/clipboard.pid")
 wait_for "[[ \$(cat /proc/$clipboard_pid/comm 2>/dev/null) == rofi ]]" || fail "clipboard process not running"
 "$ctl" toggle clipboard
 wait_for "! kill -0 $clipboard_pid 2>/dev/null" || fail "second clipboard toggle did not close it"
-[[ ! -e $tmp/runtime/zenith/clipboard.pid ]] || fail "clipboard pid file left behind"
+[[ ! -e $tmp/runtime/minimal/clipboard.pid ]] || fail "clipboard pid file left behind"
 
-section "zenith-ctl stale pid"
+section "minimal-ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.
 sleep 30 &
 unrelated=$!
@@ -83,10 +83,10 @@ kill "$unrelated"
 wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 3 ]]' || fail "launcher did not start after stale pid"
 "$ctl" toggle launcher
 
-section "zenith-ctl unsafe runtime directory"
+section "minimal-ctl unsafe runtime directory"
 mkdir -p "$tmp/evil"
 mkdir -p "$tmp/runtime2"
-ln -s "$tmp/evil" "$tmp/runtime2/zenith"
+ln -s "$tmp/evil" "$tmp/runtime2/minimal"
 if XDG_RUNTIME_DIR="$tmp/runtime2" "$ctl" toggle launcher 2>"$tmp/err"; then
     fail "symlinked runtime directory was accepted"
 fi
@@ -94,12 +94,12 @@ grep -q 'unsafe or unavailable runtime directory' "$tmp/err" || fail "missing un
 [[ -z $(ls -A "$tmp/evil") ]] || fail "wrote through a symlinked runtime directory"
 "$ctl" toggle bogus 2>/dev/null && fail "unknown target accepted"
 
-section "zenith-notifyctl"
-nctl="$tmp/zenith-notifyctl"
+section "minimal-notifyctl"
+nctl="$tmp/minimal-notifyctl"
 "$nctl" bogus 2>/dev/null && fail "unknown command accepted"
 "$nctl" ping '[1]' 2>/dev/null && fail "non-object payload accepted"
-mkdir -p "$tmp/notify/zenith"
-python3 - "$tmp/notify/zenith/notify.sock" "$tmp/requests" <<'PY' &
+mkdir -p "$tmp/notify/minimal"
+python3 - "$tmp/notify/minimal/notify.sock" "$tmp/requests" <<'PY' &
 import json, socket, sys, time
 server = socket.socket(socket.AF_UNIX)
 server.bind(sys.argv[1]); server.listen(4)
@@ -119,7 +119,7 @@ with open(sys.argv[2], "w") as log:
         client.close()
 PY
 server=$!
-wait_for '[[ -S $tmp/notify/zenith/notify.sock ]]' || fail "fake daemon did not start"
+wait_for '[[ -S $tmp/notify/minimal/notify.sock ]]' || fail "fake daemon did not start"
 reply=$(XDG_RUNTIME_DIR="$tmp/notify" "$nctl" ping '  {  }  ')
 [[ ${#reply} -gt 10000 && $reply == *'"ok":true'* ]] || fail "fragmented reply was truncated"
 printf '{"cards":[{"id":7}]}\n' | XDG_RUNTIME_DIR="$tmp/notify" "$nctl" sync - >/dev/null

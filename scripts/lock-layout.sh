@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fit Zenith's known lock layout to the smallest active logical screen.
+# Fit Minimal's known lock layout to the smallest active logical screen.
 # No configuration is edited in place; a caller can use the rendered copy.
 set -eu
 case "${1:-}" in
@@ -14,7 +14,7 @@ case "${1:-}" in
     done
     [ -n "${HOME:-}" ] && [ "$HOME" != / ] || exit 1
     [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] || exit 1
-    work=$(umask 077; mktemp -d "$XDG_RUNTIME_DIR/zenith-lock-upgrade.XXXXXXXX") || exit 1
+    work=$(umask 077; mktemp -d "$XDG_RUNTIME_DIR/minimal-lock-upgrade.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$work"' EXIT HUP INT TERM
     normalize() {
       awk '
@@ -23,8 +23,8 @@ case "${1:-}" in
             out=out substr(s,1,p-1) to; s=substr(s,p+length(from))
           } return out s
         }
-        /^# >>> ZENITH PALETTE$/ { if (inside || begin++) exit 1; inside=1; next }
-        /^# <<< ZENITH PALETTE$/ { if (!inside || end++) exit 1; inside=0; next }
+        /^# >>> (MINIMAL|ZENITH) PALETTE$/ { if (inside || begin++) exit 1; inside=1; next }
+        /^# <<< (MINIMAL|ZENITH) PALETTE$/ { if (!inside || end++) exit 1; inside=0; next }
         !inside { print literal_replace($0, ENVIRON["HOME"], "$HOME") }
         END { if (inside || begin!=1 || end!=1) exit 1 }
       ' "$1"
@@ -33,6 +33,7 @@ case "${1:-}" in
     normalize "$legacy" > "$work/legacy" || exit 1
     cmp -s "$work/installed" "$work/legacy" || exit 1
     # Copy the installed palette verbatim, but use the new template elsewhere.
+    # V1 configs predate the rename; their ZENITH markers become MINIMAL.
     awk '
       function literal_replace(s, from, to, out, p) {
         out=""; while ((p=index(s,from)) != 0) {
@@ -40,13 +41,14 @@ case "${1:-}" in
         } return out s
       }
       FNR==NR {
-        if ($0 == "# >>> ZENITH PALETTE") capture=1
+        if ($0 ~ /^# >>> (MINIMAL|ZENITH) PALETTE$/) { capture=1; $0="# >>> MINIMAL PALETTE" }
+        if ($0 ~ /^# <<< (MINIMAL|ZENITH) PALETTE$/) { $0="# <<< MINIMAL PALETTE"; last=1 }
         if (capture) palette=palette $0 "\n"
-        if ($0 == "# <<< ZENITH PALETTE") capture=0
+        if (last) { capture=0; last=0 }
         next
       }
-      $0 == "# >>> ZENITH PALETTE" { printf "%s", palette; inside=1; next }
-      $0 == "# <<< ZENITH PALETTE" { inside=0; next }
+      $0 == "# >>> MINIMAL PALETTE" { printf "%s", palette; inside=1; next }
+      $0 == "# <<< MINIMAL PALETTE" { inside=0; next }
       !inside { print literal_replace($0, "$HOME", ENVIRON["HOME"]) }
     ' "$input" "$replacement" ;;
   scale)
@@ -73,7 +75,8 @@ case "${1:-}" in
     factor=$2; input=$3; reduced=${4:-false}
     [ "$reduced" = true ] || [ "$reduced" = false ] || exit 1
     [ -f "$input" ] && [ ! -L "$input" ] || exit 1
-    grep -Eq '^# ZENITH-RESPONSIVE-LAYOUT-V[12]$' "$input" || exit 1
+    # Configs written before the rename carry the old ZENITH- marker.
+    grep -Eq '^# (MINIMAL|ZENITH)-RESPONSIVE-LAYOUT-V[12]$' "$input" || exit 1
     # A sourced config can resolve relative paths differently in a temp file.
     if grep -Eq '^[[:space:]]*source[[:space:]]*=' "$input"; then exit 1; fi
     awk -v factor="$factor" -v reduced="$reduced" '

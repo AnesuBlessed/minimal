@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Idle Policy Helper (hypridle)
+#  MINIMAL — Idle Policy Helper (hypridle)
 # =============================================================================
 #  Protocol (consumed by services/IdleService.qml):
 #    status                     -> MANAGED=true|false
@@ -13,7 +13,7 @@ set -euo pipefail
 cmd="${1:-}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 CONFIG="$CONFIG_HOME/hypr/hypridle.conf"
-MARKER="# ZENITH-MANAGED-IDLE"
+MARKER="# MINIMAL-MANAGED-IDLE"
 
 restart_idle() {
     pkill -x hypridle >/dev/null 2>&1 || true
@@ -32,7 +32,7 @@ require_uint() {
 idle_mark() {
     local action=$1 target=$2 dir tmp
     [[ -n ${XDG_RUNTIME_DIR:-} && $target =~ ^[0-9]+$ ]] || return 0
-    dir="$XDG_RUNTIME_DIR/zenith"
+    dir="$XDG_RUNTIME_DIR/minimal"
     (umask 077; mkdir -p -- "$dir") || return 0
     tmp=$(umask 077; mktemp "$dir/.idle-brightness.XXXXXXXX") || return 0
     if printf '%s %s %s\n' "$action" "$(date +%s)" "$target" > "$tmp"; then
@@ -47,11 +47,11 @@ idle_dim() {
     require_uint percent "$percent"
     percent=$((10#$percent))
     (( percent >= 5 && percent <= 90 )) || { echo "idlectl: invalid dim percentage" >&2; return 1; }
-    [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+    [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/minimal/idle-brightness-before"
     info=$(brightnessctl --machine-readable info 2>/dev/null) || info=''
     old=$(printf '%s\n' "$info" | cut -d, -f4 | tr -d '%')
     if [[ -n ${XDG_RUNTIME_DIR:-} && $old =~ ^[0-9]+$ ]] && (( 10#$old <= 100 )); then
-        dir="$XDG_RUNTIME_DIR/zenith"
+        dir="$XDG_RUNTIME_DIR/minimal"
         if (umask 077; mkdir -p -- "$dir") && tmp=$(umask 077; mktemp "$dir/.idle-before.XXXXXXXX"); then
             if printf '%s\n' "$((10#$old))" > "$tmp"; then
                 mv -f -- "$tmp" "$dir/idle-brightness-before" || rm -f -- "$tmp"
@@ -62,25 +62,25 @@ idle_dim() {
     fi
     idle_mark dim "$percent"
     if ! brightnessctl -s set "$percent%"; then
-        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness" "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/minimal/idle-brightness" "$XDG_RUNTIME_DIR/minimal/idle-brightness-before"
         return 1
     fi
 }
 
 idle_restore() {
     local old=''
-    if [[ -n ${XDG_RUNTIME_DIR:-} && -f $XDG_RUNTIME_DIR/zenith/idle-brightness-before ]]; then
-        IFS= read -r old < "$XDG_RUNTIME_DIR/zenith/idle-brightness-before" || true
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -f $XDG_RUNTIME_DIR/minimal/idle-brightness-before ]]; then
+        IFS= read -r old < "$XDG_RUNTIME_DIR/minimal/idle-brightness-before" || true
         [[ $old =~ ^[0-9]+$ ]] && (( 10#$old <= 100 )) && idle_mark restore "$((10#$old))"
-        rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness-before"
+        rm -f -- "$XDG_RUNTIME_DIR/minimal/idle-brightness-before"
     fi
     if ! brightnessctl -r; then
-        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/zenith/idle-brightness"
+        [[ -z ${XDG_RUNTIME_DIR:-} ]] || rm -f -- "$XDG_RUNTIME_DIR/minimal/idle-brightness"
         return 1
     fi
 }
 
-# Rewrite only the exact adjacent dim/restore pair emitted by older Zenith
+# Rewrite only the exact adjacent dim/restore pair emitted by older Minimal
 # versions. Other lines and personal policies, including symlinks, are left alone.
 migrate_idle_dim() {
     local before tmp helper
@@ -96,16 +96,16 @@ migrate_idle_dim() {
     if ! cp -p -- "$CONFIG" "$before" || ! cp -p -- "$CONFIG" "$tmp"; then
         rm -f -- "$before" "$tmp"; return 1
     fi
-    printf -v helper '%q' "$CONFIG_HOME/zenith/scripts/idlectl.sh"
-    export ZENITH_IDLE_HELPER="$helper"
+    printf -v helper '%q' "$CONFIG_HOME/minimal/scripts/idlectl.sh"
+    export MINIMAL_IDLE_HELPER="$helper"
     if ! awk '
         /^  on-timeout = brightnessctl -s set [0-9]+%$/ {
             original = $0
             if (getline nextline > 0) {
                 if (nextline == "  on-resume = brightnessctl -r") {
                     percent = original; sub(/^.* set /, "", percent); sub(/%$/, "", percent)
-                    print "  on-timeout = " ENVIRON["ZENITH_IDLE_HELPER"] " dim " percent
-                    print "  on-resume = " ENVIRON["ZENITH_IDLE_HELPER"] " restore"
+                    print "  on-timeout = " ENVIRON["MINIMAL_IDLE_HELPER"] " dim " percent
+                    print "  on-resume = " ENVIRON["MINIMAL_IDLE_HELPER"] " restore"
                 } else { print original; print nextline }
             } else print original
             next
@@ -128,15 +128,15 @@ migrate_idle_dim() {
     fi
 }
 
-# Add explicit lock-notify sleep inhibition only to recognizable Zenith idle
+# Add explicit lock-notify sleep inhibition only to recognizable Minimal idle
 # configs with the original lock/sleep commands and no explicit user setting.
 # Preserve all other lines, symlinks, permissions and concurrent modifications.
 migrate_idle_sleep() {
     local before tmp
     [[ -f $CONFIG && ! -L $CONFIG ]] || return 0
     if ! grep -qF "$MARKER" "$CONFIG" &&
-       ! grep -qF 'ZENITH — Hypridle Config' "$CONFIG" &&
-       ! grep -qFx '# Zenith idle defaults — manual control restored.' "$CONFIG"; then
+       ! grep -qF 'MINIMAL — Hypridle Config' "$CONFIG" &&
+       ! grep -qFx '# Minimal idle defaults — manual control restored.' "$CONFIG"; then
         return 0
     fi
     before=$(mktemp "${CONFIG}.original.XXXXXXXX") || return 1
@@ -144,10 +144,10 @@ migrate_idle_sleep() {
     if ! cp -p -- "$CONFIG" "$before" || ! cp -p -- "$CONFIG" "$tmp"; then
         rm -f -- "$before" "$tmp"; return 1
     fi
-    export ZENITH_IDLE_LOCK_CONFIG="$CONFIG_HOME/zenith/scripts/lock.sh"
-    export ZENITH_IDLE_LOCK_DEFAULT="$HOME/.config/zenith/scripts/lock.sh"
-    printf -v ZENITH_IDLE_LOCK_QUOTED '%q' "$ZENITH_IDLE_LOCK_CONFIG"
-    export ZENITH_IDLE_LOCK_QUOTED
+    export MINIMAL_IDLE_LOCK_CONFIG="$CONFIG_HOME/minimal/scripts/lock.sh"
+    export MINIMAL_IDLE_LOCK_DEFAULT="$HOME/.config/minimal/scripts/lock.sh"
+    printf -v MINIMAL_IDLE_LOCK_QUOTED '%q' "$MINIMAL_IDLE_LOCK_CONFIG"
+    export MINIMAL_IDLE_LOCK_QUOTED
     if ! awk '
         {
             lines[NR] = $0
@@ -159,7 +159,7 @@ migrate_idle_sleep() {
             if ($0 ~ /^[[:space:]]*lock_cmd[[:space:]]*=/) {
                 lock_count++
                 value = $0; sub(/^[[:space:]]*lock_cmd[[:space:]]*=[[:space:]]*/, "", value)
-                if (value == ENVIRON["ZENITH_IDLE_LOCK_CONFIG"] || value == ENVIRON["ZENITH_IDLE_LOCK_QUOTED"] || value == ENVIRON["ZENITH_IDLE_LOCK_DEFAULT"] || value == "$HOME/.config/zenith/scripts/lock.sh") lock_ok = 1
+                if (value == ENVIRON["MINIMAL_IDLE_LOCK_CONFIG"] || value == ENVIRON["MINIMAL_IDLE_LOCK_QUOTED"] || value == ENVIRON["MINIMAL_IDLE_LOCK_DEFAULT"] || value == "$HOME/.config/minimal/scripts/lock.sh") lock_ok = 1
             }
             if ($0 ~ /^[[:space:]]*before_sleep_cmd[[:space:]]*=/) {
                 sleep_count++
@@ -194,16 +194,16 @@ write_config() {
     local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6" helper locker
     local dpms_on="hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'"
     local dpms_off="hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'"
-    printf -v helper '%q' "$CONFIG_HOME/zenith/scripts/idlectl.sh"
-    printf -v locker '%q' "$CONFIG_HOME/zenith/scripts/lock.sh"
+    printf -v helper '%q' "$CONFIG_HOME/minimal/scripts/idlectl.sh"
+    printf -v locker '%q' "$CONFIG_HOME/minimal/scripts/lock.sh"
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf '%s\n' "$MARKER"
-        printf '%s\n' "# Generated by Zenith — change values in Settings > Idle."
+        printf '%s\n' "# Generated by Minimal — change values in Settings > Idle."
         printf '%s\n\n' "general {"
         # Go through lock.sh so the SDDM status snapshot is refreshed too.
         printf '  lock_cmd = %s\n' "$locker"
-        # Auto detection does not recognize Zenith's Hyprlock wrapper.
+        # Auto detection does not recognize Minimal's Hyprlock wrapper.
         printf '  inhibit_sleep = 3\n'
         printf '  before_sleep_cmd = loginctl lock-session\n'
         printf '  after_sleep_cmd = %s\n' "$dpms_on"
@@ -274,7 +274,7 @@ case "$cmd" in
         ;;
 
     resume)
-        # Back to the policy currently configured in Zenith settings.
+        # Back to the policy currently configured in Minimal settings.
         dim="${2:-0}"; lock="${3:-0}"; display="${4:-0}"
         suspend="${5:-0}"; hibernate="${6:-0}"; percent="${7:-30}"
         require_uint dim "$dim"; require_uint lock "$lock"; require_uint display "$display"
@@ -289,9 +289,9 @@ case "$cmd" in
     remove)
         if [[ -f "$CONFIG" ]] && grep -qF "$MARKER" "$CONFIG"; then
             cat > "$CONFIG" <<DEFAULT
-# Zenith idle defaults — manual control restored.
+# Minimal idle defaults — manual control restored.
 general {
-  lock_cmd = $HOME/.config/zenith/scripts/lock.sh
+  lock_cmd = $HOME/.config/minimal/scripts/lock.sh
   inhibit_sleep = 3
   before_sleep_cmd = loginctl lock-session
   after_sleep_cmd = hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'

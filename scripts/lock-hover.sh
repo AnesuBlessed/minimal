@@ -12,12 +12,12 @@
 # Usage: lock-hover.sh state   print 0..4 for the current pointer
 #        lock-hover.sh watch   update the state file until hyprlock exits
 
-STATE="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
+STATE="${XDG_RUNTIME_DIR:-/tmp}/minimal-lock-hover"
 MONITORS=
 TICK=0.20
 # Same layout scale as the temporary Hyprlock config. Convert once rather
 # than spawning arithmetic helpers for each pointer sample.
-SCALE_MILLI=$(awk -v v="${ZENITH_LOCK_LAYOUT_SCALE:-1}" 'BEGIN {
+SCALE_MILLI=$(awk -v v="${MINIMAL_LOCK_LAYOUT_SCALE:-1}" 'BEGIN {
     if (v !~ /^(0\.[0-9]+|1(\.0+)?)$/ || v < 0.25 || v > 1) v=1
     printf "%d", v*1000+0.5
 }')
@@ -37,9 +37,9 @@ load_monitors() {
 }
 
 detect() {
-    # ZENITH_HOVER_POS is a test hook: "x,y" in layout coordinates.
-    if [ -n "$ZENITH_HOVER_POS" ]; then
-        pos=$ZENITH_HOVER_POS
+    # MINIMAL_HOVER_POS is a test hook: "x,y" in layout coordinates.
+    if [ -n "$MINIMAL_HOVER_POS" ]; then
+        pos=$MINIMAL_HOVER_POS
     else
         pos=$(hyprctl cursorpos 2>/dev/null) || { echo 0; return; }
     fi

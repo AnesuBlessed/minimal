@@ -9,11 +9,11 @@ if [[ ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} != *[Uu][Tt][Ff]*8* ]] && locale -a 2>/d
 fi
 # The installed scripts directory is normally a symlink into the checkout.
 # Resolve it physically before going up, otherwise Bash's logical `..` points
-# at ~/.config/zenith/fastfetch instead of the checkout's data configuration.
+# at ~/.config/minimal/fastfetch instead of the checkout's data configuration.
 here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && cd -P -- ../fastfetch && pwd -P)
-state=${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json
+state=${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json
 if ! command -v jq >/dev/null 2>&1 || ! command -v fastfetch >/dev/null 2>&1; then
-    printf 'Zenith fastfetch requires fastfetch and jq.\n' >&2; exit 1
+    printf 'Minimal fastfetch requires fastfetch and jq.\n' >&2; exit 1
 fi
 collect() {
     json=$(fastfetch --config "$here/data.jsonc" --format json 2>/dev/null) || json='[]'
@@ -50,7 +50,7 @@ collect() {
 collect
 # Hex tokens are validated before being embedded in escape sequences.
 palette_mode=dark
-[[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/zenith/app-theme/disabled ]] && palette_mode=follow
+[[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/minimal/app-theme/disabled ]] && palette_mode=follow
 read -r accent muted warning error secondary tertiary < <(jq -r --arg preference "$palette_mode" '
   (if $preference == "follow" then (.mode // "dark") else "dark" end) as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
   [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e", .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv
@@ -76,7 +76,7 @@ if (( cols < 30 )); then
     tiny() {
         local item erase=''
         (( live )) && erase=$'\033[K'
-        for item in "Zenith" "OS: ${data[0]:-Unavailable}" "Up: ${data[2]:-Unavailable}"; do
+        for item in "Minimal" "OS: ${data[0]:-Unavailable}" "Up: ${data[2]:-Unavailable}"; do
             printf '%s%s\n' "${item:0:cols}" "$erase"
         done
     }
@@ -172,12 +172,12 @@ fix_terminal() {
     [[ -n ${data[6]} ]] || data[6]=Unavailable
 }
 fix_terminal
-userhost="${USER:-$(id -un 2>/dev/null || printf user)}@${HOSTNAME:-$(hostname 2>/dev/null || printf zenith)}"
+userhost="${USER:-$(id -un 2>/dev/null || printf user)}@${HOSTNAME:-$(hostname 2>/dev/null || printf minimal)}"
 userhost=$(printf '%s' "$userhost" | LC_ALL=C tr -cd '\040-\176')
 build_rows
 info_rows=${#rows[@]}
 
-# `zenith-fetch --live` keeps the readings current: every two seconds the
+# `minimal-fetch --live` keeps the readings current: every two seconds the
 # information column is rewritten in place until a key is pressed. The
 # artwork is drawn once. Plain `fastfetch` (the shell greeting) stays a
 # single snapshot so it never holds up the prompt.

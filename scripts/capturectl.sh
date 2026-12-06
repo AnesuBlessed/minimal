@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Screen Capture & Recording Helper
+#  MINIMAL — Screen Capture & Recording Helper
 # =============================================================================
 #  Protocol (consumed by services/CaptureService.qml):
 #    probe                          -> SCREENSHOT/CLIPBOARD/RECORDING/REGION=ready
@@ -23,7 +23,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Fire and forget: the shell waits for this helper to exit, so a slow
 # notification daemon must never keep the Capture page busy.
 notify() {
-    if have notify-send; then (notify-send -a Zenith "$1" "$2" >/dev/null 2>&1 &) ; fi
+    if have notify-send; then (notify-send -a Minimal "$1" "$2" >/dev/null 2>&1 &) ; fi
 }
 
 case "$cmd" in
@@ -65,7 +65,7 @@ case "$cmd" in
             *) echo "capturectl: unknown screenshot mode '$mode'" >&2; exit 1 ;;
         esac
         if [[ "$output" == "copy" ]]; then
-            cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/zenith"
+            cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/minimal"
             mkdir -p "$cache_root"
             tmp="$cache_root/last-screenshot.png"
         else

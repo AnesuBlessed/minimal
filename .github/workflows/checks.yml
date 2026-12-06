@@ -34,8 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Every check must really run here: a missing tool is a failure.
-      ZENITH_TEST_STRICT: "1"
-      ZENITH_REQUIRE_LUA: "1"
+      MINIMAL_TEST_STRICT: "1"
+      MINIMAL_REQUIRE_LUA: "1"
       QT_QPA_PLATFORM: offscreen
       LC_ALL: C.UTF-8
     steps:

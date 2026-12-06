@@ -117,7 +117,7 @@ QtObject {
 
     property FileView managedOperationFile: FileView {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp")
-            + "/zenith/idle-brightness"
+            + "/minimal/idle-brightness"
         watchChanges: true
         blockLoading: true
         preload: true

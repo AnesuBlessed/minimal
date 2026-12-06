@@ -102,7 +102,7 @@ RowLayout {
             function activate(): void {
                 if (modelData.page === "wallpaper")
                     Quickshell.execDetached([Quickshell.shellDir
-                        + "/build/zenith-ctl", "toggle", "picker"])
+                        + "/build/minimal-ctl", "toggle", "picker"])
                 else
                     root.pageRequested(modelData.page)
             }

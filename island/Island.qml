@@ -218,9 +218,9 @@ PanelWindow {
         : 0
 
     // A separate namespace lets Hyprland blur Glass without changing the
-    // intentionally translucent parts of Zenith's original Solid material.
+    // intentionally translucent parts of Minimal's original Solid material.
     WlrLayershell.namespace: window.glassLayer
-        ? "zenith:island:glass" : "zenith:island"
+        ? "minimal:island:glass" : "minimal:island"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: islandController.expandedActive
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None

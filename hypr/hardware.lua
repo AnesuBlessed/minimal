@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — HARDWARE & ENVIRONMENT (LUA)
+--  MINIMAL — HARDWARE & ENVIRONMENT (LUA)
 -- =============================================================================
 
 -- Wayland & XDG Integration
@@ -7,7 +7,7 @@ hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
--- User commands (zenith-fetch, zenith-login-preview) live in ~/.local/bin.
+-- User commands (minimal-fetch, minimal-login-preview) live in ~/.local/bin.
 -- Put it on PATH for everything the session starts, so it works in any shell
 -- (fish, zsh, bash) without editing the user's shell configuration.
 local home = os.getenv("HOME") or ""
@@ -28,7 +28,7 @@ hl.env("MOZ_ENABLE_WAYLAND", "1")
 
 -- Prefer a dark Qt palette for apps without replacing an existing user choice.
 -- qt6ct supports the qt5ct alias so one value covers both Qt generations.
-local theme_state = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/zenith/app-theme/disabled"
+local theme_state = (os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/minimal/app-theme/disabled"
 local disabled = io.open(theme_state, "r")
 if disabled then disabled:close() end
 if not disabled and (os.getenv("QT_QPA_PLATFORMTHEME") or "") == "" then

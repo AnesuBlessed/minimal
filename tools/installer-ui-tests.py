@@ -31,10 +31,10 @@ assert 'Wallpapers: %bSUPER + W%b\\n' in installer
 assert "(standalone picker)" not in installer
 # The exit notice is armed before the first prompt and cleared only once the
 # greeter is copied, so a cancelled [y/N] still warns about the login screen.
-notice_trap = "trap 'rc=$?; (( rc == 0 )) || zenith_sddm_notice >&2' EXIT"
+notice_trap = "trap 'rc=$?; (( rc == 0 )) || minimal_sddm_notice >&2' EXIT"
 assert installer.index(notice_trap) < installer.index('die "Run the installer as your desktop user')
 assert installer.index(notice_trap) < installer.index("Back up existing configuration and continue?")
-assert installer.index("SDDM_DEPLOYED=1") > installer.index('sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/')
+assert installer.index("SDDM_DEPLOYED=1") > installer.index('sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/minimal/')
 assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
 look = (ROOT / "hypr/looknfeel.lua").read_text()
 assert "enable_hyprcursor    = false" in look
@@ -45,14 +45,14 @@ assert 'hl.env("XCURSOR_SIZE", "24")' in (ROOT / "hypr/hardware.lua").read_text(
 # The session puts ~/.local/bin on PATH once, so user commands work in any shell.
 assert 'hl.env("PATH", user_bin .. ":" .. path)' in (ROOT / "hypr/hardware.lua").read_text()
 assert "Add ~/.local/bin to PATH" not in (ROOT / "install.sh").read_text()
-assert "zenith-login-preview and zenith-fetch work in new terminals after you log back in to Hyprland" \
+assert "minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland" \
     in (ROOT / "install.sh").read_text()
 assert "gsettings-desktop-schemas" in installer
 assert "hyprctl setcursor Bibata-Modern-Ice 24" in (ROOT / "hypr/autostart.lua").read_text()
 
 
 def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
-    with tempfile.TemporaryDirectory(prefix="zenith-installer-test-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="minimal-installer-test-") as tmp:
         tmp = Path(tmp)
         (tmp / "bin").mkdir()
         sudo = tmp / "bin/sudo"
@@ -73,16 +73,16 @@ def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
         program = r'''
 set -euo pipefail
 eval "$UI_SOURCE"
-zenith_ui_start
-trap 'zenith_ui_finish "$?"' EXIT
+minimal_ui_start
+trap 'minimal_ui_finish "$?"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-zenith_ui_stage 3
+minimal_ui_stage 3
 echo 'fixture output only in private log'
 printf '\033]0;unsafe-title\007\n'
 sudo -v
 sleep 1.3
-zenith_ui_stage 7
+minimal_ui_stage 7
 FASTFETCH_NOTICE=1
 if [[ $MODE == success ]]; then SDDM_DEPLOYED=1; fi
 echo '[WARN] fixture warning'
@@ -132,13 +132,13 @@ sleep .4
         else:
             assert "Enlarge the terminal" in text
         assert (tmp / "sudo-trace").read_text().splitlines()[0] == "-n -v"
-        logs = list((tmp / "state/zenith/install-logs").glob("*.log"))
+        logs = list((tmp / "state/minimal/install-logs").glob("*.log"))
         assert len(logs) == 1 and logs[0].stat().st_mode & 0o777 == 0o600
         assert "fixture output only in private log" in logs[0].read_text()
         assert "Full log:" in text
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
         if mode == "success":
-            assert rc == 0 and "Zenith is installed." in text and "1 warning(s)" in text
+            assert rc == 0 and "Minimal is installed." in text and "1 warning(s)" in text
             assert "NOT UPDATED" not in text, "a deployed login screen must not be reported missing"
             assert "Fastfetch configuration was preserved" in text
         elif mode == "failure":
@@ -161,7 +161,7 @@ sudo() { if [[ $1 == -v ]]; then read -r -p "Password: " answer; [[ $answer == o
 die() { echo "$*"; exit 1; }
 log_info() { echo "$*"; }
 pacman() { :; }
-zenith_resolve_repo_packages() { sleep 1; echo RESOLVED; }
+minimal_resolve_repo_packages() { sleep 1; echo RESOLVED; }
 eval "$PREFLIGHT"
 '''
     master, slave = pty.openpty()
@@ -197,7 +197,7 @@ run_fixture("success", 50, 20)
 run_fixture("success", 40, 15)
 run_fixture("success", 40, 15, "C")
 # Non-terminal use must leave presentation and redirection disabled.
-result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; zenith_ui_start || echo plain-fallback'],
+result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; minimal_ui_start || echo plain-fallback'],
                         env={**os.environ, "UI_SOURCE": UI_SOURCE}, capture_output=True, text=True)
 assert result.returncode == 0 and result.stdout.strip() == "plain-fallback"
 print("Installer presentation tests passed (success, failure, interrupt, compact and non-TTY).")

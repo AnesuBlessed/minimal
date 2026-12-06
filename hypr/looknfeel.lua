@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — LOOK & FEEL AND PERFORMANCE COMPOSITION (LUA)
+--  MINIMAL — LOOK & FEEL AND PERFORMANCE COMPOSITION (LUA)
 -- =============================================================================
 local colors   = require("colors")
 local hardware = require("hardware")
@@ -21,7 +21,7 @@ hl.config({
     },
 
     decoration = {
-        -- Matches Zenith's default softly rounded, rectangular surfaces.
+        -- Matches Minimal's default softly rounded, rectangular surfaces.
         rounding         = 8,
         active_opacity   = 1.0,
         inactive_opacity = 1.0,

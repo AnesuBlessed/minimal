@@ -3,11 +3,11 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Zenith picker theme + backend bridge.
+// Minimal picker theme + backend bridge.
 //
 // Reads the same palette file as the shell (written atomically by
-// `zenith-native`), so the picker always matches the running theme. All
-// wallpaper mutations go through `zenith-native`, which owns swww, the
+// `minimal-native`), so the picker always matches the running theme. All
+// wallpaper mutations go through `minimal-native`, which owns swww, the
 // palette, the launcher crops and the state file.
 QtObject {
     id: root
@@ -18,15 +18,15 @@ QtObject {
     readonly property string cacheHome: Quickshell.env("XDG_CACHE_HOME")
         || (home + "/.cache")
     readonly property string repoRoot: {
-        const env = Quickshell.env("ZENITH_ROOT")
+        const env = Quickshell.env("MINIMAL_ROOT")
         if (env)
             return env
         return Quickshell.shellDir + "/.."
     }
-    readonly property string nativeBinary: repoRoot + "/build/zenith-native"
-    readonly property string palettePath: stateHome + "/zenith/palette.json"
+    readonly property string nativeBinary: repoRoot + "/build/minimal-native"
+    readonly property string palettePath: stateHome + "/minimal/palette.json"
     readonly property string settingsPath: (Quickshell.env("XDG_CONFIG_HOME")
-        || (home + "/.config")) + "/zenith/settings.json"
+        || (home + "/.config")) + "/minimal/settings.json"
     // Wallpaper options mirrored from the shell settings so picker applies
     // behave exactly like applies from the in-shell wallpaper page.
     readonly property var validTransitions: [
@@ -47,10 +47,10 @@ QtObject {
     // comparisons match the paths FolderListModel exposes. The raw canonical
     // path remains in state/current_wallpaper for every other consumer.
     readonly property string currentWallpaperPath: wallpaperDir + "/.current"
-    readonly property string wallpaperDir: cacheHome + "/zenith/picker"
+    readonly property string wallpaperDir: cacheHome + "/minimal/picker"
     readonly property string wallpaperFolder: "file://" + wallpaperDir
     readonly property string wallpaperBase: "file://" + wallpaperDir + "/"
-    readonly property string thumbDir: cacheHome + "/zenith/thumbs"
+    readonly property string thumbDir: cacheHome + "/minimal/thumbs"
     readonly property string thumbBase: "file://" + thumbDir + "/"
 
     property var palette: ({})
@@ -86,7 +86,7 @@ QtObject {
             root.palette = parsed
             root.dark = parsed.mode !== "light"
         } catch (error) {
-            console.warn("Zenith picker: palette unreadable:", error)
+            console.warn("Minimal picker: palette unreadable:", error)
         }
     }
 
@@ -127,7 +127,7 @@ QtObject {
                 || (wallpaper.reducedMotion === true)
             settingsTargetAll = wallpaper.target === "all"
         } catch (error) {
-            console.warn("Zenith picker: settings unreadable:", error)
+            console.warn("Minimal picker: settings unreadable:", error)
         }
     }
 

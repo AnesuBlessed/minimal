@@ -13,7 +13,7 @@
 #
 # State: one line "action armed_ms last_ms" in a private per-user file:
 # $XDG_RUNTIME_DIR when it is a real directory owned by this user, otherwise
-# ~/.cache/zenith (never a shared /tmp path another user could plant).
+# ~/.cache/minimal (never a shared /tmp path another user could plant).
 #
 # Usage: lock-confirm.sh suspend|logout|reboot|poweroff
 #        lock-confirm.sh state   print the armed action, or nothing
@@ -23,27 +23,27 @@
 WINDOW_MS=3000
 GAP_MS=400
 # Test hooks: tests widen both so slow CI runners cannot flake.
-case ${ZENITH_LOCK_CONFIRM_WINDOW_MS:-} in
+case ${MINIMAL_LOCK_CONFIRM_WINDOW_MS:-} in
     ''|*[!0-9]*) ;;
-    *) WINDOW_MS=$ZENITH_LOCK_CONFIRM_WINDOW_MS ;;
+    *) WINDOW_MS=$MINIMAL_LOCK_CONFIRM_WINDOW_MS ;;
 esac
-case ${ZENITH_LOCK_CONFIRM_GAP_MS:-} in
+case ${MINIMAL_LOCK_CONFIRM_GAP_MS:-} in
     ''|*[!0-9]*) ;;
-    *) GAP_MS=$ZENITH_LOCK_CONFIRM_GAP_MS ;;
+    *) GAP_MS=$MINIMAL_LOCK_CONFIRM_GAP_MS ;;
 esac
 
 arm_path() {
     # lock.sh works this out once and exports it to hyprlock's commands.
-    if [ -n "${ZENITH_LOCK_ARM:-}" ]; then
-        printf '%s\n' "$ZENITH_LOCK_ARM"
+    if [ -n "${MINIMAL_LOCK_ARM:-}" ]; then
+        printf '%s\n' "$MINIMAL_LOCK_ARM"
         return
     fi
     d=${XDG_RUNTIME_DIR:-}
     if [ -n "$d" ] && [ -d "$d" ] && [ ! -L "$d" ] \
             && [ "$(stat -c %u -- "$d" 2>/dev/null)" = "$(id -u)" ]; then
-        printf '%s/zenith-lock-arm\n' "$d"
+        printf '%s/minimal-lock-arm\n' "$d"
     else
-        printf '%s/.cache/zenith/lock-arm\n' "$HOME"
+        printf '%s/.cache/minimal/lock-arm\n' "$HOME"
     fi
 }
 ARM=$(arm_path)
@@ -51,9 +51,9 @@ ARM=$(arm_path)
 now_ms() {
     # Test hook: a fixed clock. CI machines can step their wall clock while
     # syncing time, which made timestamp comparisons flaky.
-    case ${ZENITH_LOCK_CONFIRM_NOW_MS:-} in
+    case ${MINIMAL_LOCK_CONFIRM_NOW_MS:-} in
         ''|*[!0-9]*) ;;
-        *) echo "$ZENITH_LOCK_CONFIRM_NOW_MS"; return ;;
+        *) echo "$MINIMAL_LOCK_CONFIRM_NOW_MS"; return ;;
     esac
     # GNU date has %N; anything else falls back to whole seconds.
     n=$(date +%s%3N 2>/dev/null)

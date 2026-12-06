@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — System Sensor Paths Helper (POSIX Shell)
+#  MINIMAL — System Sensor Paths Helper (POSIX Shell)
 # =============================================================================
 set -euo pipefail
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Choose and install a Zenith account picture without running privileged code.
+# Choose and install a Minimal account picture without running privileged code.
 set -euo pipefail
 umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -20,13 +20,13 @@ if (( result == 1 )); then printf 'No picture selected.\n'; exit 0; fi
 size=$(stat -Lc '%s' -- "$selected") || fail 'Could not read image size.'
 (( size > 0 && size <= 52428800 )) || fail 'Choose an image smaller than 50 MiB.'
 
-config=${XDG_CONFIG_HOME:-$HOME/.config}/zenith
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/zenith
-shared=${ZENITH_SHARED_DIR:-/var/lib/zenith}
-[[ ! -L $config && ( ! -e $config || -d $config ) ]] || fail 'Zenith configuration directory is unsafe.'
-[[ ! -L $cache && ( ! -e $cache || -d $cache ) ]] || fail 'Zenith cache directory is unsafe.'
-mkdir -p -- "$config" "$cache" || fail 'Could not create the Zenith picture directories.'
-[[ -O $config && -O $cache ]] || fail 'Zenith picture directories are not owned by this user.'
+config=${XDG_CONFIG_HOME:-$HOME/.config}/minimal
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/minimal
+shared=${MINIMAL_SHARED_DIR:-/var/lib/minimal}
+[[ ! -L $config && ( ! -e $config || -d $config ) ]] || fail 'Minimal configuration directory is unsafe.'
+[[ ! -L $cache && ( ! -e $cache || -d $cache ) ]] || fail 'Minimal cache directory is unsafe.'
+mkdir -p -- "$config" "$cache" || fail 'Could not create the Minimal picture directories.'
+[[ -O $config && -O $cache ]] || fail 'Minimal picture directories are not owned by this user.'
 override=$config/avatar.png
 [[ ! -L $override && ( ! -e $override || ( -f $override && -O $override ) ) ]] || fail 'Existing account picture is not a regular owned file; it was not changed.'
 staged=$(mktemp "$config/.avatar.XXXXXXXX") || fail 'Could not prepare the picture.'
@@ -40,11 +40,11 @@ fi
 chmod 600 "$staged"
 # Wallpaper changes publish the same derived images. Serialize with their
 # mutation lock and do not overwrite data awaiting transaction recovery.
-state=${XDG_STATE_HOME:-$HOME/.local/state}/zenith
-[[ ! -L $state && ( ! -e $state || -d $state ) ]] || fail 'Zenith state directory is unsafe.'
-mkdir -p -- "$state" || fail 'Could not create the Zenith state directory.'
-[[ -O $state && ! -L $state/mutation.lock ]] || fail 'Zenith mutation lock is unsafe.'
-[[ ! -e $state/mutation.lock || ( -f $state/mutation.lock && -O $state/mutation.lock ) ]] || fail 'Zenith mutation lock is unsafe.'
+state=${XDG_STATE_HOME:-$HOME/.local/state}/minimal
+[[ ! -L $state && ( ! -e $state || -d $state ) ]] || fail 'Minimal state directory is unsafe.'
+mkdir -p -- "$state" || fail 'Could not create the Minimal state directory.'
+[[ -O $state && ! -L $state/mutation.lock ]] || fail 'Minimal mutation lock is unsafe.'
+[[ ! -e $state/mutation.lock || ( -f $state/mutation.lock && -O $state/mutation.lock ) ]] || fail 'Minimal mutation lock is unsafe.'
 exec 9>>"$state/mutation.lock"
 flock -w 15 9 || fail 'A wallpaper change is still in progress; try again.'
 [[ ! -e $state/pending-transaction && ! -L $state/pending-transaction ]] || fail 'Wallpaper recovery is pending; finish it before changing your picture.'

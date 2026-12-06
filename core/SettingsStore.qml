@@ -614,7 +614,7 @@ QtObject {
             savesBlocked = false
         } catch (error) {
             values = ({})
-            console.warn("Zenith SettingsStore:", error)
+            console.warn("Minimal SettingsStore:", error)
             quarantine("Settings file is not valid JSON")
         }
         loaded = true
@@ -640,14 +640,14 @@ QtObject {
             } else {
                 root.errorMessage = "Settings file is unreadable and could not be"
                     + " backed up; changes will not be saved until it is fixed"
-                console.warn("Zenith SettingsStore: backup of unreadable settings failed")
+                console.warn("Minimal SettingsStore: backup of unreadable settings failed")
             }
         }
     }
 
     property FileView settingsFile: FileView {
         path: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
-            + "/zenith/settings.json"
+            + "/minimal/settings.json"
         blockLoading: true
         blockWrites: true
         atomicWrites: true
@@ -658,7 +658,7 @@ QtObject {
         onLoadFailed: error => {
             root.loaded = true
             if (error !== FileViewError.FileNotFound) {
-                console.warn("Zenith SettingsStore:",
+                console.warn("Minimal SettingsStore:",
                     FileViewError.toString(error))
                 root.quarantine("Settings could not be loaded")
             } else {
@@ -667,7 +667,7 @@ QtObject {
         }
         onSaveFailed: error => {
             root.errorMessage = "Settings could not be saved"
-            console.warn("Zenith SettingsStore:",
+            console.warn("Minimal SettingsStore:",
                 FileViewError.toString(error))
         }
     }

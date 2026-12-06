@@ -252,11 +252,11 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
         stage_image(tx, &lock_image, &shared_dir.join("lock-bg.png"))?;
     }
 
-    // A user avatar override at ~/.config/zenith/avatar.png wins over the
+    // A user avatar override at ~/.config/minimal/avatar.png wins over the
     // wallpaper crop, so a custom face survives every wallpaper transaction.
-    // The lock screen reads ~/.cache/zenith/avatar.png; lock-avatar.sh applies
+    // The lock screen reads ~/.cache/minimal/avatar.png; lock-avatar.sh applies
     // the same rule when the screen is locked without a wallpaper change.
-    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("zenith/avatar.png");
+    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png");
     let avatar = match image::open(&avatar_override) {
         Ok(img) => {
             let side = img.width().min(img.height());

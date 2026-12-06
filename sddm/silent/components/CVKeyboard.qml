@@ -28,7 +28,7 @@ InputPanel {
     }
 
     property string pos: Config.virtualKeyboardPosition
-    // Zenith's login column (LoginScreen.qml) moves up while the keyboard
+    // Minimal's login column (LoginScreen.qml) moves up while the keyboard
     // is shown; the keyboard sits just under it.
     property real loginBottom: loginContainer ? loginContainer.y + loginContainer.height : 0
     property bool vKeyboardMoved: false

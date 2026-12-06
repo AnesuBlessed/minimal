@@ -40,7 +40,7 @@ ShellRoot {
         id: wallpaperLibrary
         running: true
         command: [Quickshell.shellDir + "/scripts/wallpaper-library.sh"]
-        onExited: code => { if (code !== 0) console.warn("Zenith: could not create ~/Pictures/Wallpapers") }
+        onExited: code => { if (code !== 0) console.warn("Minimal: could not create ~/Pictures/Wallpapers") }
     }
 
     // Keep a dedicated library available on upgrades as well as fresh installs.
@@ -48,14 +48,14 @@ ShellRoot {
         id: loginVideoLibrary
         running: true
         command: [Quickshell.shellDir + "/scripts/login-videoctl.sh", "library"]
-        onExited: code => { if (code !== 0) console.warn("Zenith: could not create ~/Videos/Zenith Login") }
+        onExited: code => { if (code !== 0) console.warn("Minimal: could not create ~/Videos/Minimal Login") }
     }
 
-    // Session-wide application preference is independent of Zenith's own mode.
+    // Session-wide application preference is independent of Minimal's own mode.
     Process {
         id: appDarkTheme
         command: [Quickshell.shellDir + "/scripts/app-theme.sh", "apply"]
-        onExited: code => { if (code !== 0) console.warn("Zenith: application dark preference could not be fully applied") }
+        onExited: code => { if (code !== 0) console.warn("Minimal: application dark preference could not be fully applied") }
     }
 
     // Optional restore runs at startup and on debounced physical topology changes.
@@ -81,10 +81,10 @@ ShellRoot {
     // current output again after a hotplug so the new screen is not black.
     Process {
         id: wallpaperHotplugRepaint
-        command: [Quickshell.shellDir + "/build/zenith-native", "wallpaper", "repaint"]
+        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "repaint"]
         onExited: code => {
             if (code !== 0)
-                console.warn("Zenith: could not repaint wallpaper on the new display")
+                console.warn("Minimal: could not repaint wallpaper on the new display")
         }
     }
     Connections {

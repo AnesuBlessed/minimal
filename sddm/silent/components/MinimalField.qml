@@ -32,9 +32,9 @@ Item {
             shakeAnimation.restart()
     }
 
-    readonly property color edgeColor: failed ? Zenith.critical
-        : busy || capsLock ? Zenith.accent
-        : textInput.activeFocus ? Qt.rgba(1, 1, 1, 0.3) : Zenith.hairline
+    readonly property color edgeColor: failed ? Minimal.critical
+        : busy || capsLock ? Minimal.accent
+        : textInput.activeFocus ? Qt.rgba(1, 1, 1, 0.3) : Minimal.hairline
 
     // A soft, wide shadow without a shader: two faint offset plates.
     Rectangle {
@@ -57,7 +57,7 @@ Item {
         width: parent.width
         height: parent.height
         radius: 8 * field.u
-        color: Zenith.glass
+        color: Minimal.glass
         border.width: 1
         border.color: field.edgeColor
         Behavior on border.color {
@@ -72,11 +72,11 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             anchors.left: parent.left
             anchors.leftMargin: 20 * field.u
-            text: field.busy ? Zenith.iconSpinner : field.capsLock ? Zenith.iconCaps
-                : field.isPassword ? Zenith.iconLock : Zenith.iconUser
-            color: field.failed ? Zenith.critical : field.busy || field.capsLock ? Zenith.accent : Zenith.text
+            text: field.busy ? Minimal.iconSpinner : field.capsLock ? Minimal.iconCaps
+                : field.isPassword ? Minimal.iconLock : Minimal.iconUser
+            color: field.failed ? Minimal.critical : field.busy || field.capsLock ? Minimal.accent : Minimal.text
             opacity: field.busy || field.capsLock || field.failed ? 1 : 0.8
-            font.family: Zenith.icons
+            font.family: Minimal.icons
             font.pixelSize: 17 * field.u
             RotationAnimation on rotation {
                 running: field.busy && Config.enableAnimations
@@ -97,15 +97,15 @@ Item {
             padding: 0
             verticalAlignment: TextInput.AlignVCenter
             horizontalAlignment: TextInput.AlignHCenter
-            color: Zenith.text
-            selectionColor: Qt.rgba(Zenith.accent.r, Zenith.accent.g, Zenith.accent.b, 0.35)
-            selectedTextColor: Zenith.text
+            color: Minimal.text
+            selectionColor: Qt.rgba(Minimal.accent.r, Minimal.accent.g, Minimal.accent.b, 0.35)
+            selectedTextColor: Minimal.text
             placeholderText: ""
             echoMode: field.isPassword ? TextInput.Password : TextInput.Normal
             passwordCharacter: "•"
             inputMethodHints: field.inputMethodHints
             enabled: field.enabled && !field.busy
-            font.family: field.isPassword && text.length > 0 ? Zenith.heading : Zenith.soft
+            font.family: field.isPassword && text.length > 0 ? Minimal.heading : Minimal.soft
             font.pixelSize: (field.isPassword && text.length > 0 ? 20 : 18) * field.u
             font.letterSpacing: field.isPassword && text.length > 0 ? 4 * field.u : 0
             // No caret: it would cut through the centred placeholder. The
@@ -120,9 +120,9 @@ Item {
             anchors.centerIn: textInput
             visible: textInput.text.length === 0 && !textInput.preeditText
             text: field.placeholder
-            color: Zenith.text
+            color: Minimal.text
             opacity: 0.5
-            font.family: Zenith.soft
+            font.family: Minimal.soft
             font.pixelSize: 18 * field.u
             SequentialAnimation on opacity {
                 running: textInput.activeFocus && textInput.text.length === 0 && Config.enableAnimations
@@ -144,16 +144,16 @@ Item {
             radius: 5 * field.u
             color: keycapArea.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(1, 1, 1, 0.05)
             border.width: 1
-            border.color: keycapArea.containsMouse ? Zenith.accent : Qt.rgba(1, 1, 1, 0.22)
+            border.color: keycapArea.containsMouse ? Minimal.accent : Qt.rgba(1, 1, 1, 0.22)
             opacity: field.busy ? 0.4 : 1
             Accessible.role: Accessible.Button
             Accessible.name: "Log in"
 
             Text {
                 anchors.centerIn: parent
-                text: Zenith.iconEnter
-                color: keycapArea.containsMouse ? Zenith.accent : Zenith.text
-                font.family: Zenith.icons
+                text: Minimal.iconEnter
+                color: keycapArea.containsMouse ? Minimal.accent : Minimal.text
+                font.family: Minimal.icons
                 font.pixelSize: 13 * field.u
             }
             MouseArea {

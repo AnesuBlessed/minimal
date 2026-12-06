@@ -13,7 +13,7 @@ command -v jq >/dev/null && command -v flock >/dev/null && command -v hyprctl >/
 : "${HYPRLAND_INSTANCE_SIGNATURE:?A Hyprland session is required}"
 [[ $HYPRLAND_INSTANCE_SIGNATURE =~ ^[A-Za-z0-9._-]{1,160}$ ]] || fail 'Invalid Hyprland session identifier.'
 [[ -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR && ! -L $XDG_RUNTIME_DIR ]] || fail 'Unsafe runtime directory.'
-DIR="$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE"
+DIR="$XDG_RUNTIME_DIR/minimal-display-$HYPRLAND_INSTANCE_SIGNATURE"
 [[ ! -L $DIR ]] || fail 'Unsafe display state directory.'
 mkdir -p -- "$DIR"
 [[ -d $DIR && -O $DIR ]] || fail 'Unsafe display state directory.'
@@ -62,13 +62,13 @@ other_outputs() {
       | sort_by(.name)' <<< "$2"
 }
 
-# Zenith owns only this versioned data file, not the user's monitors.lua.
+# Minimal owns only this versioned data file, not the user's monitors.lua.
 # File data stays in private state; never source it as code. Lock order is
 # always session lock (fd 9), then profile lock (fd 8).
 open_profiles() {
     local base="${XDG_STATE_HOME:-${HOME:?HOME is required}/.local/state}"
     [[ $base == /* ]] || fail 'State directory must be an absolute path.'
-    PROFILE_DIR="$base/zenith"
+    PROFILE_DIR="$base/minimal"
     [[ ! -L $PROFILE_DIR ]] || fail 'Unsafe profile directory.'
     mkdir -p -- "$PROFILE_DIR"
     [[ -d $PROFILE_DIR && -O $PROFILE_DIR ]] || fail 'Unsafe profile directory.'
@@ -224,12 +224,12 @@ auto_find_layout() {
 # Auto-initiated transactions must still match the exact layout revision.
 auto_request_check() {
     local raw=$1 hash
-    [[ -z ${ZENITH_DISPLAY_AUTO_REVISION:-} ]] && return 0
-    [[ $ZENITH_DISPLAY_AUTO_REVISION =~ ^[0-9a-f]{64}$ ]] || return 1
+    [[ -z ${MINIMAL_DISPLAY_AUTO_REVISION:-} ]] && return 0
+    [[ $MINIMAL_DISPLAY_AUTO_REVISION =~ ^[0-9a-f]{64}$ ]] || return 1
     open_auto
     [[ -f $AUTO_FILE ]] || return 1
     hash=$(sha256sum "$AUTO_FILE" | cut -d' ' -f1)
-    [[ $hash == "$ZENITH_DISPLAY_AUTO_REVISION" ]] || return 1
+    [[ $hash == "$MINIMAL_DISPLAY_AUTO_REVISION" ]] || return 1
     auto_find_layout "$raw" >/dev/null || return 1
     flock -u 8; exec 8>&-
 }
@@ -418,7 +418,7 @@ same_snapshot() {
 }
 
 # The proposed object was added with mode previews. Recover a scale preview
-# armed by an older Zenith version too, including across a shell upgrade.
+# armed by an older Minimal version too, including across a shell upgrade.
 proposed_state() {
     jq -ce 'if .proposed then .proposed else .candidate as $s | .original | .scale = $s end' "$STATE"
 }
@@ -441,7 +441,7 @@ apply_rule() {
 
 # Special output modes use `monitors all`: current Hyprland excludes mirrored
 # and disabled outputs from its ordinary monitor list. The session record allows
-# only Zenith-created changes to be restored without guessing their old rules.
+# only Minimal-created changes to be restored without guessing their old rules.
 special_others() {
     jq -cS --arg name "$2" '[.[] | select(.name!=$name) |
       {id,name,width,height,x,y,scale,transform,mirrorOf,disabled,currentFormat,make,model,serial}]
@@ -489,7 +489,7 @@ restored_layout_safe() {
       map(select(.disabled!=true and ((.mirrorOf // "none")=="none" or (.mirrorOf // "")=="")))' <<< "$raw") || return 1
     placement_safe "$proposed" "$original"
 }
-# For a display managed outside Zenith, construct an explicit temporary
+# For a display managed outside Minimal, construct an explicit temporary
 # extended rule using an advertised mode at the right edge. Never guess the
 # previous rule: the original disabled/mirror state is the rollback target.
 external_special_record() {

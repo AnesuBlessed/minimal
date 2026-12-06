@@ -81,7 +81,7 @@ QtObject {
 
     // [LoginScreen.LoginArea.Avatar]
     property string avatarShape: config.stringValue("LoginScreen.LoginArea.Avatar/shape") || "circle" // @possible:'circle' || 'square' @desc:Shape of the avatar. <br/>See also: <a href="#avatarborderradius">border-radius<a>
-    property string avatarImage: config.stringValue("LoginScreen.LoginArea.Avatar/image") // @desc:Absolute image file shown instead of the user's icon. The greeter cannot read $HOME, so Zenith points this at the world-readable avatar that the lock screen also uses.
+    property string avatarImage: config.stringValue("LoginScreen.LoginArea.Avatar/image") // @desc:Absolute image file shown instead of the user's icon. The greeter cannot read $HOME, so Minimal points this at the world-readable avatar that the lock screen also uses.
     property int avatarBorderRadius: config.intValue("LoginScreen.LoginArea.Avatar/border-radius") // @desc:Border radius of the 'square' avatar. <br/>See also: <a href="#avatarshape">shape<a>
     property int avatarActiveSize: config.intValue("LoginScreen.LoginArea.Avatar/active-size") || 120 // @desc:Size of the selected user's avatar.
     property int avatarInactiveSize: config.intValue("LoginScreen.LoginArea.Avatar/inactive-size") || 80 // @desc:Size of the non-selected user avatars.

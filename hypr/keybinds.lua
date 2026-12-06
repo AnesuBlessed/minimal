@@ -1,13 +1,13 @@
 -- =============================================================================
---  ZENITH — KEYBINDINGS CONFIGURATION (LUA)
+--  MINIMAL — KEYBINDINGS CONFIGURATION (LUA)
 -- =============================================================================
---  Strictly conflict-free, deduplicated keybindings derived from Zenith.
+--  Strictly conflict-free, deduplicated keybindings derived from Minimal.
 -- =============================================================================
 local mainMod = "SUPER"
 local paths   = require("paths")
 
-local zenith_ctl = paths.quote(paths.root .. "/build/zenith-ctl")
-local zenith_lock = paths.script("lock.sh")
+local minimal_ctl = paths.quote(paths.root .. "/build/minimal-ctl")
+local minimal_lock = paths.script("lock.sh")
 -- Quickshell runs with `-p <checkout>`, so plain `quickshell ipc` cannot find
 -- the instance. This wrapper always passes the same checkout directory.
 local qs_ipc = paths.script("qs-ipc.sh")
@@ -102,11 +102,11 @@ hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("foot"))
 
 -- Original dual-pane Rofi launcher.
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(zenith_ctl .. " toggle launcher"))
-hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(zenith_ctl .. " toggle window"))
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(minimal_ctl .. " toggle launcher"))
+hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(minimal_ctl .. " toggle window"))
 
--- Clipboard (0ms Anchored Rofi via C zenith-ctl)
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(zenith_ctl .. " toggle clipboard"))
+-- Clipboard (0ms Anchored Rofi via C minimal-ctl)
+hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(minimal_ctl .. " toggle clipboard"))
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(shell("cliphist wipe")))
 
 -- File Manager (Thunar with Phone Cable Sharing Stack)
@@ -125,18 +125,18 @@ hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell(qs_ipc .. " call settings o
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifications toggle")))
 
 -- Wallpaper picker (standalone hyprquickpaper layouts + native backend)
-hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(zenith_ctl .. " toggle picker"))
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("zenith-native") .. " wallpaper random"))
+hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(minimal_ctl .. " toggle picker"))
+hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("minimal-native") .. " wallpaper random"))
 
 -- System & Session (full-screen power menu)
 -- Super+L is the only lock shortcut (so L is not used for focus).
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(minimal_lock))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-page toggle")))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
-    "hyprctl reload && " .. paths.quote(paths.root .. "/build/zenith-native") .. " align")))
+    "hyprctl reload && " .. paths.quote(paths.root .. "/build/minimal-native") .. " align")))
 
 -- Laptop Lid Switch (always route through lock.sh so the SDDM snapshot exists)
-hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(zenith_lock), { locked = true })
+hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(minimal_lock), { locked = true })
 hl.bind("switch:off:Lid Switch", hl.dsp.dpms({ action = "on" }), { locked = true })
 
 -- =====================================================

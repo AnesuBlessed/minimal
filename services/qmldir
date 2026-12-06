@@ -1,4 +1,4 @@
-module Zenith.Services
+module Minimal.Services
 singleton AudioService 1.0 AudioService.qml
 singleton AppearanceService 1.0 AppearanceService.qml
 singleton AvatarService 1.0 AvatarService.qml

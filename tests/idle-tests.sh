@@ -23,26 +23,26 @@ chmod +x "$tmp/bin/"*
 
 section 'automatic dim and restore'
 bash "$ROOT/scripts/idlectl.sh" dim 10
-[[ $(cat "$XDG_RUNTIME_DIR/zenith/idle-brightness-before") == 75 ]]
-read -r op timestamp target < "$XDG_RUNTIME_DIR/zenith/idle-brightness"
+[[ $(cat "$XDG_RUNTIME_DIR/minimal/idle-brightness-before") == 75 ]]
+read -r op timestamp target < "$XDG_RUNTIME_DIR/minimal/idle-brightness"
 [[ $op == dim && $target == 10 && $timestamp =~ ^[0-9]+$ ]]
-[[ $(stat -c %a "$XDG_RUNTIME_DIR/zenith/idle-brightness") == 600 ]]
+[[ $(stat -c %a "$XDG_RUNTIME_DIR/minimal/idle-brightness") == 600 ]]
 bash "$ROOT/scripts/idlectl.sh" restore
-read -r op timestamp target < "$XDG_RUNTIME_DIR/zenith/idle-brightness"
+read -r op timestamp target < "$XDG_RUNTIME_DIR/minimal/idle-brightness"
 [[ $op == restore && $target == 75 ]]
-[[ ! -e $XDG_RUNTIME_DIR/zenith/idle-brightness-before ]]
+[[ ! -e $XDG_RUNTIME_DIR/minimal/idle-brightness-before ]]
 grep -Fxq -- '-s set 10%' "$IDLE_TRACE"
 grep -Fxq -- '-r' "$IDLE_TRACE"
 if FAIL_DIM=1 bash "$ROOT/scripts/idlectl.sh" dim 10; then fail 'failed dim accepted'; fi
-[[ ! -e $XDG_RUNTIME_DIR/zenith/idle-brightness && ! -e $XDG_RUNTIME_DIR/zenith/idle-brightness-before ]]
+[[ ! -e $XDG_RUNTIME_DIR/minimal/idle-brightness && ! -e $XDG_RUNTIME_DIR/minimal/idle-brightness-before ]]
 if bash "$ROOT/scripts/idlectl.sh" dim 99 2>/dev/null; then fail 'invalid percentage accepted'; fi
 
 section 'generated and migrated managed policy'
 bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
 config="$XDG_CONFIG_HOME/hypr/hypridle.conf"
-grep -Fq 'config\ with\ spaces/zenith/scripts/idlectl.sh dim 10' "$config"
+grep -Fq 'config\ with\ spaces/minimal/scripts/idlectl.sh dim 10' "$config"
 grep -Fq 'idlectl.sh restore' "$config"
-grep -Fq 'lock_cmd = '"$tmp"'/config\ with\ spaces/zenith/scripts/lock.sh' "$config"
+grep -Fq 'lock_cmd = '"$tmp"'/config\ with\ spaces/minimal/scripts/lock.sh' "$config"
 grep -Fxq '  inhibit_sleep = 3' "$config"
 grep -Fxq '  before_sleep_cmd = loginctl lock-session' "$config"
 # Hyprland 0.57 removed the legacy dispatcher names; generated idle policy
@@ -51,7 +51,7 @@ grep -Fq 'hl.dsp.dpms({ action = "on" })' "$config"
 grep -Fq 'hl.dsp.dpms({ action = "off" })' "$config"
 if grep -Fq 'hyprctl dispatch dpms' "$config"; then fail 'legacy DPMS dispatcher in generated policy'; fi
 cat > "$config" <<'CONF'
-# ZENITH-MANAGED-IDLE
+# MINIMAL-MANAGED-IDLE
 # custom lines must survive
 listener {
   timeout = 300
@@ -80,7 +80,7 @@ rm "$config"; printf 'personal config\n' > "$config"
 bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 grep -Fxq 'personal config' "$config"
 section 'safe sleep-lock migration'
-# Installed Zenith defaults have no managed marker; retain all custom timeouts.
+# Installed Minimal defaults have no managed marker; retain all custom timeouts.
 cp "$ROOT/hypr/hypridle.conf" "$config"
 sed -i '/inhibit_sleep = 3/d; s/timeout = 1800/timeout = 2400/' "$config"
 chmod 640 "$config"
@@ -92,16 +92,16 @@ grep -Fxq '  timeout = 2400' "$config"
 cp "$config" "$tmp/expected"
 bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 cmp "$tmp/expected" "$config"
-# Explicit personal inhibitor choices are never overwritten, even in Zenith files.
+# Explicit personal inhibitor choices are never overwritten, even in Minimal files.
 sed -i 's/inhibit_sleep = 3/inhibit_sleep = 1/' "$config"
 cp "$config" "$tmp/expected"
 bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 cmp "$tmp/expected" "$config"
 # Managed generated policies are upgraded too without changing their listeners.
 cat > "$config" <<CONF
-# ZENITH-MANAGED-IDLE
+# MINIMAL-MANAGED-IDLE
 general {
-  lock_cmd = $XDG_CONFIG_HOME/zenith/scripts/lock.sh
+  lock_cmd = $XDG_CONFIG_HOME/minimal/scripts/lock.sh
   before_sleep_cmd = loginctl lock-session
 }
 listener {
@@ -128,7 +128,7 @@ bash "$ROOT/scripts/idlectl.sh" migrate >/dev/null
 cmp "$tmp/expected" "$config"
 cat > "$tmp/personal" <<CONF
 general {
-  lock_cmd = $XDG_CONFIG_HOME/zenith/scripts/lock.sh
+  lock_cmd = $XDG_CONFIG_HOME/minimal/scripts/lock.sh
   before_sleep_cmd = loginctl lock-session
 }
 CONF

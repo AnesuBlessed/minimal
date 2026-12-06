@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — MONITORS CONFIGURATION (LUA)
+--  MINIMAL — MONITORS CONFIGURATION (LUA)
 -- =============================================================================
 -- Hardware-agnostic auto configuration for laptops, desktops & multi-monitors.
 
@@ -10,7 +10,7 @@ hl.monitor({
     scale    = 1.0,
 })
 
-local state_dir = os.getenv("ZENITH_STATE") or ((os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/zenith")
+local state_dir = os.getenv("MINIMAL_STATE") or ((os.getenv("XDG_STATE_HOME") or ((os.getenv("HOME") or "") .. "/.local/state")) .. "/minimal")
 local saved_monitors = state_dir .. "/monitors.lua"
 local f = io.open(saved_monitors, "r")
 if f then

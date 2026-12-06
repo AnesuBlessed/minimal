@@ -9,21 +9,21 @@ import "../core"
 //
 // Quickshell keeps owning the D-Bus NotificationServer, history, actions and
 // DND. This singleton forwards the active popup entries to the Rust engine in
-// `zenith-native notify daemon` through the C client, then mirrors the engine's
+// `minimal-native notify daemon` through the C client, then mirrors the engine's
 // atomic JSON snapshot into QML. No notification data is rendered here.
 Singleton {
     id: root
 
     readonly property string home: Quickshell.env("HOME") || ""
     readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR")
-        ? Quickshell.env("XDG_RUNTIME_DIR") + "/zenith"
+        ? Quickshell.env("XDG_RUNTIME_DIR") + "/minimal"
         : (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache"))
-            + "/zenith/notify-runtime"
+            + "/minimal/notify-runtime"
     // Same root as every other service: the checkout this shell runs from,
     // so binaries always match the QML that drives them.
     readonly property string repoRoot: Quickshell.shellDir
-    readonly property string nativeBinary: repoRoot + "/build/zenith-native"
-    readonly property string clientBinary: repoRoot + "/build/zenith-notifyctl"
+    readonly property string nativeBinary: repoRoot + "/build/minimal-native"
+    readonly property string clientBinary: repoRoot + "/build/minimal-notifyctl"
     readonly property string statePath: runtimeDir + "/notify-state.json"
 
     property var cards: []
@@ -128,7 +128,7 @@ Singleton {
         try {
             snapshot = JSON.parse(raw)
         } catch (error) {
-            console.warn("Zenith notify bridge: unreadable snapshot")
+            console.warn("Minimal notify bridge: unreadable snapshot")
             return
         }
         const session = String(snapshot?.session || "")
@@ -169,7 +169,7 @@ Singleton {
         daemonRestartTimer.interval = Math.min(60000,
             2000 * Math.pow(2, root.daemonFailures - 1))
         if (root.daemonFailures === 4)
-            console.warn("Zenith notify daemon keeps stopping; retrying every",
+            console.warn("Minimal notify daemon keeps stopping; retrying every",
                 daemonRestartTimer.interval / 1000, "s:", root.nativeBinary)
         daemonRestartTimer.restart()
     }
@@ -203,7 +203,7 @@ Singleton {
         if (!root.sending) return
         root.sending = false
         if (!root.bridgeFailed)
-            console.warn("Zenith notification bridge unavailable; retrying")
+            console.warn("Minimal notification bridge unavailable; retrying")
         root.bridgeFailed = true
         // Retry the newest idempotent state rather than a stale sync stream.
         if (root.latestPayload)
@@ -239,7 +239,7 @@ Singleton {
             } else {
                 root.sending = false
                 if (root.bridgeFailed)
-                    console.info("Zenith notification bridge reconnected")
+                    console.info("Minimal notification bridge reconnected")
                 root.bridgeFailed = false
                 Qt.callLater(root.flush)
             }

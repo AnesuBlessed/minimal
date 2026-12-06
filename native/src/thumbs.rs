@@ -197,7 +197,7 @@ pub fn generate(force: bool) -> Result {
                 generated += 1;
                 println!("THUMB {name}");
             }
-            Err(err) => eprintln!("Zenith: thumbnail failed for {name}: {err}"),
+            Err(err) => eprintln!("Minimal: thumbnail failed for {name}: {err}"),
         }
     }
     println!("THUMBS={generated}");
@@ -233,7 +233,7 @@ mod tests {
 
     #[test]
     fn thumbnails_are_bounded_and_written_atomically() {
-        let dir = std::env::temp_dir().join(format!("zenith-thumb-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-thumb-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("tall.png");

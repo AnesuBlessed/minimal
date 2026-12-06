@@ -6,7 +6,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state/zenith"
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state/minimal"
 export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state"
 export XDG_PICTURES_DIR="$tmp/pictures" XDG_VIDEOS_DIR="$tmp/videos"
 export XDG_CACHE_HOME="$tmp/cache" PATH="$tmp/bin:$PATH"
@@ -33,8 +33,8 @@ grep -qx 'HIBERNATE=missing' <<< "$probe"
 
 # Exercise every session dispatch with harmless stand-ins, never the host.
 section "session actions"
-export SESSION_LOG="$tmp/session-log" ZENITH_ROOT="$tmp/session-root"
-mkdir -p "$ZENITH_ROOT/scripts"
+export SESSION_LOG="$tmp/session-log" MINIMAL_ROOT="$tmp/session-root"
+mkdir -p "$MINIMAL_ROOT/scripts"
 for tool in systemctl hyprctl hyprlock loginctl; do
     cat > "$tmp/bin/$tool" <<'MOCK'
 #!/usr/bin/env bash
@@ -43,11 +43,11 @@ printf '%s %s\n' "$(basename "$0")" "$*" >> "$SESSION_LOG"
 MOCK
     chmod +x "$tmp/bin/$tool"
 done
-cat > "$ZENITH_ROOT/scripts/lock.sh" <<'MOCK'
+cat > "$MINIMAL_ROOT/scripts/lock.sh" <<'MOCK'
 #!/usr/bin/env bash
 printf 'lock-helper\n' >> "$SESSION_LOG"
 MOCK
-chmod +x "$ZENITH_ROOT/scripts/lock.sh"
+chmod +x "$MINIMAL_ROOT/scripts/lock.sh"
 for action in lock logout suspend hibernate reboot shutdown; do
     bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
@@ -72,7 +72,7 @@ fi
 if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
     echo 'unknown session action accepted' >&2; exit 1
 fi
-unset ZENITH_ROOT SESSION_LOG
+unset MINIMAL_ROOT SESSION_LOG
 rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl"
 
 shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
@@ -124,7 +124,7 @@ export CLIPBOARD_FILE="$tmp/clipboard" SLURP_LOG="$tmp/slurp-log"
 rm -f "$CAPTURE_ARGS" "$CLIPBOARD_FILE"
 CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy > "$tmp/full-shot-result"
 [[ ! -e "$SLURP_LOG" ]]
-grep -Fxq "$XDG_CACHE_HOME/zenith/last-screenshot.png" "$CAPTURE_ARGS"
+grep -Fxq "$XDG_CACHE_HOME/minimal/last-screenshot.png" "$CAPTURE_ARGS"
 [[ $(cat "$CLIPBOARD_FILE") == image ]]
 grep -qx 'COPIED=true' "$tmp/full-shot-result"
 grep -qx 'SAVED=false' "$tmp/full-shot-result"
@@ -152,7 +152,7 @@ if bash "$ROOT/scripts/capturectl.sh" screenshot full '' invalid >/dev/null 2>&1
     echo 'invalid screenshot output accepted' >&2; exit 1
 fi
 
-cat > "$tmp/state/zenith/weather.json" <<'JSON'
+cat > "$tmp/state/minimal/weather.json" <<'JSON'
 {"temperatureUnit":"fahrenheit","temperature":70,"highTemperature":75,"lowTemperature":55,"apparentTemperature":72}
 JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" temp) == *'70°F'* ]]
@@ -160,7 +160,7 @@ JSON
 # Older caches have no wind or sun times: the lines shrink instead of lying.
 [[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Tonight 55°F' ]]  # falls back to the daily low
 [[ -z $(sh "$ROOT/scripts/lock-status.sh" sun) ]]
-cat > "$tmp/state/zenith/weather.json" <<'JSON'
+cat > "$tmp/state/minimal/weather.json" <<'JSON'
 {"temperatureUnit":"celsius","lowTemperature":11,"tonightLowTemperature":14.4,"windSpeed":9,"windDirection":"NE","sunrise":"05:32","sunset":"18:47","weatherCode":2,"isDay":true}
 JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Wind 9 km/h NE · tonight 14°C' ]]
@@ -175,10 +175,10 @@ if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
     mkdir -p "$tmp/daybin"
     printf '#!/bin/sh\n[ "$1" = +%%d ] && { echo 07; exit 0; }\nexec /bin/date "$@"\n' > "$tmp/daybin/date"
     chmod +x "$tmp/daybin/date"
-    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+    rm -f "$XDG_STATE_HOME/minimal/palette.json"
     day_png=$(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh")
-    [[ $day_png == "$HOME/.cache/zenith/lock-day-1-07-a5d8c8.png" && -s $day_png ]]
-    cmp -s "$day_png" "$HOME/.cache/zenith/lock-day.png"
+    [[ $day_png == "$HOME/.cache/minimal/lock-day-1-07-a5d8c8.png" && -s $day_png ]]
+    cmp -s "$day_png" "$HOME/.cache/minimal/lock-day.png"
     # Visible digits: strong alpha at the top, none at the very bottom.
     top_alpha=$("$im" "$day_png" -alpha extract -crop 100%x20%+0+0 +repage -format '%[fx:maxima]' info:)
     bottom_alpha=$("$im" "$day_png" -alpha extract -gravity south -crop 100%x2%+0+0 +repage -format '%[fx:maxima]' info:)
@@ -186,8 +186,8 @@ if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
     PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh
     [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == "$day_png" ]]
     [[ -z $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) ]]
-    [[ -z $(find "$HOME/.cache/zenith" -name 'lock-day.??????') ]]  # work dir cleaned up
-    printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/zenith/palette.json"
+    [[ -z $(find "$HOME/.cache/minimal" -name 'lock-day.??????') ]]  # work dir cleaned up
+    printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/minimal/palette.json"
     if PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh; then
         echo 'image for another accent reported fresh' >&2; exit 1
     fi
@@ -195,14 +195,14 @@ if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
     [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == *'#336699'* ]]
     PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" >/dev/null
     sleep 1  # let the fallback's background build finish before counting files
-    [[ -s "$HOME/.cache/zenith/lock-day-1-07-336699.png" && ! -e $day_png ]]  # old day image pruned
-    rm -f "$XDG_STATE_HOME/zenith/palette.json"
+    [[ -s "$HOME/.cache/minimal/lock-day-1-07-336699.png" && ! -e $day_png ]]  # old day image pruned
+    rm -f "$XDG_STATE_HOME/minimal/palette.json"
 else
     skip 'ImageMagick not installed: lock screen day image'
 fi
 
 section "lock clock"
-mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
+mkdir -p "$tmp/clockbin" "$tmp/clockconfig/minimal"
 cat > "$tmp/clockbin/date" <<'MOCK'
 #!/bin/sh
 case "$1" in
@@ -215,29 +215,29 @@ MOCK
 chmod +x "$tmp/clockbin/date"
 clock_env=(env PATH="$tmp/clockbin:$PATH" XDG_CONFIG_HOME="$tmp/clockconfig")
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'*'>:</span>'*'>05</span>'* ]]
-printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/zenith/settings.json"
+printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/minimal/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>1</span>'*'>:</span>'*'>05</span>'*' PM</span>'* ]]
-printf 'invalid\n' > "$tmp/clockconfig/zenith/settings.json"
+printf 'invalid\n' > "$tmp/clockconfig/minimal/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'* ]]
 
 # Clock typography follows all three palette roles and validates markup colors.
-printf '%s\n' '{"mode":"dark","dark":{"primary":"#112233","onSurface":"#ddeeff","onSurfaceVariant":"#778899"}}' > "$tmp/state/zenith/palette.json"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"#112233","onSurface":"#ddeeff","onSurfaceVariant":"#778899"}}' > "$tmp/state/minimal/palette.json"
 clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
 [[ $clock == *'foreground="#ddeeff"'* && $clock == *'foreground="#778899"'* && $clock == *'foreground="#112233"'* ]]
 # Invalid palette values cannot inject Pango markup into the clock.
-printf '%s\n' '{"mode":"dark","dark":{"primary":"<b>unsafe</b>","onSurface":"not-a-color"}}' > "$tmp/state/zenith/palette.json"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"<b>unsafe</b>","onSurface":"not-a-color"}}' > "$tmp/state/minimal/palette.json"
 clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
 [[ $clock == *'#a5d8c8'* && $clock == *'#e4ebf5'* && $clock != *unsafe* ]]
 # All controls get the same hover lift; reduced motion keeps the color only.
 mkdir -p "$tmp/hover-runtime"
-printf '2\n' > "$tmp/hover-runtime/zenith-lock-hover"
+printf '2\n' > "$tmp/hover-runtime/minimal-lock-hover"
 hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2)
-reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" ZENITH_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
+reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
 # Hover names the action in the caption; nothing is shown at rest.
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2) == *'rise="3072"'* ]]
-rm -f "$tmp/hover-runtime/zenith-lock-hover"
+rm -f "$tmp/hover-runtime/minimal-lock-hover"
 [[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
 # The legacy V1 layout keeps its own glyph order (cell 2 is Power off there).
@@ -247,31 +247,31 @@ if grep -q 'lock-status.sh power ' "$ROOT/hypr/hyprlock.conf"; then fail 'new la
 
 # Password field: keyhole at rest; Caps Lock swaps the icon and caption to
 # the accent. The LED read is fork-free and tolerates missing LEDs.
-mkdir -p "$tmp/leds/input3::capslock" "$tmp/leds/input3::numlock" "$tmp/fieldhome/.local/share/fonts/zenith"
+mkdir -p "$tmp/leds/input3::capslock" "$tmp/leds/input3::numlock" "$tmp/fieldhome/.local/share/fonts/minimal"
 printf '0\n' > "$tmp/leds/input3::capslock/brightness"
 printf '1\n' > "$tmp/leds/input3::numlock/brightness"
-: > "$tmp/fieldhome/.local/share/fonts/zenith/lucide.ttf"
-field() { HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/leds" sh "$ROOT/scripts/lock-status.sh" "$@"; }
+: > "$tmp/fieldhome/.local/share/fonts/minimal/lucide.ttf"
+field() { HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/leds" sh "$ROOT/scripts/lock-status.sh" "$@"; }
 [[ $(field lockglyph) == *'font_family="lucide" alpha="60%"'*$'\ue531'* ]]
 [[ $(field unlockhint) == *'>PRESS ENTER TO UNLOCK<'* ]]
 [[ $(field enterglyph) == *$'\ue0a1'* ]]
 printf '1\n' > "$tmp/leds/input3::capslock/brightness"
 [[ $(field lockglyph) == *'foreground="#'*$'\ue1e4'* ]]
 [[ $(field unlockhint) == *'>CAPS LOCK IS ON<'* ]]
-[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
 # Without the Lucide font the Nerd Font glyphs are used instead.
-[[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+[[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
 grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
 # fontconfig's answer from lock.sh wins over the font file being present.
-[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LOCK_LUCIDE=false ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LOCK_LUCIDE=false MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"
-export ZENITH_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
+export MINIMAL_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
 # A frozen clock: the runner's wall clock can step mid-test (time sync), which
 # made arms look expired or from the future on random lines.
-export ZENITH_LOCK_CONFIRM_NOW_MS=1800000000000
+export MINIMAL_LOCK_CONFIRM_NOW_MS=1800000000000
 mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
 chmod 700 "$tmp/power-runtime"
 cat > "$tmp/powerbin/systemctl" <<'MOCK'
@@ -287,10 +287,10 @@ power poweroff
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
 # Timing is driven by explicit timestamps (and a wide gap via the test hook)
 # so slow CI runners cannot turn a "too quick" click into a confirmation.
-export ZENITH_LOCK_CONFIRM_GAP_MS=2000
+export MINIMAL_LOCK_CONFIRM_GAP_MS=2000
 arm_at() {  # action, ms since arming, ms since the last click
-    local now=$ZENITH_LOCK_CONFIRM_NOW_MS
-    printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/zenith-lock-arm"
+    local now=$MINIMAL_LOCK_CONFIRM_NOW_MS
+    printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/minimal-lock-arm"
 }
 power poweroff  # a double-click is too quick to count as the confirmation
 [[ -z $(calls) && $(power state) == poweroff ]]
@@ -309,33 +309,33 @@ power suspend
 [[ $(calls) == $'reboot\nsuspend' && -z $(power state) ]]
 power poweroff
 [[ $(calls) == $'reboot\nsuspend' && $(power state) == poweroff ]]
-unset ZENITH_LOCK_CONFIRM_GAP_MS
+unset MINIMAL_LOCK_CONFIRM_GAP_MS
 power clear
 # An expired or malformed arm never confirms, and is removed when seen.
-printf 'poweroff 1 1\n' > "$tmp/power-runtime/zenith-lock-arm"
-[[ -z $(power state) && ! -e $tmp/power-runtime/zenith-lock-arm ]]
+printf 'poweroff 1 1\n' > "$tmp/power-runtime/minimal-lock-arm"
+[[ -z $(power state) && ! -e $tmp/power-runtime/minimal-lock-arm ]]
 power poweroff
 [[ $(calls) == $'reboot\nsuspend' ]]
-printf 'reboot; rm\n' > "$tmp/power-runtime/zenith-lock-arm"
+printf 'reboot; rm\n' > "$tmp/power-runtime/minimal-lock-arm"
 [[ -z $(power state) ]]
 # Without a private runtime directory the arm lives under ~/.cache, and a
 # planted symlink is replaced rather than written through.
-mkdir -p "$tmp/powerhome/.cache/zenith"
+mkdir -p "$tmp/powerhome/.cache/minimal"
 printf 'keep\n' > "$tmp/power-victim"
-ln -s "$tmp/power-victim" "$tmp/powerhome/.cache/zenith/lock-arm"
+ln -s "$tmp/power-victim" "$tmp/powerhome/.cache/minimal/lock-arm"
 HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" PATH="$tmp/powerbin:$PATH" sh "$ROOT/scripts/lock-confirm.sh" reboot
-[[ $(cat "$tmp/power-victim") == keep && ! -L $tmp/powerhome/.cache/zenith/lock-arm ]]
+[[ $(cat "$tmp/power-victim") == keep && ! -L $tmp/powerhome/.cache/minimal/lock-arm ]]
 [[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" sh "$ROOT/scripts/lock-confirm.sh" state) == reboot ]]
 # A runtime directory owned by someone else is not trusted either.
 if [[ $(id -u) != 0 ]]; then
-    [[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR=/ sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/powerhome/.cache/zenith/lock-arm" ]]
+    [[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR=/ sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/powerhome/.cache/minimal/lock-arm" ]]
 fi
-[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/power-runtime/zenith-lock-arm" ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/power-runtime/minimal-lock-arm" ]]
 for action in suspend logout reboot poweroff; do
     grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
 done
 if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
-unset ZENITH_LOCK_CONFIRM_WINDOW_MS ZENITH_LOCK_CONFIRM_NOW_MS
+unset MINIMAL_LOCK_CONFIRM_WINDOW_MS MINIMAL_LOCK_CONFIRM_NOW_MS
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"
@@ -345,15 +345,15 @@ cat > "$tmp/bin/hyprctl" <<'MOCK'
 MOCK
 chmod +x "$tmp/bin/hyprctl"
 export MOCK_MONITORS='[{"x":0,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":0}]'
-[[ $(ZENITH_HOVER_POS='1214,650' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
-[[ $(ZENITH_HOVER_POS='1214,500' sh "$ROOT/scripts/lock-hover.sh" state) == 0 ]]
+[[ $(MINIMAL_HOVER_POS='1214,650' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(MINIMAL_HOVER_POS='1214,500' sh "$ROOT/scripts/lock-hover.sh" state) == 0 ]]
 export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":1}]'
-[[ $(ZENITH_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(MINIMAL_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
 
 # Avatar conversion names a PNG explicitly and atomically mirrors it for SDDM.
 section "avatar conversion"
-mkdir -p "$tmp/avatarconfig/zenith" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
-printf 'source' > "$tmp/avatarconfig/zenith/avatar.png"
+mkdir -p "$tmp/avatarconfig/minimal" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
+printf 'source' > "$tmp/avatarconfig/minimal/avatar.png"
 cat > "$tmp/avatarbin/magick" <<'MOCK'
 #!/bin/sh
 for arg do output=$arg; done
@@ -361,9 +361,9 @@ case "$output" in png:*) printf 'png-image' > "${output#png:}" ;; *) exit 1 ;; e
 MOCK
 chmod +x "$tmp/avatarbin/magick"
 env PATH="$tmp/avatarbin:$PATH" XDG_CONFIG_HOME="$tmp/avatarconfig" \
-    XDG_CACHE_HOME="$tmp/avatarcache" ZENITH_SHARED_DIR="$tmp/avatarshared" \
+    XDG_CACHE_HOME="$tmp/avatarcache" MINIMAL_SHARED_DIR="$tmp/avatarshared" \
     sh "$ROOT/scripts/lock-avatar.sh"
-grep -qx 'png-image' "$tmp/avatarcache/zenith/avatar.png"
+grep -qx 'png-image' "$tmp/avatarcache/minimal/avatar.png"
 grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 [[ -z $(find "$tmp/avatarshared" "$tmp/avatarcache" -name '*.tmp.*' -print) ]]
 
@@ -404,9 +404,9 @@ for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/zenith-notifyctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/minimal-notifyctl"
 printf '#!/bin/sh\nexit 23\n' > "$tmp/lockbin/hyprlock"
-chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/zenith-notifyctl" "$tmp/lockbin/hyprlock"
+chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/minimal-notifyctl" "$tmp/lockbin/hyprlock"
 lock_rc=0
 env PATH="$tmp/lockbin:$PATH" XDG_RUNTIME_DIR="$tmp/lockruntime" LOCK_MOCK_LOG="$tmp/lock-log" \
     sh "$tmp/mocklock/scripts/lock.sh" || lock_rc=$?
@@ -432,7 +432,7 @@ grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 section "check.sh missing commands"
 mkdir "$tmp/minimal"
 for c in bash find wc tr dirname grep head sed; do ln -s "$(command -v "$c")" "$tmp/minimal/$c"; done
-if ZENITH_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
+if MINIMAL_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
     echo 'verification falsely passed with missing commands' >&2; exit 1
 fi
 grep -q 'required command(s) or build artefact(s) missing' "$tmp/check.log"
@@ -441,25 +441,25 @@ section "launcher shortcuts"
 export XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$XDG_CONFIG_HOME/hypr"
 cat > "$XDG_CONFIG_HOME/hypr/shortcuts.lua" <<'OLD'
--- ZENITH-MANAGED-SHORTCUTS
-hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))
+-- MINIMAL-MANAGED-SHORTCUTS
+hl.bind("SUPER + A", hl.dsp.global("minimal:launcher"))
 bind("SUPER + V", "keep-clipboard")
 bind("SUPER + comma", "quickshell ipc call settings open")
 OLD
 bash "$ROOT/scripts/shortcutctl.sh" migrate
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + V", "keep-clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + comma", paths.script("qs-ipc.sh") .. " call settings open")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
 grep -Fxq 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-! grep -q 'hl.dsp.global("zenith:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -q 'hl.dsp.global("minimal:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 section "lock shortcut"
 # Super+L is the only lock binding and nothing else claims L.
 [[ $(grep -Eic '"[^"]*\+ (ALT \+ )?l"' "$ROOT/hypr/keybinds.lua") == 1 ]]
-grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))' "$ROOT/hypr/keybinds.lua"
+grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(minimal_lock))' "$ROOT/hypr/keybinds.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' >/dev/null
 grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 # Quickshell IPC must name the checkout: the shell is started with
@@ -489,28 +489,28 @@ grep -Fq 'root.sessionToggleRequested()' "$ROOT/core/ShellActions.qml"
 awk '/function onSessionToggleRequested\(\)/,/^        }$/' "$ROOT/panels/PowerOverlay.qml" > "$tmp/power-toggle"
 grep -Fq 'overlay.hide()' "$tmp/power-toggle"
 grep -Fq 'overlay.show()' "$tmp/power-toggle"
-grep -Fq 'WlrLayershell.namespace: "zenith:power"' "$ROOT/panels/PowerOverlay.qml"
+grep -Fq 'WlrLayershell.namespace: "minimal:power"' "$ROOT/panels/PowerOverlay.qml"
 # ...and the layer rule that matches its namespace must enable blur.
-awk '/namespace = "\^\(zenith:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
+awk '/namespace = "\^\(minimal:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
 grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
 grep -Fq 'PowerOverlay {' "$ROOT/shell.qml"
 
 ! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'pcall(hl.unbind, "SUPER+L")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
 # Older generated files omitted disabled actions rather than unbinding them.
 section "legacy shortcuts"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 bash "$ROOT/scripts/shortcutctl.sh" apply '' true >/dev/null
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
@@ -518,7 +518,7 @@ grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 # Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
 section "rofi and picker"
 grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
-grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
+grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.
 # These checks do not replace real compositor/monitor placement tests.
@@ -526,7 +526,7 @@ grep -Eq '^    location:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    anchor:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
-! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
+! grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
 done
@@ -859,7 +859,7 @@ audio.outputDevices = [speakers, hdmi, easy, pods]; audio.evaluateOutputs();
 assert.deepStrictEqual(audio.selected, [pods.name]);
 audio.evaluateOutputs();  // already known: no repeated switching
 assert.deepStrictEqual(audio.selected, [pods.name]);
-// Taking the earbuds out and back in (reconnect without Zenith) switches again.
+// Taking the earbuds out and back in (reconnect without Minimal) switches again.
 audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
 audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
 assert.deepStrictEqual(audio.selected, [pods.name, pods.name]);
@@ -1185,14 +1185,14 @@ fi
 
 # Large notification payloads use stdin instead of the per-argument size limit.
 section "notification stdin transport"
-gcc -Wall -Wextra -Werror "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-notifyctl.c" -o "$tmp/minimal-notifyctl"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
 runtime = root / 'notify-runtime'
-(runtime / 'zenith').mkdir(parents=True)
+(runtime / 'minimal').mkdir(parents=True)
 server = socket.socket(socket.AF_UNIX)
-server.bind(str(runtime / 'zenith/notify.sock'))
+server.bind(str(runtime / 'minimal/notify.sock'))
 server.listen(1)
 received = []
 def accept():
@@ -1207,7 +1207,7 @@ def accept():
         client.sendall(b'{"ok":true}\n')
 thread = threading.Thread(target=accept, daemon=True); thread.start()
 payload = {'cards': [{'body': 'x' * 200000}]}
-result = subprocess.run([str(root / 'zenith-notifyctl'), 'sync', '-'],
+result = subprocess.run([str(root / 'minimal-notifyctl'), 'sync', '-'],
     input=json.dumps(payload) + '\n', capture_output=True, text=True,
     env=dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), timeout=5)
 thread.join(1); server.close()
@@ -1218,16 +1218,16 @@ PYTEST
 
 # Optional real native-daemon test (CI passes the just-built Cargo binary).
 section "native notification daemon"
-if [[ -n "${ZENITH_NOTIFY_TEST_BIN:-}" ]]; then
+if [[ -n "${MINIMAL_NOTIFY_TEST_BIN:-}" ]]; then
     BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import fcntl, json, os, pathlib, socket, subprocess, threading, time
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
 runtime = root / 'engine-runtime'
 runtime.mkdir()
 env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime))
-lock = open(runtime / ('zenith-lock-%d.lock' % os.geteuid()), 'w')
+lock = open(runtime / ('minimal-lock-%d.lock' % os.geteuid()), 'w')
 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-process = subprocess.Popen([os.environ['ZENITH_NOTIFY_TEST_BIN'], 'notify', 'daemon'],
+process = subprocess.Popen([os.environ['MINIMAL_NOTIFY_TEST_BIN'], 'notify', 'daemon'],
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 def wait(predicate, timeout=5):
     end = time.monotonic() + timeout
@@ -1239,16 +1239,16 @@ def wait(predicate, timeout=5):
         time.sleep(.02)
     raise AssertionError('notification engine condition timed out')
 def snapshot():
-    return json.loads((runtime / 'zenith/notify-state.json').read_text())
+    return json.loads((runtime / 'minimal/notify-state.json').read_text())
 def command(name, payload):
-    return subprocess.run([str(root / 'zenith-notifyctl'), name, '-'],
+    return subprocess.run([str(root / 'minimal-notifyctl'), name, '-'],
         input=json.dumps(payload)+'\n', text=True, capture_output=True,
         env=env, timeout=3, check=True)
 try:
-    wait(lambda: (runtime / 'zenith/notify.sock').exists())
+    wait(lambda: (runtime / 'minimal/notify.sock').exists())
     # A local client trickling bytes cannot block the daemon indefinitely.
     slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    slow.connect(str(runtime / 'zenith/notify.sock'))
+    slow.connect(str(runtime / 'minimal/notify.sock'))
     def trickle():
         try:
             for _ in range(20):
@@ -1285,13 +1285,13 @@ finally:
     process.terminate(); process.wait(timeout=3)
 PYTEST
 else
-    skip 'ZENITH_NOTIFY_TEST_BIN not set: real native notification daemon test (scripts/test.sh sets it after cargo build)'
+    skip 'MINIMAL_NOTIFY_TEST_BIN not set: real native notification daemon test (scripts/test.sh sets it after cargo build)'
 fi
 
 # Test Rofi toggle dispatch against a fake Hyprland event socket.
 section "benchmark dispatch"
-gcc -Wall -Wextra -Werror "$ROOT/native/zenith-bench.c" -o "$tmp/zenith-bench"
-cat > "$tmp/bin/zenith-ctl" <<'MOCK'
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-bench.c" -o "$tmp/minimal-bench"
+cat > "$tmp/bin/minimal-ctl" <<'MOCK'
 #!/usr/bin/env python3
 import json, os, socket, sys
 sock = socket.socket(socket.AF_UNIX)
@@ -1299,7 +1299,7 @@ sock.connect(os.environ['MOCK_CONTROL'])
 sock.sendall(json.dumps(sys.argv[1:]).encode())
 sock.close()
 MOCK
-chmod +x "$tmp/bin/zenith-ctl"
+chmod +x "$tmp/bin/minimal-ctl"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, select, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
@@ -1335,9 +1335,9 @@ def server():
 thread = threading.Thread(target=server, daemon=True)
 thread.start()
 env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), HYPRLAND_INSTANCE_SIGNATURE='test-instance',
-           MOCK_CONTROL=control_path, ZENITH_CTL=str(root / 'bin/zenith-ctl'),
+           MOCK_CONTROL=control_path, MINIMAL_CTL=str(root / 'bin/minimal-ctl'),
            PATH=str(root / 'bin') + ':' + os.environ['PATH'])
-result = subprocess.run([str(root / 'zenith-bench'), 'launcher', '2'], env=env,
+result = subprocess.run([str(root / 'minimal-bench'), 'launcher', '2'], env=env,
                         capture_output=True, text=True, timeout=8)
 thread.join(timeout=1)
 events.close(); control.close()
@@ -1442,6 +1442,54 @@ assert not missing, "run scripts/subset-icons.sh; lucide-shell.ttf lacks " + " "
 assert "lucide-shell.ttf" in icons
 PYTEST
 printf 'Icon font subset tests passed.\n'
+
+# Renaming from Zenith: an old install's folders, paths and markers move to
+# the new names; nothing outside the old installer's own paths is touched.
+mig="$tmp/migrate"
+mh="$mig/home" mroot="$mig/root"
+mkdir -p "$mroot/scripts" "$mroot/build" "$mh/.config/zenith/fastfetch" \
+    "$mh/.local/state/zenith/picker" "$mh/.local/state/zenith-backups/install-old" \
+    "$mh/.local/state/zenith-backups/clash" "$mh/.local/state/minimal-backups/clash" \
+    "$mh/.local/share/zenith/wallpapers" "$mh/Videos/Zenith Login" "$mh/.config/hypr" \
+    "$mh/.config/kitty" "$mh/.local/bin"
+git init -q "$mroot" && git -C "$mroot" remote add origin https://github.com/AnesuBlessed/zenith.git
+touch "$mroot/scripts/zenith-fetch.sh" "$mroot/build/zenith-native" "$mh/.config/kitty/zenith-theme.conf"
+printf '{"wallpaper":"%s"}\n' "$mh/.local/share/zenith/wallpapers/a.jpg" > "$mh/.config/zenith/settings.json"
+ln -s "$mh/.local/share/zenith/wallpapers/a.jpg" "$mh/.local/state/zenith/picker/a.jpg"
+ln -s "$mh/.config/zenith/fastfetch" "$mh/.config/fastfetch"
+printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind()' > "$mh/.config/hypr/shortcuts.lua"
+printf '%s\n' 'font_size 11' '# ZENITH-MANAGED-TERMINAL' "include $mh/.config/kitty/zenith-theme.conf" \
+    > "$mh/.config/kitty/kitty.conf"
+printf '%s\n' '# Project Zenith prompt' '# my own zenith notes' > "$mh/.bashrc"
+ln -s "$mroot/scripts/zenith-fetch.sh" "$mh/.local/bin/zenith-fetch"
+ln -s /usr/bin/true "$mh/.local/bin/zenith-login-preview"
+run_migration() {
+    env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u XDG_DATA_HOME \
+        HOME="$mh" MINIMAL_ROOT="$mroot" bash "$ROOT/scripts/migrate-legacy.sh"
+}
+migration_log=$(run_migration)
+[[ ! -e $mh/.config/zenith && -f $mh/.config/minimal/settings.json ]] || fail "config folder not moved"
+grep -qF "$mh/.local/share/minimal/wallpapers/a.jpg" "$mh/.config/minimal/settings.json" \
+    || fail "stored wallpaper path not rewritten"
+[[ $(readlink "$mh/.local/state/minimal/picker/a.jpg") == "$mh/.local/share/minimal/wallpapers/a.jpg" ]] \
+    || fail "picker link not repointed"
+[[ $(readlink "$mh/.config/fastfetch") == "$mh/.config/minimal/fastfetch" ]] || fail "fastfetch link"
+[[ -d $mh/.local/state/minimal-backups/install-old && -d $mh/.local/state/zenith-backups/clash ]] \
+    || fail "backups must merge without overwriting"
+grep -q 'stay in' <<< "$migration_log" || fail "a clash must be reported"
+[[ -d "$mh/Videos/Minimal Login" && ! -e "$mh/Videos/Zenith Login" ]] || fail "login video folder"
+[[ $(sed -n 1p "$mh/.config/hypr/shortcuts.lua") == '-- MINIMAL-MANAGED-SHORTCUTS' ]] || fail "shortcut marker"
+grep -qxF "include $mh/.config/kitty/minimal-theme.conf" "$mh/.config/kitty/kitty.conf" || fail "kitty include"
+[[ -f $mh/.config/kitty/minimal-theme.conf && ! -e $mh/.config/kitty/zenith-theme.conf ]] || fail "kitty theme"
+[[ $(cat "$mh/.bashrc") == $'# Project Minimal prompt\n# my own zenith notes' ]] || fail "bashrc lines"
+[[ ! -e $mh/.local/bin/zenith-fetch && -L $mh/.local/bin/zenith-login-preview ]] \
+    || fail "only links into the checkout may be removed"
+[[ ! -e $mroot/build/zenith-native ]] || fail "old binary kept"
+[[ $(git -C "$mroot" remote get-url origin) == https://github.com/AnesuBlessed/minimal.git ]] || fail "remote"
+before=$(cd "$mh" && find . -printf '%p %l\n' | sort)
+run_migration >/dev/null
+[[ $(cd "$mh" && find . -printf '%p %l\n' | sort) == "$before" ]] || fail "a second migration must change nothing"
+printf 'Legacy name migration tests passed.\n'
 
 # The other suites (display, app theme, terminal, bench, update, backup,
 # lock layout, installer, native clients, QML) run from scripts/test.sh.

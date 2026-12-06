@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — External Theme Integration (hyprlock palette ownership)
+#  MINIMAL — External Theme Integration (hyprlock palette ownership)
 # =============================================================================
 #  Protocol (consumed by services/AppearanceService.qml):
 #    manage-theme-integration.sh hyprlock enable|disable|refresh
@@ -12,11 +12,11 @@ action="${2:-}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 HYPRLOCK="$CONFIG_HOME/hypr/hyprlock.conf"
-BACKUP="$STATE_HOME/zenith/hyprlock.backup"
-PALETTE="$STATE_HOME/zenith/palette.json"
-BEGIN="# >>> ZENITH PALETTE"
-END="# <<< ZENITH PALETTE"
-MARKER="$STATE_HOME/zenith/hyprlock-managed"
+BACKUP="$STATE_HOME/minimal/hyprlock.backup"
+PALETTE="$STATE_HOME/minimal/palette.json"
+BEGIN="# >>> MINIMAL PALETTE"
+END="# <<< MINIMAL PALETTE"
+MARKER="$STATE_HOME/minimal/hyprlock-managed"
 
 [[ "$target" == "hyprlock" ]] || { echo "manage-theme-integration: unsupported target '$target'" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "manage-theme-integration: jq is required" >&2; exit 1; }
@@ -71,18 +71,18 @@ case "$action" in
     enable)
         [[ -f "$HYPRLOCK" ]] || { echo "manage-theme-integration: hyprlock.conf not found" >&2; exit 1; }
         [[ -f "$PALETTE" ]] || { echo "manage-theme-integration: palette.json not found" >&2; exit 1; }
-        mkdir -p "$STATE_HOME/zenith"
+        mkdir -p "$STATE_HOME/minimal"
         if [[ ! -f "$BACKUP" ]]; then cp -f "$HYPRLOCK" "$BACKUP"; fi
-        palette_block > "$STATE_HOME/zenith/hyprlock-palette.conf"
-        replace_block "$STATE_HOME/zenith/hyprlock-palette.conf"
+        palette_block > "$STATE_HOME/minimal/hyprlock-palette.conf"
+        replace_block "$STATE_HOME/minimal/hyprlock-palette.conf"
         : > "$MARKER"
         echo "MANAGED=true"
         ;;
 
     refresh)
         if [[ -f "$MARKER" && -f "$PALETTE" && -f "$HYPRLOCK" ]]; then
-            palette_block > "$STATE_HOME/zenith/hyprlock-palette.conf"
-            replace_block "$STATE_HOME/zenith/hyprlock-palette.conf"
+            palette_block > "$STATE_HOME/minimal/hyprlock-palette.conf"
+            replace_block "$STATE_HOME/minimal/hyprlock-palette.conf"
         fi
         echo "MANAGED=true"
         ;;
@@ -92,7 +92,7 @@ case "$action" in
             cp -f "$BACKUP" "$HYPRLOCK"
             rm -f "$BACKUP"
         fi
-        rm -f "$MARKER" "$STATE_HOME/zenith/hyprlock-palette.conf"
+        rm -f "$MARKER" "$STATE_HOME/minimal/hyprlock-palette.conf"
         echo "MANAGED=false"
         ;;
 

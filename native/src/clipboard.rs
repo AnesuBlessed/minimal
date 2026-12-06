@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn prune_keeps_only_live_thumbnails() {
-        let dir = std::env::temp_dir().join(format!("zenith-clip-prune-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-clip-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["1.png", "2.png", "3.tmp", "notes.txt"] {

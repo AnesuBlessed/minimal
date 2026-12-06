@@ -6,7 +6,7 @@
 # compositor.
 #
 # A missing qmlformat or PySide6 is a loud skip locally and a failure under
-# ZENITH_TEST_STRICT=1 (CI).
+# MINIMAL_TEST_STRICT=1 (CI).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 # shellcheck source=tests/lib.sh
@@ -58,9 +58,9 @@ done
 if [[ -n $qmlformat ]]; then
     failures=0
     while IFS= read -r -d '' file; do
-        if ! LC_ALL=C.UTF-8 "$qmlformat" "$file" >/dev/null 2>"${TMPDIR:-/tmp}/zenith-qmlformat.err"; then
+        if ! LC_ALL=C.UTF-8 "$qmlformat" "$file" >/dev/null 2>"${TMPDIR:-/tmp}/minimal-qmlformat.err"; then
             printf 'QML syntax error: %s\n' "${file#"$ROOT"/}" >&2
-            grep -v 'locale' "${TMPDIR:-/tmp}/zenith-qmlformat.err" | head -n 5 >&2 || true
+            grep -v 'locale' "${TMPDIR:-/tmp}/minimal-qmlformat.err" | head -n 5 >&2 || true
             failures=$((failures + 1))
         fi
     done < <(git -C "$ROOT" ls-files -z -- '*.qml' | sed -z "s|^|$ROOT/|")

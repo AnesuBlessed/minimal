@@ -2,7 +2,7 @@ use crate::{config::*, transaction::FileTransaction};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
-/// Zenith palette engine — turns a seed colour into the Material-style token
+/// Minimal palette engine — turns a seed colour into the Material-style token
 /// set that `core/Theme.qml` and the picker both consume.
 
 #[derive(Clone, Copy)]
@@ -194,7 +194,7 @@ fn palette_for(seed: (u8, u8, u8), scheme: &str, light_mode: bool) -> Value {
 /// Reads `appearance.mode` from the QML settings file so an explicit light or
 /// dark choice survives palette regeneration.
 pub fn preferred_mode() -> String {
-    let path = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
+    let path = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
     if let Ok(raw) = fs::read_to_string(path) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
             if let Some(mode) = value["appearance"]["mode"].as_str() {
@@ -317,7 +317,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let border_dark = token(document, group, "outline");
 
     let lua = format!(
-        "-- Zenith generated palette — rewritten by zenith-native on every wallpaper change\n\
+        "-- Minimal generated palette — rewritten by minimal-native on every wallpaper change\n\
          return {{\n\
              accent        = \"0xff{}\",\n\
              accent_subtle = \"0xff{}\",\n\
@@ -338,7 +338,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
         lua,
     )?;
 
-    // Application dark preference is independent of the Zenith shell mode.
+    // Application dark preference is independent of the Minimal shell mode.
     // Disabling the integration restores the previous shared-mode behavior.
     let app_group = app_palette_group(group, !state().join("app-theme/disabled").is_file());
     let app_accent = token(document, app_group, "primary");
@@ -389,7 +389,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     )?;
 
     let rasi = format!(
-        "/** Zenith generated palette tokens **/\n\
+        "/** Minimal generated palette tokens **/\n\
          * {{\n\
              main-bg:   {}e6;\n\
              main-fg:   {};\n\
@@ -418,7 +418,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
 }
 
 /// Writes the shared palette component consumed by the SDDM greeter. Keeping
-/// this in /var/lib/zenith means both hyprlock (via hyprlock.conf) and SDDM
+/// this in /var/lib/minimal means both hyprlock (via hyprlock.conf) and SDDM
 /// follow the same generated tokens after every wallpaper change.
 fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
     let shared = shared();
@@ -457,8 +457,8 @@ fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
 /// present ("manage-theme-integration.sh hyprlock enable" owns the block);
 /// an unmanaged or absent config is left untouched.
 fn splice_hyprlock(tx: &mut FileTransaction, document: &Value) -> Result {
-    const BEGIN: &str = "# >>> ZENITH PALETTE";
-    const END: &str = "# <<< ZENITH PALETTE";
+    const BEGIN: &str = "# >>> MINIMAL PALETTE";
+    const END: &str = "# <<< MINIMAL PALETTE";
     let conf_path = xdg("XDG_CONFIG_HOME", ".config").join("hypr/hyprlock.conf");
     let conf = match fs::read_to_string(&conf_path) {
         Ok(text) => text,
@@ -539,7 +539,7 @@ pub fn regenerate_wallpaper(tx: &mut FileTransaction, path: &Path) -> Result<Val
 }
 
 fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Result<Value> {
-    let settings = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
+    let settings = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
     let mut seed = extract_seed(path);
     let mut scheme = "scheme-content".to_string();
     if let Ok(raw) = fs::read_to_string(settings) {

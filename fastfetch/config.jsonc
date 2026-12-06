@@ -6,7 +6,7 @@
     {
       "type": "command",
       "key": " ",
-      "text": "\"${XDG_CONFIG_HOME:-$HOME/.config}/zenith/scripts/zenith-fastfetch.sh\""
+      "text": "\"${XDG_CONFIG_HOME:-$HOME/.config}/minimal/scripts/minimal-fastfetch.sh\""
     }
   ]
 }

@@ -1,25 +1,25 @@
-# Zenith — development and testing notes
+# Minimal — development and testing notes
 
 User documentation is in the [README](../README.md); contributor workflow is in
 [CONTRIBUTING.md](../CONTRIBUTING.md). This document records what was implemented, what was actually checked, and what a future agent should verify on the user's Linux desktop. Do not treat simulated tests, syntax parsing, or historical measurements as proof of live desktop behavior.
 
 ## Project and constraints
 
-Zenith is an Arch/Hyprland desktop built around a Quickshell Dynamic Island, Hyprland Lua configuration, a Rust native wallpaper/theme/notification engine, small C dispatchers, shell helpers, Rofi, foot, Hyprlock and an SDDM theme. The application has no Python runtime dependency; Python in `tools/` is for developer tests.
+Minimal is an Arch/Hyprland desktop built around a Quickshell Dynamic Island, Hyprland Lua configuration, a Rust native wallpaper/theme/notification engine, small C dispatchers, shell helpers, Rofi, foot, Hyprlock and an SDDM theme. The application has no Python runtime dependency; Python in `tools/` is for developer tests.
 
-The user wants a distinct, usable Zenith implementation. **Do not install the Omarchy plugin or replace the original Rofi launcher with a resident launcher.** Super+A is the original dual-pane Rofi launcher; the earlier extra Super+Shift+A launcher binding was rejected. Use subtle rounded rectangles, not predominantly pill-shaped surfaces. The shell follows the "Quiet" direction: near-monochrome, font-led, thin Lucide icons from the bundled `assets/fonts/lucide.ttf` (via `core/Icons.qml`), and the wallpaper colour only as a small accent. The resting Island is the clock plus one automatic slot (recording → media → low battery → keep awake → weather). Preserve personal configuration and back up existing files before redeploying or replacing them.
+The user wants a distinct, usable Minimal implementation. **Do not install the Omarchy plugin or replace the original Rofi launcher with a resident launcher.** Super+A is the original dual-pane Rofi launcher; the earlier extra Super+Shift+A launcher binding was rejected. Use subtle rounded rectangles, not predominantly pill-shaped surfaces. The shell follows the "Quiet" direction: near-monochrome, font-led, thin Lucide icons from the bundled `assets/fonts/lucide.ttf` (via `core/Icons.qml`), and the wallpaper colour only as a small accent. The resting Island is the clock plus one automatic slot (recording → media → low battery → keep awake → weather). Preserve personal configuration and back up existing files before redeploying or replacing them.
 
 The user plans to do the physical desktop test; another agent may assist with performance measurements and follow-up fixes. Keep reporting actual limitations instead of presenting an untested feature as verified.
 
 ## What was implemented
 
-- **Display settings:** `panels/DisplayOverview.qml`, `DisplayScaleControl.qml`, `DisplaySpecialControl.qml`, `DisplayAutoControl.qml`, `DisplayProfileControl.qml`, `DisplayModel.js` and `scripts/displayctl.sh` implement monitor overview and selection; scale, mode/refresh and rotation previews; relative placement with start/center/end alignment; map drag-to-suggest; exact logical X/Y placement; manual per-output presets; mirroring; enable/disable; and opt-in automatic saved layouts at startup and after hotplug. The implementation is Zenith-native, not a Station or Omarchy plugin.
+- **Display settings:** `panels/DisplayOverview.qml`, `DisplayScaleControl.qml`, `DisplaySpecialControl.qml`, `DisplayAutoControl.qml`, `DisplayProfileControl.qml`, `DisplayModel.js` and `scripts/displayctl.sh` implement monitor overview and selection; scale, mode/refresh and rotation previews; relative placement with start/center/end alignment; map drag-to-suggest; exact logical X/Y placement; manual per-output presets; mirroring; enable/disable; and opt-in automatic saved layouts at startup and after hotplug. The implementation is Minimal-native, not a Station or Omarchy plugin.
 - **Display recovery:** previews arm an independent 20-second watchdog before changes; Keep uses a matching transaction token and a recoverable commit phase. Topology, identity, supported mode and geometry are checked. Stale/external changes are not blindly overwritten. The last active display and active mirror sources are protected. Enabling an externally disabled or mirrored output uses a guarded fallback placement. Multi-step automatic restoration is best effort and can stop partway; it is not globally atomic. Automatic layouts require reported make, model and serial, with an exact connected-topology match. Geometry is limited to 16 outputs, and mode previews require a reported 8-bit format. Workspace/window moves caused by disabling or mirroring are not automatically reversed. Monitor configuration files are not overwritten.
-- **Island and notifications:** refined notification stack/queue, overflow, action handling, history/unread state, pause while hovered/obscured or locked, and native bridge/transport; improved dashboard, media and control interactions, accessible names/focus, dynamic data, and expanded Island fitting. Lock-screen notification cards themselves are not rendered by Hyprlock; Zenith holds and replays notifications through its own lock wrapper.
-- **Lock screen and appearance:** shared controls use small rounded rectangular corners (balanced defaults 6/8/10 px); picker follows shell preference, while Hyprland/Rofi/SDDM/Hyprlock use matching fixed defaults. Zenith's marked Hyprlock config is copied to a private temporary scaled layout using the smallest active logical monitor, with reduced-motion handling and matching power-hover hitboxes. Unrecognized or unsafe configs fall back to the original. Authentication stays with Hyprlock. Existing installations need to review and redeploy the marked config for this feature.
+- **Island and notifications:** refined notification stack/queue, overflow, action handling, history/unread state, pause while hovered/obscured or locked, and native bridge/transport; improved dashboard, media and control interactions, accessible names/focus, dynamic data, and expanded Island fitting. Lock-screen notification cards themselves are not rendered by Hyprlock; Minimal holds and replays notifications through its own lock wrapper.
+- **Lock screen and appearance:** shared controls use small rounded rectangular corners (balanced defaults 6/8/10 px); picker follows shell preference, while Hyprland/Rofi/SDDM/Hyprlock use matching fixed defaults. Minimal's marked Hyprlock config is copied to a private temporary scaled layout using the smallest active logical monitor, with reduced-motion handling and matching power-hover hitboxes. Unrecognized or unsafe configs fall back to the original. Authentication stays with Hyprlock. Existing installations need to review and redeploy the marked config for this feature.
 - **System and connectivity:** circular system metric gauges, improved saved-Wi-Fi selection/fallback, and a translucent foot background that uses existing compositor blur if enabled. Media seek/player selection, weather refresh and many Settings/shared controls received keyboard and accessible actions.
 - **Installer and update:** `install.sh` contains an interactive terminal presentation with private logs, a plain/non-TTY fallback and mock-tested failure/interruption behavior. `scripts/update.sh` previews or fast-forwards the current branch after building the fetched commit in isolation, retaining previous binaries and commit identifiers. It does not rerun the installer or overwrite copied personal/system configuration.
-- **Backup:** `scripts/backup.sh` creates private, selective user-configuration snapshots, previews them and restores one item at a time. It supports selected Zenith state including display profiles and automatic layouts. Replacement preserves the previous item in a sibling recovery directory. It is not a package, service, system, whole-home or transactional filesystem backup.
+- **Backup:** `scripts/backup.sh` creates private, selective user-configuration snapshots, previews them and restores one item at a time. It supports selected Minimal state including display profiles and automatic layouts. Replacement preserves the previous item in a sibling recovery directory. It is not a package, service, system, whole-home or transactional filesystem backup.
 - **Wallpaper, picker and launcher:** Rust owns the wallpaper/palette transaction and thumbnail handling; the picker uses bounded image sizes, smoother rounded imagery and the native backend. The original launcher was restored and its stale desktop-entry cache disabled. Wallpaper publication across independent processes/outputs is not globally atomic.
 - **Benchmark audit:** `scripts/bench.sh` now uses `getconf CLK_TCK` for CPU percentages and labels the measured voluntary context-switch count `vol_cs`, not wakeups. `tests/bench-tests.sh` covers the arithmetic with a non-100-Hz mock clock.
 - **Review hardening:** addressed applicable Sourcery findings around stale confirmation tokens, interrupted Keep/recovery, saved-layout migration and size limits, startup/hotplug retry, stale display records, accessibility actions, backup permissions and test coverage. The existing connectivity row already had keyboard handlers; Qt source shows a target-null `DragHandler` reports scene-space deltas, so the existing scene-to-canvas conversion was retained.
@@ -32,16 +32,16 @@ The user plans to do the physical desktop test; another agent may assist with pe
 | Hyprland and lock | `hypr/`, `scripts/lock.sh`, `scripts/lock-layout.sh`, `scripts/lock-hover.sh`, `scripts/lock-confirm.sh`, `scripts/lock-status.sh` |
 | Displays | `scripts/displayctl.sh`, `scripts/display-autostart.sh`, `panels/Display*.qml`, `panels/DisplayModel.js`, `services/HyprlandService.qml` |
 | Wallpaper, palette and notifications | `native/src/wallpaper.rs`, `palette.rs`, `theme.rs`, `notify.rs`, `thumbs.rs`, `transaction.rs` |
-| Dispatch and picker | `native/zenith-ctl.c`, `native/zenith-notifyctl.c`, `picker/`, `rofi/` |
+| Dispatch and picker | `native/minimal-ctl.c`, `native/minimal-notifyctl.c`, `picker/`, `rofi/` |
 | User config operations | `scripts/update.sh`, `scripts/backup.sh`, `install.sh` |
-| Verification and measurement | `tests/`, `tools/`, `scripts/check.sh`, `scripts/bench.sh`, `native/zenith-bench.c` |
+| Verification and measurement | `tests/`, `tools/`, `scripts/check.sh`, `scripts/bench.sh`, `native/minimal-bench.c` |
 
-Typical state locations: `$XDG_CONFIG_HOME/zenith/settings.json`; `$XDG_STATE_HOME/zenith/display-profiles.json` and `display-auto.json`; `$XDG_STATE_HOME/zenith-backups/`; `$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE/` for session transactions. Defaults use `~/.config` and `~/.local/state` when XDG variables are unset. Do not execute saved JSON as code.
+Typical state locations: `$XDG_CONFIG_HOME/minimal/settings.json`; `$XDG_STATE_HOME/minimal/display-profiles.json` and `display-auto.json`; `$XDG_STATE_HOME/minimal-backups/`; `$XDG_RUNTIME_DIR/minimal-display-$HYPRLAND_INSTANCE_SIGNATURE/` for session transactions. Defaults use `~/.config` and `~/.local/state` when XDG variables are unset. Do not execute saved JSON as code.
 
 ## Known implementation limits and follow-up context
 
 - Multi-display restore proceeds one guarded output at a time. Layouts that require an unsafe intermediate state may not complete, and a failed restore may leave earlier safe steps applied. Restoration requires complete physical identity fields and an exact topology match; unavailable modes are rejected. Recovery must not overwrite external changes.
-- The responsive lock renderer applies only to Zenith's marked, parseable configuration, and the updater intentionally does not migrate copied user/system configuration. Backup/restore is selective, not a complete system recovery mechanism.
+- The responsive lock renderer applies only to Minimal's marked, parseable configuration, and the updater intentionally does not migrate copied user/system configuration. Backup/restore is selective, not a complete system recovery mechanism.
 - Notification inline replies, media/image-rich cards and agent-approval hooks are not implemented. Lock-screen cards are held for replay, not drawn by Hyprlock. A complete screen-reader, contrast and reduced-motion review and further adaptation of resting/notification surfaces on very small displays remain unverified.
 - Independent wallpaper/palette outputs cannot be published globally atomically. The SDDM theme contains existing TODOs for additional translations/layout handling and initialization performance; investigate before promising those are complete.
 - Performance proposals are hypotheses until measured. Existing Island page-loading and service-timer behavior should be inspected before changing it; preserve the original Rofi launcher and avoid introducing a resident replacement.
@@ -49,7 +49,7 @@ Typical state locations: `$XDG_CONFIG_HOME/zenith/settings.json`; `$XDG_STATE_HO
 ## Automated verification
 
 `./scripts/test.sh` runs every suite; GitHub Actions runs the same script with
-`ZENITH_TEST_STRICT=1`, so any check that cannot run fails instead of being
+`MINIMAL_TEST_STRICT=1`, so any check that cannot run fails instead of being
 skipped. CI also runs `cargo fmt --check` and `cargo clippy -D warnings`.
 
 What the suites cover, and what they do not:
@@ -62,7 +62,7 @@ What the suites cover, and what they do not:
 - **Installer:** the package and service helpers (`tests/installer-tests.sh`)
   and the terminal presentation (`tools/installer-ui-tests.py`) run against
   mocks. A real install has not been run in CI.
-- **Native clients:** `zenith-ctl` and `zenith-notifyctl` run against a fake
+- **Native clients:** `minimal-ctl` and `minimal-notifyctl` run against a fake
   rofi and a fake daemon (`tests/native-client-tests.sh`).
 - **QML:** qmldir registration, a `qmlformat` parse of every QML file, and
   offscreen PySide6 tests for `SettingsStore` and the Island state

@@ -1,7 +1,7 @@
 -- =============================================================================
---  ZENITH — COLOR PALETTE (LUA)
+--  MINIMAL — COLOR PALETTE (LUA)
 -- =============================================================================
--- Dynamically overwritten by zenith-native whenever wallpaper changes.
+-- Dynamically overwritten by minimal-native whenever wallpaper changes.
 return {
     accent        = "0xffa899e6",
     accent_subtle = "0xff7365a6",

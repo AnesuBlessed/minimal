@@ -1,4 +1,4 @@
-module Zenith.Components
+module Minimal.Components
 EdgeAttachedSurface 1.0 EdgeAttachedSurface.qml
 CompactStatus 1.0 CompactStatus.qml
 ControlTile 1.0 ControlTile.qml

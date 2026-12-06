@@ -1,16 +1,16 @@
-; Zenith greeter — SilentSDDM engine, Noto Sans, rei video background
+; Minimal greeter — SilentSDDM engine, Noto Sans, rei video background
 
 [SddmGreeterTheme]
-Name=Zenith
+Name=Minimal
 Type=sddm-theme
-Description=Zenith greeter on the SilentSDDM engine (GPL-3.0-or-later upstream).
+Description=Minimal greeter on the SilentSDDM engine (GPL-3.0-or-later upstream).
 License=GPL-3.0-or-later
 Version=1.0.0
-Theme-Id=zenith
+Theme-Id=minimal
 Theme-API=2.0
 MainScript=Main.qml
 QtVersion=6
 
-ConfigFile=configs/zenith.conf
+ConfigFile=configs/minimal.conf
 singleton Config components/Config.qml
 singleton Languages components/Languages.qml

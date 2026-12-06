@@ -111,7 +111,7 @@ Item {
             subtitle: "Profile picture",
             keywords: "profile picture avatar photo" },
         { id: "integrations", icon: Icons.puzzle, label: "Integrations", group: "Other",
-            subtitle: "Themes owned by Zenith",
+            subtitle: "Themes owned by Minimal",
             keywords: "hyprlock terminal kitty starship fastfetch gtk thunar qt hyprland palette" }
     ]
     readonly property var sectionGroups: {
@@ -569,7 +569,7 @@ Item {
                                                 ? "Pick a color, then select it"
                                                 : (Config.appearance.themeSourceMode === "wallpaper"
                                                     ? "From the wallpaper" : "Custom color")
-                                                    + " · updates Zenith and enabled integrations live"
+                                                    + " · updates Minimal and enabled integrations live"
                                             stacked: true
                                             ColumnLayout { Layout.fillWidth: true; spacing: Theme.space2
                                                 RowLayout { Layout.fillWidth: true; spacing: Theme.space2
@@ -638,7 +638,7 @@ Item {
                                                 title: "Material"
                                                 detail: Config.appearance.material === "glass"
                                                     ? "Tinted translucent surfaces with compositor blur"
-                                                    : "Zenith's original opaque surface treatment"
+                                                    : "Minimal's original opaque surface treatment"
                                                 options: [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }]
                                                 current: Config.appearance.material
                                                 onChosen: id => AppearanceService.setMaterial(id)
@@ -993,7 +993,7 @@ Item {
                                             title: "Apply selections to"
                                             detail: Config.wallpaper.target === "all"
                                                 ? "One selection updates every display"
-                                                : "The display that opened Zenith"
+                                                : "The display that opened Minimal"
                                             options: [{ id: "current", label: "This display" }, { id: "all", label: "All displays" }]
                                             current: Config.wallpaper.target
                                             onChosen: id => WallpaperService.setTarget(id)
@@ -1061,7 +1061,7 @@ Item {
                                                 title: "Login screen video"
                                                 detail: LoginVideoService.message.length > 0
                                                     ? LoginVideoService.message
-                                                    : "Silent H.264 in ~/Videos/Zenith Login · used by SDDM at the next login"
+                                                    : "Silent H.264 in ~/Videos/Minimal Login · used by SDDM at the next login"
                                                 detailColor: LoginVideoService.error ? Theme.error : Theme.surfaceVariantText
                                                 TextButton {
                                                     compact: true
@@ -1177,7 +1177,7 @@ Item {
                                     SettingsGroup {
                                         ToggleRow {
                                             divider: false
-                                            title: "Manage Zenith shortcuts"
+                                            title: "Manage Minimal shortcuts"
                                             detail: ShortcutService.errorMessage.length > 0
                                                 ? ShortcutService.errorMessage
                                                 : ShortcutService.installed
@@ -1192,7 +1192,7 @@ Item {
 
                                     GroupLabel {
                                         visible: ShortcutService.installed
-                                        text: "Zenith actions · turned-off actions still work in the shell"
+                                        text: "Minimal actions · turned-off actions still work in the shell"
                                     }
                                     SettingsGroup {
                                         visible: ShortcutService.installed && ShortcutService.entries.length > 0
@@ -1711,14 +1711,14 @@ Item {
                                     SettingsGroup {
                                         ToggleRow {
                                             divider: false
-                                            title: "Zenith shell"
+                                            title: "Minimal shell"
                                             detail: "Wallpaper-derived semantic colors"
                                             checked: Config.appearance.wallpaperPaletteEnabled
-                                            onToggled: enabled => AppearanceService.setZenithPaletteEnabled(enabled)
+                                            onToggled: enabled => AppearanceService.setMinimalPaletteEnabled(enabled)
                                         }
                                         ToggleRow {
                                             title: "Hyprlock"
-                                            detail: "Zenith palette, wallpaper, and lock layout"
+                                            detail: "Minimal palette, wallpaper, and lock layout"
                                             checked: Config.externalThemes.hyprlockEnabled
                                             toggleAvailable: !AppearanceService.changingIntegration
                                             onToggled: enabled => AppearanceService.setHyprlockEnabled(enabled)
@@ -1733,7 +1733,7 @@ Item {
                                         }
                                     }
 
-                                    GroupLabel { text: "Manual · Zenith leaves these untouched" }
+                                    GroupLabel { text: "Manual · Minimal leaves these untouched" }
                                     SettingsGroup {
                                         Repeater {
                                             model: [

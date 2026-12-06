@@ -1,4 +1,4 @@
-# Contributing to Zenith
+# Contributing to Minimal
 
 Thanks for helping. This page covers the repository layout, the tools you
 need, how to run the tests and the rules a change has to follow. User
@@ -10,10 +10,10 @@ live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | Path | What lives there |
 | --- | --- |
 | `shell.qml`, `island/`, `panels/`, `components/`, `services/`, `core/` | The Quickshell shell: the Island, its pages, shared controls, services and settings (`core/SettingsStore.qml`) |
-| `picker/` | Zenith's wallpaper picker (`Super + W`) |
+| `picker/` | Minimal's wallpaper picker (`Super + W`) |
 | `hypr/` | Hyprland configuration in Lua, plus Hyprlock and Hypridle |
-| `native/src/` | `zenith-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
-| `native/*.c` | Small C helpers: `zenith-ctl` (toggles Rofi and the picker), `zenith-notifyctl` (notification client) and `zenith-bench` |
+| `native/src/` | `minimal-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
+| `native/*.c` | Small C helpers: `minimal-ctl` (toggles Rofi and the picker), `minimal-notifyctl` (notification client) and `minimal-bench` |
 | `scripts/` | Shell helpers used at runtime (displays, lock, capture, backup, update, ...) and `test.sh` / `check.sh` |
 | `rofi/`, `foot/`, `fastfetch/` | App configuration that the palette engine themes |
 | `sddm/silent/` | The vendored SDDM greeter theme |
@@ -48,14 +48,14 @@ silently passed over.
 
 The script runs every suite even after a failure, then prints a summary with
 skipped and failed checks. CI runs exactly this script with
-`ZENITH_TEST_STRICT=1`, which turns every skip into a failure, plus:
+`MINIMAL_TEST_STRICT=1`, which turns every skip into a failure, plus:
 
 ```bash
 cargo fmt --manifest-path native/Cargo.toml --check
 cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
 ```
 
-Run both before pushing Rust changes. Use `ZENITH_TEST_VERBOSE=1` to print
+Run both before pushing Rust changes. Use `MINIMAL_TEST_VERBOSE=1` to print
 each section name as a suite runs.
 
 None of these tests needs Hyprland, Quickshell or a display: helpers run

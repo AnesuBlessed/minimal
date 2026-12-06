@@ -1,14 +1,14 @@
 pragma Singleton
 import QtQuick
 
-// The Zenith look for the greeter: the shell's poster typefaces, its Lucide
+// The Minimal look for the greeter: the shell's poster typefaces, its Lucide
 // icons, the wallpaper palette and the last weather the shell saw.
 //
 // The greeter runs as the sddm user and cannot read $HOME, so everything
 // comes from two places it can read:
-//   fonts/zenith/      Bebas Neue, Montserrat, Jost and lucide.ttf, copied
+//   fonts/minimal/      Bebas Neue, Montserrat, Jost and lucide.ttf, copied
 //                      into the installed theme by install.sh
-//   /var/lib/zenith/   palette.qml (written by the native engine on every
+//   /var/lib/minimal/   palette.qml (written by the native engine on every
 //                      wallpaper change) and lock-status.qml (written by
 //                      scripts/lock-status.sh snapshot at lock time), both
 //                      read as text, never executed
@@ -16,26 +16,26 @@ import QtQuick
 QtObject {
     id: root
 
-    readonly property string shared: "/var/lib/zenith"
+    readonly property string shared: "/var/lib/minimal"
 
     // Typefaces ------------------------------------------------------------
     readonly property FontLoader numeralLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/BebasNeue-Regular.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/BebasNeue-Regular.ttf")
     }
     readonly property FontLoader headingLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/Montserrat-Bold.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/Montserrat-Bold.ttf")
     }
     readonly property FontLoader headingSemiBoldLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/Montserrat-SemiBold.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/Montserrat-SemiBold.ttf")
     }
     readonly property FontLoader softLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/Jost-Regular.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/Jost-Regular.ttf")
     }
     readonly property FontLoader softMediumLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/Jost-Medium.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/Jost-Medium.ttf")
     }
     readonly property FontLoader iconLoader: FontLoader {
-        source: Qt.resolvedUrl("../fonts/zenith/lucide.ttf")
+        source: Qt.resolvedUrl("../fonts/minimal/lucide.ttf")
     }
 
     readonly property string numeral: numeralLoader.status === FontLoader.Ready
@@ -65,7 +65,7 @@ QtObject {
     readonly property string iconUser: "\ue19f"         // user
 
     // Shared files ---------------------------------------------------------
-    // Both files are QML-shaped, but /var/lib/zenith belongs to the desktop
+    // Both files are QML-shaped, but /var/lib/minimal belongs to the desktop
     // user, so the greeter never runs them: it reads them as text and picks
     // out literal `property <type> <name>: <value>` lines. Anything else in
     // the file is ignored. (File reads need QML_XHR_ALLOW_FILE_READ=1, which

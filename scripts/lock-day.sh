@@ -17,8 +17,8 @@
 
 DESIGN=1
 # Hyprlock's config names $HOME/.cache, so this ignores XDG_CACHE_HOME.
-CACHE="$HOME/.cache/zenith"
-PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+CACHE="$HOME/.cache/minimal"
+PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 ACCENT="#a5d8c8"
 
@@ -49,7 +49,7 @@ if [ -s "$OUT" ]; then
 fi
 
 FONT="$SCRIPT_DIR/../assets/fonts/display/BebasNeue-Regular.ttf"
-[ -r "$FONT" ] || FONT="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/BebasNeue-Regular.ttf"
+[ -r "$FONT" ] || FONT="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/minimal/BebasNeue-Regular.ttf"
 if command -v magick >/dev/null 2>&1; then MAGICK=magick
 elif command -v convert >/dev/null 2>&1; then MAGICK=convert
 else exit 0

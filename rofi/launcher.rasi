@@ -1,5 +1,5 @@
 /**
- *  ZENITH — APPLICATION LAUNCHER (DUAL-PANE)
+ *  MINIMAL — APPLICATION LAUNCHER (DUAL-PANE)
  *  Pixel-perfect aligned wallpaper banner + glass depth overlay.
  */
 
@@ -23,7 +23,7 @@ configuration {
 }
 
 @import "theme.rasi"
-@import "~/.cache/zenith/theme-override.rasi"
+@import "~/.cache/minimal/theme-override.rasi"
 
 // Main Window //
 window {
@@ -59,7 +59,7 @@ dummywall {
     orientation:                 horizontal;
     children:                    [ "mode-switcher" , "inputbar" ];
     background-color:            @main-bg;
-    background-image:            url("~/.cache/zenith/wall.launcher.png", height);
+    background-image:            url("~/.cache/minimal/wall.launcher.png", height);
     border-radius:               7px 0px 0px 7px;
 }
 
@@ -71,7 +71,7 @@ mode-switcher {
     padding:                     75px 8px;
     spacing:                     14px;
     background-color:            @main-bg;
-    background-image:            url("~/.cache/zenith/wall.launcher.blur.png", height);
+    background-image:            url("~/.cache/minimal/wall.launcher.blur.png", height);
     border-radius:               7px 0px 0px 7px;
 }
 

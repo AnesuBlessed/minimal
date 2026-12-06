@@ -1,5 +1,5 @@
 #!/bin/sh
-# lock-status.sh — Dynamic widget data for Zenith lock screen
+# lock-status.sh — Dynamic widget data for Minimal lock screen
 #
 # The individual commands feed hyprlock's cmd[update:] labels. `snapshot`
 # writes the same strings into a small QML object that the SDDM greeter loads,
@@ -7,7 +7,7 @@
 # Output is plain text (or Pango markup for the two-tone clock/chips) so every
 # label can use Noto Sans with JetBrainsMono Nerd Font glyphs.
 
-SNAPSHOT_FILE="/var/lib/zenith/lock-status.qml"
+SNAPSHOT_FILE="/var/lib/minimal/lock-status.qml"
 
 qml_escape() {
     printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
@@ -24,7 +24,7 @@ has_lucide() {
 
 # The wallpaper accent, as used by the lock screen's day number. Sets ACCENT.
 accent() {
-    PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+    PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
     ACCENT=$(jq -r '(.mode // "dark") as $m
       | (if $m == "light" then "light" else "dark" end) as $g
       | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
@@ -39,17 +39,17 @@ accent() {
 # font file fontconfig cannot use still gets the Nerd Font fallbacks; without
 # it (hyprlock started directly) the installer's font path is the hint.
 lucide_installed() {
-    case ${ZENITH_LOCK_LUCIDE:-} in
+    case ${MINIMAL_LOCK_LUCIDE:-} in
         true) return 0 ;;
         false) return 1 ;;
     esac
-    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ]
+    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/minimal/lucide.ttf" ]
 }
 
 # Caps Lock state from the keyboard LEDs, using builtins only.
-# ZENITH_LEDS_DIR is a test hook.
+# MINIMAL_LEDS_DIR is a test hook.
 caps_on() {
-    for f in "${ZENITH_LEDS_DIR:-/sys/class/leds}"/*::capslock/brightness; do
+    for f in "${MINIMAL_LEDS_DIR:-/sys/class/leds}"/*::capslock/brightness; do
         [ -r "$f" ] || continue
         v=0
         read -r v < "$f" 2>/dev/null
@@ -90,7 +90,7 @@ case "$1" in
     fi
     ;;
   weather)
-    CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/zenith/weather"
+    CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/weather"
     if [ -f "$CACHE" ] && [ "$(find "$CACHE" -mmin -60 2>/dev/null)" ]; then
       cat "$CACHE"
     else
@@ -107,7 +107,7 @@ case "$1" in
     # Prefer the same Open-Meteo snapshot the icon and hi/lo use, so the
     # four weather widgets can never disagree. wttr.in is the fallback.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     T=$(jq -j '(.temperature|round|tostring) + (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end)' "$CACHE" 2>/dev/null)
     if [ -z "$T" ]; then
       T=$("$0" weather | awk '{print $1}' | sed 's/^+//')
@@ -116,15 +116,15 @@ case "$1" in
     ;;
   condition)
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     C=$(jq -j '.condition // empty' "$CACHE" 2>/dev/null)
     [ -z "$C" ] && C=$("$0" weather | cut -d' ' -f2-)
     printf '%s' "$C"
     ;;
   hilo)
-    # H/L/feels from the Zenith weather cache (Open-Meteo via WeatherService)
+    # H/L/feels from the Minimal weather cache (Open-Meteo via WeatherService)
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     [ -f "$CACHE" ] || exit 0
     # -j: no trailing newline. A newline makes hyprlock render a second,
     # empty text line, which collides with the condition line above.
@@ -135,9 +135,9 @@ case "$1" in
     ;;
   wicon)
     # The shell's Lucide outline icons when the font is installed (install.sh
-    # copies it to ~/.local/share/fonts/zenith); Nerd Font glyphs otherwise.
+    # copies it to ~/.local/share/fonts/minimal); Nerd Font glyphs otherwise.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     KIND=$(jq -r '(.weatherCode // -1) as $c | (.isDay != false and .isDay != 0) as $d
         | if $c == 0 then (if $d then "sun" else "moon" end)
           elif $c == 1 or $c == 2 then (if $d then "partly" else "partly-night" end)
@@ -171,9 +171,9 @@ case "$1" in
     ;;
   tonight)
     # "Wind 9 km/h NE · tonight 14°C": the wind now and the overnight low
-    # (hourly forecast, 19:00–07:00) from the Zenith weather cache.
+    # (hourly forecast, 19:00–07:00) from the Minimal weather cache.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     [ -f "$CACHE" ] || exit 0
     jq -j '(if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
         | ((.tonightLowTemperature // .lowTemperature)) as $low
@@ -189,7 +189,7 @@ case "$1" in
   sun)
     # Sunrise and sunset, with Lucide's sunrise/sunset icons when available.
     STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/zenith/weather.json"
+    CACHE="$STATE/minimal/weather.json"
     [ -f "$CACHE" ] || exit 0
     RISE=$(jq -r '.sunrise // empty' "$CACHE" 2>/dev/null)
     SET=$(jq -r '.sunset // empty' "$CACHE" 2>/dev/null)
@@ -228,13 +228,13 @@ case "$1" in
       4) GLYPH=󰜉 ;;
       *) exit 0 ;;
     esac
-    HOVER="${XDG_RUNTIME_DIR:-/tmp}/zenith-lock-hover"
+    HOVER="${XDG_RUNTIME_DIR:-/tmp}/minimal-lock-hover"
     # Builtin read, no fork: these labels run ~7x/second per icon.
     CUR=
     [ -r "$HOVER" ] && read -r CUR < "$HOVER" 2>/dev/null
     if [ "$CUR" = "$2" ]; then
       STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-      PALETTE="$STATE/zenith/palette.json"
+      PALETTE="$STATE/minimal/palette.json"
       MODE=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
       [ "$MODE" = "light" ] || MODE=dark
       # `warning` rather than `primary`: the monochrome scheme's primary
@@ -246,7 +246,7 @@ case "$1" in
       # The same accent and gentle lift apply to all four controls. Keep
       # the fixed hitboxes, and skip the lift when reduced motion is enabled.
       RISE=3072
-      [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
+      [ "${MINIMAL_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
       printf '<span foreground="%s" weight="bold" rise="%s"> %s </span>' \
         "$ACCENT" "$RISE" "$GLYPH"
     else
@@ -262,10 +262,10 @@ case "$1" in
     # so the resting path is builtins only, with no forks.
     RUN="${XDG_RUNTIME_DIR:-/tmp}"
     CUR=
-    [ -r "$RUN/zenith-lock-hover" ] && read -r CUR < "$RUN/zenith-lock-hover" 2>/dev/null
+    [ -r "$RUN/minimal-lock-hover" ] && read -r CUR < "$RUN/minimal-lock-hover" 2>/dev/null
     # Same private arm path as lock-confirm.sh; lock.sh exports it so the
     # polling path does not fork. Only fork for the state when it exists.
-    ARM=${ZENITH_LOCK_ARM:-$("$(dirname -- "$0")/lock-confirm.sh" path)}
+    ARM=${MINIMAL_LOCK_ARM:-$("$(dirname -- "$0")/lock-confirm.sh" path)}
     ARMED=
     if [ -e "$ARM" ]; then
       ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
@@ -314,7 +314,7 @@ case "$1" in
     if [ "$ARMED" = "$ACTION" ] || [ "$CUR" = "$2" ]; then
       accent
       RISE=3072
-      [ "${ZENITH_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
+      [ "${MINIMAL_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
       printf '%s foreground="%s" rise="%s">%s</span>' "$OPEN" "$ACCENT" "$RISE" "$G"
     else
       printf '%s alpha="72%%">%s</span>' "$OPEN" "$G"
@@ -411,7 +411,7 @@ case "$1" in
             "  readonly property string weatherTemperature: \(((.temperature|round|tostring) + $unit) | @json)",
             "  readonly property string weatherCondition: \((.condition // "") | @json)",
             "  readonly property string weatherDetail: \($detail | @json)"
-          end' "$STATE/zenith/weather.json" 2>/dev/null) || WEATHER_QML=""
+          end' "$STATE/minimal/weather.json" 2>/dev/null) || WEATHER_QML=""
     TMP="${SNAPSHOT_FILE}.tmp.$$"
     {
       printf 'import QtQml\n\n'

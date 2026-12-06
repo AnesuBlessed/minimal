@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Audio Routing Helper
+#  MINIMAL — Audio Routing Helper
 # =============================================================================
 #  PipeWire's node graph (used directly by services/AudioService.qml) does not
 #  say which jack is in use or which Bluetooth profiles a device offers. This

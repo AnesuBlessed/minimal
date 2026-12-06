@@ -21,7 +21,7 @@ chmod +x "$tmp/bin/gsettings"
 printf "'default'\n" > "$tmp/settings/color-scheme"
 printf "'User-theme'\n" > "$tmp/settings/gtk-theme"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/config" XDG_STATE_HOME="$tmp/home/state"
-export ZENITH_QT_SHARE_DIR="$tmp/share" FAKE_SETTINGS="$tmp/settings" PATH="$tmp/bin:$PATH"
+export MINIMAL_QT_SHARE_DIR="$tmp/share" FAKE_SETTINGS="$tmp/settings" PATH="$tmp/bin:$PATH"
 bash "$root/scripts/app-theme.sh" apply >/dev/null
 grep -qx "'prefer-dark'" "$FAKE_SETTINGS/color-scheme"
 grep -qx "'Adwaita-dark'" "$FAKE_SETTINGS/gtk-theme"
@@ -31,7 +31,7 @@ grep -q 'custom_palette=true' "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
 printf 'user modified\n' > "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
 bash "$root/scripts/app-theme.sh" apply >/dev/null
 grep -qx 'user modified' "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
-grep -qx "'default'" "$XDG_STATE_HOME/zenith/app-theme/color-scheme.before"
+grep -qx "'default'" "$XDG_STATE_HOME/minimal/app-theme/color-scheme.before"
 bash "$root/scripts/app-theme.sh" disable >/dev/null
 grep -qx "'default'" "$FAKE_SETTINGS/color-scheme"
 grep -qx "'User-theme'" "$FAKE_SETTINGS/gtk-theme"
@@ -50,8 +50,8 @@ bash "$root/scripts/app-theme.sh" enable >/dev/null
 bash "$root/scripts/app-theme.sh" disable >/dev/null 2>/dev/null
 grep -qx "'Other-theme'" "$FAKE_SETTINGS/gtk-theme"
 # Refuse symlinked state and leave its target untouched.
-mkdir -p "$tmp/unsafe/zenith" "$tmp/target"
-ln -s "$tmp/target" "$tmp/unsafe/zenith/app-theme"
+mkdir -p "$tmp/unsafe/minimal" "$tmp/target"
+ln -s "$tmp/target" "$tmp/unsafe/minimal/app-theme"
 if XDG_STATE_HOME="$tmp/unsafe" bash "$root/scripts/app-theme.sh" apply >/dev/null 2>&1; then
     echo 'unsafe app-theme symlink accepted' >&2; exit 1
 fi

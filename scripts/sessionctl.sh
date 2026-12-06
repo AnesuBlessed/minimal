@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Session Control Helper
+#  MINIMAL — Session Control Helper
 # =============================================================================
 #  Protocol (consumed by services/SessionService.qml):
 #    probe   -> LOCK/LOGOUT/SUSPEND/HIBERNATE/REBOOT/SHUTDOWN=ready|missing
@@ -22,7 +22,7 @@ can_sleep() {
 }
 
 play_sound() {
-    local helper="${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/power-sound.sh"
+    local helper="${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/power-sound.sh"
     if [[ -x "$helper" ]]; then "$helper" "$1" >/dev/null 2>&1 || true; fi
 }
 
@@ -36,7 +36,7 @@ case "$cmd" in
         ;;
 
     lock)
-        lock_helper="${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/lock.sh"
+        lock_helper="${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/lock.sh"
         if have hyprlock && [[ -x "$lock_helper" ]]; then exec "$lock_helper"; fi
         if have hyprlock; then exec hyprlock; fi
         if have loginctl; then exec loginctl lock-session; fi

@@ -31,7 +31,7 @@ pub fn from_color(color: &str) -> Result {
 pub const DEFAULT_SCHEME: &str = "scheme-content";
 
 pub fn current_scheme() -> String {
-    let path = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
+    let path = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
     std::fs::read_to_string(path)
         .map(|raw| scheme_from_settings(&raw))
         .unwrap_or_else(|_| DEFAULT_SCHEME.into())

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = dispatch(&args) {
-        eprintln!("Zenith-Native Error: {e}");
+        eprintln!("Minimal-Native Error: {e}");
         std::process::exit(1);
     }
 }
@@ -136,8 +136,8 @@ fn dispatch(args: &[String]) -> Result {
             }
         }
         "help" | "--help" | "-h" => {
-            println!("Zenith Native Engine\n");
-            println!("Usage: zenith-native <subcommand> [args]\n");
+            println!("Minimal Native Engine\n");
+            println!("Usage: minimal-native <subcommand> [args]\n");
             println!("Subcommands:");
             println!(
                 "  wallpaper list                  List discovered wallpapers (absolute paths)"

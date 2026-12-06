@@ -17,7 +17,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!(
-            "zenith-wall-test-{}-{}",
+            "minimal-wall-test-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -60,15 +60,15 @@ impl Fixture {
             self.bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        Command::new(env!("CARGO_BIN_EXE_zenith-native"))
+        Command::new(env!("CARGO_BIN_EXE_minimal-native"))
             .args(args)
             .env("PATH", path)
             .env("HOME", self.root.join("home"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
             .env("XDG_CACHE_HOME", self.root.join("cache"))
             .env("XDG_STATE_HOME", self.root.join("state"))
-            .env("ZENITH_ROOT", self.root.join("repo"))
-            .env("ZENITH_SHARED_DIR", self.root.join("shared"))
+            .env("MINIMAL_ROOT", self.root.join("repo"))
+            .env("MINIMAL_SHARED_DIR", self.root.join("shared"))
             .env("MOCK_LOG", &self.log)
             .output()
             .unwrap()
@@ -114,9 +114,9 @@ fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
         "successful wallpaper changes should be silent"
     );
     let paths = [
-        "state/zenith/current_wallpaper",
-        "state/zenith/palette.json",
-        "cache/zenith/wall.lock.png",
+        "state/minimal/current_wallpaper",
+        "state/minimal/palette.json",
+        "cache/minimal/wall.lock.png",
         "config/hypr/colors.lua",
         "config/foot/colors.ini",
         "shared/lock-bg.png",
@@ -130,7 +130,7 @@ fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     }
     let log = fs::read_to_string(&f.log).unwrap();
     assert!(log.lines().last().unwrap().ends_with("old.png"));
-    assert!(!f.root.join("state/zenith/pending-transaction").exists());
+    assert!(!f.root.join("state/minimal/pending-transaction").exists());
 
     // A non-file destination fails during preparation, before the daemon is called.
     let foot = f.root.join("config/foot/colors.ini");
@@ -140,7 +140,7 @@ fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     let old_log = fs::read(&f.log).unwrap();
     assert!(!f.set("new.png").status.success());
     assert_eq!(fs::read(&f.log).unwrap(), old_log);
-    assert_eq!(f.read("state/zenith/current_wallpaper"), before[0]);
+    assert_eq!(f.read("state/minimal/current_wallpaper"), before[0]);
     assert!(Path::new(&foot).is_dir());
 }
 
@@ -160,22 +160,22 @@ fn first_selection_uses_daemon_image_as_rollback_when_unambiguous() {
     assert!(!f.set("fail.png").status.success());
     let log = fs::read_to_string(&f.log).unwrap();
     assert!(log.lines().last().unwrap().ends_with("old.png"));
-    assert!(!f.root.join("state/zenith/current_wallpaper").exists());
-    assert!(!f.root.join("state/zenith/pending-transaction").exists());
+    assert!(!f.root.join("state/minimal/current_wallpaper").exists());
+    assert!(!f.root.join("state/minimal/pending-transaction").exists());
 }
 
 #[test]
 fn dark_apps_do_not_change_the_shells_light_palette() {
     let f = Fixture::new();
-    fs::create_dir_all(f.root.join("config/zenith")).unwrap();
+    fs::create_dir_all(f.root.join("config/minimal")).unwrap();
     fs::write(
-        f.root.join("config/zenith/settings.json"),
+        f.root.join("config/minimal/settings.json"),
         r#"{"appearance":{"mode":"light"}}"#,
     )
     .unwrap();
     assert_success(&f.run(&["theme", "color", "#8844cc"]));
     let palette: serde_json::Value =
-        serde_json::from_slice(&f.read("state/zenith/palette.json")).unwrap();
+        serde_json::from_slice(&f.read("state/minimal/palette.json")).unwrap();
     assert_eq!(palette["mode"], "light");
     let dark_bg = palette["dark"]["surface"]
         .as_str()
@@ -187,10 +187,10 @@ fn dark_apps_do_not_change_the_shells_light_palette() {
         .trim_start_matches('#');
     let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
     assert!(foot.contains(&format!("background={dark_bg}")));
-    let rofi = String::from_utf8(f.read("cache/zenith/theme-override.rasi")).unwrap();
+    let rofi = String::from_utf8(f.read("cache/minimal/theme-override.rasi")).unwrap();
     assert!(rofi.contains(&format!("main-bg:   #{}e6", dark_bg)));
-    fs::create_dir_all(f.root.join("state/zenith/app-theme")).unwrap();
-    fs::write(f.root.join("state/zenith/app-theme/disabled"), "").unwrap();
+    fs::create_dir_all(f.root.join("state/minimal/app-theme")).unwrap();
+    fs::write(f.root.join("state/minimal/app-theme/disabled"), "").unwrap();
     assert_success(&f.run(&["theme", "color", "#8844cc"]));
     let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
     assert!(foot.contains(&format!("background={light_bg}")));

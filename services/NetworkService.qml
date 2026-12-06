@@ -535,7 +535,7 @@ QtObject {
                 return
             const owner = match[1]
             if (root.networkManagerChecked && owner !== root.networkManagerOwner)
-                console.info("Zenith: NetworkManager was restarted")
+                console.info("Minimal: NetworkManager was restarted")
             root.networkManagerOwner = owner
             root.networkManagerChecked = true
         }

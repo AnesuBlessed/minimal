@@ -16,5 +16,5 @@ declare no Reserved Font Name. The files are subset to Latin, Latin Extended
 and general punctuation, with hinting removed, to keep the repository small.
 
 The shell loads them with `FontLoader` (`core/Typefaces.qml`). The installer
-also links this folder into `~/.local/share/fonts/zenith` so Hyprlock can
+also links this folder into `~/.local/share/fonts/minimal` so Hyprlock can
 use them through fontconfig.
