@@ -45,9 +45,9 @@ Rectangle {
             horizontalAlignment: Text.AlignHCenter
             color: root.selected ? Theme.surfaceText
                 : Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-            font.weight: root.selected ? Font.DemiBold : Font.Medium
+            font.family: Typefaces.softMedium
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
+            font.weight: Font.Medium
             elide: Text.ElideRight
         }
         Text {
@@ -56,8 +56,8 @@ Rectangle {
             text: root.detail
             horizontalAlignment: Text.AlignHCenter
             color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            font.family: Typefaces.soft
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
             elide: Text.ElideRight
         }
     }

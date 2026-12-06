@@ -11,7 +11,7 @@ Rectangle {
     property real level: 0
     property bool available: true
     property bool actionActive: false
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
     property bool expandable: false
     property bool expanded: false
     property real previewLevel: level
@@ -57,13 +57,14 @@ Rectangle {
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
             radius: width / 2
-            color: root.actionActive ? Qt.alpha(Theme.error, 0.18)
-                : actionHover.hovered ? Theme.fillSelected : Theme.fillHover
+            // Muted reads as dimmed, not as an error.
+            color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
+            opacity: root.actionActive ? 0.62 : 1
 
             Text {
                 anchors.centerIn: parent
                 text: root.icon
-                color: root.actionActive ? Theme.error : Theme.surfaceText
+                color: root.actionActive ? Theme.surfaceVariantText : Theme.surfaceText
                 font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
             }
@@ -90,28 +91,31 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: root.title
-                        color: Theme.surfaceText
+                        color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                        font.weight: Font.Medium
+                        font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 1.1
                     }
                     Text {
                         Layout.fillWidth: true
                         text: root.detail
-                        color: Theme.surfaceVariantText
+                        color: Theme.surfaceText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                     }
                 }
 
                 Text {
+                    // Poster figure: the level is the reading, so it is the big type.
                     text: Math.round(root.displayedLevel * 100) + "%"
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                    font.weight: Font.Medium
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(20, false)
+                    font.letterSpacing: 0.4
                     font.features: { "tnum": 1 }
                 }
                 Text {

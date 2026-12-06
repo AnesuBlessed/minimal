@@ -53,10 +53,11 @@ Item {
         Text {
             visible: context !== "rest"
             text: "ISLAND SLOTS"
-            color: Theme.primary
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
-            font.weight: Font.Bold
+            color: Theme.surfaceVariantText
+            font.family: Typefaces.headingSemiBold
+            font.pixelSize: Config.island.expandedPixelSize(8, false)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
             font.letterSpacing: 1.1
         }
 
@@ -94,8 +95,10 @@ Item {
                             visible: slot.currentId.length === 0
                             text: (slot.index + 1).toString()
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            font.family: Typefaces.numeral
+                            font.pixelSize: Config.island.expandedPixelSize(16, false)
+                            font.capitalization: Font.AllUppercase
+                            font.letterSpacing: 0.8
                         }
                     }
 
@@ -120,16 +123,17 @@ Item {
                 Layout.fillWidth: true
                 text: "AVAILABLE ITEMS"
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.weight: Font.Bold
+                font.family: Typefaces.headingSemiBold
+                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
                 font.letterSpacing: 1.1
             }
             Text {
                 text: "Drag into a slot · click to add/remove"
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
             }
         }
 
@@ -158,7 +162,7 @@ Item {
                     anchors.centerIn: parent
                     text: "All items are in the Island"
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
                 }
             }
@@ -185,7 +189,7 @@ Item {
                     text: "Drag here to remove from this phase"
                     color: parent.parent.containsDrag ? Theme.error
                         : Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(9, false)
                 }
             }
@@ -238,8 +242,9 @@ Item {
                 text: tile.label
                 color: tileDrag.drag.active ? Theme.surfaceText
                     : Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
+                font.family: Typefaces.softMedium
                 font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.weight: Font.Medium
             }
         }
         HoverHandler { id: tileHover }

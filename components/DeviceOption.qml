@@ -11,7 +11,7 @@ Rectangle {
     property bool selected: false
     property bool available: true
     property bool busy: false
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
 
     signal activated()
 
@@ -26,7 +26,7 @@ Rectangle {
         : optionHover.hovered || activeFocus
             ? Theme.fillHover : "transparent"
     border.width: activeFocus || selected ? 1 : 0
-    border.color: activeFocus ? Qt.alpha(Theme.primary, 0.6) : Theme.hairline
+    border.color: activeFocus ? Theme.primary : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -57,26 +57,25 @@ Rectangle {
                 text: root.title
                 color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                font.weight: Font.DemiBold
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
+                font.weight: Font.Medium
             }
             Text {
                 Layout.fillWidth: true
                 text: root.detail
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
             }
         }
 
         Text {
-            text: root.selected ? "✓" : "›"
+            text: root.selected ? Icons.check : Icons.chevronRight
             color: root.selected ? root.accent : Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(root.selected ? 12 : 17, false)
-            font.weight: Font.DemiBold
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedPixelSize(13, true)
         }
     }
 

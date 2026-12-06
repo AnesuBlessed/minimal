@@ -473,8 +473,8 @@ Item {
                     : NetworkService.statusLabel
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                 font.weight: Font.Medium
             }
 
@@ -485,8 +485,8 @@ Item {
                 id: keepAwakeChip
                 Layout.preferredHeight: 28
                 Layout.preferredWidth: keepAwakeLabel.implicitWidth + 24
-                radius: Theme.radiusSmall
-                color: IdleService.inhibited ? Theme.primary
+                radius: height / 2
+                color: IdleService.inhibited ? Theme.surfaceText
                     : keepAwakeHover.hovered || activeFocus ? Theme.fillHover
                     : Theme.fillSubtle
                 border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
@@ -502,7 +502,7 @@ Item {
                     Text {
                         text: Icons.coffee
                         color: IdleService.inhibited
-                            ? Theme.primaryText : Theme.surfaceVariantText
+                            ? Theme.surface : Theme.surfaceVariantText
                         font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(
                             Theme.iconSmall, true)
@@ -510,10 +510,12 @@ Item {
                     Text {
                         text: "Keep awake"
                         color: IdleService.inhibited
-                            ? Theme.primaryText : Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                        font.weight: Font.Medium
+                            ? Theme.surface : Theme.surfaceText
+                        font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(8, false)
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 1.1
                     }
                 }
 
@@ -572,7 +574,6 @@ Item {
                     icon: Icons.sunMedium
                     level: BrightnessService.level
                     available: BrightnessService.available
-                    accent: Theme.tertiary
                     onLevelRequested: level =>
                         BrightnessService.setBrightness(Math.round(level * 100))
                 }
@@ -613,7 +614,6 @@ Item {
                     icon: BluetoothService.icon
                     checked: BluetoothService.enabled
                     available: BluetoothService.available && !BluetoothService.blocked
-                    accent: Theme.tertiary
                     // Keep the icon action available while Bluetooth is off:
                     // the same icon enables it again. The detail affordance is
                     // tied to adapter availability, not its current enabled state.
@@ -632,7 +632,6 @@ Item {
                     icon: AudioService.microphoneMuted ? Icons.micOff : Icons.mic
                     checked: !AudioService.microphoneMuted
                     available: AudioService.microphoneAvailable
-                    accent: AudioService.microphoneMuted ? Theme.error : Theme.primary
                     expandable: AudioService.inputDevices.length > 0
                     expanded: root.expandedSection === "input"
                     onActivated: root.toggleSection("input")
@@ -646,7 +645,6 @@ Item {
                     detail: NotificationService.doNotDisturb ? "Active" : "Off"
                     icon: NotificationService.doNotDisturb ? Icons.moon : Icons.bell
                     checked: NotificationService.doNotDisturb
-                    accent: Theme.warning
                     onActivated: NotificationService.toggleDoNotDisturb()
                 }
             }
@@ -681,10 +679,10 @@ Item {
                             ? Theme.fillHover : "transparent"
                         Text {
                             anchors.centerIn: parent
-                            text: "‹"
+                            text: Icons.chevronLeft
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(18, false)
+                            font.family: Icons.family
+                            font.pixelSize: Config.island.expandedPixelSize(14, true)
                         }
                         HoverHandler { id: detailBackHover }
                         TapHandler { onTapped: root.closeDetailSubview() }
@@ -693,9 +691,11 @@ Item {
                         text: root.informationViewActive ? root.informationTitle()
                             : root.detailTitle()
                         color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.family: Typefaces.headingSemiBold
                         font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 1.1
                     }
                     Item { Layout.fillWidth: true }
                     RowLayout {
@@ -712,7 +712,7 @@ Item {
                                 required property var modelData
                                 Layout.preferredWidth: 78
                                 Layout.preferredHeight: 25
-                                radius: Theme.radiusSmall
+                                radius: height / 2
                                 opacity: NetworkService.wifiProfileSaving ? 0.55 : 1
                                 color: root.wifiAutomatic === modelData.automatic
                                     ? Theme.fillSelected : "transparent"
@@ -725,9 +725,9 @@ Item {
                                     color: root.wifiAutomatic === modelData.automatic
                                         ? Theme.surfaceText
                                         : Theme.surfaceVariantText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                                    font.weight: Font.DemiBold
+                                    font.family: Typefaces.softMedium
+                                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                    font.weight: Font.Medium
                                 }
                                 TapHandler {
                                     enabled: !NetworkService.wifiProfileSaving
@@ -744,9 +744,10 @@ Item {
                                 || root.displayedSection === "bluetooth")
                         Layout.preferredWidth: 76
                         Layout.preferredHeight: 24
-                        radius: Theme.radiusSmall
-                        color: scanHover.hovered ? Theme.fillHover
-                            : "transparent"
+                        radius: height / 2
+                        color: scanHover.hovered ? Theme.fillHover : Theme.fillSubtle
+                        border.width: 1
+                        border.color: Theme.hairline
 
                         Row {
                             anchors.centerIn: parent
@@ -757,7 +758,7 @@ Item {
                                 text: root.displayedSection === "wifi"
                                     ? (NetworkService.scanning ? Icons.rotateCw : Icons.wifi)
                                     : (BluetoothService.discovering ? Icons.rotateCw : Icons.bluetooth)
-                                color: Theme.primary
+                                color: Theme.surfaceText
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(10, false)
                                 RotationAnimation on rotation {
@@ -777,9 +778,10 @@ Item {
                                 text: (root.displayedSection === "wifi"
                                     ? NetworkService.scanning : BluetoothService.discovering)
                                         ? "Searching" : "Search"
-                                color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                                color: Theme.surfaceText
+                                font.family: Typefaces.softMedium
+                                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                font.weight: Font.Medium
                             }
                         }
                         HoverHandler { id: scanHover }
@@ -790,8 +792,11 @@ Item {
                         visible: !root.detailSubviewActive
                         text: root.detailModel.length + (root.detailModel.length === 1 ? " option" : " options")
                         color: Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(8, false)
+                        font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
+                        font.pixelSize: Config.island.expandedPixelSize(7, false)
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 1.1
                     }
                 }
 
@@ -837,8 +842,6 @@ Item {
                             busy: modelData?.stateChanging || modelData?.pairing || false
                                 || (root.displayedSection === "bluetooth"
                                     && BluetoothService.deviceBusy(modelData))
-                            accent: root.displayedSection === "bluetooth"
-                                ? Theme.tertiary : Theme.primary
                             informationAvailable: (root.displayedSection === "wifi"
                                 && modelData?.connected) || root.displayedSection === "bluetooth"
                             secured: root.displayedSection === "wifi"
@@ -928,8 +931,8 @@ Item {
                             : (NetworkService.scanning
                                 ? "Searching for networks…" : "No networks found")
                         color: Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(11, false)
                     }
 
                     Rectangle {
@@ -979,20 +982,22 @@ Item {
                                                 text: modelData.label
                                                 color: Theme.surfaceVariantText
                                                 elide: Text.ElideRight
-                                                font.family: Config.appearance.fontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                                                font.weight: Font.Medium
+                                                font.family: Typefaces.headingSemiBold
+                                                font.weight: Font.DemiBold
+                                                font.pixelSize: Config.island.expandedPixelSize(7, false)
+                                                font.capitalization: Font.AllUppercase
+                                                font.letterSpacing: 1.1
                                             }
                                             Text {
                                                 Layout.fillWidth: true
                                                 visible: root.wifiAutomatic
                                                     || !modelData.editable
                                                 text: modelData.value
-                                                color: modelData.accent
+                                                color: Theme.surfaceText
                                                 elide: Text.ElideRight
-                                                font.family: Config.appearance.fontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                                font.weight: Font.DemiBold
+                                                font.family: Typefaces.softMedium
+                                                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                                                font.weight: Font.Medium
                                             }
                                             TextInput {
                                                 Layout.fillWidth: true
@@ -1003,7 +1008,7 @@ Item {
                                                     ? root.manualWifiAddress
                                                     : root.manualWifiGateway
                                                 color: root.validIpv4(text)
-                                                    ? modelData.accent : Theme.error
+                                                    ? Theme.surfaceText : Theme.error
                                                 selectionColor: Theme.primary
                                                 selectedTextColor: Theme.primaryText
                                                 selectByMouse: true
@@ -1053,18 +1058,20 @@ Item {
 
                                         Text {
                                             text: "DNS servers"
-                                            color: Theme.surfaceText
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(11, false)
+                                            color: Theme.surfaceVariantText
+                                            font.family: Typefaces.headingSemiBold
                                             font.weight: Font.DemiBold
+                                            font.pixelSize: Config.island.expandedPixelSize(7, false)
+                                            font.capitalization: Font.AllUppercase
+                                            font.letterSpacing: 1.1
                                         }
                                         Text {
                                             text: root.wifiAutomatic
                                                 ? "Provided by this network"
                                                 : "Use a custom IPv4 resolver"
-                                            color: Theme.surfaceVariantText
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                            color: Theme.surfaceText
+                                            font.family: Typefaces.soft
+                                            font.pixelSize: Config.island.expandedPixelSize(10, false)
                                         }
                                     }
 
@@ -1168,21 +1175,21 @@ Item {
                             anchors.margins: Theme.space2
                             width: 112
                             height: 27
-                            radius: Theme.radiusSmall
+                            radius: height / 2
                             color: forgetWifiHover.hovered
-                                ? Qt.alpha(Theme.error, 0.20)
-                                : Qt.alpha(Theme.error, 0.10)
-                            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                            border.color: Qt.alpha(Theme.error, 0.38)
+                                ? Qt.alpha(Theme.error, 0.14) : Theme.fillSubtle
+                            border.width: 1
+                            border.color: activeFocus ? Theme.primary
+                                : forgetWifiHover.hovered ? Qt.alpha(Theme.error, 0.38) : Theme.hairline
                             activeFocusOnTab: true
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "Forget network"
-                                color: Theme.error
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                                font.weight: Font.DemiBold
+                                color: forgetWifiHover.hovered ? Theme.error : Theme.surfaceText
+                                font.family: Typefaces.softMedium
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                font.weight: Font.Medium
                             }
                             HoverHandler { id: forgetWifiHover }
                             TapHandler { onTapped: root.forgetInformationWifi() }
@@ -1201,21 +1208,21 @@ Item {
                             anchors.margins: Theme.space2
                             width: 112
                             height: 27
-                            radius: Theme.radiusSmall
+                            radius: height / 2
                             color: forgetBluetoothHover.hovered
-                                ? Qt.alpha(Theme.error, 0.20)
-                                : Qt.alpha(Theme.error, 0.10)
-                            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                            border.color: Qt.alpha(Theme.error, 0.38)
+                                ? Qt.alpha(Theme.error, 0.14) : Theme.fillSubtle
+                            border.width: 1
+                            border.color: activeFocus ? Theme.primary
+                                : forgetBluetoothHover.hovered ? Qt.alpha(Theme.error, 0.38) : Theme.hairline
                             activeFocusOnTab: true
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "Forget device"
-                                color: Theme.error
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                                font.weight: Font.DemiBold
+                                color: forgetBluetoothHover.hovered ? Theme.error : Theme.surfaceText
+                                font.family: Typefaces.softMedium
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                font.weight: Font.Medium
                             }
                             HoverHandler { id: forgetBluetoothHover }
                             TapHandler { onTapped: root.forgetInformationBluetooth() }
@@ -1259,18 +1266,20 @@ Item {
                                                 text: modelData.label
                                                 color: Theme.surfaceVariantText
                                                 elide: Text.ElideRight
-                                                font.family: Config.appearance.fontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                                                font.weight: Font.Medium
+                                                font.family: Typefaces.headingSemiBold
+                                                font.weight: Font.DemiBold
+                                                font.pixelSize: Config.island.expandedPixelSize(7, false)
+                                                font.capitalization: Font.AllUppercase
+                                                font.letterSpacing: 1.1
                                             }
                                             Text {
                                                 Layout.fillWidth: true
                                                 text: modelData.value
-                                                color: modelData.accent
+                                                color: Theme.surfaceText
                                                 elide: Text.ElideRight
-                                                font.family: Config.appearance.fontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(11, false)
-                                                font.weight: Font.DemiBold
+                                                font.family: Typefaces.softMedium
+                                                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                                                font.weight: Font.Medium
                                             }
                                         }
                                     }

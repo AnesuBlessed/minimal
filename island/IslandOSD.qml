@@ -62,7 +62,7 @@ Item {
             text: root.deviceName
             color: Theme.surfaceText
             elide: Text.ElideRight
-            font.family: Config.appearance.fontFamily
+            font.family: Typefaces.softMedium
             font.pixelSize: Theme.textBody - 1
             font.weight: Font.Medium
         }
@@ -78,7 +78,7 @@ Item {
                     width: index === root.profileIndex ? 14 : 5
                     height: 5
                     radius: 2.5
-                    color: index === root.profileIndex ? Theme.primary
+                    color: index === root.profileIndex ? Theme.surfaceText
                         : Qt.alpha(Theme.surfaceVariantText, 0.3)
                 }
             }
@@ -90,11 +90,12 @@ Item {
             Layout.minimumWidth: 30
             horizontalAlignment: Text.AlignRight
             text: root.silenced ? "Off" : Math.round(root.level * 100)
-            color: root.silenced ? Theme.error : Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Theme.textSmall
-            font.weight: Font.Medium
             font.features: { "tnum": 1 }
+            color: Theme.surfaceVariantText
+            font.family: Typefaces.numeral
+            font.pixelSize: Theme.textSmall + 4
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 0.8
         }
     }
 }

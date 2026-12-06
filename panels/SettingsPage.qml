@@ -305,8 +305,8 @@ Item {
                                                 text: modelData.label
                                                 color: root.section === modelData.id
                                                     ? Theme.surfaceText : Theme.surfaceVariantText
-                                                font.family: Config.appearance.fontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                                                font.family: Typefaces.softMedium
+                                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                                                 font.weight: Font.Medium
                                                 elide: Text.ElideRight
                                             }
@@ -394,8 +394,8 @@ Item {
                         Text {
                             text: root.currentSection.subtitle
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                            font.family: Typefaces.soft
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                         }
                     }
                 }
@@ -1762,8 +1762,8 @@ Item {
                     Layout.fillWidth: true
                     text: row.title
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.family: Typefaces.softMedium
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
                 }
@@ -1772,8 +1772,8 @@ Item {
                     visible: row.detail.length > 0
                     text: row.detail
                     color: row.detailColor
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                     wrapMode: Text.WordWrap
                     maximumLineCount: 2
                     elide: Text.ElideRight

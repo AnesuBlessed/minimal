@@ -10,7 +10,7 @@ Rectangle {
     property string icon: ""
     property bool checked: false
     property bool available: true
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
     property bool expandable: false
     property bool expanded: false
 
@@ -36,7 +36,8 @@ Rectangle {
             Layout.preferredWidth: 32
             Layout.preferredHeight: 32
             radius: width / 2
-            color: root.checked ? Theme.primary : Theme.fillHover
+            // Monochrome: an "on" control is an inverted disc, not a tint.
+            color: root.checked ? Theme.surfaceText : Theme.fillHover
 
             Behavior on color { ColorAnimation { duration: Animations.fast } }
 
@@ -45,7 +46,7 @@ Rectangle {
                 objectName: "control-tile-icon"
                 anchors.centerIn: parent
                 text: root.icon
-                color: root.checked ? Theme.primaryText : Theme.surfaceVariantText
+                color: root.checked ? Theme.surface : Theme.surfaceVariantText
                 font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                 scale: Math.min(1, Math.max(0, iconButton.width - 8) / Math.max(1, width),
@@ -60,20 +61,23 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.title
-                color: Theme.surfaceText
+                color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                font.weight: Font.Medium
+                font.family: Typefaces.headingSemiBold
+                font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 1.1
             }
 
             Text {
                 Layout.fillWidth: true
                 text: root.detail
-                color: Theme.surfaceVariantText
+                color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
             }
         }
         Text {

@@ -34,7 +34,7 @@ Rectangle {
 
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                radius: Theme.radiusSmall
+                radius: height / 2
                 color: active ? Qt.tint(Theme.fillSelected,
                     Qt.alpha(root.feedbackAccent,
                         root.feedbackStrength * 0.5))
@@ -58,7 +58,7 @@ Rectangle {
                         text: option.modelData.name
                         color: option.active ? Theme.surfaceText
                             : Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.softMedium
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                         font.weight: Font.Medium
                     }
