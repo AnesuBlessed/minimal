@@ -403,7 +403,7 @@ QtObject {
     }
 
     // Switch to a newly connected headset, Bluetooth or USB device, however
-    // it connected (opening the earbud case reconnects without Zenith).
+    // it connected (opening the earbud case reconnects without Minimal).
     function evaluateOutputs(): void {
         const keys = keySet(outputDevices)
         if (outputDevices.some(node => node.ready === false) && settleAttempts < 8) {

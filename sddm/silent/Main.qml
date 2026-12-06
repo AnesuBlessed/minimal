@@ -131,7 +131,7 @@ Item {
 
             function updateVideo() {
                 if (isVideo && tsource.toString().length > 0) {
-                    // Zenith's selected video is a greeter-readable shared copy;
+                    // Minimal's selected video is a greeter-readable shared copy;
                     // bundled themes continue to use paths under backgrounds/.
                     backgroundVideo.source = tsource.startsWith("/")
                         ? "file://" + tsource : Qt.resolvedUrl("backgrounds/" + tsource);

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Theme Export (palette.json -> portable consumer files)
+#  MINIMAL — Theme Export (palette.json -> portable consumer files)
 # =============================================================================
 #  Protocol (consumed by services/ThemeExportService.qml):
 #    export-theme.sh <palettePath> <dark|light> <exportDir> <hyprlockEnabled>
@@ -35,7 +35,7 @@ container="$(token surfaceContainer)"
 outline="$(token outline)"
 
 cat > "$export_dir/colors.conf" <<EOF
-# Zenith theme export (mode: $mode) — generated, do not edit.
+# Minimal theme export (mode: $mode) — generated, do not edit.
 \$accent = $(hex_rgb "$accent")
 \$base   = $(hex_rgb "$surface")
 \$surface = $(hex_rgb "$container")
@@ -56,10 +56,10 @@ jq -S . "$palette" > "$export_dir/palette.json"
 printf '%s\n' "$mode" > "$export_dir/mode"
 
 if [[ "$hyprlock" == "true" ]]; then
-    "${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
+    "${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
     # Redraw the lock screen's faded day number in the new accent now, so
     # the next lock does not have to.
-    "${ZENITH_ROOT:-$HOME/.config/zenith}/scripts/lock-day.sh" >/dev/null 2>&1 &
+    "${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/lock-day.sh" >/dev/null 2>&1 &
 fi
 
 echo "EXPORTED=$export_dir"

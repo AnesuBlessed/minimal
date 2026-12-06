@@ -597,7 +597,7 @@ QtObject {
             if (device?.connected)
                 device.disconnect()
             const output = root.pairProcessOutput.toLowerCase()
-            console.warn("Zenith Bluetooth pairing failed:",
+            console.warn("Minimal Bluetooth pairing failed:",
                 root.pairProcessOutput || "No diagnostic output")
             if (output.includes("pairing successful"))
                 root.failOperation("BlueZ removed audio bond · Retry")

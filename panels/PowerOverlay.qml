@@ -5,7 +5,7 @@ import Quickshell.Wayland
 import "../core"
 import "../services"
 
-// Full-screen power menu. The layer namespace `zenith:power` is blurred by
+// Full-screen power menu. The layer namespace `minimal:power` is blurred by
 // Hyprland (hypr/rules.lua), so the desktop melts into a soft frosted glass
 // behind one row of keys (panels/SessionPage.qml). Super+Escape, the
 // Island's power icon and `qs ipc call session-page toggle` all open it.
@@ -45,7 +45,7 @@ PanelWindow {
     }
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Overlay
-    WlrLayershell.namespace: "zenith:power"
+    WlrLayershell.namespace: "minimal:power"
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
     Connections {

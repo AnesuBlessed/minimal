@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ZENITH_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-if [[ -x "$ZENITH_ROOT/build/zenith-native" ]]; then
-    exec "$ZENITH_ROOT/build/zenith-native" clipboard-mode "$@"
+MINIMAL_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then
+    exec "$MINIMAL_ROOT/build/minimal-native" clipboard-mode "$@"
 else
-    exec zenith-native clipboard-mode "$@"
+    exec minimal-native clipboard-mode "$@"
 fi

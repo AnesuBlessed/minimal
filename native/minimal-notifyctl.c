@@ -3,7 +3,7 @@
  * Thin notification bridge client.
  *
  * Quickshell calls this binary for every presentation command. It forwards a
- * single JSON line to the Rust `zenith-native notify daemon` Unix socket and
+ * single JSON line to the Rust `minimal-native notify daemon` Unix socket and
  * prints the reply. Keeping the client in C avoids paying process startup cost
  * inside QML and gives shell scripts the same stable entry point.
  */
@@ -23,11 +23,11 @@ static const char *socket_path(void) {
     const char *home = getenv("HOME");
     static char path[512];
     if (runtime && *runtime)
-        snprintf(path, sizeof(path), "%s/zenith/notify.sock", runtime);
+        snprintf(path, sizeof(path), "%s/minimal/notify.sock", runtime);
     else if (cache && *cache)
-        snprintf(path, sizeof(path), "%s/zenith/notify-runtime/notify.sock", cache);
+        snprintf(path, sizeof(path), "%s/minimal/notify-runtime/notify.sock", cache);
     else if (home && *home)
-        snprintf(path, sizeof(path), "%s/.cache/zenith/notify-runtime/notify.sock", home);
+        snprintf(path, sizeof(path), "%s/.cache/minimal/notify-runtime/notify.sock", home);
     else
         path[0] = '\0';
     return path;
@@ -68,7 +68,7 @@ static int empty_object(const char *payload) {
 
 static int usage(void) {
     fprintf(stderr,
-        "Usage: zenith-notifyctl <command> [json-object]\n"
+        "Usage: minimal-notifyctl <command> [json-object]\n"
         "Commands: sync, hold, release, clear, dismiss, ping, quit\n");
     return 2;
 }
@@ -80,7 +80,7 @@ int main(int argc, char **argv) {
     const char *command = argv[1];
     /* The command is inserted into JSON verbatim, so only known names. */
     if (!known_command(command)) {
-        fprintf(stderr, "zenith-notifyctl: unknown command '%s'\n", command);
+        fprintf(stderr, "minimal-notifyctl: unknown command '%s'\n", command);
         return usage();
     }
     char *input = NULL;
@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
     if (strcmp(payload, "-") == 0) {
         ssize_t length = getline(&input, &capacity, stdin);
         if (length <= 0 || length > 2 * 1024 * 1024) {
-            fprintf(stderr, "zenith-notifyctl: invalid or oversized input\n");
+            fprintf(stderr, "minimal-notifyctl: invalid or oversized input\n");
             free(input);
             return 2;
         }
@@ -98,7 +98,7 @@ int main(int argc, char **argv) {
     }
     payload = skip_space(payload);
     if (payload[0] != '{') {
-        fprintf(stderr, "zenith-notifyctl: payload must be a JSON object\n");
+        fprintf(stderr, "minimal-notifyctl: payload must be a JSON object\n");
         free(input);
         return 2;
     }
@@ -108,7 +108,7 @@ int main(int argc, char **argv) {
     size_t json_size = strlen(command) + strlen(payload) + 32;
     char *json = malloc(json_size);
     if (json == NULL) {
-        fprintf(stderr, "zenith-notifyctl: out of memory\n");
+        fprintf(stderr, "minimal-notifyctl: out of memory\n");
         free(input);
         return 1;
     }
@@ -120,14 +120,14 @@ int main(int argc, char **argv) {
             command, payload + 1);
     free(input);
     if (printed < 0 || (size_t)printed >= json_size - 1) {
-        fprintf(stderr, "zenith-notifyctl: request too large\n");
+        fprintf(stderr, "minimal-notifyctl: request too large\n");
         free(json);
         return 1;
     }
 
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) {
-        perror("zenith-notifyctl: socket");
+        perror("minimal-notifyctl: socket");
         free(json);
         return 1;
     }
@@ -140,7 +140,7 @@ int main(int argc, char **argv) {
     addr.sun_family = AF_UNIX;
     const char *path = socket_path();
     if (strlen(path) >= sizeof(addr.sun_path)) {
-        fprintf(stderr, "zenith-notifyctl: socket path too long\n");
+        fprintf(stderr, "minimal-notifyctl: socket path too long\n");
         close(fd);
         free(json);
         return 1;
@@ -148,7 +148,7 @@ int main(int argc, char **argv) {
     strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-        fprintf(stderr, "zenith-notifyctl: cannot reach notify daemon: %s\n",
+        fprintf(stderr, "minimal-notifyctl: cannot reach notify daemon: %s\n",
             strerror(errno));
         close(fd);
         free(json);
@@ -164,7 +164,7 @@ int main(int argc, char **argv) {
         if (written <= 0) {
             if (errno == EINTR)
                 continue;
-            perror("zenith-notifyctl: send");
+            perror("minimal-notifyctl: send");
             close(fd);
             free(json);
             return 1;
@@ -177,20 +177,20 @@ int main(int argc, char **argv) {
     char *buffer = malloc(reply_capacity);
     if (buffer == NULL) {
         close(fd);
-        fprintf(stderr, "zenith-notifyctl: out of memory\n");
+        fprintf(stderr, "minimal-notifyctl: out of memory\n");
         return 1;
     }
     for (;;) {
         if (reply_length + 1 >= reply_capacity) {
             if (reply_capacity >= MAX_REPLY) {
-                fprintf(stderr, "zenith-notifyctl: reply too large\n");
+                fprintf(stderr, "minimal-notifyctl: reply too large\n");
                 free(buffer);
                 close(fd);
                 return 1;
             }
             char *grown = realloc(buffer, reply_capacity * 2);
             if (grown == NULL) {
-                fprintf(stderr, "zenith-notifyctl: out of memory\n");
+                fprintf(stderr, "minimal-notifyctl: out of memory\n");
                 free(buffer);
                 close(fd);
                 return 1;
@@ -202,7 +202,7 @@ int main(int argc, char **argv) {
         if (count < 0 && errno == EINTR)
             continue;
         if (count < 0) {
-            perror("zenith-notifyctl: recv");
+            perror("minimal-notifyctl: recv");
             free(buffer);
             close(fd);
             return 1;
@@ -217,7 +217,7 @@ int main(int argc, char **argv) {
     close(fd);
     buffer[reply_length] = '\0';
     if (reply_length == 0) {
-        fprintf(stderr, "zenith-notifyctl: daemon closed the connection\n");
+        fprintf(stderr, "minimal-notifyctl: daemon closed the connection\n");
         free(buffer);
         return 1;
     }

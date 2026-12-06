@@ -5,7 +5,7 @@ import Quickshell.Io
 import "../core"
 import "DisplayModel.js" as DisplayModel
 
-// A single Zenith-owned preset per connector. Applying remains an explicit
+// A single Minimal-owned preset per connector. Applying remains an explicit
 // guarded preview; it does not edit the compositor's startup configuration.
 Rectangle {
     id: root

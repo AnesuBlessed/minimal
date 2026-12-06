@@ -16,11 +16,11 @@ Item {
     property string armed: ""
 
     readonly property var actions: [
-        { id: "sleep", label: "Sleep", icon: Zenith.iconSleep, confirm: false,
+        { id: "sleep", label: "Sleep", icon: Minimal.iconSleep, confirm: false,
             available: typeof sddm !== "undefined" && sddm.canSuspend },
-        { id: "restart", label: "Restart", icon: Zenith.iconRestart, confirm: true,
+        { id: "restart", label: "Restart", icon: Minimal.iconRestart, confirm: true,
             available: typeof sddm !== "undefined" && sddm.canReboot },
-        { id: "shutdown", label: "Shut down", icon: Zenith.iconPower, confirm: true,
+        { id: "shutdown", label: "Shut down", icon: Minimal.iconPower, confirm: true,
             available: typeof sddm !== "undefined" && sddm.canPowerOff }
     ]
     readonly property string caption: armed.length > 0
@@ -65,8 +65,8 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         text: power.caption.toUpperCase()
         opacity: power.caption.length > 0 ? 1 : 0
-        color: power.armed.length > 0 ? Zenith.accent : Zenith.text
-        font.family: Zenith.headingSemiBold
+        color: power.armed.length > 0 ? Minimal.accent : Minimal.text
+        font.family: Minimal.headingSemiBold
         font.weight: Font.DemiBold
         font.pixelSize: 11 * power.u
         font.letterSpacing: 2.2 * power.u
@@ -107,7 +107,7 @@ Item {
                     radius: width / 2
                     color: Qt.rgba(1, 1, 1, cell.lit ? 0.08 : 0)
                     border.width: cell.activeFocus ? 1 : 0
-                    border.color: Zenith.accent
+                    border.color: Minimal.accent
                     Behavior on color {
                         enabled: Config.enableAnimations
                         ColorAnimation { duration: 140 }
@@ -116,9 +116,9 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: cell.modelData.icon
-                    color: cell.lit ? Zenith.accent : Zenith.text
+                    color: cell.lit ? Minimal.accent : Minimal.text
                     opacity: cell.lit ? 1 : 0.72
-                    font.family: Zenith.icons
+                    font.family: Minimal.icons
                     font.pixelSize: 22 * power.u
                     Behavior on color {
                         enabled: Config.enableAnimations

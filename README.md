@@ -1,6 +1,6 @@
 <div align="center">
 
-# Z E N I T H
+# M I N I M A L
 
 ### A desktop that feels like yours.
 
@@ -31,12 +31,12 @@ launcher, clipboard history and lock screen complete the experience.
 ## Install
 
 ```sh
-git clone https://github.com/AnesuBlessed/zenith.git ~/zenith
-cd ~/zenith
+git clone https://github.com/AnesuBlessed/minimal.git ~/minimal
+cd ~/minimal
 ./install.sh
 ```
 
-Keep the checkout: Zenith's configuration refers to it. When installation is
+Keep the checkout: Minimal's configuration refers to it. When installation is
 complete, log out and select **Hyprland** in SDDM. The project is under active
 development; hardware and compositor compatibility can vary.
 
@@ -46,12 +46,12 @@ Copy this into a terminal inside your Hyprland session whenever there is a new
 version. It works from any shell (bash, zsh or fish):
 
 ```sh
-bash -c 'set -e; R="$(cat ~/.config/zenith/root 2>/dev/null || echo ~/zenith)"; cd "$R"; git stash push -u -m "before-update-$(date +%F-%H%M)" >/dev/null || true; git fetch origin; git checkout -q main; git reset --hard origin/main; ./install.sh; pkill -x quickshell || true; sleep 1; setsid -f quickshell -p "$R" >/dev/null 2>&1; echo; echo "Zenith is up to date: $(git log --oneline -1)"'
+bash -c 'set -e; R="$(cat ~/.config/minimal/root 2>/dev/null || echo ~/minimal)"; cd "$R"; git stash push -u -m "before-update-$(date +%F-%H%M)" >/dev/null || true; git fetch origin; git checkout -q main; git reset --hard origin/main; ./install.sh; pkill -x quickshell || true; sleep 1; setsid -f quickshell -p "$R" >/dev/null 2>&1; echo; echo "Minimal is up to date: $(git log --oneline -1)"'
 ```
 
 Here is what it does, step by step:
 
-1. Finds your Zenith checkout, falling back to `~/zenith`.
+1. Finds your Minimal checkout, falling back to `~/minimal`.
 2. Saves any local edits with `git stash`. Get them back with `git stash pop`.
 3. Moves the checkout to the latest `main`.
 4. Runs the installer, which adds any new packages and fonts and relinks the
@@ -76,8 +76,8 @@ Two terminal commands come with it:
 
 | Command | Does |
 | --- | --- |
-| `zenith-login-preview` | Shows the login screen in a window for 60 seconds (`zenith-login-preview 20` for 20) |
-| `zenith-fetch` | The terminal greeting with live readings; any key stops it |
+| `minimal-login-preview` | Shows the login screen in a window for 60 seconds (`minimal-login-preview 20` for 20) |
+| `minimal-fetch` | The terminal greeting with live readings; any key stops it |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
 updates, backups, troubleshooting and more shortcuts, see the

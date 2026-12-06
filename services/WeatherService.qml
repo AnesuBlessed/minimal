@@ -141,7 +141,7 @@ QtObject {
             }
             available = true
         } catch (error) {
-            console.warn("Zenith WeatherService cache:", error)
+            console.warn("Minimal WeatherService cache:", error)
         }
     }
 
@@ -282,7 +282,7 @@ QtObject {
             errorMessage = ""
             persistCache()
         } catch (error) {
-            console.warn("Zenith WeatherService:", error)
+            console.warn("Minimal WeatherService:", error)
             errorMessage = "Forecast unavailable"
         }
         loading = false
@@ -401,7 +401,7 @@ QtObject {
 
     property FileView cacheFile: FileView {
         path: StandardPaths.writableLocation(StandardPaths.GenericStateLocation)
-            + "/zenith/weather.json"
+            + "/minimal/weather.json"
         blockLoading: true
         blockWrites: true
         atomicWrites: true

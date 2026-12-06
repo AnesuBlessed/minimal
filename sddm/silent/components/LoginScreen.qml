@@ -3,7 +3,7 @@ import QtQuick.Window
 import QtQuick.Controls
 import SddmComponents
 
-// Zenith's login screen. It mirrors the lock screen (hypr/hyprlock.conf) so
+// Minimal's login screen. It mirrors the lock screen (hypr/hyprlock.conf) so
 // logging in and unlocking feel like the same place:
 //
 //      Good evening
@@ -44,11 +44,11 @@ Item {
     readonly property alias loginButton: passwordlessButton
     readonly property alias loginContainer: loginContainer
 
-    readonly property real u: Zenith.unit(height > 0 ? height : 1080)
+    readonly property real u: Minimal.unit(height > 0 ? height : 1080)
     property date now: new Date()
 
     property bool showKeyboard: !Config.virtualKeyboardStartHidden
-    // The engine's MenuArea still reads and clears this; Zenith has no
+    // The engine's MenuArea still reads and clears this; Minimal has no
     // separate user-picker mode (users switch with the arrows by the name).
     property bool isSelectingUser: false
     property bool foundUsers: userModel.count > 0
@@ -71,10 +71,10 @@ Item {
         : message.length > 0 ? message
         : root.capsLockOn && userNeedsPassword ? (textConstants.capslockWarning || "Caps Lock is on")
         : "Press Enter to log in"
-    readonly property color captionColor: state === "authenticating" ? Zenith.accent
-        : message.length > 0 ? (messageKind === "error" ? Zenith.critical : Zenith.accent)
-        : root.capsLockOn && userNeedsPassword ? Zenith.accent
-        : Zenith.muted
+    readonly property color captionColor: state === "authenticating" ? Minimal.accent
+        : message.length > 0 ? (messageKind === "error" ? Minimal.critical : Minimal.accent)
+        : root.capsLockOn && userNeedsPassword ? Minimal.accent
+        : Minimal.muted
 
     function login() {
         // One request at a time: repeated Return presses while SDDM is
@@ -197,7 +197,7 @@ Item {
         }
     }
 
-    ZenithPoster {
+    MinimalPoster {
         id: poster
         u: loginScreen.u
         now: loginScreen.now
@@ -233,7 +233,7 @@ Item {
             NumberAnimation { duration: 260 }
         }
 
-        // Avatar: the shared Zenith picture, a circle in a thin accent ring.
+        // Avatar: the shared Minimal picture, a circle in a thin accent ring.
         Item {
             id: avatar
             anchors.horizontalCenter: parent.horizontalCenter
@@ -285,7 +285,7 @@ Item {
                     ctx.arc(radius, radius, radius, 0, Math.PI * 2)
                     ctx.closePath()
                     ctx.clip()
-                    ctx.fillStyle = Zenith.glass
+                    ctx.fillStyle = Minimal.glass
                     ctx.fillRect(0, 0, width, height)
                     if (avatar.shown !== "" && isImageLoaded(avatar.shown)) {
                         const iw = avatarProbe.implicitWidth
@@ -303,8 +303,8 @@ Item {
                 anchors.centerIn: parent
                 visible: avatar.shown === ""
                 text: (loginScreen.userRealName || loginScreen.userName || "?").charAt(0).toUpperCase()
-                color: Zenith.text
-                font.family: Zenith.heading
+                color: Minimal.text
+                font.family: Minimal.heading
                 font.weight: Font.Bold
                 font.pixelSize: 40 * loginScreen.u
             }
@@ -314,7 +314,7 @@ Item {
                 radius: width / 2
                 color: "transparent"
                 border.width: Math.max(1, 2 * loginScreen.u)
-                border.color: Zenith.accent
+                border.color: Minimal.accent
             }
         }
 
@@ -338,15 +338,15 @@ Item {
             UserArrow {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: nameRow.several
-                glyph: Zenith.iconLeft
+                glyph: Minimal.iconLeft
                 label: "Previous user"
                 onActivated: loginScreen.selectUser(loginScreen.userIndex - 1)
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: (loginScreen.userRealName || loginScreen.userName).toUpperCase()
-                color: Zenith.text
-                font.family: Zenith.heading
+                color: Minimal.text
+                font.family: Minimal.heading
                 font.weight: Font.Bold
                 font.pixelSize: 17 * loginScreen.u
                 font.letterSpacing: 4 * loginScreen.u
@@ -354,7 +354,7 @@ Item {
             UserArrow {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: nameRow.several
-                glyph: Zenith.iconRight
+                glyph: Minimal.iconRight
                 label: "Next user"
                 onActivated: loginScreen.selectUser(loginScreen.userIndex + 1)
             }
@@ -366,7 +366,7 @@ Item {
         }
 
         // No accounts listed by SDDM: ask for the user name first.
-        ZenithField {
+        MinimalField {
             id: userField
             anchors.horizontalCenter: parent.horizontalCenter
             visible: !loginScreen.foundUsers
@@ -383,7 +383,7 @@ Item {
             visible: userField.visible
         }
 
-        ZenithField {
+        MinimalField {
             id: passwordField
             anchors.horizontalCenter: parent.horizontalCenter
             visible: loginScreen.userNeedsPassword || !loginScreen.foundUsers
@@ -404,9 +404,9 @@ Item {
             width: 220 * loginScreen.u
             height: 52 * loginScreen.u
             radius: 8 * loginScreen.u
-            color: passwordlessArea.containsMouse || activeFocus ? Qt.rgba(1, 1, 1, 0.12) : Zenith.glass
+            color: passwordlessArea.containsMouse || activeFocus ? Qt.rgba(1, 1, 1, 0.12) : Minimal.glass
             border.width: 1
-            border.color: activeFocus ? Zenith.accent : Zenith.hairline
+            border.color: activeFocus ? Minimal.accent : Minimal.hairline
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: textConstants.login || "Log in"
@@ -417,8 +417,8 @@ Item {
             Text {
                 anchors.centerIn: parent
                 text: (textConstants.login || "Log in").toUpperCase()
-                color: Zenith.text
-                font.family: Zenith.headingSemiBold
+                color: Minimal.text
+                font.family: Minimal.headingSemiBold
                 font.weight: Font.DemiBold
                 font.pixelSize: 13 * loginScreen.u
                 font.letterSpacing: 2.6 * loginScreen.u
@@ -442,7 +442,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: loginScreen.caption.toUpperCase()
             color: loginScreen.captionColor
-            font.family: Zenith.headingSemiBold
+            font.family: Minimal.headingSemiBold
             font.weight: Font.DemiBold
             font.pixelSize: 11 * loginScreen.u
             font.letterSpacing: 2.4 * loginScreen.u
@@ -453,7 +453,7 @@ Item {
         }
     }
 
-    ZenithPower {
+    MinimalPower {
         id: powerRow
         u: loginScreen.u
         enabled: loginScreen.state !== "authenticating"
@@ -516,9 +516,9 @@ Item {
         Text {
             anchors.centerIn: parent
             text: arrow.glyph
-            color: arrowArea.containsMouse ? Zenith.accent : Zenith.text
+            color: arrowArea.containsMouse ? Minimal.accent : Minimal.text
             opacity: arrowArea.containsMouse ? 1 : 0.6
-            font.family: Zenith.icons
+            font.family: Minimal.icons
             font.pixelSize: 16 * loginScreen.u
         }
         MouseArea {

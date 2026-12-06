@@ -21,12 +21,12 @@ QtObject {
     readonly property string configPath: ""
     readonly property string statusLabel: busy ? "Updating Hyprland…"
         : errorMessage.length > 0 ? errorMessage
-        : installed ? "Zenith manages these shell shortcuts"
+        : installed ? "Minimal manages these shell shortcuts"
         : "Hyprland retains manual control"
     readonly property var entries: [
         { id: "launcher", label: "Application launcher", keys: "Super + A" },
         { id: "clipboard", label: "Clipboard history", keys: "Super + V" },
-        { id: "settings", label: "Zenith settings", keys: "Super + ," },
+        { id: "settings", label: "Minimal settings", keys: "Super + ," },
         { id: "notifications", label: "Notifications", keys: "Super + Shift + N" },
         { id: "wallpaper", label: "Wallpaper library", keys: "Super + W" },
         { id: "controlCenter", label: "Control Center", keys: "Super + Space" },
@@ -118,7 +118,7 @@ QtObject {
                 root.errorMessage = root.errorMessage
                     || "Shortcut update failed"
                 root.pendingAction = ""
-                console.warn("Zenith ShortcutService:", root.errorMessage)
+                console.warn("Minimal ShortcutService:", root.errorMessage)
                 return
             }
             root.errorMessage = ""

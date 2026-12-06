@@ -121,9 +121,9 @@ QtObject {
                 generated = fallback
                 generatedMode = fallback.mode === "light" ? "light" : "dark"
                 generatedAvailable = true
-                console.warn("Zenith: active palette unavailable; using packaged fallback:", error)
+                console.warn("Minimal: active palette unavailable; using packaged fallback:", error)
             } catch (fallbackError) {
-                console.warn("Zenith: palette fallback unavailable:", fallbackError)
+                console.warn("Minimal: palette fallback unavailable:", fallbackError)
             }
         }
     }

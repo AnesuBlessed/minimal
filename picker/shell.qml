@@ -2,11 +2,11 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 
-// Zenith wallpaper picker entry point.
+// Minimal wallpaper picker entry point.
 //
 // The picker is a standalone Quickshell configuration launched by
-// `zenith-ctl toggle picker`. It reuses the hyprquickpaper layouts (ported to
-// the Zenith palette) and shares the shell's native backend, so applying a
+// `minimal-ctl toggle picker`. It reuses the hyprquickpaper layouts (ported to
+// the Minimal palette) and shares the shell's native backend, so applying a
 // wallpaper from here updates the whole desktop exactly like the in-shell
 // wallpaper page.
 Scope {
@@ -30,7 +30,7 @@ Scope {
             if (parsed.active_layout)
                 root.activeLayout = parsed.active_layout
         } catch (error) {
-            console.warn("Zenith picker: config unreadable:", error)
+            console.warn("Minimal picker: config unreadable:", error)
         }
     }
 
@@ -49,7 +49,7 @@ Scope {
 
             onStatusChanged: {
                 if (status === Loader.Error)
-                    console.warn("Zenith picker: layout failed to load:",
+                    console.warn("Minimal picker: layout failed to load:",
                         root.activeLayout)
             }
 

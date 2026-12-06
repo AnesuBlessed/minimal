@@ -51,7 +51,7 @@ pub struct WallpaperItem {
 pub fn roots() -> Vec<PathBuf> {
     vec![
         root().join("wallpapers"),
-        xdg("XDG_DATA_HOME", ".local/share").join("zenith/wallpapers"),
+        xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
         home().join("Pictures/Wallpapers"),
         home().join("Pictures/wallpapers"),
         home().join("Pictures"),
@@ -506,7 +506,7 @@ pub fn recover_pending() -> Result {
                 apply_renderer(previous_path, "fade", "0", &monitor, true)
                     .map_err(|err| error(format!("Could not restore the previous wallpaper: {err}. Retry when the compositor is available.")))?;
             } else {
-                eprintln!("zenith-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
+                eprintln!("minimal-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
             }
         }
         transaction::finish_recovery(&state())?;
@@ -609,7 +609,7 @@ pub fn apply_random() -> Result {
     let all = discover();
     if all.is_empty() {
         return Err(error(
-            "No wallpapers found in ~/Pictures/Wallpapers or Zenith's wallpapers folder",
+            "No wallpapers found in ~/Pictures/Wallpapers or Minimal's wallpapers folder",
         ));
     }
     // A fresh install may not have mpvpaper; never pick a video that cannot
@@ -705,7 +705,7 @@ mod tests {
 
     #[test]
     fn first_use_query_only_accepts_unambiguous_existing_images() {
-        let file = std::env::temp_dir().join(format!("zenith-query-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("minimal-query-{}", std::process::id()));
         std::fs::write(&file, b"image").unwrap();
         let p = file.to_str().unwrap();
         let query = format!("default: HDMI-A-1: 1920x1080, scale: 1, currently displaying: image: {p}\ndefault: DP-1: 1920x1080, scale: 1, currently displaying: color: 000000\n");

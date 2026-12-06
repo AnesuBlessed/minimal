@@ -540,7 +540,7 @@ PanelWindow {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "ZENITH"
+                    text: "MINIMAL"
                     color: Zn.text
                     font.pixelSize: 52 * main.uiScale
                     font.letterSpacing: 12

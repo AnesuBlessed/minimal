@@ -178,7 +178,7 @@ SCENARIO = r"""
     }
 """
 
-with tempfile.TemporaryDirectory(prefix="zenith-settings-qml-") as temp:
+with tempfile.TemporaryDirectory(prefix="minimal-settings-qml-") as temp:
     base = Path(temp)
     for name, text in STUBS.items():
         path = base / name

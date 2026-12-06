@@ -2,14 +2,14 @@
 set -euo pipefail
 helper="$(dirname -- "$(readlink -f -- "$0")")/displayctl.sh"
 # Allow Hyprland to finish enumerating outputs and loading personal rules.
-# (Tests set ZENITH_DISPLAY_SETTLE=0.)
-settle=${ZENITH_DISPLAY_SETTLE:-3}
+# (Tests set MINIMAL_DISPLAY_SETTLE=0.)
+settle=${MINIMAL_DISPLAY_SETTLE:-3}
 [[ $settle =~ ^[0-9]+(\.[0-9]+)?$ ]] || settle=3
 sleep "$settle"
 : "${XDG_RUNTIME_DIR:?}" "${HYPRLAND_INSTANCE_SIGNATURE:?}"
 [[ $HYPRLAND_INSTANCE_SIGNATURE =~ ^[A-Za-z0-9._-]{1,160}$ ]] || exit 1
 [[ -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR && ! -L $XDG_RUNTIME_DIR ]] || exit 1
-session="$XDG_RUNTIME_DIR/zenith-display-$HYPRLAND_INSTANCE_SIGNATURE"
+session="$XDG_RUNTIME_DIR/minimal-display-$HYPRLAND_INSTANCE_SIGNATURE"
 [[ ! -L $session ]] || exit 1
 mkdir -p -- "$session"
 [[ -d $session && -O $session ]] || exit 1
@@ -37,7 +37,7 @@ for _ in {1..64}; do
         args=("$action" "$name" "$anchor") ;;
       *) exit 1 ;;
     esac
-    result=$(ZENITH_DISPLAY_AUTO_REVISION="$revision" "$helper" "${args[@]}" 7>&-) || exit 1
+    result=$(MINIMAL_DISPLAY_AUTO_REVISION="$revision" "$helper" "${args[@]}" 7>&-) || exit 1
     token=$(jq -er --arg name "$name" 'select(.state=="preview" and .name==$name) | .token | select(type=="string" and test("^[A-Za-z0-9]+$"))' <<< "$result") || exit 1
     "$helper" keep "$token" --automatic 7>&- >/dev/null || exit 1
 done

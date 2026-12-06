@@ -22,7 +22,7 @@ local function run(environment)
     return envs.PATH
 end
 
-local home = "/home/zenith"
+local home = "/home/minimal"
 local bin = home .. "/.local/bin"
 
 assert(run({ HOME = home, PATH = "/usr/local/bin:/usr/bin" })

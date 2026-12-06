@@ -197,7 +197,7 @@ QtObject {
         function wallpaper(): string {
             // Wallpapers are chosen exclusively in the standalone picker.
             Quickshell.execDetached([Quickshell.shellDir
-                + "/build/zenith-ctl", "toggle", "picker"])
+                + "/build/minimal-ctl", "toggle", "picker"])
             return "WALLPAPER_PICKER_OPEN_SUCCESS"
         }
     }

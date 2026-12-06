@@ -45,33 +45,33 @@ case "$1" in
 esac
 MOCK
 chmod +x "$tmp/bin/pacman"
-export PATH="$tmp/bin:$PATH" ZENITH_SYSTEMD_DIR="$tmp/systemd"
+export PATH="$tmp/bin:$PATH" MINIMAL_SYSTEMD_DIR="$tmp/systemd"
 
 eval "$helpers"
 
 section "alternatives and missing packages"
-[[ $(zenith_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"
-[[ $(zenith_pick_alternative 'nope|foot') == foot ]] || fail "second alternative not used"
-! zenith_pick_alternative 'nope|missing' >/dev/null || fail "unresolvable spec reported as available"
-# shellcheck disable=SC2034 # read by zenith_resolve_repo_packages
+[[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"
+[[ $(minimal_pick_alternative 'nope|foot') == foot ]] || fail "second alternative not used"
+! minimal_pick_alternative 'nope|missing' >/dev/null || fail "unresolvable spec reported as available"
+# shellcheck disable=SC2034 # read by minimal_resolve_repo_packages
 PACKAGES=(hyprland 'rofi-wayland|rofi' awww foot)
-zenith_resolve_repo_packages
+minimal_resolve_repo_packages
 [[ "${REPO_TARGETS[*]}" == "hyprland rofi-wayland foot" ]] || fail "unexpected targets: ${REPO_TARGETS[*]}"
 [[ "${REPO_MISSING[*]}" == "awww" ]] || fail "unexpected missing: ${REPO_MISSING[*]}"
 
 section "conflict detection"
-mapfile -t found < <(zenith_detect_conflicts pipewire-pulse foot jq)
+mapfile -t found < <(minimal_detect_conflicts pipewire-pulse foot jq)
 # pulseaudio is installed; pulseaudio-bluetooth/foot-git are not; jq is a target.
 [[ "${found[*]}" == "pulseaudio" ]] || fail "unexpected conflicts: ${found[*]}"
-[[ -z $(zenith_detect_conflicts) ]] || fail "no targets should mean no conflicts"
-[[ -z $(zenith_detect_conflicts hyprland) ]] || fail "None is not a conflict"
+[[ -z $(minimal_detect_conflicts) ]] || fail "no targets should mean no conflicts"
+[[ -z $(minimal_detect_conflicts hyprland) ]] || fail "None is not a conflict"
 
 section "display manager detection"
-[[ -z $(zenith_other_display_manager) ]] || fail "no alias means no other display manager"
+[[ -z $(minimal_other_display_manager) ]] || fail "no alias means no other display manager"
 ln -s /usr/lib/systemd/system/sddm.service "$tmp/systemd/display-manager.service"
-[[ -z $(zenith_other_display_manager) ]] || fail "sddm must not be reported as another manager"
+[[ -z $(minimal_other_display_manager) ]] || fail "sddm must not be reported as another manager"
 ln -sfn /usr/lib/systemd/system/gdm.service "$tmp/systemd/display-manager.service"
-[[ $(zenith_other_display_manager) == gdm ]] || fail "gdm not detected"
+[[ $(minimal_other_display_manager) == gdm ]] || fail "gdm not detected"
 
 section "network manager detection"
 cat > "$tmp/bin/systemctl" <<'MOCK'
@@ -83,10 +83,10 @@ unit=${!#}
 [[ " $list " == *" $unit "* ]]
 MOCK
 chmod +x "$tmp/bin/systemctl"
-[[ -z $(MOCK_ENABLED='' MOCK_ACTIVE='' zenith_other_network_manager) ]] || fail "fresh system has no other network manager"
-[[ $(MOCK_ENABLED='systemd-networkd.service' MOCK_ACTIVE='' zenith_other_network_manager) == systemd-networkd ]] || fail "networkd not detected"
-[[ $(MOCK_ENABLED='' MOCK_ACTIVE='iwd.service' zenith_other_network_manager) == iwd ]] || fail "active iwd not detected"
-[[ -z $(MOCK_ENABLED='NetworkManager.service iwd.service' MOCK_ACTIVE='iwd.service' zenith_other_network_manager) ]] \
+[[ -z $(MOCK_ENABLED='' MOCK_ACTIVE='' minimal_other_network_manager) ]] || fail "fresh system has no other network manager"
+[[ $(MOCK_ENABLED='systemd-networkd.service' MOCK_ACTIVE='' minimal_other_network_manager) == systemd-networkd ]] || fail "networkd not detected"
+[[ $(MOCK_ENABLED='' MOCK_ACTIVE='iwd.service' minimal_other_network_manager) == iwd ]] || fail "active iwd not detected"
+[[ -z $(MOCK_ENABLED='NetworkManager.service iwd.service' MOCK_ACTIVE='iwd.service' minimal_other_network_manager) ]] \
     || fail "iwd as NetworkManager's backend is not a conflict"
 
 section "repair metadata"
@@ -97,20 +97,20 @@ done
 grep -q '"quickshell:quickshell:aur"' <<< "$helpers" || fail "quickshell must be repaired from the AUR"
 
 section "read-only installed deployment audit"
-config="$tmp/deployed"; mkdir -p "$config/zenith" "$config/hypr" "$config/foot" "$config/fastfetch"
-printf '%s\n' "$ROOT" > "$config/zenith/root"
-ln -s "$ROOT/scripts" "$config/zenith/scripts"
+config="$tmp/deployed"; mkdir -p "$config/minimal" "$config/hypr" "$config/foot" "$config/fastfetch"
+printf '%s\n' "$ROOT" > "$config/minimal/root"
+ln -s "$ROOT/scripts" "$config/minimal/scripts"
 cp "$ROOT/hypr/"{hyprland.lua,keybinds.lua,autostart.lua,hypridle.conf,hyprlock.conf} "$config/hypr/"
 cp "$ROOT/foot/foot.ini" "$config/foot/"
 cp "$ROOT/fastfetch/config.jsonc" "$config/fastfetch/"
 XDG_CONFIG_HOME="$config" bash "$ROOT/scripts/check-deployment.sh" > "$tmp/audit"
 grep -q 'Installed checkout matches' "$tmp/audit"
 grep -q 'hypr/keybinds.lua matches' "$tmp/audit"
-grep -q 'Installed lock layout has the Zenith V2 marker' "$tmp/audit"
+grep -q 'Installed lock layout has the Minimal V2 marker' "$tmp/audit"
 grep -q 'Default Fastfetch config file matches' "$tmp/audit"
 printf 'old config\n' > "$config/hypr/keybinds.lua"
 printf 'custom fastfetch\n' > "$config/fastfetch/config.jsonc"
-rm "$config/zenith/scripts"
+rm "$config/minimal/scripts"
 XDG_CONFIG_HOME="$config" bash "$ROOT/scripts/check-deployment.sh" > "$tmp/audit-old"
 grep -q 'keybinds.lua is missing or differs' "$tmp/audit-old"
 grep -q 'Fastfetch config is missing, customized' "$tmp/audit-old"

@@ -7,7 +7,7 @@
 #   month          the month in bold, slightly tracked capitals
 #   weekday        the weekday as stacked capitals, one letter per line
 # Colours come from the wallpaper palette; defaults apply when it is missing.
-PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 ACCENT="#a5d8c8"
 
 # Palette values are interpolated into Pango markup; accept only hex colors.

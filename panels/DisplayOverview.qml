@@ -373,7 +373,7 @@ ColumnLayout {
                     ? Config.displays.primaryMonitor + " disconnected · using " + HyprlandService.primaryMonitorName
                     : Config.displays.primaryMonitor === "auto"
                         ? "Automatic primary · " + (HyprlandService.primaryMonitorName || "none")
-                        : "Zenith primary · " + HyprlandService.primaryMonitorName
+                        : "Minimal primary · " + HyprlandService.primaryMonitorName
                 textFormat: Text.PlainText
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
@@ -432,7 +432,7 @@ ColumnLayout {
                     border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Use " + root.selectedName + " as Zenith's primary display"
+                    Accessible.name: "Use " + root.selectedName + " as Minimal's primary display"
                     function activate(): void {
                         if (!root.selected || !primaryButton.enabled) return
                         const name = root.selectedName

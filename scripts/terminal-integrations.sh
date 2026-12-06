@@ -1,30 +1,30 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Terminal Theme Integration
+#  MINIMAL — Terminal Theme Integration
 # =============================================================================
 #  Protocol (consumed by services/AppearanceService.qml):
 #    terminal-integrations.sh status            -> TERMINAL_THEMING=enabled|disabled
 #    terminal-integrations.sh enable|disable
 #  Foot is always themed through ~/.config/foot/colors.ini (written by
-#  zenith-native). Kitty is themed through a managed include when present.
+#  minimal-native). Kitty is themed through a managed include when present.
 # =============================================================================
 set -euo pipefail
 
 cmd="${1:-}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
-PALETTE="$STATE_HOME/zenith/palette.json"
+PALETTE="$STATE_HOME/minimal/palette.json"
 KITTY_DIR="$CONFIG_HOME/kitty"
 KITTY_CONF="$KITTY_DIR/kitty.conf"
-KITTY_THEME="$KITTY_DIR/zenith-theme.conf"
-MARKER="# ZENITH-MANAGED-TERMINAL"
-MARKER_FILE="$STATE_HOME/zenith/terminal-managed"
+KITTY_THEME="$KITTY_DIR/minimal-theme.conf"
+MARKER="# MINIMAL-MANAGED-TERMINAL"
+MARKER_FILE="$STATE_HOME/minimal/terminal-managed"
 
 require_palette() {
     [[ -f "$PALETTE" ]] || { echo "terminal-integrations: palette.json not found" >&2; exit 1; }
     command -v jq >/dev/null 2>&1 || { echo "terminal-integrations: jq is required" >&2; exit 1; }
     mode="$(jq -r '.mode // "dark"' "$PALETTE")"
-    [[ "$mode" == "light" && -f "$STATE_HOME/zenith/app-theme/disabled" ]] || mode="dark"
+    [[ "$mode" == "light" && -f "$STATE_HOME/minimal/app-theme/disabled" ]] || mode="dark"
     group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$PALETTE")"
 }
 
@@ -39,7 +39,7 @@ write_kitty() {
     container="$(token surfaceContainer)"
     mkdir -p "$KITTY_DIR"
     cat > "$KITTY_THEME" <<EOF
-# Zenith generated terminal palette — do not edit.
+# Minimal generated terminal palette — do not edit.
 background      $surface
 foreground      $text
 cursor          $accent
@@ -80,7 +80,7 @@ case "$cmd" in
 
     enable)
         require_palette
-        mkdir -p "$STATE_HOME/zenith"
+        mkdir -p "$STATE_HOME/minimal"
         if [[ -d "$KITTY_DIR" ]]; then
             write_kitty
             if [[ -f "$KITTY_CONF" ]] && ! kitty_include_present; then

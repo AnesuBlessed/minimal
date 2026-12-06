@@ -14,3 +14,7 @@ nohup.out
 font_preview.html
 avatar_preview.html
 zlogo_preview.html
+
+# Python bytecode
+__pycache__/
+*.pyc

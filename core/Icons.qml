@@ -1,7 +1,7 @@
 pragma Singleton
 import QtQuick
 
-// Zenith's icon set: Lucide (ISC, see assets/fonts/LICENSE-lucide.txt),
+// Minimal's icon set: Lucide (ISC, see assets/fonts/LICENSE-lucide.txt),
 // bundled so the shell never depends on a system icon font. Codepoints come
 // from lucide-static 1.88.0 font/codepoints.json. Render with
 // `font.family: Icons.family`; every name below is a single glyph.

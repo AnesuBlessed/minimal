@@ -1,12 +1,12 @@
 # Lock intro: a short animation before the lock screen
 
 Status: **proposal, not built yet.** This document explains the animation we
-want to borrow, what it is made of, and how Zenith would rebuild it so it fits
+want to borrow, what it is made of, and how Minimal would rebuild it so it fits
 the shell. Nothing here has been implemented or tested yet.
 
 - Source: [Horizon0427/Arch-Config](https://github.com/Horizon0427/Arch-Config),
   folder `prelock/` ("Hypr-Prelock"), together with `hypr/scripts/smart_lock.sh`.
-- Licence: MIT, © Horizon0427. Zenith can reuse the ideas and code if the
+- Licence: MIT, © Horizon0427. Minimal can reuse the ideas and code if the
   copyright notice is kept. The plan below reimplements the ideas, and the
   credit stays in this document and in the new component's header.
 
@@ -92,26 +92,26 @@ If anything is missing, it falls back to the stock flow.
 
 ## 3. Why we would not copy it as it is
 
-| Issue | Why it matters for Zenith |
+| Issue | Why it matters for Minimal |
 | --- | --- |
 | C plus Raylib build step | It adds a compiler dependency and an extra package to the installer. Another binary to rebuild and to break after updates. |
-| A separate window drawn by its own toolkit | It cannot use Zenith's fonts, Lucide icons, palette, reduced-motion setting or motion speed. |
+| A separate window drawn by its own toolkit | It cannot use Minimal's fonts, Lucide icons, palette, reduced-motion setting or motion speed. |
 | Patched copy of hyprlock | It means maintaining a modified build of the program that guards the password, pinned to 0.9.6, and rebasing it on every hyprlock release. Not worth the risk. |
-| Its own palette file and Matugen `contrary` palette | Zenith already publishes one palette (`$XDG_STATE_HOME/zenith/palette.json`). A second copy would drift. |
-| Fixed `/tmp/prelock_unlocked` path | It is shared by every user on the machine and isn't private. Zenith keeps runtime files in `$XDG_RUNTIME_DIR`. |
-| It delays the lock by 1–2 s | That is fine for a key press, but **dangerous on lid close or sleep**: logind gives the locker only a short time before suspending. Zenith's rule is "nothing may delay locking" (see `scripts/lock.sh`). |
+| Its own palette file and Matugen `contrary` palette | Minimal already publishes one palette (`$XDG_STATE_HOME/minimal/palette.json`). A second copy would drift. |
+| Fixed `/tmp/prelock_unlocked` path | It is shared by every user on the machine and isn't private. Minimal keeps runtime files in `$XDG_RUNTIME_DIR`. |
+| It delays the lock by 1–2 s | That is fine for a key press, but **dangerous on lid close or sleep**: logind gives the locker only a short time before suspending. Minimal's rule is "nothing may delay locking" (see `scripts/lock.sh`). |
 | Random choice and generic padlock | It doesn't follow the "Quiet" look: near-monochrome, one accent per view, thin Lucide icons. |
 
-## 4. How Zenith would do it
+## 4. How Minimal would do it
 
 ### 4.1 Name and look (rebranding)
 
 - **Name:** "Lock intro" in Settings, `LockIntro` in code. The Prelock name is
   not used.
-- **Colours** come from Zenith's own palette. Their seven roles map to Zenith
+- **Colours** come from Minimal's own palette. Their seven roles map to Minimal
   roles like this:
 
-  | Prelock role | Zenith role |
+  | Prelock role | Minimal role |
   | --- | --- |
   | background | black at 55–60%, the same as the lock screen's dim |
   | foreground | `onSurface` |
@@ -127,7 +127,7 @@ If anything is missing, it falls back to the stock flow.
 - **Padlock:** the Lucide `lock` and `lock-open` outline, drawn at 2 px, so it
   matches the icon style used everywhere else. The shackle closing becomes
   the change from lock-open to lock.
-- **Motion:** Zenith's `zenith` curve (`0.16, 1, 0.3, 1`, already used by
+- **Motion:** Minimal's `minimal` curve (`0.16, 1, 0.3, 1`, already used by
   hyprlock's fade-in) instead of their quint and cubic curves, plus
   `Theme.motionScale` (Quick ×0.76, Normal ×1, Calm ×1.28). With **reduced
   motion** turned on, the intro is skipped.
@@ -166,7 +166,7 @@ The unlock problem from section 2.3 is solved by design instead of by
 patching:
 
 - The intro's **last frame is the lock screen's background.** It ends by
-  cross-fading into `~/.cache/zenith/wall.lock.png`, the same blurred,
+  cross-fading into `~/.cache/minimal/wall.lock.png`, the same blurred,
   tinted wallpaper hyprlock shows.
 - Hyprlock's fade-in screenshot is therefore the lock background, so the lock
   screen appears without any jump.
@@ -219,5 +219,5 @@ Under **Settings → Island & Motion**, next to the existing motion options:
 ## 6. Credits
 
 Animation ideas, timings and the launcher handshake come from
-**Hypr-Prelock** by Horizon0427 (MIT). Zenith's version is a reimplementation
+**Hypr-Prelock** by Horizon0427 (MIT). Minimal's version is a reimplementation
 in QML. No C code, shader or hyprlock patch is copied.

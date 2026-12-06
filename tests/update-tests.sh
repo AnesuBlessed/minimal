@@ -20,20 +20,20 @@ MOCK
 cat > "$tmp/bin/cargo" <<'MOCK'
 #!/usr/bin/env bash
 if [[ ${MOCK_PICKER_CHANGE:-0} == 1 ]]; then printf 'changed during build\n' > picker/config.json; fi
-while [[ $# -gt 0 ]]; do if [[ $1 == --target-dir ]]; then mkdir -p "$2/release"; printf 'new rust binary\n' > "$2/release/zenith-native"; exit; fi; shift; done
+while [[ $# -gt 0 ]]; do if [[ $1 == --target-dir ]]; then mkdir -p "$2/release"; printf 'new rust binary\n' > "$2/release/minimal-native"; exit; fi; shift; done
 exit 1
 MOCK
 chmod +x "$tmp/bin/"*
 cp "$ROOT/scripts/update.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
-touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/zenith-ctl.c" "$tmp/seed/native/zenith-notifyctl.c"
+touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/minimal-ctl.c" "$tmp/seed/native/minimal-notifyctl.c"
 git -C "$tmp/seed" init -q -b main
 git -C "$tmp/seed" add .; git -C "$tmp/seed" commit -qm initial
 git clone -q --bare "$tmp/seed" "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/client"
 git clone -q "$tmp/remote.git" "$tmp/author"
 mkdir -p "$tmp/client/build" "$tmp/config"
-printf 'original\n' > "$tmp/client/build/zenith-native"
+printf 'original\n' > "$tmp/client/build/minimal-native"
 printf 'personal\n' > "$tmp/config/untouched"
 printf 'upstream\n' > "$tmp/author/new-feature"
 git -C "$tmp/author" add .; git -C "$tmp/author" commit -qm update; git -C "$tmp/author" push -q
@@ -41,7 +41,7 @@ cd "$tmp/client"
 old=$(git rev-parse HEAD)
 scripts/update.sh --check > "$tmp/check"
 grep -q 'Preview only' "$tmp/check"
-[[ $(git rev-parse HEAD) == "$old" && $(cat build/zenith-native) == original ]]
+[[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
 printf 'local work\n' > local-untracked
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'dirty tree updated' >&2; exit 1; fi
 rm local-untracked
@@ -50,12 +50,12 @@ if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'modified tracked
 git checkout -- .gitignore
 if scripts/update.sh --apply > /dev/null 2>&1; then echo 'unconfirmed update accepted' >&2; exit 1; fi
 if MOCK_FAIL_BUILD=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'failed build updated' >&2; exit 1; fi
-[[ $(git rev-parse HEAD) == "$old" && $(cat build/zenith-native) == original ]]
-ln -s "$tmp/config/untouched" build/zenith-ctl
+[[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
+ln -s "$tmp/config/untouched" build/minimal-ctl
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'symlink binary updated' >&2; exit 1; fi
 [[ $(cat "$tmp/config/untouched") == personal ]]
-rm build/zenith-ctl
-# Zenith itself edits this tracked setting. Preserve it when upstream does not
+rm build/minimal-ctl
+# Minimal itself edits this tracked setting. Preserve it when upstream does not
 # change the file, but continue rejecting any other edit or staged change.
 printf '{"active_layout":"chosen"}\n' > picker/config.json
 printf x > local-untracked
@@ -70,10 +70,10 @@ printf '{"active_layout":"chosen"}\n' > picker/config.json
 scripts/update.sh --apply --yes > "$tmp/applied"
 grep -q 'Preserving your wallpaper picker configuration' "$tmp/applied"
 [[ $(cat picker/config.json) == '{"active_layout":"chosen"}' ]]
-[[ $(git rev-parse HEAD) != "$old" && $(cat build/zenith-native) == 'new rust binary' ]]
-[[ $(cat build/zenith-ctl) == 'new c binary' && $(cat "$tmp/config/untouched") == personal ]]
-backup=$(find "$XDG_STATE_HOME/zenith-backups" -name previous-commit -print | head -n1)
-[[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/zenith-native") == original ]]
+[[ $(git rev-parse HEAD) != "$old" && $(cat build/minimal-native) == 'new rust binary' ]]
+[[ $(cat build/minimal-ctl) == 'new c binary' && $(cat "$tmp/config/untouched") == personal ]]
+backup=$(find "$XDG_STATE_HOME/minimal-backups" -name previous-commit -print | head -n1)
+[[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/minimal-native") == original ]]
 # Rebuild is a recovery path even without a reachable configured remote.
 git remote set-url origin "$tmp/does-not-exist"
 scripts/update.sh --rebuild --yes > /dev/null

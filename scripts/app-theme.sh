@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Zenith dark application preference. Does not edit existing GTK/Qt config files.
-# 'disable' restores GSettings only if they still contain Zenith's values.
+# Minimal dark application preference. Does not edit existing GTK/Qt config files.
+# 'disable' restores GSettings only if they still contain Minimal's values.
 set -u
 umask 077
 command=${1:-apply}
@@ -8,13 +8,13 @@ command=${1:-apply}
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $config == /* && $state == /* ]] || { echo 'app-theme: XDG paths must be absolute' >&2; exit 1; }
-dir=$state/zenith/app-theme
+dir=$state/minimal/app-theme
 if [[ $command == status ]]; then
     [[ -e $dir/disabled ]] && echo 'APP_DARK=disabled' || echo 'APP_DARK=enabled'
     exit 0
 fi
 # Avoid writing through user-controlled symlinks and save prior state privately.
-for d in "$state" "$state/zenith" "$dir"; do
+for d in "$state" "$state/minimal" "$dir"; do
     [[ ! -L $d ]] || { echo "app-theme: unsafe symlink: $d" >&2; exit 1; }
     mkdir -p -- "$d" || exit 1
     [[ -d $d && -O $d ]] || { echo "app-theme: unsafe directory: $d" >&2; exit 1; }
@@ -31,7 +31,7 @@ set_key() {
     [[ ! -L $saved && ( ! -e $saved || ( -f $saved && -O $saved ) ) ]] || return 1
     if [[ ! -f $saved ]]; then
         old=$(gsettings get "$schema" "$key" 2>/dev/null) || return 1
-        # Record the pre-Zenith effective value before changing it. These keys
+        # Record the pre-Minimal effective value before changing it. These keys
         # are GVariant strings, never executed as shell code.
         [[ $old != *$'\n'* && ${#old} -lt 4096 ]] || return 1
         printf '%s\n' "$old" > "$saved" || return 1
@@ -57,7 +57,7 @@ restore_key() {
 # qt6ct explicitly advertises that alias. Existing configs remain user-owned.
 qt_config() {
     local version=$1 path="$config/qt${1}ct" file="$config/qt${1}ct/qt${1}ct.conf"
-    local scheme="${ZENITH_QT_SHARE_DIR:-/usr/share}/qt${1}ct/colors/darker.conf"
+    local scheme="${MINIMAL_QT_SHARE_DIR:-/usr/share}/qt${1}ct/colors/darker.conf"
     if [[ ! -r $scheme ]]; then
         echo "app-theme: Qt${version} dark scheme unavailable; install qt${version}ct" >&2
         return 0

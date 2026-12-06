@@ -75,7 +75,7 @@ Item {
                         index < root.order.length ? root.order[index] : ""
                     Layout.fillWidth: true
                     Layout.preferredHeight: 62
-                    keys: ["zenith-island-item"]
+                    keys: ["minimal-island-item"]
                     onDropped: drop => {
                         if (drop.source?.itemId)
                             root.place(drop.source.itemId, index)
@@ -171,7 +171,7 @@ Item {
         DropArea {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            keys: ["zenith-island-item"]
+            keys: ["minimal-island-item"]
             onDropped: drop => {
                 if (drop.source?.itemId)
                     root.remove(drop.source.itemId)
@@ -219,7 +219,7 @@ Item {
 
         Drag.active: tileDrag.drag.active
         Drag.source: tile
-        Drag.keys: ["zenith-island-item"]
+        Drag.keys: ["minimal-island-item"]
         Drag.hotSpot.x: width / 2
         Drag.hotSpot.y: height / 2
 

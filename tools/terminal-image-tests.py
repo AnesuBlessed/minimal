@@ -11,7 +11,7 @@ import sys
 import termios
 
 root, tmp = sys.argv[1:]
-script = os.path.join(root, "scripts/zenith-fastfetch.sh")
+script = os.path.join(root, "scripts/minimal-fastfetch.sh")
 
 
 def run(extra=None, width=100, height=50, redirected=False, args=(), keys=None):

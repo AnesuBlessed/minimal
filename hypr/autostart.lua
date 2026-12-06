@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — AUTOSTART DAEMONS & SERVICES (LUA)
+--  MINIMAL — AUTOSTART DAEMONS & SERVICES (LUA)
 -- =============================================================================
 local paths = require("paths")
 
@@ -16,7 +16,7 @@ hl.on("hyprland.start", function()
     -- 3. Wallpaper + palette transaction (swww, Hyprland colors, foot, rofi)
     --    `ensure` re-applies the last wallpaper or picks the first one, and
     --    fills in the palette on a fresh install.
-    local ensure = "sleep 1.5 && " .. paths.quote(paths.root .. "/build/zenith-native") .. " wallpaper ensure"
+    local ensure = "sleep 1.5 && " .. paths.quote(paths.root .. "/build/minimal-native") .. " wallpaper ensure"
     hl.exec_cmd("bash -c " .. paths.quote(ensure))
 
     -- 4. Idle management (lock, DPMS, suspend)

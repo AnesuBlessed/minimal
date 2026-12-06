@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — WINDOW & LAYER RULES (LUA)
+--  MINIMAL — WINDOW & LAYER RULES (LUA)
 -- =============================================================================
 
 -- =====================================================
@@ -66,9 +66,9 @@ hl.layer_rule({
 -- Power menu: the whole screen frosts behind the keys. ignore_alpha 0 blurs
 -- under the faint tint too, so the desktop melts rather than just dims.
 hl.layer_rule({
-    name  = "zenith_power_menu",
+    name  = "minimal_power_menu",
     match = {
-        namespace = "^(zenith:power)$",
+        namespace = "^(minimal:power)$",
     },
     blur         = true,
     ignore_alpha = 0,
@@ -78,7 +78,7 @@ hl.layer_rule({
 hl.layer_rule({
     name  = "quickshell_island",
     match = {
-        namespace = "^(quickshell|zenith:island|zenith:island:glass)$",
+        namespace = "^(quickshell|minimal:island|minimal:island:glass)$",
     },
     blur         = true,
     ignore_alpha = 0.5,

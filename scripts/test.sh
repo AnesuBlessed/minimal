@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every Zenith test suite with one command; CI runs exactly this.
+# Run every Minimal test suite with one command; CI runs exactly this.
 #
 #   ./scripts/test.sh               all suites
 #   ./scripts/test.sh --quick       skip the slow display transaction suite (~3 min)
@@ -8,7 +8,7 @@
 #
 # Each suite runs even if an earlier one failed; a summary follows. Checks
 # that cannot run here (no cargo, Node, PySide6, ...) print SKIP. With
-# ZENITH_TEST_STRICT=1 (set in CI) every skip is a failure instead.
+# MINIMAL_TEST_STRICT=1 (set in CI) every skip is a failure instead.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$ROOT" || exit 1
@@ -44,8 +44,8 @@ else
     green='' red='' yellow='' bold='' reset=''
 fi
 
-strict=${ZENITH_TEST_STRICT:-0}
-export ZENITH_TEST_STRICT=$strict
+strict=${MINIMAL_TEST_STRICT:-0}
+export MINIMAL_TEST_STRICT=$strict
 passed=() failed=() skipped=()
 
 # Suites run in a pipeline subshell; the runner collects SKIP lines from
@@ -97,9 +97,9 @@ suite_idle() { bash tests/idle-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.
-    local binary="$ROOT/native/target/debug/zenith-native"
-    if [[ -z ${ZENITH_NOTIFY_TEST_BIN:-} && -x $binary ]]; then
-        export ZENITH_NOTIFY_TEST_BIN=$binary
+    local binary="$ROOT/native/target/debug/minimal-native"
+    if [[ -z ${MINIMAL_NOTIFY_TEST_BIN:-} && -x $binary ]]; then
+        export MINIMAL_NOTIFY_TEST_BIN=$binary
     fi
     bash tests/shell-tests.sh
 }

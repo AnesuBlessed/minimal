@@ -1,8 +1,8 @@
 /* =============================================================================
- *  ZENITH-BENCH: honest toggle latency (C)
+ *  MINIMAL-BENCH: honest toggle latency (C)
  * =============================================================================
  *  Measures dispatch to the compositor reporting a layer surface, using its
- *  event socket. All targets use zenith-ctl; this does not measure a physical
+ *  event socket. All targets use minimal-ctl; this does not measure a physical
  *  keypress or the first displayed frame.
  *  Polling `hyprctl layers`
  *  instead costs ~18 ms per call on low-end hardware and steals CPU from the
@@ -11,7 +11,7 @@
  *  This is a developer tool: `scripts/bench.sh` builds it on demand into
  *  build/ and install.sh does not ship it.
  *
- *  Usage: zenith-bench <launcher|clipboard|picker> [runs]
+ *  Usage: minimal-bench <launcher|clipboard|picker> [runs]
  * ========================================================================== */
 
 #define _GNU_SOURCE
@@ -145,8 +145,8 @@ int main(int argc, char **argv) {
     else if (strcmp(target, "launcher") == 0 || strcmp(target, "clipboard") == 0) needle = "rofi";
     else { fprintf(stderr, "%s: unknown target\n", argv[0]); return 2; }
 
-    const char *ctl_env = getenv("ZENITH_CTL");
-    const char *ctl = (ctl_env && *ctl_env) ? ctl_env : "zenith-ctl";
+    const char *ctl_env = getenv("MINIMAL_CTL");
+    const char *ctl = (ctl_env && *ctl_env) ? ctl_env : "minimal-ctl";
 
     char sock_path[PATH_MAX];
     if (find_socket(sock_path, sizeof(sock_path)) != 0) {

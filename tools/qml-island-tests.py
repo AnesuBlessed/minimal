@@ -20,7 +20,7 @@ from PySide6.QtTest import QTest
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
 
-with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
+with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     base = Path(temp)
     for folder in ("island", "panels", "core", "services", "components", "assets/fonts"):
         (base / folder).mkdir(parents=True)

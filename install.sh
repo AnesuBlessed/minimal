@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  PROJECT ZENITH — Arch Linux Installer
+#  PROJECT MINIMAL — Arch Linux Installer
 # =============================================================================
 #  Supports: Arch Linux, EndeavourOS, CachyOS, Manjaro, Garuda, ArcoLinux
 #  Zero Python: compiled Rust + C, POSIX shell, Quickshell/QML.
@@ -22,37 +22,37 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 # Full-screen mode starts only after confirmation and sudo authentication.
 # A compact, original block-letter wordmark. Plain ASCII is used when UTF-8
 # or a suitably wide terminal is unavailable.
-zenith_ui_brand() {
+minimal_ui_brand() {
     local cols=$1 rows=$2 unicode=$3 i
     # Each row of the wordmark steps one shade from lilac to periwinkle.
     local -a shades=(225 219 183 147 111) art=(
-        '█████ █████ █   █ █████ █████ █   █'
-        '   █  █     ██  █   █     █   █   █'
-        '  █   ████  █ █ █   █     █   █████'
-        ' █    █     █  ██   █     █   █   █'
-        '█████ █████ █   █ █████   █   █   █')
+        '█   █ █████ █   █ █████ █   █  ███  █'
+        '██ ██   █   ██  █   █   ██ ██ █   █ █'
+        '█ █ █   █   █ █ █   █   █ █ █ █████ █'
+        '█   █   █   █  ██   █   █   █ █   █ █'
+        '█   █ █████ █   █ █████ █   █ █   █ █████')
     if (( cols >= 44 && rows >= 20 )) && [[ $unicode == 1 ]]; then
         printf '\n'
         for i in "${!art[@]}"; do
             printf '  \033[1;38;5;%sm%s\033[0m\n' "${shades[i]}" "${art[i]}"
         done
     else
-        printf '\033[1;35m\n  Z E N I T H\033[0m\n'
+        printf '\033[1;35m\n  M I N I M A L\033[0m\n'
     fi
 }
 
 # A thin rule under the wordmark, as wide as the art.
-zenith_ui_rule() {
+minimal_ui_rule() {
     if [[ $1 == 1 ]]; then
-        printf '  \033[38;5;60m───────────────────────────────────\033[0m\n'
+        printf '  \033[38;5;60m─────────────────────────────────────────\033[0m\n'
     else
-        printf '  \033[2m-----------------------------------\033[0m\n'
+        printf '  \033[2m-----------------------------------------\033[0m\n'
     fi
 }
 
 # Shown whenever the installer ends before the login screen was copied, so
 # a cancelled prompt or an early failure can never pass as a full update.
-zenith_sddm_notice() {
+minimal_sddm_notice() {
     [[ ${SDDM_DEPLOYED:-0} == 1 ]] && return 0
     printf '\n\033[1;33m  ============================================================\033[0m\n'
     printf '\033[1;33m    !!  THE LOGIN SCREEN WAS NOT UPDATED\033[0m\n'
@@ -63,181 +63,181 @@ zenith_sddm_notice() {
     printf '  answer \033[1my\033[0m at the prompts (Enter alone means "no").\n\n'
 }
 
-ZENITH_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
+MINIMAL_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
     "Installing desktop packages" "Enabling system services"
     "Building native components" "Setting up your desktop" "Verifying installation")
 
-zenith_ui_render() {
+minimal_ui_render() {
     local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
     local done_mark pending_mark bar_width filled elapsed started=$SECONDS
     local -a spin=('|' '/' '-' '\')
-    if [[ $ZENITH_UI_UNICODE == 1 ]]; then spin=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); fi
+    if [[ $MINIMAL_UI_UNICODE == 1 ]]; then spin=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); fi
     while :; do
-        IFS= read -r current < "$ZENITH_UI_STATE" || current=1
+        IFS= read -r current < "$MINIMAL_UI_STATE" || current=1
         [[ $current =~ ^[1-7]$ ]] || current=1
-        size=$(stty size <&"$ZENITH_UI_TTY" 2>/dev/null) || size='24 80'
+        size=$(stty size <&"$MINIMAL_UI_TTY" 2>/dev/null) || size='24 80'
         read -r rows cols <<< "$size"
         [[ $cols =~ ^[0-9]+$ ]] && (( cols > 0 )) || cols=80
         [[ $rows =~ ^[0-9]+$ ]] && (( rows > 0 )) || rows=24
-        printf '\033[H\033[2J' >&"$ZENITH_UI_TTY"
-        zenith_ui_brand "$cols" "$rows" "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
-        zenith_ui_rule "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
+        printf '\033[H\033[2J' >&"$MINIMAL_UI_TTY"
+        minimal_ui_brand "$cols" "$rows" "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
+        minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         elapsed=$((SECONDS - started))
         printf '  \033[3;38;5;189mYour desktop, taking shape.\033[0m   \033[2m%d:%02d\033[0m\n\n' \
-            $((elapsed / 60)) $((elapsed % 60)) >&"$ZENITH_UI_TTY"
+            $((elapsed / 60)) $((elapsed % 60)) >&"$MINIMAL_UI_TTY"
         completed=$((current - 1))
         done_mark='='; pending_mark='-'
-        if [[ $ZENITH_UI_UNICODE == 1 ]]; then done_mark='━'; pending_mark='─'; fi
+        if [[ $MINIMAL_UI_UNICODE == 1 ]]; then done_mark='━'; pending_mark='─'; fi
         # A 28-cell bar; the filled part fades from lilac to periwinkle.
         bar_width=28
         filled=$((completed * bar_width / 7))
-        printf '  ' >&"$ZENITH_UI_TTY"
+        printf '  ' >&"$MINIMAL_UI_TTY"
         for (( i=0; i<bar_width; i++ )); do
             if (( i < filled )); then
-                printf '\033[38;5;%sm%s' $(( i < bar_width / 2 ? 183 : 147 )) "$done_mark" >&"$ZENITH_UI_TTY"
+                printf '\033[38;5;%sm%s' $(( i < bar_width / 2 ? 183 : 147 )) "$done_mark" >&"$MINIMAL_UI_TTY"
             else
-                printf '\033[38;5;238m%s' "$pending_mark" >&"$ZENITH_UI_TTY"
+                printf '\033[38;5;238m%s' "$pending_mark" >&"$MINIMAL_UI_TTY"
             fi
         done
-        printf '\033[0m  \033[1m%s\033[0m\033[2m / 7\033[0m\n\n' "$completed" >&"$ZENITH_UI_TTY"
-        for i in "${!ZENITH_UI_STAGES[@]}"; do
+        printf '\033[0m  \033[1m%s\033[0m\033[2m / 7\033[0m\n\n' "$completed" >&"$MINIMAL_UI_TTY"
+        for i in "${!MINIMAL_UI_STAGES[@]}"; do
             # A short console shows only the active row, without overflowing.
             if (( rows < 20 && i + 1 != current )); then continue; fi
             if (( i + 1 < current )); then
-                mark='+'; [[ $ZENITH_UI_UNICODE == 1 ]] && mark='✓'
+                mark='+'; [[ $MINIMAL_UI_UNICODE == 1 ]] && mark='✓'
                 color='\033[38;5;151m'
             elif (( i + 1 == current )); then
                 mark=${spin[tick % ${#spin[@]}]}; color='\033[1;38;5;225m'
             else
-                mark='.'; [[ $ZENITH_UI_UNICODE == 1 ]] && mark='·'
+                mark='.'; [[ $MINIMAL_UI_UNICODE == 1 ]] && mark='·'
                 color='\033[38;5;241m'
             fi
-            printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${ZENITH_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$ZENITH_UI_TTY"
+            printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${MINIMAL_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$MINIMAL_UI_TTY"
         done
         if (( cols < 70 )); then
-            printf '\n  \033[2mPlease keep this window open.\033[0m\n' >&"$ZENITH_UI_TTY"
+            printf '\n  \033[2mPlease keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
         else
-            printf '\n  \033[2mProgress counts stages, not time. Please keep this window open.\033[0m\n' >&"$ZENITH_UI_TTY"
+            printf '\n  \033[2mProgress counts stages, not time. Please keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
         fi
         if (( show_log )) && (( rows >= 30 )); then
-            printf '\n  Recent output (full log is saved):\n' >&"$ZENITH_UI_TTY"
+            printf '\n  Recent output (full log is saved):\n' >&"$MINIMAL_UI_TTY"
             # Strip control characters, including escape, before printing
             # untrusted command output to the terminal. Limit each line.
             while IFS= read -r line; do
-                printf '  \033[2m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$ZENITH_UI_TTY"
-            done < <(tr '\r' '\n' < "$ZENITH_UI_LOG" | tail -n 4 | LC_ALL=C tr -d '\000-\010\013-\037\177')
+                printf '  \033[2m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$MINIMAL_UI_TTY"
+            done < <(tr '\r' '\n' < "$MINIMAL_UI_LOG" | tail -n 4 | LC_ALL=C tr -d '\000-\010\013-\037\177')
         elif (( show_log )); then
-            printf '  Enlarge the terminal to see recent output.\n' >&"$ZENITH_UI_TTY"
+            printf '  Enlarge the terminal to see recent output.\n' >&"$MINIMAL_UI_TTY"
         fi
-        printf '\n  \033[2m[L] %s log   ·   Ctrl+C to interrupt\033[0m\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$ZENITH_UI_TTY"
+        printf '\n  \033[2m[L] %s log   ·   Ctrl+C to interrupt\033[0m\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$MINIMAL_UI_TTY"
         tick=$((tick + 1))
         if (( tick % 120 == 0 )); then
-            "$ZENITH_REAL_SUDO" -n -v </dev/null >/dev/null 2>&1 || true
+            "$MINIMAL_REAL_SUDO" -n -v </dev/null >/dev/null 2>&1 || true
         fi
         key=''
-        if IFS= read -r -s -n 1 -t 0.16 -u "$ZENITH_UI_TTY" key; then
+        if IFS= read -r -s -n 1 -t 0.16 -u "$MINIMAL_UI_TTY" key; then
             if [[ $key == [lL] ]]; then show_log=$((1 - show_log)); fi
         fi
     done
 }
 
-zenith_ui_start() {
+minimal_ui_start() {
     local state_home=${XDG_STATE_HOME:-$HOME/.local/state} locale_value
     [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || return 1
     command -v stty >/dev/null 2>&1 || return 1
-    ZENITH_REAL_SUDO=$(command -v sudo) || return 1
-    [[ $ZENITH_REAL_SUDO == /* ]] || return 1
-    ZENITH_UI_SAVED_TTY=$(stty -g </dev/tty 2>/dev/null) || return 1
-    (umask 077; mkdir -p "$state_home/zenith/install-logs") || return 1
-    ZENITH_UI_LOG=$(umask 077; mktemp "$state_home/zenith/install-logs/install-XXXXXXXX.log") || return 1
-    ZENITH_UI_TMP=$(mktemp -d) || return 1
-    ZENITH_UI_STATE="$ZENITH_UI_TMP/stage"
-    if ! printf '1\n' > "$ZENITH_UI_STATE"; then
-        rm -rf -- "$ZENITH_UI_TMP"
+    MINIMAL_REAL_SUDO=$(command -v sudo) || return 1
+    [[ $MINIMAL_REAL_SUDO == /* ]] || return 1
+    MINIMAL_UI_SAVED_TTY=$(stty -g </dev/tty 2>/dev/null) || return 1
+    (umask 077; mkdir -p "$state_home/minimal/install-logs") || return 1
+    MINIMAL_UI_LOG=$(umask 077; mktemp "$state_home/minimal/install-logs/install-XXXXXXXX.log") || return 1
+    MINIMAL_UI_TMP=$(mktemp -d) || return 1
+    MINIMAL_UI_STATE="$MINIMAL_UI_TMP/stage"
+    if ! printf '1\n' > "$MINIMAL_UI_STATE"; then
+        rm -rf -- "$MINIMAL_UI_TMP"
         return 1
     fi
     # Prevent the installer and nested AUR tools from competing with the UI
     # for terminal input. If authentication expires, sudo fails clearly instead
     # of waiting for a password behind the full-screen display.
-    if ! mkdir -p "$ZENITH_UI_TMP/bin"; then
-        rm -rf -- "$ZENITH_UI_TMP"
+    if ! mkdir -p "$MINIMAL_UI_TMP/bin"; then
+        rm -rf -- "$MINIMAL_UI_TMP"
         return 1
     fi
-    if ! cat > "$ZENITH_UI_TMP/bin/sudo" <<'SHIM'
+    if ! cat > "$MINIMAL_UI_TMP/bin/sudo" <<'SHIM'
 #!/usr/bin/env bash
-exec "$ZENITH_REAL_SUDO" -n "$@"
+exec "$MINIMAL_REAL_SUDO" -n "$@"
 SHIM
     then
-        rm -rf -- "$ZENITH_UI_TMP"
+        rm -rf -- "$MINIMAL_UI_TMP"
         return 1
     fi
-    if ! chmod 700 "$ZENITH_UI_TMP/bin/sudo" || ! exec {ZENITH_UI_TTY}<>/dev/tty; then
-        rm -rf -- "$ZENITH_UI_TMP"
+    if ! chmod 700 "$MINIMAL_UI_TMP/bin/sudo" || ! exec {MINIMAL_UI_TTY}<>/dev/tty; then
+        rm -rf -- "$MINIMAL_UI_TMP"
         return 1
     fi
-    export ZENITH_REAL_SUDO
-    PATH="$ZENITH_UI_TMP/bin:$PATH"
+    export MINIMAL_REAL_SUDO
+    PATH="$MINIMAL_UI_TMP/bin:$PATH"
     export PATH
     locale_value=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
-    ZENITH_UI_UNICODE=0
-    [[ ${locale_value,,} == *utf-8* || ${locale_value,,} == *utf8* ]] && ZENITH_UI_UNICODE=1
+    MINIMAL_UI_UNICODE=0
+    [[ ${locale_value,,} == *utf-8* || ${locale_value,,} == *utf8* ]] && MINIMAL_UI_UNICODE=1
     # The alternate screen preserves the user's earlier confirmation and prompt.
-    printf '\033[?1049h\033[?25l' >&"$ZENITH_UI_TTY"
-    exec > "$ZENITH_UI_LOG" 2>&1 < /dev/null
-    printf 'Zenith installation log\n'
-    zenith_ui_render &
-    ZENITH_UI_RENDER_PID=$!
+    printf '\033[?1049h\033[?25l' >&"$MINIMAL_UI_TTY"
+    exec > "$MINIMAL_UI_LOG" 2>&1 < /dev/null
+    printf 'Minimal installation log\n'
+    minimal_ui_render &
+    MINIMAL_UI_RENDER_PID=$!
     return 0
 }
 
-zenith_ui_stage() {
+minimal_ui_stage() {
     local stage=$1
-    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
-        printf '%s\n' "$stage" > "$ZENITH_UI_STATE"
+    if [[ -n ${MINIMAL_UI_STATE:-} ]]; then
+        printf '%s\n' "$stage" > "$MINIMAL_UI_STATE"
     fi
 }
 
-zenith_ui_finish() {
+minimal_ui_finish() {
     local rc=$1 warning_count=0 failed_stage=1
     trap - INT TERM
-    if [[ -n ${ZENITH_UI_RENDER_PID:-} ]]; then
-        kill "$ZENITH_UI_RENDER_PID" 2>/dev/null || true
-        wait "$ZENITH_UI_RENDER_PID" 2>/dev/null || true
+    if [[ -n ${MINIMAL_UI_RENDER_PID:-} ]]; then
+        kill "$MINIMAL_UI_RENDER_PID" 2>/dev/null || true
+        wait "$MINIMAL_UI_RENDER_PID" 2>/dev/null || true
     fi
-    stty "$ZENITH_UI_SAVED_TTY" <&"$ZENITH_UI_TTY" 2>/dev/null || true
-    printf '\033[?25h\033[?1049l' >&"$ZENITH_UI_TTY"
-    warning_count=$(grep -c '\[WARN\]' "$ZENITH_UI_LOG" 2>/dev/null) || true
-    printf '\n' >&"$ZENITH_UI_TTY"
+    stty "$MINIMAL_UI_SAVED_TTY" <&"$MINIMAL_UI_TTY" 2>/dev/null || true
+    printf '\033[?25h\033[?1049l' >&"$MINIMAL_UI_TTY"
+    warning_count=$(grep -c '\[WARN\]' "$MINIMAL_UI_LOG" 2>/dev/null) || true
+    printf '\n' >&"$MINIMAL_UI_TTY"
     if (( rc == 0 )); then
-        zenith_ui_brand 80 24 "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
-        zenith_ui_rule "$ZENITH_UI_UNICODE" >&"$ZENITH_UI_TTY"
-        printf '\033[1;38;5;151m  Zenith is installed.\033[0m\n' >&"$ZENITH_UI_TTY"
-        printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$ZENITH_UI_TTY"
-        printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$ZENITH_UI_TTY"
-        printf '  Settings: Super+,   Power: Super+Esc\n' >&"$ZENITH_UI_TTY"
-        printf '  Preview the login screen: zenith-login-preview\n' >&"$ZENITH_UI_TTY"
+        minimal_ui_brand 80 24 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
+        minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
+        printf '\033[1;38;5;151m  Minimal is installed.\033[0m\n' >&"$MINIMAL_UI_TTY"
+        printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$MINIMAL_UI_TTY"
+        printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$MINIMAL_UI_TTY"
+        printf '  Settings: Super+,   Power: Super+Esc\n' >&"$MINIMAL_UI_TTY"
+        printf '  Preview the login screen: minimal-login-preview\n' >&"$MINIMAL_UI_TTY"
         if (( warning_count > 0 )); then
-            printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$ZENITH_UI_TTY"
+            printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$MINIMAL_UI_TTY"
         fi
         if [[ ${FASTFETCH_NOTICE:-0} == 1 ]]; then
-            printf '  Fastfetch configuration was preserved; see the log and INSTALL.md.\n' >&"$ZENITH_UI_TTY"
+            printf '  Fastfetch configuration was preserved; see the log and INSTALL.md.\n' >&"$MINIMAL_UI_TTY"
         fi
     else
-        IFS= read -r failed_stage < "$ZENITH_UI_STATE" || failed_stage=1
+        IFS= read -r failed_stage < "$MINIMAL_UI_STATE" || failed_stage=1
         [[ $failed_stage =~ ^[1-7]$ ]] || failed_stage=1
-        printf '\033[1;31m  Installation stopped (exit %s).\033[0m\n' "$rc" >&"$ZENITH_UI_TTY"
-        printf '  Stage: %s\n' "${ZENITH_UI_STAGES[failed_stage - 1]}" >&"$ZENITH_UI_TTY"
-        printf '  Review the log and resolve the cause before retrying.\n' >&"$ZENITH_UI_TTY"
-        printf '  If administrator authentication expired, rerun with --plain.\n' >&"$ZENITH_UI_TTY"
-        printf '\n  Recent output:\n' >&"$ZENITH_UI_TTY"
-        tr '\r' '\n' < "$ZENITH_UI_LOG" | tail -n 8 | LC_ALL=C tr -d '\000-\010\013-\037\177' >&"$ZENITH_UI_TTY" || true
+        printf '\033[1;31m  Installation stopped (exit %s).\033[0m\n' "$rc" >&"$MINIMAL_UI_TTY"
+        printf '  Stage: %s\n' "${MINIMAL_UI_STAGES[failed_stage - 1]}" >&"$MINIMAL_UI_TTY"
+        printf '  Review the log and resolve the cause before retrying.\n' >&"$MINIMAL_UI_TTY"
+        printf '  If administrator authentication expired, rerun with --plain.\n' >&"$MINIMAL_UI_TTY"
+        printf '\n  Recent output:\n' >&"$MINIMAL_UI_TTY"
+        tr '\r' '\n' < "$MINIMAL_UI_LOG" | tail -n 8 | LC_ALL=C tr -d '\000-\010\013-\037\177' >&"$MINIMAL_UI_TTY" || true
     fi
     if [[ -n ${backup:-} ]]; then
-        printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
+        printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$MINIMAL_UI_TTY"
     fi
-    printf '  Full log: %s\n\n' "$(printf '%s' "$ZENITH_UI_LOG" | LC_ALL=C tr -d '\000-\037\177')" >&"$ZENITH_UI_TTY"
-    zenith_sddm_notice >&"$ZENITH_UI_TTY"
-    rm -rf -- "$ZENITH_UI_TMP"
+    printf '  Full log: %s\n\n' "$(printf '%s' "$MINIMAL_UI_LOG" | LC_ALL=C tr -d '\000-\037\177')" >&"$MINIMAL_UI_TTY"
+    minimal_sddm_notice >&"$MINIMAL_UI_TTY"
+    rm -rf -- "$MINIMAL_UI_TMP"
 }
 # END INSTALLER PRESENTATION
 
@@ -245,7 +245,7 @@ zenith_ui_finish() {
 # copied, including a cancelled prompt. The full-screen view replaces this
 # trap and prints the notice itself.
 SDDM_DEPLOYED=0
-trap 'rc=$?; (( rc == 0 )) || zenith_sddm_notice >&2' EXIT
+trap 'rc=$?; (( rc == 0 )) || minimal_sddm_notice >&2' EXIT
 [[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
 # BEGIN INSTALLER PACKAGE HELPERS
@@ -312,17 +312,17 @@ CORE_COMMANDS=(
 )
 
 # True when the sync databases can resolve a target (name or provision).
-zenith_repo_has() {
+minimal_repo_has() {
     pacman -Sp --print-format '%n' -- "$1" >/dev/null 2>&1
 }
 
 # First resolvable alternative of a `a|b` spec; nonzero when none resolves.
-zenith_pick_alternative() {
+minimal_pick_alternative() {
     local spec=$1 alternative
     local -a alternatives
     IFS='|' read -r -a alternatives <<< "$spec"
     for alternative in "${alternatives[@]}"; do
-        if zenith_repo_has "$alternative"; then
+        if minimal_repo_has "$alternative"; then
             printf '%s\n' "$alternative"
             return 0
         fi
@@ -332,12 +332,12 @@ zenith_pick_alternative() {
 
 # Split PACKAGES into REPO_TARGETS (resolvable now) and REPO_MISSING (specs
 # no repository provides; retried after the database sync, then the AUR).
-zenith_resolve_repo_packages() {
+minimal_resolve_repo_packages() {
     local spec chosen
     REPO_TARGETS=()
     REPO_MISSING=()
     for spec in "${PACKAGES[@]}"; do
-        if chosen=$(zenith_pick_alternative "$spec"); then
+        if chosen=$(minimal_pick_alternative "$spec"); then
             REPO_TARGETS+=("$chosen")
         else
             REPO_MISSING+=("$spec")
@@ -349,7 +349,7 @@ zenith_resolve_repo_packages() {
 # targets. Only exact package names are detected; an undetected (virtual)
 # conflict makes pacman stop rather than remove anything, because conflict
 # removal is only auto-accepted after this list has been approved.
-zenith_detect_conflicts() {
+minimal_detect_conflicts() {
     (( $# > 0 )) || return 0
     local name
     local -A wanted=() reported=()
@@ -374,7 +374,7 @@ zenith_detect_conflicts() {
 # Print the network manager that already owns the machine, if it is not
 # NetworkManager: enabling NetworkManager beside systemd-networkd or a
 # standalone iwd makes them fight over the same interfaces.
-zenith_other_network_manager() {
+minimal_other_network_manager() {
     local unit
     systemctl is-enabled --quiet NetworkManager.service 2>/dev/null && return 0
     for unit in systemd-networkd iwd; do
@@ -386,9 +386,9 @@ zenith_other_network_manager() {
     done
 }
 
-zenith_other_display_manager() {
+minimal_other_display_manager() {
     local alias target name
-    alias="${ZENITH_SYSTEMD_DIR:-/etc/systemd/system}/display-manager.service"
+    alias="${MINIMAL_SYSTEMD_DIR:-/etc/systemd/system}/display-manager.service"
     [[ -L $alias ]] || return 0
     target=$(readlink -- "$alias") || return 0
     name=${target##*/}
@@ -404,7 +404,7 @@ fi
 brand_unicode=0
 brand_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
 [[ ${brand_locale,,} == *utf-8* || ${brand_locale,,} == *utf8* ]] && brand_unicode=1
-zenith_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
 printf "%b\n" "$dim  The Zero-Bloat, Event-Driven Desktop for Hyprland$reset\n"
 
 # -----------------------------------------------------------------------------
@@ -414,7 +414,7 @@ printf "%b\n" "$dim  The Zero-Bloat, Event-Driven Desktop for Hyprland$reset\n"
 # shellcheck disable=SC1091
 source /etc/os-release
 if [[ "${ID:-}" != "arch" && ! "${ID_LIKE:-}" =~ arch ]]; then
-    die "Zenith requires Arch Linux or an Arch derivative (detected ID=${ID:-unknown})."
+    die "Minimal requires Arch Linux or an Arch derivative (detected ID=${ID:-unknown})."
 fi
 log_ok "Host: ${NAME:-Arch Linux}"
 
@@ -444,15 +444,15 @@ CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 # Top-level symlinks could make deployment modify files outside the backup.
-for name in hypr foot zenith fastfetch; do
+for name in hypr foot minimal fastfetch; do
     if [[ -L "$CONFIG_HOME/$name" && "$name" != fastfetch ]]; then
         die "$CONFIG_HOME/$name is a symlink; back it up and replace it with a directory before installing."
     fi
 done
 sudo -v || die "Administrator authentication is required to back up system configuration."
 log_info "Checking system safety, repository packages and conflicts; this can take a while..."
-if sudo test -L /var/lib/zenith; then
-    die "/var/lib/zenith is a symlink; replace it with a directory before installing."
+if sudo test -L /var/lib/minimal; then
+    die "/var/lib/minimal is a symlink; replace it with a directory before installing."
 fi
 
 # -----------------------------------------------------------------------------
@@ -460,14 +460,14 @@ fi
 # and before anything is changed.
 # -----------------------------------------------------------------------------
 command -v pacman >/dev/null 2>&1 || die "pacman is required."
-zenith_resolve_repo_packages
+minimal_resolve_repo_packages
 if (( ${#REPO_MISSING[@]} > 0 )); then
     log_warn "Not found in the configured repositories (retried after sync, then the AUR): ${REPO_MISSING[*]}"
 fi
 PACMAN_CONFLICT_ARGS=()
-mapfile -t conflicts < <(zenith_detect_conflicts "${REPO_TARGETS[@]}")
+mapfile -t conflicts < <(minimal_detect_conflicts "${REPO_TARGETS[@]}")
 if (( ${#conflicts[@]} > 0 )); then
-    log_warn "These installed packages conflict with Zenith's packages and would be removed: ${conflicts[*]}"
+    log_warn "These installed packages conflict with Minimal's packages and would be removed: ${conflicts[*]}"
     if ! $assume_yes; then
         [[ -t 0 ]] || die "Conflicting packages need confirmation; run interactively or pass --yes."
         read -r -p "Allow pacman to replace them? [y/N] " answer
@@ -478,12 +478,12 @@ if (( ${#conflicts[@]} > 0 )); then
     PACMAN_CONFLICT_ARGS=(--ask 4)
 fi
 switch_dm=false
-other_dm=$(zenith_other_display_manager)
+other_dm=$(minimal_other_display_manager)
 if [[ -n $other_dm ]]; then
     if $replace_dm; then
         switch_dm=true
     elif ! $assume_yes && [[ -t 0 ]]; then
-        read -r -p "$other_dm is your login screen. Replace it with Zenith's SDDM greeter? [y/N] " answer
+        read -r -p "$other_dm is your login screen. Replace it with Minimal's SDDM greeter? [y/N] " answer
         [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] && switch_dm=true
     fi
     $switch_dm || log_warn "Keeping $other_dm as the login screen; SDDM will be installed but not enabled."
@@ -494,12 +494,12 @@ fi
 # terminal behavior. The UI never owns installation logic or the exit status.
 if ! $plain && ! $assume_yes && [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]]; then
     if sudo -n -v >/dev/null 2>&1; then
-        if zenith_ui_start; then
-            trap 'zenith_ui_finish "$?"' EXIT
+        if minimal_ui_start; then
+            trap 'minimal_ui_finish "$?"' EXIT
             trap 'exit 130' INT
             trap 'exit 143' TERM
         else
-            unset ZENITH_UI_STATE
+            unset MINIMAL_UI_STATE
             log_warn "Full-screen installer unavailable; continuing in plain mode."
         fi
     else
@@ -509,16 +509,17 @@ fi
 # Each phase checks cached credentials before noninteractive sudo can be used.
 install_stage() {
     local stage=$1
-    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
-        zenith_ui_stage "$stage" || die "Unable to update installer display state."
+    if [[ -n ${MINIMAL_UI_STATE:-} ]]; then
+        minimal_ui_stage "$stage" || die "Unable to update installer display state."
         sudo -v || die "Administrator authorization expired; rerun with --plain to authenticate."
     fi
 }
 install_stage 1
-mkdir -p "$STATE_HOME/zenith-backups"
-backup=$(mktemp -d "$STATE_HOME/zenith-backups/install-$(date +%Y%m%d-%H%M%S)-XXXXXX")
+mkdir -p "$STATE_HOME/minimal-backups"
+backup=$(mktemp -d "$STATE_HOME/minimal-backups/install-$(date +%Y%m%d-%H%M%S)-XXXXXX")
 mkdir -p "$backup/config" "$backup/home" "$backup/system"
-for name in hypr foot zenith fastfetch; do
+# `zenith` is the project's old name; its folders are migrated below.
+for name in hypr foot minimal zenith fastfetch; do
     if [[ -e "$CONFIG_HOME/$name" || -L "$CONFIG_HOME/$name" ]]; then
         cp -a -- "$CONFIG_HOME/$name" "$backup/config/$name"
     fi
@@ -528,13 +529,14 @@ for name in .bashrc .face.icon; do
         cp -a -- "$HOME/$name" "$backup/home/$name"
     fi
 done
-for path in /etc/sddm.conf.d/zenith-theme.conf /usr/share/sddm/themes/zenith /usr/share/sddm/themes/silent /var/lib/zenith; do
-    if [[ -n ${ZENITH_UI_STATE:-} ]]; then
+for path in /etc/sddm.conf.d/minimal-theme.conf /usr/share/sddm/themes/minimal /usr/share/sddm/themes/silent /var/lib/minimal \
+        /etc/sddm.conf.d/zenith-theme.conf /usr/share/sddm/themes/zenith /var/lib/zenith; do
+    if [[ -n ${MINIMAL_UI_STATE:-} ]]; then
         sudo -v || die "Administrator authorization expired during backup; rerun with --plain."
     fi
     if sudo test -e "$path"; then
-        sudo cp -a -- "$path" "$backup/system/$(basename "$path")$( [[ "$path" == /var/lib/zenith ]] && printf '%s' '-assets' || true )"
-    elif [[ -n ${ZENITH_UI_STATE:-} ]]; then
+        sudo cp -a -- "$path" "$backup/system/$(basename "$path")$( [[ "$path" == /var/lib/* ]] && printf '%s' '-assets' || true )"
+    elif [[ -n ${MINIMAL_UI_STATE:-} ]]; then
         sudo -v || die "Administrator authorization expired during backup; rerun with --plain."
     fi
 done
@@ -544,6 +546,14 @@ for service in sddm NetworkManager bluetooth power-profiles-daemon; do
     systemctl is-active "$service.service" > "$backup/system/$service-active.txt" 2>/dev/null || true
 done
 log_ok "Existing configuration backed up to $backup"
+
+# The project was renamed from Zenith. Move an existing install's folders
+# (settings, wallpapers, layouts, palette, backups) to the new names now that
+# the backup holds the originals.
+legacy_install=false
+[[ -d "$CONFIG_HOME/zenith" && ! -L "$CONFIG_HOME/zenith" ]] && legacy_install=true
+bash "$ROOT_DIR/scripts/migrate-legacy.sh" \
+    || log_warn "Some Zenith folders could not be moved; the install backup has the originals."
 
 # -----------------------------------------------------------------------------
 # 2. AUR helper
@@ -559,7 +569,7 @@ install_yay() {
     # repository package beats building one from the AUR.
     local helper
     for helper in paru yay; do
-        if zenith_repo_has "$helper"; then
+        if minimal_repo_has "$helper"; then
             log_info "Installing $helper from the repositories..."
             sudo pacman -S --needed --noconfirm "$helper"
             AUR_HELPER=$helper
@@ -571,9 +581,9 @@ install_yay() {
     local tmp commit
     tmp="$(mktemp -d)"
     git clone --quiet --depth 1 https://aur.archlinux.org/yay-bin.git "$tmp/yay-bin"
-    # ZENITH_YAY_COMMIT pins a reviewed revision of the AUR package.
-    if [[ -n ${ZENITH_YAY_COMMIT:-} ]]; then
-        git -C "$tmp/yay-bin" fetch --quiet --depth 1 origin "$ZENITH_YAY_COMMIT"
+    # MINIMAL_YAY_COMMIT pins a reviewed revision of the AUR package.
+    if [[ -n ${MINIMAL_YAY_COMMIT:-} ]]; then
+        git -C "$tmp/yay-bin" fetch --quiet --depth 1 origin "$MINIMAL_YAY_COMMIT"
         git -C "$tmp/yay-bin" checkout --quiet FETCH_HEAD
     fi
     commit=$(git -C "$tmp/yay-bin" rev-parse HEAD)
@@ -617,7 +627,7 @@ fi
 # synced repositories, then fall back to the AUR.
 aur_fallback=()
 for spec in "${REPO_MISSING[@]}"; do
-    if pkg=$(zenith_pick_alternative "$spec"); then
+    if pkg=$(minimal_pick_alternative "$spec"); then
         sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" \
             || log_warn "$pkg could not be installed."
     else
@@ -636,7 +646,7 @@ done
 
 log_info "Installing optional video-wallpaper backend (mpvpaper)..."
 # mpvpaper ships in the CachyOS repos; elsewhere it is optional.
-if zenith_repo_has mpvpaper; then
+if minimal_repo_has mpvpaper; then
     sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
         || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
 else
@@ -648,7 +658,7 @@ fi
 # -----------------------------------------------------------------------------
 install_stage 4
 log_info "Enabling system services..."
-other_network=$(zenith_other_network_manager)
+other_network=$(minimal_other_network_manager)
 if [[ -n $other_network ]]; then
     log_warn "$other_network manages networking; NetworkManager was installed but not enabled, so the Wi-Fi panel stays inactive."
     log_warn "To switch: sudo systemctl disable --now $other_network.service && sudo systemctl enable --now NetworkManager.service"
@@ -666,7 +676,7 @@ sudo systemctl enable --now power-profiles-daemon.service 2>/dev/null \
 # straight to a black console with no greeter. Another enabled display
 # manager owns display-manager.service; replace it only with consent.
 if systemctl list-unit-files sddm.service >/dev/null 2>&1; then
-    other_dm=$(zenith_other_display_manager)
+    other_dm=$(minimal_other_display_manager)
     if [[ -n $other_dm ]] && $switch_dm; then
         log_info "Replacing $other_dm with SDDM..."
         sudo systemctl disable "$other_dm.service"
@@ -687,29 +697,29 @@ install_stage 5
 log_info "Building native components..."
 mkdir -p "$ROOT_DIR/build"
 
-log_info "  • zenith-ctl (C toggle dispatcher)"
-gcc -O3 -Wall -Wextra "$ROOT_DIR/native/zenith-ctl.c" -o "$ROOT_DIR/build/zenith-ctl"
-chmod +x "$ROOT_DIR/build/zenith-ctl"
+log_info "  • minimal-ctl (C toggle dispatcher)"
+gcc -O3 -Wall -Wextra "$ROOT_DIR/native/minimal-ctl.c" -o "$ROOT_DIR/build/minimal-ctl"
+chmod +x "$ROOT_DIR/build/minimal-ctl"
 
-log_info "  • zenith-notifyctl (C notification bridge client)"
-gcc -O3 -Wall -Wextra "$ROOT_DIR/native/zenith-notifyctl.c" -o "$ROOT_DIR/build/zenith-notifyctl"
-chmod +x "$ROOT_DIR/build/zenith-notifyctl"
+log_info "  • minimal-notifyctl (C notification bridge client)"
+gcc -O3 -Wall -Wextra "$ROOT_DIR/native/minimal-notifyctl.c" -o "$ROOT_DIR/build/minimal-notifyctl"
+chmod +x "$ROOT_DIR/build/minimal-notifyctl"
 
-log_info "  • zenith-native (Rust wallpaper/theme/notification engine)"
+log_info "  • minimal-native (Rust wallpaper/theme/notification engine)"
 (cd "$ROOT_DIR/native" && cargo build --release --locked)
-cp -f "$ROOT_DIR/native/target/release/zenith-native" "$ROOT_DIR/build/zenith-native"
-chmod +x "$ROOT_DIR/build/zenith-native"
+cp -f "$ROOT_DIR/native/target/release/minimal-native" "$ROOT_DIR/build/minimal-native"
+chmod +x "$ROOT_DIR/build/minimal-native"
 log_ok "Native components ready."
 
 # -----------------------------------------------------------------------------
 # 6. User configuration
 # -----------------------------------------------------------------------------
 install_stage 6
-mkdir -p "$CONFIG_HOME/hypr" "$CONFIG_HOME/foot" "$CONFIG_HOME/zenith" \
-    "$CACHE_HOME/zenith" "$STATE_HOME/zenith" "$DATA_HOME/zenith"
+mkdir -p "$CONFIG_HOME/hypr" "$CONFIG_HOME/foot" "$CONFIG_HOME/minimal" \
+    "$CACHE_HOME/minimal" "$STATE_HOME/minimal" "$DATA_HOME/minimal"
 
-rm -f -- "$CONFIG_HOME/zenith/root"
-printf '%s\n' "$ROOT_DIR" > "$CONFIG_HOME/zenith/root"
+rm -f -- "$CONFIG_HOME/minimal/root"
+printf '%s\n' "$ROOT_DIR" > "$CONFIG_HOME/minimal/root"
 
 cp -rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
 # Migrate a previously generated resident launcher binding back to Rofi
@@ -719,21 +729,21 @@ bash "$ROOT_DIR/scripts/shortcutctl.sh" migrate \
 # Hyprlock does not consistently expand $HOME inside path/cmd values.
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hyprlock.conf"
 sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hypridle.conf"
-if [[ ! -f "$CONFIG_HOME/zenith/settings.json" ]]; then
+if [[ ! -f "$CONFIG_HOME/minimal/settings.json" ]]; then
     bash "$ROOT_DIR/scripts/shortcutctl.sh" apply >/dev/null 2>&1 \
         || log_warn "Managed shortcuts were not generated; Super + W still opens the picker."
 fi
 log_ok "Hyprland Lua modules deployed."
 
 # Scripts and assets are referenced by absolute path from Hyprland/QML.
-rm -rf "$CONFIG_HOME/zenith/scripts" "$CONFIG_HOME/zenith/assets"
-ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/zenith/scripts"
-ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/zenith/assets"
+rm -rf "$CONFIG_HOME/minimal/scripts" "$CONFIG_HOME/minimal/assets"
+ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/minimal/scripts"
+ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/minimal/assets"
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # User commands. A file the user put there under the same name is kept.
 mkdir -p "$HOME/.local/bin"
-for user_cmd in zenith-login-preview:login-preview.sh zenith-fetch:zenith-fetch.sh; do
+for user_cmd in minimal-login-preview:login-preview.sh minimal-fetch:minimal-fetch.sh; do
     cmd_path="$HOME/.local/bin/${user_cmd%%:*}"
     if [[ -L $cmd_path || ! -e $cmd_path ]]; then
         ln -sfn "$ROOT_DIR/scripts/${user_cmd#*:}" "$cmd_path"
@@ -745,16 +755,17 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     # Hyprland puts ~/.local/bin on PATH for the session (hypr/hardware.lua),
     # so the commands work in any shell after the next Hyprland login.
-    *) log_info "zenith-login-preview and zenith-fetch work in new terminals after you log back in to Hyprland." ;;
+    *) log_info "minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland." ;;
 esac
 
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
 # give it the poster typefaces and the Lucide icon font as user fonts.
-mkdir -p "$DATA_HOME/fonts/zenith"
+mkdir -p "$DATA_HOME/fonts/minimal"
 cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
-    "$DATA_HOME/fonts/zenith/"
+    "$DATA_HOME/fonts/minimal/"
 if command -v fc-cache >/dev/null 2>&1; then
-    fc-cache -f "$DATA_HOME/fonts/zenith" >/dev/null 2>&1 \
+    # The whole folder, so fonts moved from fonts/zenith leave no stale entries.
+    fc-cache -f "$DATA_HOME/fonts" >/dev/null 2>&1 \
         || log_warn "Could not refresh the font cache; the lock screen may use fallback fonts until next login."
 fi
 # Draw the lock screen's faded day number ahead of the first lock.
@@ -768,9 +779,9 @@ else
 fi
 
 if bash "$ROOT_DIR/scripts/login-videoctl.sh" library; then
-    log_info "Login videos: $HOME/Videos/Zenith Login"
+    log_info "Login videos: $HOME/Videos/Minimal Login"
 else
-    log_warn "Could not create ~/Videos/Zenith Login; create it when convenient."
+    log_warn "Could not create ~/Videos/Minimal Login; create it when convenient."
 fi
 
 # Terminal, prompt and fastfetch
@@ -785,11 +796,11 @@ fi
 # BEGIN FASTFETCH DEPLOYMENT
 # Only byte-for-byte upstream configs can be recognized as unmodified. The
 # initial installer backup contains both directories before any replacements.
-zenith_fastfetch_config() {
+minimal_fastfetch_config() {
     local dir=$1 file="$1/config.jsonc" legacy
     if [[ -L $file || ( -e $file && ! -f $file ) || -e $dir/config.json || -L $dir/config.json ]]; then
         FASTFETCH_NOTICE=1
-        log_warn "Preserving Fastfetch config or symlink in $dir; see INSTALL.md to activate Zenith manually."
+        log_warn "Preserving Fastfetch config or symlink in $dir; see INSTALL.md to activate Minimal manually."
     elif [[ ! -e $file ]]; then
         cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
     elif cmp -s -- "$file" "$ROOT_DIR/fastfetch/config.jsonc"; then
@@ -798,35 +809,35 @@ zenith_fastfetch_config() {
         for legacy in "$ROOT_DIR"/fastfetch/legacy/*.jsonc; do
             if [[ -f $legacy ]] && cmp -s -- "$file" "$legacy"; then
                 cp --remove-destination -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
-                log_info "Updated the unmodified Zenith Fastfetch config in $dir (original in install backup)."
+                log_info "Updated the unmodified Minimal Fastfetch config in $dir (original in install backup)."
                 return
             fi
         done
         FASTFETCH_NOTICE=1
-        log_warn "Preserving custom Fastfetch config in $dir; see INSTALL.md to activate Zenith manually."
+        log_warn "Preserving custom Fastfetch config in $dir; see INSTALL.md to activate Minimal manually."
     fi
 }
 
 FASTFETCH_NOTICE=0
-if [[ -L "$CONFIG_HOME/zenith/fastfetch" ]]; then
+if [[ -L "$CONFIG_HOME/minimal/fastfetch" ]]; then
     FASTFETCH_NOTICE=1
-    log_warn "Preserving your Zenith Fastfetch symlink; see INSTALL.md to activate Zenith manually."
+    log_warn "Preserving your Minimal Fastfetch symlink; see INSTALL.md to activate Minimal manually."
 else
-    mkdir -p "$CONFIG_HOME/zenith/fastfetch"
-    zenith_fastfetch_config "$CONFIG_HOME/zenith/fastfetch"
+    mkdir -p "$CONFIG_HOME/minimal/fastfetch"
+    minimal_fastfetch_config "$CONFIG_HOME/minimal/fastfetch"
     if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
         # Never repoint a user-owned or dangling symlink.
-        if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/zenith/fastfetch")" ]]; then
+        if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/minimal/fastfetch")" ]]; then
             FASTFETCH_NOTICE=1
-            log_warn "Preserving your Fastfetch symlink; Zenith's theme was NOT applied. See INSTALL.md."
+            log_warn "Preserving your Fastfetch symlink; Minimal's theme was NOT applied. See INSTALL.md."
         fi
     elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
-        zenith_fastfetch_config "$CONFIG_HOME/fastfetch"
+        minimal_fastfetch_config "$CONFIG_HOME/fastfetch"
     elif [[ -e "$CONFIG_HOME/fastfetch" ]]; then
         FASTFETCH_NOTICE=1
-        log_warn "Preserving your Fastfetch path; Zenith's theme was NOT applied. See INSTALL.md."
+        log_warn "Preserving your Fastfetch path; Minimal's theme was NOT applied. See INSTALL.md."
     else
-        ln -s "$CONFIG_HOME/zenith/fastfetch" "$CONFIG_HOME/fastfetch"
+        ln -s "$CONFIG_HOME/minimal/fastfetch" "$CONFIG_HOME/fastfetch"
     fi
 fi
 # END FASTFETCH DEPLOYMENT
@@ -838,38 +849,54 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
     grep -q '^QtVersion=6' "$ROOT_DIR/sddm/silent/metadata.desktop" \
         || die "SDDM theme must declare QtVersion=6 on Arch"
 
-    sudo mkdir -p /usr/share/sddm/themes /etc/sddm.conf.d /var/lib/zenith
+    # Greeter assets from before the rename (avatar, login video, lock
+    # background) move to the new folder instead of being re-seeded.
+    if sudo test -d /var/lib/zenith && ! sudo test -L /var/lib/zenith \
+            && ! sudo test -e /var/lib/minimal; then
+        sudo mv /var/lib/zenith /var/lib/minimal && log_ok "Moved /var/lib/zenith to /var/lib/minimal"
+    fi
+    sudo mkdir -p /usr/share/sddm/themes /etc/sddm.conf.d /var/lib/minimal
     # The repository directory is named after its upstream engine (`silent`),
-    # but the theme's Theme-Id — and therefore `Current=` below — is `zenith`.
+    # but the theme's Theme-Id — and therefore `Current=` below — is `minimal`.
     # Copy the *contents* into a directory with the matching name; a plain
     # `cp -r sddm/silent /usr/share/sddm/themes/` would create `silent/` and
     # SDDM would silently fall back to the embedded greeter.
-    sudo rm -rf /usr/share/sddm/themes/zenith
-    sudo mkdir -p /usr/share/sddm/themes/zenith
-    sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/
-    # The greeter loads Zenith's poster typefaces and Lucide from inside the
-    # theme (FontLoader, fonts/zenith/); the repo keeps one copy in assets/.
-    sudo mkdir -p /usr/share/sddm/themes/zenith/fonts/zenith
+    sudo rm -rf /usr/share/sddm/themes/minimal
+    sudo mkdir -p /usr/share/sddm/themes/minimal
+    sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/minimal/
+    # The greeter loads Minimal's poster typefaces and Lucide from inside the
+    # theme (FontLoader, fonts/minimal/); the repo keeps one copy in assets/.
+    sudo mkdir -p /usr/share/sddm/themes/minimal/fonts/minimal
     sudo cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
         "$ROOT_DIR/assets/fonts/display/"OFL-*.txt "$ROOT_DIR/assets/fonts/LICENSE-lucide.txt" \
-        /usr/share/sddm/themes/zenith/fonts/zenith/
-    sudo chmod -R a+rX /usr/share/sddm/themes/zenith
+        /usr/share/sddm/themes/minimal/fonts/minimal/
+    sudo chmod -R a+rX /usr/share/sddm/themes/minimal
 
     theme_id=$(sed -n 's/^Theme-Id=//p' "$ROOT_DIR/sddm/silent/metadata.desktop" | head -n1)
-    [[ "$theme_id" == "zenith" ]] \
-        || die "SDDM metadata Theme-Id '$theme_id' does not match the installed 'zenith' directory"
-    [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
+    [[ "$theme_id" == "minimal" ]] \
+        || die "SDDM metadata Theme-Id '$theme_id' does not match the installed 'minimal' directory"
+    [[ -f /usr/share/sddm/themes/minimal/Main.qml ]] \
         || die "SDDM theme copy is incomplete (Main.qml missing)"
     # The theme itself is in place; later steps only refresh its data.
     SDDM_DEPLOYED=1
 
-    # Older Zenith installers copied the engine to `silent/` (the repo folder
+    # Older Minimal installers copied the engine to `silent/` (the repo folder
     # name). Remove that stale copy, but only if it is ours — never an
     # upstream theme that happens to share the name.
     if [[ -f /usr/share/sddm/themes/silent/metadata.desktop ]] \
-        && grep -q '^Theme-Id=zenith' /usr/share/sddm/themes/silent/metadata.desktop; then
+        && grep -Eq '^Theme-Id=(minimal|zenith)$' /usr/share/sddm/themes/silent/metadata.desktop; then
         sudo rm -rf /usr/share/sddm/themes/silent
         log_ok "Removed the stale /usr/share/sddm/themes/silent copy"
+    fi
+    # The theme was called `zenith` before the rename. Its sddm.conf.d entry
+    # sorts after ours and would keep selecting the old theme, so both go.
+    if [[ -f /usr/share/sddm/themes/zenith/metadata.desktop ]] \
+        && grep -q '^Theme-Id=zenith$' /usr/share/sddm/themes/zenith/metadata.desktop; then
+        sudo rm -rf /usr/share/sddm/themes/zenith
+        log_ok "Removed the old Zenith login theme"
+    fi
+    if sudo test -f /etc/sddm.conf.d/zenith-theme.conf; then
+        sudo rm -f /etc/sddm.conf.d/zenith-theme.conf
     fi
 
     # MenuArea.qml imports QtQuick.VirtualKeyboard.Settings unconditionally,
@@ -878,30 +905,30 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
         log_warn "QtQuick.VirtualKeyboard missing; install qt6-virtualkeyboard"
         log_warn "or SDDM will fall back to the embedded greeter."
     fi
-    sudo tee /etc/sddm.conf.d/zenith-theme.conf >/dev/null <<'CONF'
+    sudo tee /etc/sddm.conf.d/minimal-theme.conf >/dev/null <<'CONF'
 [General]
 # The SilentSDDM engine loads its keyboard style from components/ and needs
 # the Qt virtual-keyboard input module; both are resolved through the greeter
-# environment, not the desktop session. QML_XHR_ALLOW_FILE_READ lets Zenith's
-# greeter read /var/lib/zenith/palette.qml and lock-status.qml as plain text.
+# environment, not the desktop session. QML_XHR_ALLOW_FILE_READ lets Minimal's
+# greeter read /var/lib/minimal/palette.qml and lock-status.qml as plain text.
 InputMethod=qtvirtualkeyboard
-GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard,QML_XHR_ALLOW_FILE_READ=1
+GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/minimal/components/,QT_IM_MODULE=qtvirtualkeyboard,QML_XHR_ALLOW_FILE_READ=1
 
 [Theme]
-Current=zenith
+Current=minimal
 CONF
 
     # Greeter runs as the sddm user and cannot read $HOME. Seed everything it
     # needs before first login; the native engine keeps it in sync later.
     sddm_owner="${USER:-$(id -un)}"
-    sudo chown "$sddm_owner:$sddm_owner" /var/lib/zenith
-    chmod 755 /var/lib/zenith
+    sudo chown "$sddm_owner:$sddm_owner" /var/lib/minimal
+    chmod 755 /var/lib/minimal
     # Preserve a previously selected login video on reinstall.
     bash "$ROOT_DIR/scripts/login-videoctl.sh" seed \
         || log_warn "Could not seed the login video; SDDM will show its fallback image."
 
-    if [[ -f "$CACHE_HOME/zenith/wall.lock.png" ]]; then
-        sudo cp -f "$CACHE_HOME/zenith/wall.lock.png" /var/lib/zenith/lock-bg.png
+    if [[ -f "$CACHE_HOME/minimal/wall.lock.png" ]]; then
+        sudo cp -f "$CACHE_HOME/minimal/wall.lock.png" /var/lib/minimal/lock-bg.png
     else
         # Fresh install: derive a tinted background from a shipped wallpaper so
         # the greeter is never a black rectangle on first boot.
@@ -912,20 +939,20 @@ CONF
             sudo magick "$fallback_wallpaper" -auto-orient \
                 -resize 1920x1080^ -gravity center -extent 1920x1080 \
                 -blur 0x14 -fill '#0a0c12' -colorize 38% \
-                /var/lib/zenith/lock-bg.png >/dev/null 2>&1 || true
+                /var/lib/minimal/lock-bg.png >/dev/null 2>&1 || true
         fi
     fi
-    if [[ -f /var/lib/zenith/lock-bg.png ]]; then
-        sudo chmod 644 /var/lib/zenith/lock-bg.png
+    if [[ -f /var/lib/minimal/lock-bg.png ]]; then
+        sudo chmod 644 /var/lib/minimal/lock-bg.png
     fi
 
     # Shared palette QML consumed by Main.qml's Loader.
-    palette_source="$STATE_HOME/zenith/palette.json"
+    palette_source="$STATE_HOME/minimal/palette.json"
     [[ -f "$palette_source" ]] || palette_source="$ROOT_DIR/generated/palette.json"
     if [[ -f "$palette_source" ]] && command -v jq >/dev/null 2>&1; then
         palette_mode=$(jq -r '.mode // "dark"' "$palette_source")
         if [[ "$palette_mode" == "light" ]]; then palette_group="light"; else palette_group="dark"; fi
-        sudo tee /var/lib/zenith/palette.qml >/dev/null <<QML
+        sudo tee /var/lib/minimal/palette.qml >/dev/null <<QML
 import QtQml
 
 QtObject {
@@ -937,33 +964,33 @@ QtObject {
     readonly property color outlineVariant: "$(jq -r --arg g "$palette_group" '.[$g].outlineVariant // "#48464f"' "$palette_source")"
 }
 QML
-        sudo chown "$sddm_owner:$sddm_owner" /var/lib/zenith/palette.qml
-        sudo chmod 644 /var/lib/zenith/palette.qml
+        sudo chown "$sddm_owner:$sddm_owner" /var/lib/minimal/palette.qml
+        sudo chmod 644 /var/lib/minimal/palette.qml
     fi
 
     # Avatar: the user override wins, otherwise a centre crop of the
     # wallpaper. Both are shared by hyprlock and the greeter.
     avatar_source=""
-    if [[ -f "$CONFIG_HOME/zenith/avatar.png" ]]; then
-        avatar_source="$CONFIG_HOME/zenith/avatar.png"
-    elif [[ -f "$CACHE_HOME/zenith/wall.lock.png" ]]; then
-        avatar_source="$CACHE_HOME/zenith/wall.lock.png"
+    if [[ -f "$CONFIG_HOME/minimal/avatar.png" ]]; then
+        avatar_source="$CONFIG_HOME/minimal/avatar.png"
+    elif [[ -f "$CACHE_HOME/minimal/wall.lock.png" ]]; then
+        avatar_source="$CACHE_HOME/minimal/wall.lock.png"
     else
         avatar_source=$(find "$ROOT_DIR/wallpapers" -type f \
             \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) 2>/dev/null \
             | sort | head -n1 || true)
     fi
     if [[ -n "$avatar_source" ]] && command -v magick >/dev/null 2>&1; then
-        mkdir -p "$CACHE_HOME/zenith"
-        avatar_tmp="$CACHE_HOME/zenith/avatar-install.png"
+        mkdir -p "$CACHE_HOME/minimal"
+        avatar_tmp="$CACHE_HOME/minimal/avatar-install.png"
         if magick "$avatar_source" -auto-orient \
                 -resize 256x256^ -gravity center -extent 256x256 \
                 "$avatar_tmp" >/dev/null 2>&1; then
-            mv -f "$avatar_tmp" "$CACHE_HOME/zenith/avatar.png"
-            sudo cp -f "$CACHE_HOME/zenith/avatar.png" /var/lib/zenith/avatar.png
-            sudo chmod 644 /var/lib/zenith/avatar.png
+            mv -f "$avatar_tmp" "$CACHE_HOME/minimal/avatar.png"
+            sudo cp -f "$CACHE_HOME/minimal/avatar.png" /var/lib/minimal/avatar.png
+            sudo chmod 644 /var/lib/minimal/avatar.png
             # The greeter reads the user's face icon from ~/.face.icon
-            cp -f --remove-destination "$CACHE_HOME/zenith/avatar.png" "$HOME/.face.icon"
+            cp -f --remove-destination "$CACHE_HOME/minimal/avatar.png" "$HOME/.face.icon"
             chmod 644 "$HOME/.face.icon" >/dev/null 2>&1 || true
         else
             rm -f "$avatar_tmp" 2>/dev/null || true
@@ -980,13 +1007,13 @@ fi
 # -----------------------------------------------------------------------------
 # 7. Defaults: palette, settings, theme consumers
 # -----------------------------------------------------------------------------
-if [[ -f "$ROOT_DIR/generated/palette.json" && ! -e "$STATE_HOME/zenith/palette.json" ]]; then
-    cp -f "$ROOT_DIR/generated/palette.json" "$STATE_HOME/zenith/palette.json"
+if [[ -f "$ROOT_DIR/generated/palette.json" && ! -e "$STATE_HOME/minimal/palette.json" ]]; then
+    cp -f "$ROOT_DIR/generated/palette.json" "$STATE_HOME/minimal/palette.json"
 fi
 # Consumers (rofi/hyprland/foot) are refreshed natively on first launch.
 
-if [[ ! -f "$CONFIG_HOME/zenith/settings.json" ]]; then
-    cat > "$CONFIG_HOME/zenith/settings.json" <<'JSON'
+if [[ ! -f "$CONFIG_HOME/minimal/settings.json" ]]; then
+    cat > "$CONFIG_HOME/minimal/settings.json" <<'JSON'
 {
   "appearance": {
     "mode": "dark",
@@ -1015,12 +1042,12 @@ if [[ ! -f "$CONFIG_HOME/zenith/settings.json" ]]; then
 JSON
 fi
 
-touch "$CACHE_HOME/zenith/theme-override.rasi"
+touch "$CACHE_HOME/minimal/theme-override.rasi"
 
-if [[ -n "${WAYLAND_DISPLAY:-}" && -x "$ROOT_DIR/build/zenith-native" ]]; then
+if [[ -n "${WAYLAND_DISPLAY:-}" && -x "$ROOT_DIR/build/minimal-native" ]]; then
     log_info "Applying the initial wallpaper and palette..."
-    if ! "$ROOT_DIR/build/zenith-native" wallpaper ensure >/dev/null; then
-        log_warn "Wallpaper bootstrap failed — run 'build/zenith-native wallpaper ensure' to see why."
+    if ! "$ROOT_DIR/build/minimal-native" wallpaper ensure >/dev/null; then
+        log_warn "Wallpaper bootstrap failed — run 'build/minimal-native wallpaper ensure' to see why."
     fi
 fi
 
@@ -1036,7 +1063,7 @@ for entry in "${CORE_COMMANDS[@]}"; do
     command -v "$cmd" >/dev/null 2>&1 && continue
     if [[ $source == aur ]]; then
         missing_aur+=("$spec")
-    elif pkg=$(zenith_pick_alternative "$spec"); then
+    elif pkg=$(minimal_pick_alternative "$spec"); then
         missing_repo+=("$pkg")
     else
         missing_aur+=("${spec%%|*}")
@@ -1067,8 +1094,8 @@ fi
 # -----------------------------------------------------------------------------
 # 8. Shell prompt
 # -----------------------------------------------------------------------------
-if [[ -f "$HOME/.bashrc" && ! -L "$HOME/.bashrc" ]] && ! grep -q "zenith/scripts/prompt.sh" "$HOME/.bashrc"; then
-    printf '\n# Project Zenith prompt\n[ -f "%s/scripts/prompt.sh" ] && source "%s/scripts/prompt.sh"\n' \
+if [[ -f "$HOME/.bashrc" && ! -L "$HOME/.bashrc" ]] && ! grep -qF "$ROOT_DIR/scripts/prompt.sh" "$HOME/.bashrc"; then
+    printf '\n# Project Minimal prompt\n[ -f "%s/scripts/prompt.sh" ] && source "%s/scripts/prompt.sh"\n' \
         "$ROOT_DIR" "$ROOT_DIR" >> "$HOME/.bashrc"
 fi
 
@@ -1082,13 +1109,21 @@ if [[ -L $fish_prompt && $(readlink -- "$fish_prompt") == "$ROOT_DIR/scripts/pro
 elif [[ -L $fish_dir || -L $fish_dir/functions || -e $fish_dir/config.fish || -L $fish_dir/config.fish || \
         -e $fish_dir/conf.d || -L $fish_dir/conf.d || -e $fish_prompt || -L $fish_prompt || \
         ( -e $fish_dir && ! -d $fish_dir ) || ( -e $fish_dir/functions && ! -d $fish_dir/functions ) ]]; then
-    log_warn "Preserving existing Fish configuration; see INSTALL.md to enable the Zenith Fish prompt manually."
+    log_warn "Preserving existing Fish configuration; see INSTALL.md to enable the Minimal Fish prompt manually."
 else
     mkdir -p -- "$fish_dir/functions"
     ln -s -- "$ROOT_DIR/scripts/prompt.fish" "$fish_prompt"
-    log_info "Installed the Zenith Fish prompt for new Fish sessions."
+    log_info "Installed the Minimal Fish prompt for new Fish sessions."
 fi
 # END FISH PROMPT DEPLOYMENT
+
+# A running hypridle still holds the lock command under the old Zenith path,
+# which the migration moved; restart it on the new config so idle locking
+# keeps working before the next login.
+if $legacy_install && pgrep -x hypridle >/dev/null 2>&1; then
+    pkill -x hypridle >/dev/null 2>&1 || true
+    setsid -f hypridle >/dev/null 2>&1 || log_warn "Could not restart hypridle; idle locking resumes after you log back in."
+fi
 
 # -----------------------------------------------------------------------------
 # 9. Verification
@@ -1097,20 +1132,20 @@ install_stage 7
 log_info "Verifying installation..."
 bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
 
-zenith_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
-zenith_ui_rule "$brand_unicode"
-printf "%b  Zenith is installed.%b\n\n" "$bold$green" "$reset"
+minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+minimal_ui_rule "$brand_unicode"
+printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
 printf "  • Start:      %bHyprland%b (or log out and pick Hyprland in SDDM)\n" "$bold$blue" "$reset"
 printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
 printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
 printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
 printf "  • Settings:   %bSUPER + ,%b\n" "$bold$green" "$reset"
 printf "  • Power menu: %bSUPER + Esc%b\n" "$bold$green" "$reset"
-printf "  • Login preview: %bzenith-login-preview%b\n\n" "$bold$green" "$reset"
+printf "  • Login preview: %bminimal-login-preview%b\n\n" "$bold$green" "$reset"
 printf "  Your previous configuration was saved to:\n    %s\n" "$backup"
 printf "  Put back an item (e.g. your old Hyprland config):\n"
 printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"
 
 if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
-    log_info "Run 'Hyprland' (or log in through SDDM) to start Zenith."
+    log_info "Run 'Hyprland' (or log in through SDDM) to start Minimal."
 fi

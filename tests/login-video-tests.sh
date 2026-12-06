@@ -4,14 +4,14 @@ root=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 source "$root/tests/lib.sh"
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/home" "$tmp/shared" "$tmp/bin"
-export HOME="$tmp/home" ZENITH_SHARED_DIR="$tmp/shared" PATH="$tmp/bin:$PATH"
+export HOME="$tmp/home" MINIMAL_SHARED_DIR="$tmp/shared" PATH="$tmp/bin:$PATH"
 helper="$root/scripts/login-videoctl.sh"
 section 'library and default'
 bash "$helper" library
-[[ -d "$HOME/Videos/Zenith Login" ]]
-printf 'keep' > "$HOME/Videos/Zenith Login/favourite.mp4"
+[[ -d "$HOME/Videos/Minimal Login" ]]
+printf 'keep' > "$HOME/Videos/Minimal Login/favourite.mp4"
 bash "$helper" library
-[[ $(cat "$HOME/Videos/Zenith Login/favourite.mp4") == keep ]]
+[[ $(cat "$HOME/Videos/Minimal Login/favourite.mp4") == keep ]]
 bash "$helper" seed >/dev/null
 cmp "$root/sddm/silent/backgrounds/rei.mp4" "$tmp/shared/login-background.mp4"
 printf custom > "$tmp/shared/login-background.mp4"
@@ -66,6 +66,6 @@ else
     skip 'ffmpeg/ffprobe unavailable: real login video conversion'
 fi
 
-grep -Fq 'background = "/var/lib/zenith/login-background.mp4"' "$root/sddm/silent/configs/zenith.conf"
+grep -Fq 'background = "/var/lib/minimal/login-background.mp4"' "$root/sddm/silent/configs/minimal.conf"
 grep -Fq 'file://' "$root/sddm/silent/Main.qml"
 printf 'Login video library and conversion tests passed.\n'

@@ -20,7 +20,7 @@ QtObject {
             : Quickshell.env("HOME") + "/.local/state"
     }
     readonly property string exportDirectory:
-        stateRoot + "/zenith/theme-exports"
+        stateRoot + "/minimal/theme-exports"
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/export-theme.sh"
     readonly property string palettePath:
@@ -89,7 +89,7 @@ QtObject {
             } else {
                 root.errorMessage = root.errorMessage
                     || "Theme export failed"
-                console.warn("Zenith ThemeExportService:", root.errorMessage)
+                console.warn("Minimal ThemeExportService:", root.errorMessage)
             }
             if (root.refreshPending) {
                 root.refreshPending = false

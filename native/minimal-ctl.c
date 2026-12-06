@@ -1,5 +1,5 @@
 /* =============================================================================
- *  ZENITH-CTL: Sub-Millisecond Toggle Dispatcher (C)
+ *  MINIMAL-CTL: Sub-Millisecond Toggle Dispatcher (C)
  * =============================================================================
  *  Replaces bash/pgrep/pkill cascades on the keybind hot path.
  *  Uses atomic PID inspection and direct execve() to achieve true 0ms dispatch.
@@ -43,9 +43,9 @@ static int get_runtime_path(char *dest, size_t size, const char *filename) {
     const char *xdg = getenv("XDG_RUNTIME_DIR");
     int n;
     if (xdg && *xdg) {
-        n = snprintf(dest, size, "%s/zenith", xdg);
+        n = snprintf(dest, size, "%s/minimal", xdg);
     } else {
-        n = snprintf(dest, size, "/tmp/zenith-%d", (int)getuid());
+        n = snprintf(dest, size, "/tmp/minimal-%d", (int)getuid());
     }
     if (n < 0 || (size_t)n >= size) return -1;
     if (ensure_private_dir(dest) != 0) return -1;
@@ -57,13 +57,13 @@ static int get_runtime_path(char *dest, size_t size, const char *filename) {
     return 0;
 }
 
-/* The repository root: $ZENITH_ROOT, else two levels above this executable
- * (<root>/build/zenith-ctl), else ~/zenith. */
-static const char *get_zenith_root(void) {
+/* The repository root: $MINIMAL_ROOT, else two levels above this executable
+ * (<root>/build/minimal-ctl), else ~/minimal. */
+static const char *get_minimal_root(void) {
     static char root[PATH_MAX] = {0};
     if (root[0]) return root;
 
-    const char *env = getenv("ZENITH_ROOT");
+    const char *env = getenv("MINIMAL_ROOT");
     if (env && *env && strlen(env) < sizeof(root)) {
         memcpy(root, env, strlen(env) + 1);
         return root;
@@ -80,7 +80,7 @@ static const char *get_zenith_root(void) {
     }
 
     const char *home = getenv("HOME");
-    snprintf(root, sizeof(root), "%s/zenith", home && *home ? home : "");
+    snprintf(root, sizeof(root), "%s/minimal", home && *home ? home : "");
     return root;
 }
 
@@ -178,10 +178,10 @@ static int pid_matches(pid_t pid, unsigned long long start, const char *target) 
     }
 
     /* The child records its PID before exec(), so a quick second press can
-     * see it still named zenith-ctl. With a matching start time that can
+     * see it still named minimal-ctl. With a matching start time that can
      * only be the child we forked; treat it as ours so the toggle closes it
      * instead of opening a second window. */
-    if (start != 0 && strcmp(comm, "zenith-ctl") == 0) return 1;
+    if (start != 0 && strcmp(comm, "minimal-ctl") == 0) return 1;
 
     if (strcmp(target, "picker") == 0) {
         /* The desktop shell is also `quickshell`; only the picker's argv names
@@ -223,7 +223,7 @@ int main(int argc, char **argv) {
     }
 
     /* 2. Process is not active: spawn immediately */
-    const char *root = get_zenith_root();
+    const char *root = get_minimal_root();
     pid_t child = fork();
     if (child < 0) {
         perror("fork");
@@ -243,9 +243,9 @@ int main(int argc, char **argv) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/clipboard.rasi", root);
 
-            /* Prefer direct execution of compiled zenith-native if available, fallback to clipboard-mode.sh */
+            /* Prefer direct execution of compiled minimal-native if available, fallback to clipboard-mode.sh */
             char native_bin[PATH_MAX];
-            snprintf(native_bin, sizeof(native_bin), "%s/build/zenith-native", root);
+            snprintf(native_bin, sizeof(native_bin), "%s/build/minimal-native", root);
             if (access(native_bin, X_OK) == 0) {
                 snprintf(mode_arg, sizeof(mode_arg), "clipboard:%s clipboard-mode", native_bin);
             } else {
@@ -274,10 +274,10 @@ int main(int argc, char **argv) {
             snprintf(shell_dir, sizeof(shell_dir), "%s/picker", root);
             snprintf(shell_qml, sizeof(shell_qml), "%s/picker/shell.qml", root);
             if (access(shell_qml, R_OK) != 0) {
-                fprintf(stderr, "Zenith picker missing at %s\n", shell_qml);
+                fprintf(stderr, "Minimal picker missing at %s\n", shell_qml);
                 _exit(127);
             }
-            setenv("ZENITH_ROOT", root, 1);
+            setenv("MINIMAL_ROOT", root, 1);
             char *args[] = {"quickshell", "-p", shell_dir, NULL};
             execvp("quickshell", args);
         }

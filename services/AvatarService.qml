@@ -12,7 +12,7 @@ Singleton {
     property int revision: 0
     readonly property string cacheHome: Quickshell.env("XDG_CACHE_HOME")
         || (Quickshell.env("HOME") + "/.cache")
-    readonly property string imageUrl: "file://" + encodeURI(cacheHome + "/zenith/avatar.png")
+    readonly property string imageUrl: "file://" + encodeURI(cacheHome + "/minimal/avatar.png")
         .replace(/#/g, "%23").replace(/\?/g, "%3F") + "?revision=" + revision
 
     function choose(): void {

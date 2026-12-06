@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run Quickshell IPC against the Zenith shell instance.
+# Run Quickshell IPC against the Minimal shell instance.
 #
-# Zenith launches Quickshell with `quickshell -p <checkout>`, so a plain
+# Minimal launches Quickshell with `quickshell -p <checkout>`, so a plain
 # `quickshell ipc ...` cannot locate the instance (it searches the default
 # config paths). Always pass the same checkout directory explicitly.
 set -euo pipefail

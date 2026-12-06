@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — AC/Battery chime (optional, silent when no sound theme is present)
+#  MINIMAL — AC/Battery chime (optional, silent when no sound theme is present)
 # =============================================================================
 set -euo pipefail
 

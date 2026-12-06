@@ -33,27 +33,27 @@ Item {
 
     Accessible.role: Accessible.StaticText
     Accessible.name: Qt.formatDate(now, "dddd d MMMM") + ", " + Qt.formatTime(now, "HH:mm")
-        + (Zenith.weatherFresh ? ", " + Zenith.weatherTemperature + " " + Zenith.weatherCondition : "")
+        + (Minimal.weatherFresh ? ", " + Minimal.weatherTemperature + " " + Minimal.weatherCondition : "")
 
     TextMetrics {
         id: dayMetrics
         text: poster.day
-        font.family: Zenith.numeral
+        font.family: Minimal.numeral
         font.pixelSize: poster.numberSize
     }
     TextMetrics {
         id: firstDigit
         text: poster.day.charAt(0)
-        font.family: Zenith.numeral
+        font.family: Minimal.numeral
         font.pixelSize: poster.numberSize
     }
 
     Text {
         id: greetingText
         x: 4 * u
-        text: Zenith.greeting(poster.now)
-        color: Zenith.text
-        font.family: Zenith.soft
+        text: Minimal.greeting(poster.now)
+        color: Minimal.text
+        font.family: Minimal.soft
         font.pixelSize: 24 * u
     }
 
@@ -72,13 +72,13 @@ Item {
             ctx.clearRect(0, 0, width, height)
             ctx.scale(1, poster.stretch)
             ctx.translate(poster.overshoot, poster.overshoot)
-            const tint = Zenith.accent
+            const tint = Minimal.accent
             const gradient = ctx.createLinearGradient(0, 0, 0, poster.digitHeight)
             gradient.addColorStop(0, Qt.rgba(tint.r, tint.g, tint.b, 0.78))
             gradient.addColorStop(0.32, Qt.rgba(tint.r, tint.g, tint.b, 0.72))
             gradient.addColorStop(1, Qt.rgba(tint.r, tint.g, tint.b, 0))
             ctx.fillStyle = gradient
-            ctx.font = poster.numberSize + "px \"" + Zenith.numeral + "\""
+            ctx.font = poster.numberSize + "px \"" + Minimal.numeral + "\""
             ctx.textBaseline = "alphabetic"
             let x = 0
             for (const glyph of poster.day) {
@@ -93,7 +93,7 @@ Item {
             function onNumberSizeChanged() { dayCanvas.requestPaint() }
         }
         Connections {
-            target: Zenith
+            target: Minimal
             function onAccentChanged() { dayCanvas.requestPaint() }
             function onNumeralChanged() { dayCanvas.requestPaint() }
         }
@@ -113,8 +113,8 @@ Item {
                 required property string modelData
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: modelData
-                color: Zenith.text
-                font.family: Zenith.heading
+                color: Minimal.text
+                font.family: Minimal.heading
                 font.weight: Font.Bold
                 font.pixelSize: 15 * poster.u
             }
@@ -129,8 +129,8 @@ Item {
 
         Text {
             text: Qt.formatDate(poster.now, "MMMM").toUpperCase()
-            color: Zenith.text
-            font.family: Zenith.heading
+            color: Minimal.text
+            font.family: Minimal.heading
             font.weight: Font.Bold
             font.pixelSize: 84 * poster.u
             font.letterSpacing: 1 * poster.u
@@ -139,8 +139,8 @@ Item {
             topPadding: 2 * poster.u
             leftPadding: 6 * poster.u
             text: Qt.formatTime(poster.now, "HH:mm")
-            color: Zenith.text
-            font.family: Zenith.headingSemiBold
+            color: Minimal.text
+            font.family: Minimal.headingSemiBold
             font.weight: Font.DemiBold
             font.pixelSize: 28 * poster.u
             font.letterSpacing: 3 * poster.u
@@ -161,42 +161,42 @@ Item {
             height: 22 * poster.u
         }
         Row {
-            visible: Zenith.weatherFresh
+            visible: Minimal.weatherFresh
             leftPadding: 6 * poster.u
             spacing: 12 * poster.u
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                visible: Zenith.iconsReady && Zenith.weatherIcon.length > 0
-                text: Zenith.weatherIcon
-                color: Zenith.text
-                font.family: Zenith.icons
+                visible: Minimal.iconsReady && Minimal.weatherIcon.length > 0
+                text: Minimal.weatherIcon
+                color: Minimal.text
+                font.family: Minimal.icons
                 font.pixelSize: 34 * poster.u
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: Zenith.weatherTemperature
-                color: Zenith.text
-                font.family: Zenith.heading
+                text: Minimal.weatherTemperature
+                color: Minimal.text
+                font.family: Minimal.heading
                 font.weight: Font.Bold
                 font.pixelSize: 38 * poster.u
             }
         }
         Text {
-            visible: Zenith.weatherFresh && text.length > 0
+            visible: Minimal.weatherFresh && text.length > 0
             topPadding: 8 * poster.u
             leftPadding: 8 * poster.u
-            text: Zenith.weatherCondition
-            color: Zenith.text
-            font.family: Zenith.soft
+            text: Minimal.weatherCondition
+            color: Minimal.text
+            font.family: Minimal.soft
             font.pixelSize: 22 * poster.u
         }
         Text {
-            visible: Zenith.weatherFresh && text.length > 0
+            visible: Minimal.weatherFresh && text.length > 0
             topPadding: 4 * poster.u
             leftPadding: 8 * poster.u
-            text: Zenith.weatherDetail
-            color: Zenith.muted
-            font.family: Zenith.soft
+            text: Minimal.weatherDetail
+            color: Minimal.muted
+            font.family: Minimal.soft
             font.pixelSize: 17 * poster.u
         }
     }

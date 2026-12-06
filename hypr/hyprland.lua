@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — HYPRLAND MASTER CONFIGURATION (LUA)
+--  MINIMAL — HYPRLAND MASTER CONFIGURATION (LUA)
 -- =============================================================================
 --  - Single Responsibility: Each module has exactly one isolated role
 --  - Event-driven, zero runtime bloat, VFR enabled (0 FPS when static)

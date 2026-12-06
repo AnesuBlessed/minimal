@@ -4,7 +4,7 @@
 //! history. This module owns the transient island *presentation*: a bounded,
 //! spring-animated stack, hover freezing and timeout expiry. It is fed by the
 //! QML bridge, writes an atomic JSON snapshot, and is driven from QML by the
-//! small C client in `native/zenith-notifyctl.c`.
+//! small C client in `native/minimal-notifyctl.c`.
 
 use crate::config::{atomic_runtime, cache, error, Result};
 use serde_json::{json, Value};
@@ -34,10 +34,10 @@ const SNAPSHOT_MS: u64 = 32;
 const DROP_IN_MS: f64 = 650.0;
 const DROP_OUT_MS: f64 = 400.0;
 
-fn runtime_zenith_dir() -> PathBuf {
+fn runtime_minimal_dir() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
-        .map(|dir| PathBuf::from(dir).join("zenith"))
+        .map(|dir| PathBuf::from(dir).join("minimal"))
         .unwrap_or_else(|| cache().join("notify-runtime"))
 }
 
@@ -63,11 +63,11 @@ fn ensure_private_dir(dir: &Path) -> Result {
 }
 
 fn socket_path() -> PathBuf {
-    runtime_zenith_dir().join("notify.sock")
+    runtime_minimal_dir().join("notify.sock")
 }
 
 fn state_path() -> PathBuf {
-    runtime_zenith_dir().join("notify-state.json")
+    runtime_minimal_dir().join("notify-state.json")
 }
 
 #[derive(Clone)]
@@ -550,9 +550,9 @@ fn acquire_daemon_lock(dir: &Path) -> Result<fs::File> {
 }
 
 // lock.sh holds this flock for its lifetime. Rechecking it lets a restarted
-// presentation daemon rediscover a Zenith-managed lock without relying on a
+// presentation daemon rediscover a Minimal-managed lock without relying on a
 // one-shot socket message. None means the check failed: retain the old state.
-fn zenith_lock_held() -> Option<bool> {
+fn minimal_lock_held() -> Option<bool> {
     extern "C" {
         fn geteuid() -> u32;
         fn flock(fd: i32, operation: i32) -> i32;
@@ -562,7 +562,7 @@ fn zenith_lock_held() -> Option<bool> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let path = runtime.join(format!("zenith-lock-{uid}.lock"));
+    let path = runtime.join(format!("minimal-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Some(false),
@@ -585,8 +585,8 @@ fn zenith_lock_held() -> Option<bool> {
     }
 }
 
-fn refresh_zenith_lock(engine: &mut Engine) {
-    match zenith_lock_held() {
+fn refresh_minimal_lock(engine: &mut Engine) {
+    match minimal_lock_held() {
         Some(true) => {
             engine.holds.insert("lock".into());
         }
@@ -657,7 +657,7 @@ enum Served {
 }
 
 /// Answer one client request. `quit` is acknowledged before the daemon stops,
-/// so `zenith-notifyctl quit` can report success.
+/// so `minimal-notifyctl quit` can report success.
 fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let mut served = Served::Continue;
@@ -683,9 +683,9 @@ fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
     served
 }
 
-/// Run the background presentation engine. Called as `zenith-native notify daemon`.
+/// Run the background presentation engine. Called as `minimal-native notify daemon`.
 pub fn daemon() -> Result {
-    let dir = runtime_zenith_dir();
+    let dir = runtime_minimal_dir();
     ensure_private_dir(&dir)?;
     let sock = socket_path();
 
@@ -704,7 +704,7 @@ pub fn daemon() -> Result {
 
     let target = state_path();
     let mut engine = Engine::default();
-    refresh_zenith_lock(&mut engine);
+    refresh_minimal_lock(&mut engine);
     let epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -724,7 +724,7 @@ pub fn daemon() -> Result {
     loop {
         if last_parent_check.elapsed() >= PARENT_CHECK {
             last_parent_check = Instant::now();
-            refresh_zenith_lock(&mut engine);
+            refresh_minimal_lock(&mut engine);
             if !parent_alive(original_parent) {
                 break;
             }
@@ -788,7 +788,7 @@ pub fn daemon() -> Result {
                     }
                     Err(err) => {
                         if !snapshot_error_reported {
-                            eprintln!("zenith notify: snapshot write failed: {err}");
+                            eprintln!("minimal notify: snapshot write failed: {err}");
                             snapshot_error_reported = true;
                         }
                         let _ = ensure_private_dir(&dir);
@@ -810,7 +810,7 @@ pub fn daemon() -> Result {
     Ok(())
 }
 
-/// Print the last snapshot for debugging: `zenith-native notify snapshot`.
+/// Print the last snapshot for debugging: `minimal-native notify snapshot`.
 pub fn snapshot() -> Result {
     let raw = fs::read_to_string(state_path()).unwrap_or_else(|_| "{}".into());
     println!("{raw}");
@@ -824,7 +824,7 @@ mod tests {
     #[test]
     fn runtime_directory_is_private_and_rejects_symlinks() {
         use std::os::unix::fs::symlink;
-        let base = env::temp_dir().join(format!("zenith-notify-private-{}", std::process::id()));
+        let base = env::temp_dir().join(format!("minimal-notify-private-{}", std::process::id()));
         fs::create_dir_all(&base).unwrap();
         let private = base.join("private");
         ensure_private_dir(&private).unwrap();
@@ -977,7 +977,7 @@ mod tests {
 
     #[test]
     fn the_acceptor_hands_clients_over_without_polling() {
-        let dir = env::temp_dir().join(format!("zenith-acceptor-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("minimal-acceptor-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let sock = dir.join("notify.sock");
@@ -1060,7 +1060,7 @@ mod tests {
     #[test]
     fn parent_pid_survives_spaces_and_parentheses_in_the_name() {
         assert_eq!(
-            parse_parent_pid("42 (zenith-native) S 4242 42 42"),
+            parse_parent_pid("42 (minimal-native) S 4242 42 42"),
             Some(4242)
         );
         assert_eq!(parse_parent_pid("42 (a) b (c) ) R 7 42 42"), Some(7));
@@ -1079,7 +1079,7 @@ mod tests {
 
     #[test]
     fn only_one_daemon_can_hold_the_startup_lock() {
-        let dir = std::env::temp_dir().join(format!("zenith-notify-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-notify-lock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let first = acquire_daemon_lock(&dir).expect("first lock");
         let second = acquire_daemon_lock(&dir);

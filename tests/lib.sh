@@ -6,35 +6,35 @@
 # the current section. It deliberately does not use errtrace, so expected
 # failures inside `$(...) || ...` constructs never print false alarms.
 
-ZENITH_TEST_SECTION=""
+MINIMAL_TEST_SECTION=""
 
 # Name the current group of assertions; shown with any failure.
 section() {
-    ZENITH_TEST_SECTION=$*
-    if [[ -n ${ZENITH_TEST_VERBOSE:-} ]]; then
+    MINIMAL_TEST_SECTION=$*
+    if [[ -n ${MINIMAL_TEST_VERBOSE:-} ]]; then
         printf '  - %s\n' "$*"
     fi
 }
 
 fail() {
-    printf 'FAIL: %s%s\n' "$*" "${ZENITH_TEST_SECTION:+ [section: $ZENITH_TEST_SECTION]}" >&2
+    printf 'FAIL: %s%s\n' "$*" "${MINIMAL_TEST_SECTION:+ [section: $MINIMAL_TEST_SECTION]}" >&2
     exit 1
 }
 
 # Report a skipped check loudly, so a local pass is not mistaken for full
-# coverage. CI sets ZENITH_TEST_STRICT=1: there every check must really run.
+# coverage. CI sets MINIMAL_TEST_STRICT=1: there every check must really run.
 skip() {
-    if [[ ${ZENITH_TEST_STRICT:-0} == 1 ]]; then
+    if [[ ${MINIMAL_TEST_STRICT:-0} == 1 ]]; then
         fail "required check skipped: $*"
     fi
     printf 'SKIP: %s\n' "$*"
 }
 
-zenith_test_on_error() {
+minimal_test_on_error() {
     local status=$?
     printf 'FAIL: %s:%s exited %s%s\n  command: %s\n' \
         "${BASH_SOURCE[1]:-?}" "${BASH_LINENO[0]:-?}" "$status" \
-        "${ZENITH_TEST_SECTION:+ [section: $ZENITH_TEST_SECTION]}" \
+        "${MINIMAL_TEST_SECTION:+ [section: $MINIMAL_TEST_SECTION]}" \
         "$BASH_COMMAND" >&2
 }
-trap zenith_test_on_error ERR
+trap minimal_test_on_error ERR

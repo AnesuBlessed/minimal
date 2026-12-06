@@ -5,14 +5,14 @@ umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 [[ -n ${HOME:-} && $HOME == /* ]] || fail 'HOME must be an absolute path.'
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-library="$HOME/Videos/Zenith Login"
-shared=${ZENITH_SHARED_DIR:-/var/lib/zenith}
+library="$HOME/Videos/Minimal Login"
+shared=${MINIMAL_SHARED_DIR:-/var/lib/minimal}
 create_library() {
-    mkdir -p -- "$library" || fail 'Could not create ~/Videos/Zenith Login.'
+    mkdir -p -- "$library" || fail 'Could not create ~/Videos/Minimal Login.'
 }
 shared_target() {
     [[ $shared == /* && -d $shared && ! -L $shared && -O $shared && -w $shared ]] \
-        || fail 'Login-screen assets are not writable. Re-run the Zenith installer to set up SDDM.'
+        || fail 'Login-screen assets are not writable. Re-run the Minimal installer to set up SDDM.'
     target="$shared/login-background.mp4"
     [[ ! -L $target && ( ! -e $target || -f $target ) ]] \
         || fail 'The existing login video is not a regular file; it was not changed.'

@@ -475,13 +475,13 @@ Singleton {
 
     property FileView historyFile: FileView {
         path: StandardPaths.writableLocation(
-            StandardPaths.GenericStateLocation) + "/zenith/notifications.json"
+            StandardPaths.GenericStateLocation) + "/minimal/notifications.json"
         watchChanges: false
         blockLoading: true
         blockWrites: true
         atomicWrites: true
         printErrors: false
-        onSaveFailed: error => console.warn("Zenith notification history:",
+        onSaveFailed: error => console.warn("Minimal notification history:",
             FileViewError.toString(error))
     }
 
