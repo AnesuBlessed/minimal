@@ -10,11 +10,15 @@ Rectangle {
     required property var entry
     readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
-    readonly property string iconSource: {
-        if (entry?.image)
-            return entry.image
-        return entry?.appIcon ? Quickshell.iconPath(entry.appIcon, true) : ""
-    }
+    readonly property var iconCandidates: NotificationService.iconCandidates(
+        entry?.image || "", entry?.appIcon || "")
+    property int iconAttempt: 0
+    onIconCandidatesChanged: iconAttempt = 0
+    readonly property string iconSource: iconCandidates[iconAttempt] || ""
+    // No placeholder bell: a card without a real picture simply starts with
+    // its text. Critical alerts keep their warning glyph.
+    readonly property bool showsIcon: entry?.critical
+        || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
     implicitHeight: 60
     radius: Theme.radiusMedium
@@ -29,6 +33,7 @@ Rectangle {
         spacing: Theme.space2
 
         Rectangle {
+            visible: root.showsIcon
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
             radius: width / 2
@@ -43,12 +48,14 @@ Rectangle {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
+                // A broken picture falls through to the next candidate.
+                onStatusChanged: if (status === Image.Error) root.iconAttempt += 1
             }
 
             Text {
                 anchors.centerIn: parent
                 visible: root.iconSource.length === 0 || cardIcon.status === Image.Error
-                text: root.entry?.critical ? Icons.alert : Icons.bell
+                text: Icons.alert
                 color: root.accent
                 font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)

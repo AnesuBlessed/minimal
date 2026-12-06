@@ -40,6 +40,45 @@ Singleton {
     signal activationCompleted()
     signal preferencesChanged()
 
+    // The pictures to try beside a notification, best first; empty when
+    // there is no real one. Apps often name a theme icon that is not
+    // installed (fish's `done` plugin, for one); Quickshell would draw its
+    // magenta-and-black "missing" checkerboard for those, so every icon name
+    // is checked first. Cards move to the next candidate if one fails to
+    // load, and hide the icon slot when none is left.
+    function iconCandidates(image: string, appIcon: string): var {
+        const found = []
+        for (const value of [image, appIcon]) {
+            const source = resolveIcon(value)
+            if (source.length > 0 && !found.includes(source))
+                found.push(source)
+        }
+        return found
+    }
+
+    function resolveIcon(value: string): string {
+        const text = String(value || "").trim()
+        if (text.length === 0)
+            return ""
+        if (text.startsWith("image://icon/")) {
+            let name = ""
+            try {
+                name = decodeURIComponent(text.slice(13))
+            } catch (error) {
+                return ""
+            }
+            return Quickshell.iconPath(name, true) || ""
+        }
+        if (text.startsWith("/"))
+            return "file://" + text.split("/").map(part => encodeURIComponent(part)).join("/")
+        // Local sources only: a sender must not make the shell fetch URLs.
+        if (text.startsWith("file://") || text.startsWith("image://"))
+            return text
+        if (text.includes(":") || text.includes("/"))
+            return ""
+        return Quickshell.iconPath(text, true) || ""
+    }
+
     function plainText(value: string): string {
         return (value || "")
             .replace(/<img\b[^>]*>/gi, "")

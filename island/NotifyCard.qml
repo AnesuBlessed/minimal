@@ -69,13 +69,15 @@ Item {
     }
     readonly property color accent: root.modelData?.critical
         ? Theme.error : Theme.primary
-    readonly property string iconSource: {
-        if (root.modelData?.image)
-            return root.modelData.image
-        if (root.modelData?.icon)
-            return Quickshell.iconPath(root.modelData.icon, true)
-        return ""
-    }
+    readonly property var iconCandidates: NotificationService.iconCandidates(
+        root.modelData?.image || "", root.modelData?.icon || "")
+    property int iconAttempt: 0
+    onIconCandidatesChanged: iconAttempt = 0
+    readonly property string iconSource: iconCandidates[iconAttempt] || ""
+    // No placeholder bell when the app sent no usable picture; critical
+    // alerts keep their warning glyph.
+    readonly property bool showsIcon: !!root.modelData?.critical
+        || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
     // A small bead grows from the preceding surface, pinches free and
     // expands into a softly rounded card. The same path runs backward on dismissal/expiry.
@@ -167,6 +169,7 @@ Item {
             spacing: Theme.space3
 
             Rectangle {
+                visible: root.showsIcon
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 44
                 radius: Theme.radiusSmall
@@ -184,19 +187,19 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     smooth: true
+                    // A broken picture falls through to the next candidate.
+                    onStatusChanged: if (status === Image.Error) root.iconAttempt += 1
                 }
 
                 Text {
                     anchors.centerIn: parent
                     visible: root.iconSource.length === 0
                         || cardIcon.status === Image.Error
-                    text: root.modelData?.critical ? Icons.alert : Icons.bell
+                    text: Icons.alert
                     color: root.accent
                     font.family: Icons.family
                     font.pixelSize: Theme.iconMedium
                 }
-
-
             }
 
             ColumnLayout {
