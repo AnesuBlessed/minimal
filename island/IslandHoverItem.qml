@@ -85,23 +85,23 @@ Item {
                 id: clockColumn
                 anchors.centerIn: parent
                 spacing: 0
+                // Poster clock: Bebas figures over a Montserrat date kicker.
                 Text {
                     Layout.alignment: Qt.AlignHCenter
                     text: ShellState.time
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Math.round(Theme.textBody
-                        * Config.island.hoverTextScale)
-                    font.weight: Font.DemiBold
-                    font.features: { "tnum": 1 }
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Math.round(20 * Config.island.hoverTextScale)
+                    font.letterSpacing: 0.6
+                    lineHeight: 0.9
                 }
                 Text {
                     Layout.alignment: Qt.AlignHCenter
-                    text: ShellState.dateLabel
+                    text: ShellState.dateLabel.toUpperCase()
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Math.round(Theme.textCaption
-                        * Config.island.hoverTextScale)
+                    font.family: Typefaces.headingSemiBold
+                    font.pixelSize: Math.round(7 * Config.island.hoverTextScale)
+                    font.letterSpacing: 1.2
                 }
             }
         }
@@ -121,8 +121,10 @@ Item {
                     Layout.preferredHeight: Layout.preferredWidth
                     ClippingRectangle {
                         anchors.fill: parent
-                        radius: Theme.radiusSmall
-                        color: Theme.surfaceContainerHigh
+                        radius: Theme.radiusMedium
+                        color: Theme.fillSubtle
+                        border.width: artworkImage.status === Image.Ready ? 0 : 1
+                        border.color: Theme.hairline
                         Image {
                             id: artworkImage
                             anchors.fill: parent
@@ -164,7 +166,7 @@ Item {
                             : (MediaService.paused ? "Paused · " : "Stopped · ")
                                 + MediaService.artist
                         color: Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.soft
                         font.pixelSize: Math.round(Theme.textCaption
                             * Config.island.hoverTextScale)
                         elide: Text.ElideRight
@@ -182,7 +184,8 @@ Item {
             icon: AudioService.muted || !AudioService.available ? Icons.volumeMute
                 : AudioService.volumePercent < 50 ? Icons.volumeLow : Icons.volume
             showValue: false
-            accent: AudioService.muted ? Theme.error : Theme.surfaceText
+            accent: AudioService.muted ? Qt.alpha(Theme.surfaceVariantText, 0.7)
+                : Theme.surfaceText
         }
     }
     Component {
@@ -204,7 +207,7 @@ Item {
             icon: BluetoothService.icon
             value: ""
             showValue: false
-            accent: BluetoothService.connected ? Theme.primary
+            accent: BluetoothService.connected ? Theme.surfaceText
                 : Qt.alpha(Theme.surfaceVariantText, 0.7)
         }
     }
@@ -216,7 +219,7 @@ Item {
             icon: Icons.coffee
             value: ""
             showValue: false
-            accent: Theme.primary
+            accent: Theme.surfaceText
         }
     }
     Component {

@@ -250,8 +250,8 @@ Rectangle {
         opacity: enabled ? 1 : 0.45
         color: buttonHover.hovered || activeFocus ? Theme.fillSelected
             : Theme.fillSubtle
-        border.width: activeFocus ? 1 : 0
-        border.color: Theme.primary
+        border.width: 1
+        border.color: activeFocus ? Theme.primary : Theme.hairline
         activeFocusOnTab: enabled && visible
         Accessible.role: Accessible.Button
         Accessible.name: label

@@ -123,13 +123,13 @@ ColumnLayout {
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
                     color: refreshHover.hovered || activeFocus
-                        ? Theme.fillHover : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: "Refresh display overview"
-                    Text { anchors.centerIn: parent; text: "Refresh"; color: Theme.primary
+                    Text { anchors.centerIn: parent; text: "Refresh"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: refreshHover }
@@ -192,7 +192,8 @@ ColumnLayout {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             color: Theme.surfaceText
-                            font.family: Config.appearance.monoFontFamily
+                            font.family: Typefaces.headingSemiBold
+                            font.letterSpacing: 0.6
                             font.pixelSize: Config.island.expandedPixelSize(9, false)
                         }
                         TapHandler { onTapped: root.selectedName = modelData.name }
@@ -249,8 +250,8 @@ ColumnLayout {
                     color: previewPlacementHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
                     enabled: root.active && !root.previewing && !root.controllerBusy && !root.inFlight && !root.errorMessage
                     opacity: enabled ? 1 : 0.45
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible && enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview suggested display placement"
@@ -275,9 +276,9 @@ ColumnLayout {
                     Layout.preferredWidth: 60
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
-                    color: cancelPlacementHover.hovered || activeFocus ? Theme.fillHover : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    color: cancelPlacementHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: "Cancel suggested display placement"
@@ -314,8 +315,8 @@ ColumnLayout {
                     color: modelData.name === root.selectedName
                         ? Theme.fillSelected
                         : displayHover.hovered ? Theme.fillHover : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: "Inspect display " + modelData.name
@@ -327,7 +328,8 @@ ColumnLayout {
                             text: modelData.name
                             textFormat: Text.PlainText
                             color: Theme.surfaceText
-                            font.family: Config.appearance.monoFontFamily
+                            font.family: Typefaces.headingSemiBold
+                            font.letterSpacing: 0.6
                             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                             font.weight: Font.DemiBold
                         }
@@ -395,13 +397,13 @@ ColumnLayout {
                     visible: Config.displays.primaryMonitor !== "auto"
                     radius: Theme.radiusSmall
                     color: automaticHover.hovered || activeFocus
-                        ? Theme.fillHover : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: "Choose primary display automatically"
-                    Text { anchors.centerIn: parent; text: "Automatic"; color: Theme.primary
+                    Text { anchors.centerIn: parent; text: "Automatic"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: automaticHover }

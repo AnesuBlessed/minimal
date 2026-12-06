@@ -140,7 +140,7 @@ DashboardCard {
                         text: root.shownArtist
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.soft
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     }
                     Text {
@@ -149,7 +149,7 @@ DashboardCard {
                         text: root.shownAlbum
                         color: Qt.alpha(Theme.surfaceVariantText, 0.8)
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.soft
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                     Text {

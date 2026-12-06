@@ -222,8 +222,8 @@ Rectangle {
                     color: selected ? Theme.fillSelected
                         : scaleHover.hovered || activeFocus ? Theme.fillHover
                         : Theme.fillSubtle
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview scale " + modelData + " times"
@@ -275,8 +275,8 @@ Rectangle {
                     color: selected ? Theme.fillSelected
                         : rotationHover.hovered || activeFocus ? Theme.fillHover
                         : Theme.fillSubtle
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview orientation " + (modelData * 90) + " degrees"
@@ -331,8 +331,8 @@ Rectangle {
                         ? Theme.fillSelected
                         : anchorHover.hovered || activeFocus ? Theme.fillHover
                         : Theme.fillSubtle
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Use " + modelData.name + " as reference display"
@@ -344,7 +344,8 @@ Rectangle {
                         text: modelData.name
                         textFormat: Text.PlainText
                         color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Typefaces.headingSemiBold
+                        font.letterSpacing: 0.6
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
@@ -388,8 +389,8 @@ Rectangle {
                     color: selected ? Theme.fillSelected
                         : alignmentHover.hovered || activeFocus ? Theme.fillHover
                         : Theme.fillSubtle
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.label + " edge alignment"
@@ -590,7 +591,8 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: coordinate.value; selectByMouse: true
             validator: IntValidator { bottom: -100000; top: 100000 }
-            color: Theme.surfaceText; font.family: Config.appearance.monoFontFamily
+            color: Theme.surfaceText; font.family: Config.appearance.fontFamily
+            font.features: { "tnum": 1 }
             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             Accessible.name: coordinate.label + " display position"
             onTextEdited: coordinate.edited(text)
@@ -608,8 +610,8 @@ Rectangle {
         opacity: enabled ? 1 : 0.45
         color: actionHover.hovered || activeFocus
             ? Theme.fillSelected : Theme.fillSelected
-        border.width: activeFocus ? 1 : 0
-        border.color: Theme.primary
+        border.width: 1
+        border.color: activeFocus ? Theme.primary : Theme.hairline
         activeFocusOnTab: enabled
         Accessible.role: Accessible.Button
         Accessible.name: accessibilityName || label
