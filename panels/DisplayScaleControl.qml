@@ -345,6 +345,7 @@ Rectangle {
                         textFormat: Text.PlainText
                         color: Theme.surfaceText
                         font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
                         font.letterSpacing: 0.6
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         horizontalAlignment: Text.AlignHCenter

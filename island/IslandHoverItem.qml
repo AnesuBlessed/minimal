@@ -93,6 +93,7 @@ Item {
                     font.family: Typefaces.numeral
                     font.pixelSize: Math.round(20 * Config.island.hoverTextScale)
                     font.letterSpacing: 0.6
+                    lineHeightMode: Text.ProportionalHeight
                     lineHeight: 0.9
                 }
                 Text {
@@ -100,6 +101,7 @@ Item {
                     text: ShellState.dateLabel.toUpperCase()
                     color: Theme.surfaceVariantText
                     font.family: Typefaces.headingSemiBold
+                    font.weight: Font.DemiBold
                     font.pixelSize: Math.round(7 * Config.island.hoverTextScale)
                     font.letterSpacing: 1.2
                 }

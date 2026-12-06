@@ -75,6 +75,7 @@ RowLayout {
                     elide: Text.ElideRight
                     color: Theme.surfaceVariantText
                     font.family: Typefaces.headingSemiBold
+                    font.weight: Font.DemiBold
                     font.pixelSize: Config.island.expandedPixelSize(8, false)
                     font.letterSpacing: 1.1
                 }

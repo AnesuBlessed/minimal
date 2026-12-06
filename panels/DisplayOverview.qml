@@ -193,6 +193,7 @@ ColumnLayout {
                             elide: Text.ElideRight
                             color: Theme.surfaceText
                             font.family: Typefaces.headingSemiBold
+                            font.weight: Font.DemiBold
                             font.letterSpacing: 0.6
                             font.pixelSize: Config.island.expandedPixelSize(9, false)
                         }
