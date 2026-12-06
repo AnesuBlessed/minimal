@@ -821,6 +821,22 @@ const podsCall = node(79, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'api.b
 const usb = node(90, 'alsa_output.usb-Logitech_G435-00.analog-stereo', 'G435 Headset');
 const easy = node(95, 'easyeffects_sink', 'Easy Effects Sink');
 assert.equal(audio.bluetoothAddress(pods), 'AA:BB:CC:DD:EE:FF');
+// Volume limit: channels above maxVolumePercent are capped one by one (balance
+// kept); in-range volumes are left alone.
+audio.Config.audio.maxVolumePercent = 100; audio.available = true;
+audio.sink = {audio: {volumes: [1.45, 1.2]}};
+assert.equal(audio.enforceVolumeLimit(), true);
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,1]');
+audio.sink = {audio: {volumes: [1.3, 0.8]}}; audio.enforceVolumeLimit();
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,0.8]');
+const untouched = [0.6, 0.5]; audio.sink = {audio: {volumes: untouched}};
+assert.equal(audio.enforceVolumeLimit(), false); assert.equal(audio.sink.audio.volumes, untouched);
+audio.available = false; audio.sink = undefined;
+// Keybinds never raise past 100% (software amplification distorts speakers).
+const binds = fs.readFileSync(process.env.ROOT + '/hypr/keybinds.lua', 'utf8');
+const raises = binds.split('\n').filter(line => /set-volume.*%\+/.test(line));
+assert(raises.length >= 2, 'volume raise binds found');
+for (const line of raises) assert(/set-volume -l 1\.0 /.test(line), 'uncapped volume raise: ' + line);
 assert.deepStrictEqual([speakers, hdmi, pods, usb, easy].map(audio.deviceKind),
   ['builtin', 'hdmi', 'bluetooth', 'usb', 'virtual']);
 // HDMI on the built-in card and a headset's call profile are not new devices.
