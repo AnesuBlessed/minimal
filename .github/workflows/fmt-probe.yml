@@ -1,0 +1,23 @@
+name: fmt probe (temporary)
+on:
+  push:
+    branches: [arena/1fa33605-zenith]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          components: rustfmt, clippy
+          cache-workspaces: native
+          matcher: false
+      - name: rustfmt patch
+        run: |
+          cargo fmt --manifest-path native/Cargo.toml
+          git diff > fmt.patch
+          echo "::notice title=fmtpatch::$(base64 -w0 fmt.patch)"
+      - name: clippy
+        run: |
+          cargo clippy --locked --manifest-path native/Cargo.toml --all-targets --message-format=short -- -D warnings 2> clippy.txt || true
+          echo "::notice title=clippy::$(grep -E '^(native/|src/)|error|warning' clippy.txt | head -80 | base64 -w0)"
