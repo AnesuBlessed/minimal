@@ -64,7 +64,7 @@ Item {
         id: visual
         anchors.fill: parent
         position: root.position
-        accent: Theme.primary
+        accent: Theme.surfaceText
         hovered: dragArea.containsMouse
         pressed: dragArea.dragging
         focused: root.activeFocus && !dragArea.dragging

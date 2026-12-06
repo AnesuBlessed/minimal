@@ -1,10 +1,9 @@
 # Poster typefaces
 
-Used for the poster moments: the big date on the lock screen, the Calendar
-card and the Dashboard date card, the Weather view, headline readings
-(gauges, battery, processor) and the tracked capitals that label sections.
-Everyday UI text is Inter (installed by `install.sh`). See
-`core/Typefaces.qml` for which face goes where.
+The shell's type system: Bebas Neue for figures and page titles, Montserrat
+for tracked labels and tabs, Jost for names, values and body text in rows,
+tiles and cards. Inter (installed by `install.sh`) stays for inputs and dense
+tabular readings. See `core/Typefaces.qml` for which face goes where.
 
 | File | Family | Source |
 | --- | --- | --- |

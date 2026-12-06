@@ -10,7 +10,7 @@ Item {
     id: root
 
     property real position: 0
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
     property bool hovered: false
     property bool pressed: false
     property bool focused: false
@@ -133,9 +133,9 @@ Item {
             anchors.centerIn: parent
             text: root.valueText
             color: Theme.surface
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-            font.weight: Font.DemiBold
+            font.family: Typefaces.numeral
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 3, false)
+            font.letterSpacing: 0.4
             font.features: { "tnum": 1 }
         }
 
