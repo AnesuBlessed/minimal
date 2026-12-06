@@ -250,6 +250,26 @@ QtObject {
         return input ? Icons.mic : Icons.volume
     }
 
+    // Above 100% PipeWire amplifies in software and small speakers clip, so
+    // the output never stays past the configured maximum, whoever raised it
+    // (volume keys, pavucontrol, an app). Each channel is capped on its own
+    // so left/right balance survives. Returns whether anything changed.
+    function enforceVolumeLimit(): bool {
+        if (!available)
+            return false
+        const limit = Config.audio.maxVolumePercent / 100
+        const current = sink.audio.volumes || []
+        const capped = []
+        let over = false
+        for (let i = 0; i < current.length; i++) {
+            over = over || current[i] > limit + 0.001
+            capped.push(Math.min(current[i], limit))
+        }
+        if (over)
+            sink.audio.volumes = capped
+        return over
+    }
+
     function setVolume(percent): void {
         if (!available)
             return
@@ -558,7 +578,12 @@ QtObject {
     }
     onInputDevicesChanged: Qt.callLater(() => root.reconcileRouting())
     // Feedback on the island when the output changes (the OSD shows the level).
-    onSinkChanged: scheduleOutputEvent()
+    onSinkChanged: {
+        scheduleOutputEvent()
+        Qt.callLater(() => root.enforceVolumeLimit())
+    }
+    // A volume left above the limit before the shell started is fixed too.
+    onAvailableChanged: if (available) Qt.callLater(() => root.enforceVolumeLimit())
 
     property Timer outputSettle: Timer {
         interval: 700
@@ -666,7 +691,8 @@ QtObject {
     property Connections sinkEvents: Connections {
         target: root.sink?.audio ?? null
         function onVolumesChanged(): void {
-            root.scheduleOutputEvent()
+            if (!root.enforceVolumeLimit())
+                root.scheduleOutputEvent()
         }
         function onMutedChanged(): void {
             root.scheduleOutputEvent()

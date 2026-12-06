@@ -49,6 +49,12 @@ arm_path() {
 ARM=$(arm_path)
 
 now_ms() {
+    # Test hook: a fixed clock. CI machines can step their wall clock while
+    # syncing time, which made timestamp comparisons flaky.
+    case ${ZENITH_LOCK_CONFIRM_NOW_MS:-} in
+        ''|*[!0-9]*) ;;
+        *) echo "$ZENITH_LOCK_CONFIRM_NOW_MS"; return ;;
+    esac
     # GNU date has %N; anything else falls back to whole seconds.
     n=$(date +%s%3N 2>/dev/null)
     case $n in

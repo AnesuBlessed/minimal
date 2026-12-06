@@ -269,6 +269,9 @@ grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hy
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"
 export ZENITH_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
+# A frozen clock: the runner's wall clock can step mid-test (time sync), which
+# made arms look expired or from the future on random lines.
+export ZENITH_LOCK_CONFIRM_NOW_MS=1800000000000
 mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
 chmod 700 "$tmp/power-runtime"
 cat > "$tmp/powerbin/systemctl" <<'MOCK'
@@ -286,7 +289,7 @@ power poweroff
 # so slow CI runners cannot turn a "too quick" click into a confirmation.
 export ZENITH_LOCK_CONFIRM_GAP_MS=2000
 arm_at() {  # action, ms since arming, ms since the last click
-    local now; now=$(date +%s%3N)
+    local now=$ZENITH_LOCK_CONFIRM_NOW_MS
     printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/zenith-lock-arm"
 }
 power poweroff  # a double-click is too quick to count as the confirmation
@@ -332,7 +335,7 @@ for action in suspend logout reboot poweroff; do
     grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
 done
 if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
-unset ZENITH_LOCK_CONFIRM_WINDOW_MS
+unset ZENITH_LOCK_CONFIRM_WINDOW_MS ZENITH_LOCK_CONFIRM_NOW_MS
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"
@@ -821,6 +824,22 @@ const podsCall = node(79, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'api.b
 const usb = node(90, 'alsa_output.usb-Logitech_G435-00.analog-stereo', 'G435 Headset');
 const easy = node(95, 'easyeffects_sink', 'Easy Effects Sink');
 assert.equal(audio.bluetoothAddress(pods), 'AA:BB:CC:DD:EE:FF');
+// Volume limit: channels above maxVolumePercent are capped one by one (balance
+// kept); in-range volumes are left alone.
+audio.Config.audio.maxVolumePercent = 100; audio.available = true;
+audio.sink = {audio: {volumes: [1.45, 1.2]}};
+assert.equal(audio.enforceVolumeLimit(), true);
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,1]');
+audio.sink = {audio: {volumes: [1.3, 0.8]}}; audio.enforceVolumeLimit();
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,0.8]');
+const untouched = [0.6, 0.5]; audio.sink = {audio: {volumes: untouched}};
+assert.equal(audio.enforceVolumeLimit(), false); assert.equal(audio.sink.audio.volumes, untouched);
+audio.available = false; audio.sink = undefined;
+// Keybinds never raise past 100% (software amplification distorts speakers).
+const binds = fs.readFileSync(process.env.ROOT + '/hypr/keybinds.lua', 'utf8');
+const raises = binds.split('\n').filter(line => /set-volume.*%\+/.test(line));
+assert(raises.length >= 2, 'volume raise binds found');
+for (const line of raises) assert(/set-volume -l 1\.0 /.test(line), 'uncapped volume raise: ' + line);
 assert.deepStrictEqual([speakers, hdmi, pods, usb, easy].map(audio.deviceKind),
   ['builtin', 'hdmi', 'bluetooth', 'usb', 'virtual']);
 // HDMI on the built-in card and a headset's call profile are not new devices.
