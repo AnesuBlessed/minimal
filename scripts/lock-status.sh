@@ -22,6 +22,36 @@ has_lucide() {
     command -v fc-list >/dev/null 2>&1 && fc-list lucide family 2>/dev/null | grep -q .
 }
 
+# The wallpaper accent, as used by the lock screen's day number. Sets ACCENT.
+accent() {
+    PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
+    ACCENT=$(jq -r '(.mode // "dark") as $m
+      | (if $m == "light" then "light" else "dark" end) as $g
+      | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
+    case $ACCENT in
+      \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+      *) ACCENT="#a5d8c8" ;;
+    esac
+}
+
+# Fork-free variant of has_lucide for labels that poll several times a
+# second: install.sh copies the font to this exact path.
+lucide_installed() {
+    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ]
+}
+
+# Caps Lock state from the keyboard LEDs, using builtins only.
+# ZENITH_LEDS_DIR is a test hook.
+caps_on() {
+    for f in "${ZENITH_LEDS_DIR:-/sys/class/leds}"/*::capslock/brightness; do
+        [ -r "$f" ] || continue
+        v=0
+        read -r v < "$f" 2>/dev/null
+        [ "${v:-0}" != 0 ] && return 0
+    done
+    return 1
+}
+
 case "$1" in
   battery)
     # Try upower first, fall back to sysfs
@@ -234,17 +264,6 @@ case "$1" in
     if [ -e "$ARM" ]; then
       ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
     fi
-    accent() {
-      # The wallpaper accent, as used by the lock screen's day number.
-      PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/zenith/palette.json"
-      ACCENT=$(jq -r '(.mode // "dark") as $m
-        | (if $m == "light" then "light" else "dark" end) as $g
-        | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
-      case $ACCENT in
-        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
-        *) ACCENT="#a5d8c8" ;;
-      esac
-    }
     if [ "$1" = powerhint ]; then
       # A small caption above the row, in the poster's wide capitals: the
       # hovered action, or the confirmation prompt while a button is armed.
@@ -271,7 +290,7 @@ case "$1" in
     # installed the font; Nerd Font glyphs otherwise. A file test, not
     # fc-list, keeps the polling path fork-free.
     LUCIDE=false
-    [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ] && LUCIDE=true
+    lucide_installed && LUCIDE=true
     case "$2" in
       1) L='' N='󰖔' ACTION=suspend ;;
       2) L='' N='󰗽' ACTION=logout ;;
@@ -293,6 +312,40 @@ case "$1" in
       printf '%s foreground="%s" rise="%s">%s</span>' "$OPEN" "$ACCENT" "$RISE" "$G"
     else
       printf '%s alpha="72%%">%s</span>' "$OPEN" "$G"
+    fi
+    ;;
+  lockglyph)
+    # The icon inside the password field's left edge: a keyhole lock, which
+    # becomes an accent Caps Lock arrow while Caps Lock is on.
+    if caps_on; then
+      accent
+      if lucide_installed; then
+        printf '<span font_family="lucide" foreground="%s">%s</span>' "$ACCENT" ""
+      else
+        printf '<span font_family="JetBrainsMono Nerd Font" foreground="%s"> %s </span>' "$ACCENT" "󰘲"
+      fi
+    elif lucide_installed; then
+      printf '<span font_family="lucide" alpha="60%%">%s</span>' ""
+    else
+      printf '<span font_family="JetBrainsMono Nerd Font" alpha="60%%"> %s </span>' "󰌾"
+    fi
+    ;;
+  enterglyph)
+    # The Return key symbol on the keycap at the field's right edge. It is a
+    # hint, not a button: Enter is how the password is submitted.
+    if lucide_installed; then
+      printf '<span font_family="lucide" alpha="70%%">%s</span>' ""
+    else
+      printf '<span font_family="JetBrainsMono Nerd Font" alpha="70%%"> %s </span>' "󰌑"
+    fi
+    ;;
+  unlockhint)
+    # The caption under the field, in the poster's wide capitals.
+    if caps_on; then
+      accent
+      printf '<span foreground="%s" weight="semibold" letter_spacing="1638">CAPS LOCK IS ON</span>' "$ACCENT"
+    else
+      printf '<span alpha="55%%" weight="semibold" letter_spacing="1638">PRESS ENTER TO UNLOCK</span>'
     fi
     ;;
   greeting)
@@ -350,7 +403,7 @@ case "$1" in
     }
     ;;
   *)
-    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powericon N|powerhint|snapshot" >&2
+    echo "Usage: lock-status.sh battery|wifi|weather|temp|condition|hilo|tonight|sun|wicon|hello|media|power N|powericon N|powerhint|lockglyph|enterglyph|unlockhint|snapshot" >&2
     exit 1
     ;;
 esac

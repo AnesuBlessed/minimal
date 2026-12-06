@@ -245,6 +245,25 @@ rm -f "$tmp/hover-runtime/zenith-lock-hover"
 grep -q 'lock-status.sh power 2$' "$ROOT/hypr/legacy/hyprlock-v1.conf"
 if grep -q 'lock-status.sh power ' "$ROOT/hypr/hyprlock.conf"; then fail 'new layout uses the legacy power labels'; fi
 
+# Password field: keyhole at rest; Caps Lock swaps the icon and caption to
+# the accent. The LED read is fork-free and tolerates missing LEDs.
+mkdir -p "$tmp/leds/input3::capslock" "$tmp/leds/input3::numlock" "$tmp/fieldhome/.local/share/fonts/zenith"
+printf '0\n' > "$tmp/leds/input3::capslock/brightness"
+printf '1\n' > "$tmp/leds/input3::numlock/brightness"
+: > "$tmp/fieldhome/.local/share/fonts/zenith/lucide.ttf"
+field() { HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/leds" sh "$ROOT/scripts/lock-status.sh" "$@"; }
+[[ $(field lockglyph) == *'font_family="lucide" alpha="60%"'*$'\ue531'* ]]
+[[ $(field unlockhint) == *'>PRESS ENTER TO UNLOCK<'* ]]
+[[ $(field enterglyph) == *$'\ue0a1'* ]]
+printf '1\n' > "$tmp/leds/input3::capslock/brightness"
+[[ $(field lockglyph) == *'foreground="#'*$'\ue1e4'* ]]
+[[ $(field unlockhint) == *'>CAPS LOCK IS ON<'* ]]
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
+# Without the Lucide font the Nerd Font glyphs are used instead.
+[[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+grep -q 'lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
+grep -q 'lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"
 mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
