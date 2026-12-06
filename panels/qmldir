@@ -26,3 +26,5 @@ SystemPage 1.0 SystemPage.qml
 SystemInfoRow 1.0 SystemInfoRow.qml
 WeatherPage 1.0 WeatherPage.qml
 WeatherMetric 1.0 WeatherMetric.qml
+WeatherHourly 1.0 WeatherHourly.qml
+WeatherDaylight 1.0 WeatherDaylight.qml

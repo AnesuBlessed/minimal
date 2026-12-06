@@ -136,10 +136,10 @@ Item {
                         elide: Text.ElideRight
                         maximumLineCount: 2
                         wrapMode: Text.Wrap
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.softMedium
                         font.pixelSize: Config.island.expandedPixelSize(
-                            root.compact ? 18 : 24, false)
-                        font.weight: Font.DemiBold
+                            root.compact ? 19 : 26, false)
+                        font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true

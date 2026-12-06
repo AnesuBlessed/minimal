@@ -98,20 +98,15 @@ DashboardCard {
                 anchors.centerIn: parent
                 text: gauge.available ? gauge.percent + "%" : "—"
                 color: gauge.high ? Theme.error : Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                font.weight: Font.Medium
-                font.features: { "tnum": 1 }
+                font.family: Typefaces.numeral
+                font.pixelSize: Config.island.expandedPixelSize(20, false)
+                font.letterSpacing: 0.5
             }
         }
-        Text {
+        Kicker {
             Layout.fillWidth: true
             text: gauge.label
-            color: Theme.surfaceVariantText
             horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
     }
 }

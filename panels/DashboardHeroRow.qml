@@ -141,10 +141,9 @@ RowLayout {
                     text: WeatherService.available
                         ? WeatherService.temperatureLabel : "—"
                     color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(30, false)
-                    font.weight: Font.Medium
-                    font.features: { "tnum": 1 }
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(44, false)
+                    font.letterSpacing: 0.5
                 }
                 Text {
                     Layout.fillWidth: true
@@ -152,8 +151,8 @@ RowLayout {
                     text: WeatherService.statusLabel
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
                 }
             }
         }

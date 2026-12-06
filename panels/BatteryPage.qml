@@ -63,17 +63,16 @@ Item {
                             Layout.alignment: Qt.AlignHCenter
                             text: BatteryService.percentageInt + "%"
                             color: root.low ? Theme.error : Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: root.px(38)
-                            font.weight: Font.Light
-                            font.features: { "tnum": 1 }
+                            font.family: Typefaces.numeral
+                            font.pixelSize: root.px(54)
+                            font.letterSpacing: 1
                         }
                         Text {
                             Layout.alignment: Qt.AlignHCenter
                             text: BatteryService.statusLabel
                             color: root.low ? Theme.error : Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: root.px(Theme.textSmall)
+                            font.family: Typefaces.softMedium
+                            font.pixelSize: root.px(Theme.textBody)
                             font.weight: Font.Medium
                         }
                     }
@@ -174,21 +173,19 @@ Item {
             spacing: 1
             RowLayout {
                 Layout.fillWidth: true
-                Text {
+                Kicker {
                     Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignBaseline
                     text: stat.label
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: root.px(Theme.textSmall)
                 }
                 Text {
+                    Layout.alignment: Qt.AlignBaseline
                     text: stat.value
                     color: stat.valueColor
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: root.px(Theme.textSmall)
+                    // Jost keeps unit case ("Wh", "4h 20m"); Bebas has no lowercase.
+                    font.family: Typefaces.softMedium
                     font.weight: Font.Medium
-                    font.features: { "tnum": 1 }
+                    font.pixelSize: root.px(Theme.textBody + 3)
                 }
             }
             Text {

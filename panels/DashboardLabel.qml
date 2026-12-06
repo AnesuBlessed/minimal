@@ -1,8 +1,10 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 
-// Small sentence-case card heading, with an optional trailing link hint.
+// Small card heading as a poster kicker (tracked Montserrat capitals), with
+// an optional trailing hint and the chevron that marks the card as a link.
 RowLayout {
     id: root
     property string text: ""
@@ -10,14 +12,9 @@ RowLayout {
     property color trailingColor: Theme.surfaceVariantText
     spacing: Theme.space1
 
-    Text {
+    Kicker {
         Layout.fillWidth: true
         text: root.text
-        color: Theme.surfaceVariantText
-        elide: Text.ElideRight
-        font.family: Config.appearance.fontFamily
-        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-        font.weight: Font.Medium
     }
     Text {
         visible: root.trailing.length > 0

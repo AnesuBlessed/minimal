@@ -387,9 +387,9 @@ Item {
                                 : root.islandEditor === "content" ? "Island content"
                                 : "Island placement"
                             color: Theme.surfaceText
-                            font.family: Config.appearance.fontFamily
+                            font.family: Typefaces.heading
                             font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Bold
                         }
                         Text {
                             text: root.currentSection.subtitle
@@ -1708,15 +1708,10 @@ Item {
         }
     }
 
-    component GroupLabel: Text {
+    component GroupLabel: Kicker {
         Layout.fillWidth: true
         Layout.topMargin: Theme.space1
         Layout.leftMargin: Theme.space1
-        color: Theme.surfaceVariantText
-        font.family: Config.appearance.fontFamily
-        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-        font.weight: Font.Medium
-        elide: Text.ElideRight
     }
 
     // One setting: label and optional detail on the left, control on the
