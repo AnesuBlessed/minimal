@@ -1266,7 +1266,11 @@ try:
     assert state['overflow'] == 1
     command('hold', {'source': 'hover'})
     fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
-    time.sleep(1.2)
+    # Long enough for the daemon's once-a-second lock check (<= 1 s) plus
+    # every staggered entrance (~1.7 s) to finish under the hover hold, so
+    # cards 1-3 then count down together. A shorter wait made card 4's
+    # remaining time depend on where the lock check fell after the unlock.
+    time.sleep(3.0)
     assert snapshot()['frozen'], 'releasing lock must not release hover'
     command('release', {'source': 'hover'})
     state = wait(lambda: (v if len((v := snapshot()).get('expired', [])) >= 3 else None))
