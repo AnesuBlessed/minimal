@@ -45,6 +45,8 @@ QtObject {
     property bool jackStateLoaded: false
     property var bluetoothCards: ({})    // address -> { headset, headsetActive }
     property string pendingMicAddress: ""
+    property string pendingInputKey: ""   // USB headset mic still appearing
+    property var profileQueue: []         // [{ address, mode }], run in order
     property string pendingOutputAddress: ""
     property string profileSwitchAddress: ""
     property string routingError: ""
@@ -281,42 +283,69 @@ QtObject {
             return useBluetoothMicrophone(node.address)
         if (!node || !inputDevices.includes(node))
             return false
+        // The user's choice wins over anything still on its way.
+        pendingMicAddress = ""
+        pendingInputKey = ""
         Pipewire.preferredDefaultAudioSource = node
-        // A headset left in call mode sounds poor; give it its music profile
-        // back once its microphone is no longer the one in use.
-        const chosen = bluetoothAddress(node)
-        for (const address of Object.keys(bluetoothCards)) {
-            if (address !== chosen && bluetoothCards[address].headsetActive)
-                switchProfile(address, "hifi")
-        }
+        restoreMusicProfiles(bluetoothAddress(node))
         return true
     }
 
+    // A headset left in call mode sounds poor; give every headset except
+    // `keep` its music profile back.
+    function restoreMusicProfiles(keep: string): void {
+        for (const address of Object.keys(bluetoothCards)) {
+            if (address !== keep && bluetoothCards[address].headsetActive)
+                switchProfile(address, "hifi")
+        }
+    }
+
     function useBluetoothMicrophone(address: string): bool {
-        if (!address || profileProcess.running)
+        if (!address)
             return false
         routingError = ""
         routingErrorAddress = ""
+        pendingInputKey = ""
         pendingMicAddress = address
+        restoreMusicProfiles(address)
         switchProfile(address, "headset")
         return true
     }
 
+    // Requests are queued, never dropped; a newer request for the same card
+    // replaces an older one that has not started yet.
     function switchProfile(address: string, mode: string): void {
-        if (profileProcess.running)
+        const queue = profileQueue.filter(item => item.address !== address)
+        queue.push({ address: address, mode: mode })
+        profileQueue = queue
+        runNextProfile()
+    }
+
+    function runNextProfile(): void {
+        if (profileProcess.running || profileQueue.length === 0)
             return
+        const next = profileQueue[0]
+        profileQueue = profileQueue.slice(1)
         // Keep the output on this headset across the profile change, and do
         // not treat its new node as a newly connected device.
-        pendingOutputAddress = bluetoothAddress(sink) === address ? address : ""
-        profileSwitchAddress = address
+        pendingOutputAddress = bluetoothAddress(sink) === next.address ? next.address : ""
+        profileSwitchAddress = next.address
         profileGuard.restart()
-        profileProcess.mode = mode
-        profileProcess.address = address
-        profileProcess.command = [helperPath, "profile", address, mode]
+        profileProcess.mode = next.mode
+        profileProcess.address = next.address
+        profileProcess.command = ["timeout", "10", helperPath, "profile", next.address, next.mode]
         profileProcess.running = true
     }
 
     function reconcileRouting(): void {
+        if (pendingInputKey) {
+            const usbMic = inputDevices.find(node => node.ready !== false
+                && deviceKey(node) === pendingInputKey)
+            if (usbMic) {
+                Pipewire.preferredDefaultAudioSource = usbMic
+                pendingInputKey = ""
+            }
+        }
         if (pendingMicAddress) {
             const mic = inputDevices.find(node => node.ready !== false
                 && bluetoothAddress(node) === pendingMicAddress)
@@ -352,11 +381,11 @@ QtObject {
                 setOutputDevice(arrival)
                 // A USB headset brings its own microphone. Bluetooth earbuds
                 // stay in music quality; their mic is chosen in Controls.
-                const key = deviceKey(arrival)
-                const mic = (inputDevices || []).find(node => node.ready !== false
-                    && deviceKey(node) === key)
-                if (mic && deviceKind(arrival) !== "bluetooth" && mic.id !== source?.id)
-                    Pipewire.preferredDefaultAudioSource = mic
+                if (deviceKind(arrival) !== "bluetooth") {
+                    pendingInputKey = deviceKey(arrival)
+                    inputKeyGuard.restart()
+                    reconcileRouting()  // now, or when the mic node appears
+                }
             }
         }
         if (ignored)
@@ -367,10 +396,14 @@ QtObject {
     // Jack and profile state from audioctl.sh: wired headphones plugged into
     // a card that is not the current output take over, like a headset does.
     function applyRoutingState(text: string): void {
+        const lines = String(text || "").split("\n")
+        // No "end" line: the query failed. Keep the last good state.
+        if (!lines.includes("end"))
+            return
         const labels = ({})
         const jacks = ({})
         const cards = ({})
-        for (const line of String(text || "").split("\n")) {
+        for (const line of lines) {
             const f = line.split("\t")
             if (f[0] === "sink" && f.length >= 4) {
                 labels[f[1]] = f[2]
@@ -516,11 +549,19 @@ QtObject {
             root.profileSwitchAddress = ""
             root.pendingOutputAddress = ""
             if (root.pendingMicAddress) {
-                root.routingErrorAddress = root.pendingMicAddress
+                const address = root.pendingMicAddress
+                root.routingErrorAddress = address
                 root.routingError = "The microphone did not start"
                 root.pendingMicAddress = ""
+                // Do not leave the earbuds in call quality for nothing.
+                root.switchProfile(address, "hifi")
             }
         }
+    }
+
+    property Timer inputKeyGuard: Timer {
+        interval: 6000
+        onTriggered: root.pendingInputKey = ""
     }
 
     property Process profileProcess: Process {
@@ -538,11 +579,12 @@ QtObject {
                 root.pendingOutputAddress = ""
             }
             root.refreshRoutingState()
+            Qt.callLater(() => root.runNextProfile())
         }
     }
 
     property Process stateProcess: Process {
-        command: [root.helperPath, "state"]
+        command: ["timeout", "8", root.helperPath, "state"]
         stdout: StdioCollector {
             onStreamFinished: root.applyRoutingState(text)
         }

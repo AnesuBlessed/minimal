@@ -645,8 +645,11 @@ Item {
                         : AudioService.inputName
                     icon: AudioService.microphoneMuted ? Icons.micOff : Icons.mic
                     checked: !AudioService.microphoneMuted
+                    // Earbuds in music mode are the only microphone some
+                    // laptops have: their entry must stay reachable.
                     available: AudioService.microphoneAvailable
-                    expandable: AudioService.inputDevices.length > 0
+                        || AudioService.inputChoices.length > 0
+                    expandable: AudioService.inputChoices.length > 0
                     expanded: root.expandedSection === "input"
                     onActivated: root.toggleSection("input")
                     onToggleRequested: AudioService.toggleMicrophoneMute()
