@@ -394,6 +394,24 @@ case "$1" in
     WIFI=$("$0" wifi 2>/dev/null)
     BATTERY=$("$0" battery 2>/dev/null)
     MEDIA=$("$0" media 2>/dev/null)
+    # The greeter's poster weather block, straight from the shell's cache in
+    # one jq pass. @json strings are valid QML string literals. The greeter
+    # hides the block once weatherUpdated is older than six hours.
+    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+    WEATHER_QML=$(jq -r '
+        (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
+        | ((.updatedAt // "") | sub("\\.[0-9]+"; "") | try fromdateiso8601 catch 0) as $at
+        | ((.location // "") | split(",")[0]) as $place
+        | ([ (if .highTemperature != null then "High " + (.highTemperature|round|tostring) + "°" else empty end),
+             (if .lowTemperature != null then "Low " + (.lowTemperature|round|tostring) + "°" else empty end),
+             (if $place != "" then $place else empty end) ] | join(" · ")) as $detail
+        | if .temperature == null then empty else
+            "  readonly property real weatherUpdated: \($at)",
+            "  readonly property string weatherIcon: \((.icon // "") | @json)",
+            "  readonly property string weatherTemperature: \(((.temperature|round|tostring) + $unit) | @json)",
+            "  readonly property string weatherCondition: \((.condition // "") | @json)",
+            "  readonly property string weatherDetail: \($detail | @json)"
+          end' "$STATE/zenith/weather.json" 2>/dev/null) || WEATHER_QML=""
     TMP="${SNAPSHOT_FILE}.tmp.$$"
     {
       printf 'import QtQml\n\n'
@@ -402,6 +420,7 @@ case "$1" in
       printf '  readonly property string wifi: "%s"\n' "$(qml_escape "$WIFI")"
       printf '  readonly property string battery: "%s"\n' "$(qml_escape "$BATTERY")"
       printf '  readonly property string media: "%s"\n' "$(qml_escape "$MEDIA")"
+      [ -z "$WEATHER_QML" ] || printf '%s\n' "$WEATHER_QML"
       printf '}\n'
     } > "$TMP" 2>/dev/null && mv -f "$TMP" "$SNAPSHOT_FILE" 2>/dev/null || {
       rm -f "$TMP" 2>/dev/null || true

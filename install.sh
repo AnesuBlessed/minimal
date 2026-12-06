@@ -775,6 +775,12 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
     sudo rm -rf /usr/share/sddm/themes/zenith
     sudo mkdir -p /usr/share/sddm/themes/zenith
     sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/
+    # The greeter loads Zenith's poster typefaces and Lucide from inside the
+    # theme (FontLoader, fonts/zenith/); the repo keeps one copy in assets/.
+    sudo mkdir -p /usr/share/sddm/themes/zenith/fonts/zenith
+    sudo cp -f "$ROOT_DIR/assets/fonts/display/"*.ttf "$ROOT_DIR/assets/fonts/lucide.ttf" \
+        "$ROOT_DIR/assets/fonts/display/"OFL-*.txt "$ROOT_DIR/assets/fonts/LICENSE-lucide.txt" \
+        /usr/share/sddm/themes/zenith/fonts/zenith/
     sudo chmod -R a+rX /usr/share/sddm/themes/zenith
 
     theme_id=$(sed -n 's/^Theme-Id=//p' "$ROOT_DIR/sddm/silent/metadata.desktop" | head -n1)
@@ -802,9 +808,10 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
 [General]
 # The SilentSDDM engine loads its keyboard style from components/ and needs
 # the Qt virtual-keyboard input module; both are resolved through the greeter
-# environment, not the desktop session.
+# environment, not the desktop session. QML_XHR_ALLOW_FILE_READ lets Zenith's
+# greeter read /var/lib/zenith/palette.qml and lock-status.qml as plain text.
 InputMethod=qtvirtualkeyboard
-GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard
+GreeterEnvironment=QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/,QT_IM_MODULE=qtvirtualkeyboard,QML_XHR_ALLOW_FILE_READ=1
 
 [Theme]
 Current=zenith

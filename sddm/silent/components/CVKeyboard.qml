@@ -28,7 +28,9 @@ InputPanel {
     }
 
     property string pos: Config.virtualKeyboardPosition
-    property point loginLayoutPosition: loginContainer && loginLayout ? loginContainer.mapToGlobal(loginLayout.x, loginLayout.y) : Qt.point(0, 0)
+    // Zenith's login column (LoginScreen.qml) moves up while the keyboard
+    // is shown; the keyboard sits just under it.
+    property real loginBottom: loginContainer ? loginContainer.y + loginContainer.height : 0
     property bool vKeyboardMoved: false
 
     x: {
@@ -58,13 +60,8 @@ InputPanel {
             return (parent.height - inputPanel.height) / 2;
         } else {
             // pos === "login"
-            if (!vKeyboardMoved) {
-                if (loginMessage && loginMessage.visible && Config.loginAreaPosition !== "right" && Config.loginAreaPosition !== "left") {
-                    return loginLayoutPosition.y + (loginLayout ? loginLayout.height : 0) + (loginMessage ? loginMessage.height * 2 : 0) + Config.warningMessageMarginTop + Config.warningMessageMarginTop;
-                } else {
-                    return loginLayoutPosition.y + (loginLayout ? loginLayout.height : 0) + (loginMessage ? loginMessage.height * 2 : 0) + Config.warningMessageMarginTop;
-                }
-            }
+            if (!vKeyboardMoved)
+                return Math.min(parent.height - inputPanel.height - 8, inputPanel.loginBottom + 28);
             return y;
         }
     }
