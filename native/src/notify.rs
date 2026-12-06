@@ -21,6 +21,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -28,6 +29,7 @@ use std::{
 const MAX_VISIBLE: usize = 3;
 const TICK_MS: u64 = 8;
 const IDLE_TICK_MS: u64 = 100;
+const PARENT_CHECK: Duration = Duration::from_secs(1);
 const SNAPSHOT_MS: u64 = 32;
 const DROP_IN_MS: f64 = 650.0;
 const DROP_OUT_MS: f64 = 400.0;
@@ -298,6 +300,12 @@ impl Engine {
             }
         }
         self.cards = next;
+    }
+
+    /// Nothing can move: no cards, or the whole stack is frozen by the lock
+    /// or a hidden surface (a hover hold still lets the cards move).
+    fn resting(&self) -> bool {
+        self.cards.is_empty() || self.holds.iter().any(|source| source != "hover")
     }
 
     fn tick(&mut self, dt: f64) {
@@ -623,6 +631,25 @@ fn read_request(mut stream: &UnixStream) -> io::Result<Vec<u8>> {
 
 const MAX_CLIENTS_PER_TICK: usize = 32;
 
+/// Accept clients on their own thread so the presentation loop can sleep
+/// until a command arrives instead of polling the socket. A fatal accept
+/// error is passed on and ends the thread.
+fn spawn_acceptor(listener: UnixListener) -> mpsc::Receiver<io::Result<UnixStream>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || loop {
+        let accepted = match listener.accept() {
+            Ok((stream, _)) => Ok(stream),
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => Err(err),
+        };
+        let fatal = accepted.is_err();
+        if sender.send(accepted).is_err() || fatal {
+            break;
+        }
+    });
+    receiver
+}
+
 #[derive(PartialEq, Eq, Debug)]
 enum Served {
     Continue,
@@ -673,7 +700,7 @@ pub fn daemon() -> Result {
     let _ = fs::remove_file(&sock);
     let listener = UnixListener::bind(&sock)?;
     fs::set_permissions(&sock, fs::Permissions::from_mode(0o600))?;
-    listener.set_nonblocking(true)?;
+    let clients = spawn_acceptor(listener);
 
     let target = state_path();
     let mut engine = Engine::default();
@@ -692,9 +719,10 @@ pub fn daemon() -> Result {
     let mut last_parent_check = Instant::now();
     let original_parent = parent_pid();
     let mut snapshot_error_reported = false;
+    let mut snapshot_pending = false;
 
     loop {
-        if last_parent_check.elapsed() >= Duration::from_secs(1) {
+        if last_parent_check.elapsed() >= PARENT_CHECK {
             last_parent_check = Instant::now();
             refresh_zenith_lock(&mut engine);
             if !parent_alive(original_parent) {
@@ -702,20 +730,38 @@ pub fn daemon() -> Result {
             }
         }
 
-        // Drain every pending client before animating: one accept per loop
-        // would add up to IDLE_TICK_MS of latency to each queued command.
+        // At rest (nothing on screen, or the stack frozen under the lock) the
+        // loop sleeps until a command arrives or the next parent/lock check
+        // is due, so an idle shell wakes this process once a second rather
+        // than ten times. While cards move it ticks every TICK_MS.
+        let wait = if engine.resting() && !snapshot_pending {
+            PARENT_CHECK.saturating_sub(last_parent_check.elapsed())
+        } else {
+            Duration::ZERO
+        };
+        // Drain every pending client before animating: one per loop would
+        // add a frame of latency to each queued command.
         let mut quit = false;
-        for _ in 0..MAX_CLIENTS_PER_TICK {
-            match listener.accept() {
-                Ok((stream, _)) => {
+        for index in 0..MAX_CLIENTS_PER_TICK {
+            let next = if index == 0 && !wait.is_zero() {
+                clients
+                    .recv_timeout(wait)
+                    .map_err(|err| err == mpsc::RecvTimeoutError::Disconnected)
+            } else {
+                clients
+                    .try_recv()
+                    .map_err(|err| err == mpsc::TryRecvError::Disconnected)
+            };
+            match next {
+                Ok(Ok(stream)) => {
                     if serve_client(stream, &mut engine) == Served::Quit {
                         quit = true;
                         break;
                     }
                 }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                Err(err) => return Err(err.into()),
+                Ok(Err(err)) => return Err(err.into()),
+                Err(false) => break,
+                Err(true) => return Err(error("notify socket listener stopped")),
             }
         }
         if quit {
@@ -727,13 +773,11 @@ pub fn daemon() -> Result {
         last = now;
         engine.tick(elapsed.as_secs_f64().min(0.05));
 
-        // While nothing is on screen the daemon rests: a 100ms sleep keeps
-        // command handling responsive (accept() is polled each loop) without
-        // paying a 125Hz wakeup on the battery.
-        let idle = engine.cards.is_empty();
-
+        // At rest the snapshot is flushed before sleeping, so the last frame
+        // (an empty stack, or the frozen flag) is never left unwritten.
         since_snapshot += elapsed;
-        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) {
+        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) || engine.resting() {
+            snapshot_pending = false;
             if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
                 // A failed write (runtime directory removed, disk full) must
                 // not take the presentation engine down; retry next frame.
@@ -748,16 +792,18 @@ pub fn daemon() -> Result {
                             snapshot_error_reported = true;
                         }
                         let _ = ensure_private_dir(&dir);
+                        snapshot_pending = true;
                     }
                 }
             }
             since_snapshot = Duration::ZERO;
         }
-        thread::sleep(Duration::from_millis(if idle {
-            IDLE_TICK_MS
-        } else {
-            TICK_MS
-        }));
+        if !engine.resting() {
+            thread::sleep(Duration::from_millis(TICK_MS));
+        } else if snapshot_pending {
+            // A failed write is retried at the old idle cadence.
+            thread::sleep(Duration::from_millis(IDLE_TICK_MS));
+        }
     }
 
     let _ = fs::remove_file(&sock);
@@ -910,6 +956,41 @@ mod tests {
         engine.handle("release", &json!({"source": "lock"}));
         engine.tick(0.70);
         assert_eq!(engine.cards[0].age_ms, 50.0);
+    }
+
+    #[test]
+    fn the_daemon_rests_only_when_nothing_can_move() {
+        let mut engine = Engine::default();
+        assert!(engine.resting());
+        engine.handle("sync", &json!({"cards": [{"id": 1, "timeout": 100}]}));
+        assert!(!engine.resting());
+        // Hover stops the clock but cards still move, so frames keep coming.
+        engine.handle("hold", &json!({"source": "hover"}));
+        assert!(!engine.resting());
+        // Under the lock nothing moves: no 125 Hz loop while the screen is locked.
+        engine.handle("hold", &json!({"source": "lock"}));
+        assert!(engine.resting());
+        engine.handle("release", &json!({"source": "lock"}));
+        engine.handle("release", &json!({"source": "hover"}));
+        assert!(!engine.resting());
+    }
+
+    #[test]
+    fn the_acceptor_hands_clients_over_without_polling() {
+        let dir = env::temp_dir().join(format!("zenith-acceptor-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("notify.sock");
+        let clients = spawn_acceptor(UnixListener::bind(&sock).unwrap());
+        // Nothing pending: a bounded wait returns instead of blocking forever.
+        assert_eq!(
+            clients.recv_timeout(Duration::from_millis(20)).err(),
+            Some(mpsc::RecvTimeoutError::Timeout)
+        );
+        let _client = UnixStream::connect(&sock).unwrap();
+        let accepted = clients.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(accepted.is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
