@@ -14,29 +14,27 @@ RowLayout {
         { label: "Audio", value: AudioService.available
                 ? (AudioService.muted ? "Muted" : AudioService.volumePercent + "%")
                 : "Unavailable", icon: AudioService.muted ? Icons.volumeMute : Icons.volume,
-            accent: AudioService.muted ? Theme.error : Theme.primary,
+            on: AudioService.available && !AudioService.muted,
             page: "control-center", available: true },
         { label: "Network", value: NetworkService.available
                 ? NetworkService.connectionName : "Unavailable",
             icon: NetworkService.icon,
-            accent: NetworkService.connected ? Theme.primary : Theme.error,
+            on: NetworkService.connected,
             page: "control-center", available: true },
         { label: "Bluetooth", value: BluetoothService.statusLabel,
             icon: BluetoothService.icon,
-            accent: BluetoothService.connected ? Theme.primary
-                : Theme.surfaceVariantText,
+            on: BluetoothService.connected,
             page: "control-center", available: BluetoothService.available },
         { label: "Do Not Disturb", value: NotificationService.doNotDisturb ? "Active" : "Off",
             icon: NotificationService.doNotDisturb ? Icons.moon : Icons.bell,
-            accent: NotificationService.doNotDisturb ? Theme.tertiary : Theme.primary,
+            on: true,
             page: "notifications", available: true },
         { label: "Power", value: PowerProfileService.profileName,
             icon: PowerProfileService.icon,
-            accent: PowerProfileService.profileId === "performance"
-                ? Theme.warning : Theme.success,
+            on: true,
             page: "control-center", available: PowerProfileService.available },
         { label: "Wallpaper", value: WallpaperService.currentName,
-            icon: Icons.image, accent: Theme.tertiary,
+            icon: Icons.image, on: true,
             page: "wallpaper", available: true }
     ]
 
@@ -48,12 +46,9 @@ RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radiusMedium
-            color: quickHover.hovered
-                ? Theme.surfaceContainerHigh
-                : Qt.alpha(Theme.surfaceContainerHigh, 0.48)
-            border.color: activeFocus ? Theme.primary : quickHover.hovered
-                ? Qt.alpha(modelData.accent, 0.48)
-                : Qt.alpha(Theme.outlineVariant, 0.30)
+            // Near-monochrome: state reads from brightness, not colour.
+            color: quickHover.hovered ? Theme.fillHover : Theme.fillSubtle
+            border.color: activeFocus ? Theme.primary : Theme.hairline
 
             GridLayout {
                 anchors.left: parent.left
@@ -69,18 +64,20 @@ RowLayout {
                     Layout.rowSpan: 1
                     Layout.alignment: Qt.AlignVCenter
                     text: modelData.icon
-                    color: modelData.accent
+                    color: modelData.on ? Theme.surfaceText
+                        : Qt.alpha(Theme.surfaceVariantText, 0.62)
                     font.family: Icons.family
                     font.pixelSize: Config.island.expandedPixelSize(15, true)
                 }
                 Text {
                     Layout.fillWidth: true
-                    text: modelData.label
+                    text: modelData.label.toUpperCase()
                     elide: Text.ElideRight
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    color: Theme.surfaceVariantText
+                    font.family: Typefaces.headingSemiBold
                     font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(8, false)
+                    font.letterSpacing: 1.1
                 }
                 Item {
                     Layout.preferredWidth: 15
@@ -90,10 +87,11 @@ RowLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: modelData.value
-                    color: Theme.surfaceVariantText
+                    color: Theme.surfaceText
                     elide: Text.ElideRight
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.weight: Font.Medium
                 }
             }
 
