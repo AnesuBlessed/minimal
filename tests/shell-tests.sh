@@ -800,6 +800,140 @@ net.failSavedWifiAttempt(reasons.NoSecrets);
 assert.deepStrictEqual(needs, ['Saved']);
 assert.equal(cc.wifiCredentialNetwork, freshWifi);
 
+// Audio routing: identity, ordering and automatic switching use the real
+// AudioService functions with plain node objects.
+const audio = {Config: {audio: {autoSwitchOutput: true}}, Icons: {headphones: 'H', monitor: 'M', mic: 'I', volume: 'V'},
+  portLabels: {}, headphoneJacks: {}, bluetoothCards: {}, devicesSettled: true, jackStateLoaded: true,
+  knownOutputKeys: {}, settleAttempts: 0, profileSwitchAddress: '', selected: [], inputDevices: [], Pipewire: {},
+  pendingMicAddress: '', pendingInputKey: '', pendingOutputAddress: '', profileQueue: [], helperPath: 'audioctl.sh',
+  profileProcess: {running: false}, profileGuard: {restart() {}}, inputKeyGuard: {restart() {}},
+  outputSettle: {restart() { audio.settleRestarted = true; }}};
+audio.root = audio; vm.createContext(audio);
+vm.runInContext(methods('/services/AudioService.qml', 'function displayName(', 'function setVolume('), audio);
+vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevice(', 'function refreshRoutingState('), audio);
+audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
+const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
+const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+const speakers = node(40, 'alsa_output.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+const hdmi = node(41, 'alsa_output.pci-0000_00_1f.3.hdmi-stereo', 'Built-in Audio Digital Stereo (HDMI)');
+const pods = node(77, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'device.api': 'bluez5'});
+const podsCall = node(79, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'api.bluez5.address': 'AA:BB:CC:DD:EE:FF'});
+const usb = node(90, 'alsa_output.usb-Logitech_G435-00.analog-stereo', 'G435 Headset');
+const easy = node(95, 'easyeffects_sink', 'Easy Effects Sink');
+assert.equal(audio.bluetoothAddress(pods), 'AA:BB:CC:DD:EE:FF');
+assert.deepStrictEqual([speakers, hdmi, pods, usb, easy].map(audio.deviceKind),
+  ['builtin', 'hdmi', 'bluetooth', 'usb', 'virtual']);
+// HDMI on the built-in card and a headset's call profile are not new devices.
+assert.equal(audio.deviceKey(speakers), audio.deviceKey(hdmi));
+assert.equal(audio.deviceKey(pods), audio.deviceKey(podsCall));
+assert.notEqual(audio.deviceKey(usb), audio.deviceKey(speakers));
+// Current device first, then headphones-like, built-in, HDMI, virtual: earbuds
+// are never pushed out of view behind the built-in outputs.
+assert.deepStrictEqual(audio.sortDevices([easy, hdmi, speakers, usb, pods], speakers).map(n => n.id),
+  [40, 77, 90, 41, 95]);
+// Arrivals: earbuds and USB headsets take over; HDMI and virtual sinks never do.
+audio.outputDevices = [speakers]; audio.sink = speakers; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, []);
+audio.outputDevices = [speakers, hdmi, easy]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, []);
+audio.outputDevices = [speakers, hdmi, easy, pods]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, [pods.name]);
+audio.evaluateOutputs();  // already known: no repeated switching
+assert.deepStrictEqual(audio.selected, [pods.name]);
+// Taking the earbuds out and back in (reconnect without Zenith) switches again.
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, [pods.name, pods.name]);
+// A profile change in flight never counts as a new arrival.
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.profileSwitchAddress = 'AA:BB:CC:DD:EE:FF';
+audio.outputDevices = [speakers, podsCall]; audio.evaluateOutputs();
+assert.equal(audio.selected.length, 2); audio.profileSwitchAddress = '';
+// Nodes still binding are waited for rather than judged half-ready.
+audio.outputDevices = [speakers, {...usb, ready: false}]; audio.settleRestarted = false;
+audio.evaluateOutputs(); assert(audio.settleRestarted); assert.equal(audio.selected.length, 2);
+// A USB headset brings its microphone along; nothing else touches the input.
+const usbMic = node(91, 'alsa_input.usb-Logitech_G435-00.mono-fallback', 'G435 Headset');
+audio.Pipewire = {}; audio.inputDevices = [mic0(), usbMic]; audio.source = audio.inputDevices[0];
+audio.outputDevices = [speakers, pods]; audio.sink = speakers; audio.settleAttempts = 0; audio.evaluateOutputs();
+audio.outputDevices = [speakers, pods, usb]; audio.evaluateOutputs();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, usbMic);
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.Pipewire = {}; audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, undefined);
+audio.selected.length = 2;
+// Speakers, soundbars and car kits never take over, over Bluetooth or USB.
+const btSpeaker = node(96, 'bluez_output.12_34_56_78_9A_BC.1', 'JBL Flip 5', {'device.form-factor': 'speaker'});
+const usbBar = node(97, 'alsa_output.usb-Creative_Soundbar-00.analog-stereo', 'Soundbar', {'device.icon-name': 'audio-speakers'});
+assert.deepStrictEqual([pods, usb, btSpeaker, usbBar].map(audio.shouldAutoSelect), [true, true, false, false]);
+// A manual choice settles everything present, so a pending automatic switch
+// for a device that just appeared cannot override it.
+audio.outputDevices = [speakers, pods]; audio.knownOutputKeys = audio.keySet([speakers, pods]);
+audio.outputDevices = [speakers, pods, usb]; audio.chooseOutputDevice(speakers); audio.evaluateOutputs();
+assert.equal(audio.sink, speakers); audio.selected.length = 2;
+// The switch can be turned off.
+audio.Config.audio.autoSwitchOutput = false; audio.outputDevices = [speakers, usb];
+audio.settleAttempts = 0; audio.evaluateOutputs(); assert.equal(audio.selected.length, 2);
+audio.Config.audio.autoSwitchOutput = true;
+// Wired headphones: plugging the jack moves playback back to the built-in card,
+// labelled by its port, but a Bluetooth "headset" port never counts as a jack.
+audio.sink = pods; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nsink\t' + pods.name + '\tHeadset\t1\nend\n');
+assert.equal(audio.selected.length, 2);
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nsink\t' + pods.name + '\tHeadset\t1\n'
+  + 'card\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n');
+assert.deepStrictEqual(audio.selected.slice(2), [speakers.name]);
+assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
+assert.equal(audio.kindLabel(speakers), 'Wired headphones');
+assert.equal(audio.deviceIcon(speakers, false), 'H');
+assert.equal(audio.headphoneJacks[pods.name], false);
+// A jack reported before its output node exists switches once it appears.
+const split = node(45, 'alsa_output.pci-0000_00_1f.3.analog-headphones', 'Headphones');
+audio.sink = pods; audio.outputDevices = [speakers, pods]; let n0 = audio.selected.length;
+const splitState = 'sink\t' + speakers.name + '\tHeadphones\t1\nsink\t' + split.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n';
+audio.applyRoutingState(splitState); assert.equal(audio.selected.length, n0);
+audio.outputDevices = [speakers, pods, split]; audio.applyRoutingState(splitState);
+assert.deepStrictEqual(audio.selected.slice(n0), [split.name]);
+audio.sink = speakers; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n');
+// A failed query (no "end" line) keeps the last good state.
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\n');
+assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
+// Earbuds in music mode have no microphone node: offer them as an input that
+// switches profile, but only when the card really has a call profile.
+const mic = node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+let choices = audio.buildInputChoices([mic], [speakers, pods], audio.bluetoothCards, mic);
+assert.deepStrictEqual(choices.map(c => c.id), [50, 'bt-mic:AA:BB:CC:DD:EE:FF']);
+assert.equal(choices[1].label, 'EarPods');
+assert.equal(audio.buildInputChoices([mic], [speakers, pods], {}, mic).length, 1);
+const podsMic = node(80, 'bluez_input.AA_BB_CC_DD_EE_FF.0', 'EarPods');
+assert.equal(audio.buildInputChoices([mic, podsMic], [speakers, podsCall], audio.bluetoothCards, mic).length, 2);
+// Profile switches queue instead of being dropped, newest per card wins, and
+// choosing another microphone cancels a headset mic still on its way.
+const ran = [];
+audio.profileProcess = {running: false, set command(c) { ran.push(c.slice(2).join(' ')); }};
+audio.bluetoothCards = {'AA:BB:CC:DD:EE:FF': {headset: true, headsetActive: false},
+  '11:22:33:44:55:66': {headset: true, headsetActive: true}};
+audio.sink = pods;
+assert(audio.useBluetoothMicrophone('AA:BB:CC:DD:EE:FF'));
+assert.deepStrictEqual(ran, ['audioctl.sh profile 11:22:33:44:55:66 hifi']);
+assert.equal(audio.profileProcess.running, true);
+assert.equal(JSON.stringify(audio.profileQueue), JSON.stringify([{address: 'AA:BB:CC:DD:EE:FF', mode: 'headset'}]));
+audio.profileProcess.running = false; audio.runNextProfile();
+assert.equal(ran[1], 'audioctl.sh profile AA:BB:CC:DD:EE:FF headset');
+assert.equal(audio.pendingOutputAddress, 'AA:BB:CC:DD:EE:FF');  // music follows the earbuds
+assert.equal(audio.pendingMicAddress, 'AA:BB:CC:DD:EE:FF');
+audio.inputDevices = [mic];
+assert(audio.setInputDevice(mic));
+assert.equal(audio.pendingMicAddress, '');
+audio.inputDevices = [mic, podsMic]; audio.Pipewire = {}; audio.reconcileRouting();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, undefined);
+// A USB headset mic that appears after its output is still picked up.
+audio.pendingInputKey = audio.deviceKey(usb); audio.inputDevices = [mic]; audio.reconcileRouting();
+assert.equal(audio.pendingInputKey, audio.deviceKey(usb));
+const lateMic = node(92, 'alsa_input.usb-Logitech_G435-00.mono-fallback', 'G435 Headset');
+audio.inputDevices = [mic, lateMic]; audio.reconcileRouting();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, lateMic); assert.equal(audio.pendingInputKey, '');
 // Core reusable controls expose labels, roles, and accessibility actions.
 for (const file of ['SettingsToggle', 'SettingsSlider', 'TextButton', 'SettingsChoice', 'DeviceOption', 'ConnectivityRow']) {
   const source = fs.readFileSync(process.env.ROOT + '/components/' + file + '.qml', 'utf8');
@@ -1191,6 +1325,68 @@ assert len(commands) == 4, commands
 assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
+
+# audioctl.sh: jack/port state and Bluetooth profile switching, against a mock
+# pactl that serves real-shaped JSON (cards keyed by name and as arrays).
+mkdir -p "$tmp/audio/bin"
+cat > "$tmp/audio/bin/pactl" <<'MOCK'
+#!/bin/bash
+echo "$*" >> "$PACTL_CALLS"
+case "$*" in
+  "-f json list sinks") cat <<'J'
+[{"name":"alsa_output.pci-0000_00_1f.3.analog-stereo","active_port":"analog-output-headphones","ports":[{"name":"analog-output-speaker","description":"Speakers","type":"Speaker","availability":"availability unknown"},{"name":"analog-output-headphones","description":"Headphones","type":"Headphones","availability":"available"}]},
+ {"name":"bluez_output.AA_BB_CC_DD_EE_FF.1","active_port":"headset-output","ports":[{"name":"headset-output","description":"Headset","type":"Headset","availability":"available"}]},
+ {"name":"alsa_output.pci-0000_00_1f.3.hdmi-stereo","active_port":"hdmi-output-0","ports":[{"name":"hdmi-output-0","description":"HDMI / DisplayPort","type":"HDMI","availability":"not available"}]}]
+J
+;;
+  "-f json list cards") cat <<'J'
+[{"name":"alsa_card.pci-0000_00_1f.3","profiles":{"off":{"priority":0,"available":true}},"active_profile":"off"},
+ {"name":"bluez_card.AA_BB_CC_DD_EE_FF","profiles":{"off":{"priority":0,"available":true},"a2dp-sink":{"priority":40,"available":true},"a2dp-sink-aac":{"priority":50,"available":true},"headset-head-unit-cvsd":{"priority":20,"available":true},"headset-head-unit":{"priority":30,"available":true}},"active_profile":"a2dp-sink-aac"},
+ {"name":"bluez_card.11_22_33_44_55_66","profiles":[{"name":"a2dp-sink","priority":40,"available":true}],"active_profile":"a2dp-sink"}]
+J
+;;
+  set-card-profile*) exit 0;;
+esac
+MOCK
+chmod +x "$tmp/audio/bin/pactl"
+export PACTL_CALLS="$tmp/audio/calls"
+audioctl() { PATH="$tmp/audio/bin:$PATH" bash "$ROOT/scripts/audioctl.sh" "$@"; }
+state=$(audioctl state)
+expected=$(printf '%s\n' \
+    $'sink\talsa_output.pci-0000_00_1f.3.analog-stereo\tHeadphones\t1' \
+    $'sink\tbluez_output.AA_BB_CC_DD_EE_FF.1\tHeadset\t1' \
+    $'sink\talsa_output.pci-0000_00_1f.3.hdmi-stereo\tHDMI / DisplayPort\t0' \
+    $'card\tAA:BB:CC:DD:EE:FF\t1\t0' \
+    $'card\t11:22:33:44:55:66\t0\t0' \
+    end)
+[[ "$state" == "$expected" ]] || { printf 'audioctl state mismatch:\n%s\n' "$state" >&2; exit 1; }
+audioctl profile aa:bb:cc:dd:ee:ff headset
+grep -qx 'set-card-profile bluez_card.AA_BB_CC_DD_EE_FF headset-head-unit' "$PACTL_CALLS"
+audioctl profile AA:BB:CC:DD:EE:FF hifi
+grep -qx 'set-card-profile bluez_card.AA_BB_CC_DD_EE_FF a2dp-sink-aac' "$PACTL_CALLS"
+for case in '3 11:22:33:44:55:66 headset' '4 99:99:99:99:99:99 hifi' '2 not-an-address hifi' '2 AA:BB:CC:DD:EE:FF loud'; do
+    read -r want addr mode <<<"$case"
+    code=0; audioctl profile "$addr" "$mode" >/dev/null 2>&1 || code=$?
+    [[ "$code" == "$want" ]] || { printf 'audioctl profile %s %s: exit %s, want %s\n' "$addr" "$mode" "$code" "$want" >&2; exit 1; }
+done
+# Without pactl (or jq) the state is valid and empty, never an error loop.
+mkdir -p "$tmp/audio/nopactl"
+[[ "$(PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" state)" == end ]]
+code=0; PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" profile AA:BB:CC:DD:EE:FF hifi 2>/dev/null || code=$?
+[[ $code == 5 ]]
+# Profiles reported as "no" (older pactl) are not offered or selected.
+sed -i 's/"headset-head-unit":{"priority":30,"available":true}/"headset-head-unit":{"priority":30,"available":"no"}/;
+    s/"headset-head-unit-cvsd":{"priority":20,"available":true}/"headset-head-unit-cvsd":{"priority":20,"available":"no"}/' \
+    "$tmp/audio/bin/pactl"
+state=$(audioctl state)
+grep -qx $'card\tAA:BB:CC:DD:EE:FF\t0\t0' <<<"$state"
+code=0; audioctl profile AA:BB:CC:DD:EE:FF headset >/dev/null 2>&1 || code=$?
+[[ $code == 3 ]] || { echo "unavailable headset profile was selected (exit $code)" >&2; exit 1; }
+# A failing pactl is not an empty state: no "end" line, non-zero exit.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/audio/bin/pactl"
+code=0; out=$(audioctl state) || code=$?
+[[ $code == 1 && $out != *end* ]] || { echo "failed pactl looked like success" >&2; exit 1; }
+printf 'Audio routing helper tests passed.\n'
 
 # The other suites (display, app theme, terminal, bench, update, backup,
 # lock layout, installer, native clients, QML) run from scripts/test.sh.

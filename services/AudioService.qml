@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import Quickshell.Services.Pipewire
 import "../core"
@@ -18,12 +19,39 @@ QtObject {
     readonly property real microphoneVolume: microphoneAvailable ? source.audio.volume : 0
     readonly property int microphonePercent: Math.round(microphoneVolume * 100)
     readonly property bool microphoneMuted: microphoneAvailable ? source.audio.muted : false
-    readonly property string outputName: displayName(sink, "No output")
-    readonly property string inputName: displayName(source, "No microphone")
+    readonly property string outputName: deviceLabel(sink, "No output")
+    readonly property string inputName: deviceLabel(source, "No microphone")
     readonly property var outputDevices: Pipewire.nodes.values.filter(node =>
         node?.audio && node.isSink && !node.isStream)
     readonly property var inputDevices: Pipewire.nodes.values.filter(node =>
         node?.audio && !node.isSink && !node.isStream)
+    // What the Controls lists show: every device, current first, then
+    // headphones-like devices, built-in, HDMI and virtual ones.
+    readonly property var sortedOutputs: sortDevices(outputDevices, sink)
+    // Inputs plus connected Bluetooth headsets whose microphone needs the
+    // call profile (earbuds play music in A2DP, which has no microphone).
+    readonly property var inputChoices: buildInputChoices(inputDevices, outputDevices,
+        bluetoothCards, source)
+
+    // ---- Routing state ------------------------------------------------------
+    readonly property string helperPath: Quickshell.shellDir + "/scripts/audioctl.sh"
+    // New devices are only switched to after the startup snapshot, so the
+    // shell starting (or PipeWire restarting) never moves audio by itself.
+    property bool devicesSettled: false
+    property var knownOutputKeys: ({})
+    property int settleAttempts: 0
+    property var portLabels: ({})        // sink name -> active port label
+    property var headphoneJacks: ({})    // sink name -> wired headphones in use
+    property bool jackStateLoaded: false
+    property var bluetoothCards: ({})    // address -> { headset, headsetActive }
+    property string pendingMicAddress: ""
+    property string pendingInputKey: ""   // USB headset mic still appearing
+    property var profileQueue: []         // [{ address, mode }], run in order
+    property string pendingOutputAddress: ""
+    property string profileSwitchAddress: ""
+    property string routingError: ""
+    property string routingErrorAddress: ""
+    property bool stateRefreshQueued: false
 
     property bool eventsEnabled: false
     property bool outputEventScheduled: false
@@ -72,6 +100,156 @@ QtObject {
         return node.nickname || node.description || node.name || fallback
     }
 
+    // ---- Device identity (pure; exercised by tests/shell-tests.sh) ----------
+    function bluetoothAddress(node): string {
+        const props = node?.properties || {}
+        if (props["api.bluez5.address"])
+            return String(props["api.bluez5.address"]).toUpperCase()
+        const match = String(node?.name || "").match(
+            /^bluez_(?:output|input|sink|source)\.([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})/)
+        return match ? match[1].replace(/_/g, ":").toUpperCase() : ""
+    }
+
+    function deviceKind(node): string {
+        if (!node)
+            return "virtual"
+        const props = node.properties || {}
+        const name = String(node.name || "").toLowerCase()
+        const text = (name + " " + (node.description || "") + " "
+            + (node.nickname || "")).toLowerCase()
+        if (bluetoothAddress(node) || props["device.api"] === "bluez5")
+            return "bluetooth"
+        if (/hdmi|displayport/.test(text))
+            return "hdmi"
+        if (name.startsWith("alsa_") && (name.includes(".usb-") || props["device.bus"] === "usb"))
+            return "usb"
+        const form = String(props["device.form-factor"] || "").toLowerCase()
+        if (form === "headset" || form === "headphone" || form === "hands-free")
+            return "headphones"
+        if (name.startsWith("alsa_"))
+            return "builtin"
+        return "virtual"
+    }
+
+    // One key per physical device: a Bluetooth address, or the ALSA card part
+    // of the node name, so a profile change (new node, same device) and the
+    // HDMI outputs of the built-in card never count as a newly plugged device.
+    function deviceKey(node): string {
+        const address = bluetoothAddress(node)
+        if (address)
+            return "bt:" + address
+        const name = String(node?.name || "")
+        if (/^alsa_(?:output|input)\./.test(name))
+            return "alsa:" + name.replace(/^alsa_(?:output|input)\./, "").replace(/\.[^.]*$/, "")
+        return "node:" + name
+    }
+
+    function kindRank(node): var {
+        return ["bluetooth", "usb", "headphones", "builtin", "hdmi", "virtual"]
+            .indexOf(deviceKind(node))
+    }
+
+    function sortDevices(list, current): var {
+        return (list || []).slice().sort((a, b) =>
+            Number(b?.id === current?.id) - Number(a?.id === current?.id)
+            || kindRank(a) - kindRank(b)
+            || displayName(a, "").localeCompare(displayName(b, "")))
+    }
+
+    // Devices worth switching to on arrival: what you put on your head.
+    // Bluetooth and USB speakers, soundbars and car kits report themselves
+    // through their form factor or icon and never take over.
+    function shouldAutoSelect(node): bool {
+        const kind = deviceKind(node)
+        if (kind !== "bluetooth" && kind !== "usb" && kind !== "headphones")
+            return false
+        const props = node?.properties || {}
+        const hint = [props["device.form-factor"], props["device.icon-name"],
+            props["media.icon-name"], node?.description, node?.nickname]
+            .filter(Boolean).join(" ").toLowerCase()
+        return !/speaker|soundbar|\bcar\b|\btv\b|television/.test(hint)
+    }
+
+    function keySet(nodes): var {
+        const keys = ({})
+        for (const node of nodes || []) {
+            if (node && node.ready !== false)
+                keys[deviceKey(node)] = true
+        }
+        return keys
+    }
+
+    // The newest arrival among nodes whose device was not known before.
+    function newExternalDevice(nodes, known, ignoredKey): var {
+        let best = null
+        for (const node of nodes || []) {
+            if (!node || node.ready === false || !shouldAutoSelect(node))
+                continue
+            const key = deviceKey(node)
+            if (known[key] || key === ignoredKey)
+                continue
+            if (!best || (node.id || 0) > (best.id || 0))
+                best = node
+        }
+        return best
+    }
+
+    function buildInputChoices(inputs, outputs, cards, current): var {
+        const list = sortDevices(inputs, current)
+        const withInput = ({})
+        for (const node of inputs || []) {
+            const address = bluetoothAddress(node)
+            if (address)
+                withInput[address] = true
+        }
+        for (const node of outputs || []) {
+            const address = bluetoothAddress(node)
+            if (!address || withInput[address] || !cards?.[address]?.headset)
+                continue
+            withInput[address] = true
+            list.push({ virtualHeadset: true, address: address, id: "bt-mic:" + address,
+                label: displayName(node, "Bluetooth headset") })
+        }
+        return list
+    }
+
+    // ---- Labels -------------------------------------------------------------
+    function deviceLabel(node, fallback): string {
+        if (!node)
+            return fallback
+        if (node.virtualHeadset)
+            return node.label
+        const port = portLabels[node.name] || ""
+        if (port && deviceKind(node) === "builtin")
+            return port
+        return displayName(node, fallback)
+    }
+
+    function kindLabel(node): string {
+        if (node?.virtualHeadset)
+            return "Bluetooth"
+        switch (deviceKind(node)) {
+        case "bluetooth": return "Bluetooth"
+        case "usb": return "USB"
+        case "headphones": return "Headset"
+        case "hdmi": return "HDMI / DisplayPort"
+        case "builtin": return headphoneJacks[node?.name] ? "Wired headphones" : "Built-in"
+        }
+        return "Virtual device"
+    }
+
+    function deviceIcon(node, input: bool): string {
+        if (node?.virtualHeadset)
+            return Icons.headphones
+        const kind = deviceKind(node)
+        if (kind === "bluetooth" || kind === "headphones" || kind === "usb"
+                || (kind === "builtin" && headphoneJacks[node?.name]))
+            return Icons.headphones
+        if (kind === "hdmi")
+            return Icons.monitor
+        return input ? Icons.mic : Icons.volume
+    }
+
     function setVolume(percent): void {
         if (!available)
             return
@@ -108,11 +286,175 @@ QtObject {
         return true
     }
 
+    // A choice made in Controls: it also settles every device present now, so
+    // a just-connected device's pending automatic switch cannot override it.
+    function chooseOutputDevice(node): bool {
+        if (!setOutputDevice(node))
+            return false
+        knownOutputKeys = keySet(outputDevices)
+        pendingOutputAddress = ""
+        return true
+    }
+
     function setInputDevice(node): bool {
+        if (node?.virtualHeadset)
+            return useBluetoothMicrophone(node.address)
         if (!node || !inputDevices.includes(node))
             return false
+        // The user's choice wins over anything still on its way.
+        pendingMicAddress = ""
+        pendingInputKey = ""
         Pipewire.preferredDefaultAudioSource = node
+        restoreMusicProfiles(bluetoothAddress(node))
         return true
+    }
+
+    // A headset left in call mode sounds poor; give every headset except
+    // `keep` its music profile back.
+    function restoreMusicProfiles(keep: string): void {
+        for (const address of Object.keys(bluetoothCards)) {
+            if (address !== keep && bluetoothCards[address].headsetActive)
+                switchProfile(address, "hifi")
+        }
+    }
+
+    function useBluetoothMicrophone(address: string): bool {
+        if (!address)
+            return false
+        routingError = ""
+        routingErrorAddress = ""
+        pendingInputKey = ""
+        pendingMicAddress = address
+        restoreMusicProfiles(address)
+        switchProfile(address, "headset")
+        return true
+    }
+
+    // Requests are queued, never dropped; a newer request for the same card
+    // replaces an older one that has not started yet.
+    function switchProfile(address: string, mode: string): void {
+        const queue = profileQueue.filter(item => item.address !== address)
+        queue.push({ address: address, mode: mode })
+        profileQueue = queue
+        runNextProfile()
+    }
+
+    function runNextProfile(): void {
+        if (profileProcess.running || profileQueue.length === 0)
+            return
+        const next = profileQueue[0]
+        profileQueue = profileQueue.slice(1)
+        // Keep the output on this headset across the profile change, and do
+        // not treat its new node as a newly connected device.
+        pendingOutputAddress = bluetoothAddress(sink) === next.address ? next.address : ""
+        profileSwitchAddress = next.address
+        profileGuard.restart()
+        profileProcess.mode = next.mode
+        profileProcess.address = next.address
+        profileProcess.command = ["timeout", "10", helperPath, "profile", next.address, next.mode]
+        profileProcess.running = true
+    }
+
+    function reconcileRouting(): void {
+        if (pendingInputKey) {
+            const usbMic = inputDevices.find(node => node.ready !== false
+                && deviceKey(node) === pendingInputKey)
+            if (usbMic) {
+                Pipewire.preferredDefaultAudioSource = usbMic
+                pendingInputKey = ""
+            }
+        }
+        if (pendingMicAddress) {
+            const mic = inputDevices.find(node => node.ready !== false
+                && bluetoothAddress(node) === pendingMicAddress)
+            if (mic) {
+                Pipewire.preferredDefaultAudioSource = mic
+                pendingMicAddress = ""
+            }
+        }
+        if (pendingOutputAddress) {
+            const out = outputDevices.find(node => node.ready !== false
+                && bluetoothAddress(node) === pendingOutputAddress)
+            if (out) {
+                Pipewire.preferredDefaultAudioSink = out
+                pendingOutputAddress = ""
+            }
+        }
+    }
+
+    // Switch to a newly connected headset, Bluetooth or USB device, however
+    // it connected (opening the earbud case reconnects without Zenith).
+    function evaluateOutputs(): void {
+        const keys = keySet(outputDevices)
+        if (outputDevices.some(node => node.ready === false) && settleAttempts < 8) {
+            settleAttempts += 1
+            outputSettle.restart()
+            return
+        }
+        settleAttempts = 0
+        const ignored = profileSwitchAddress ? "bt:" + profileSwitchAddress : ""
+        if (devicesSettled && Config.audio.autoSwitchOutput) {
+            const arrival = newExternalDevice(outputDevices, knownOutputKeys, ignored)
+            if (arrival && arrival.id !== sink?.id) {
+                setOutputDevice(arrival)
+                // A USB headset brings its own microphone. Bluetooth earbuds
+                // stay in music quality; their mic is chosen in Controls.
+                if (deviceKind(arrival) !== "bluetooth") {
+                    pendingInputKey = deviceKey(arrival)
+                    inputKeyGuard.restart()
+                    reconcileRouting()  // now, or when the mic node appears
+                }
+            }
+        }
+        if (ignored)
+            keys[ignored] = true
+        knownOutputKeys = keys
+    }
+
+    // Jack and profile state from audioctl.sh: wired headphones plugged into
+    // a card that is not the current output take over, like a headset does.
+    function applyRoutingState(text: string): void {
+        const lines = String(text || "").split("\n")
+        // No "end" line: the query failed. Keep the last good state.
+        if (!lines.includes("end"))
+            return
+        const labels = ({})
+        const jacks = ({})
+        const cards = ({})
+        for (const line of lines) {
+            const f = line.split("\t")
+            if (f[0] === "sink" && f.length >= 4) {
+                labels[f[1]] = f[2]
+                // Only a jack whose output node exists counts as seen, so a
+                // plug reported before PipeWire publishes the node still
+                // switches once it appears (output changes refresh this).
+                jacks[f[1]] = f[3] === "1" && !f[1].startsWith("bluez_")
+                    && (outputDevices || []).some(node => node.name === f[1])
+            } else if (f[0] === "card" && f.length >= 4) {
+                cards[f[1].toUpperCase()] = { headset: f[2] === "1", headsetActive: f[3] === "1" }
+            }
+        }
+        if (jackStateLoaded && devicesSettled && Config.audio.autoSwitchOutput) {
+            for (const name of Object.keys(jacks)) {
+                if (!jacks[name] || headphoneJacks[name])
+                    continue
+                const node = outputDevices.find(candidate => candidate.name === name)
+                if (node && node.id !== sink?.id)
+                    setOutputDevice(node)
+            }
+        }
+        portLabels = labels
+        headphoneJacks = jacks
+        bluetoothCards = cards
+        jackStateLoaded = true
+    }
+
+    function refreshRoutingState(): void {
+        if (stateProcess.running) {
+            stateRefreshQueued = true
+            return
+        }
+        stateProcess.running = true
     }
 
     function normalizedIdentity(value): string {
@@ -208,7 +550,103 @@ QtObject {
         objects: Pipewire.nodes.values.filter(node => node?.audio && !node.isStream)
     }
 
-    onOutputDevicesChanged: Qt.callLater(() => root.reconcileBluetoothOutput())
+    onOutputDevicesChanged: {
+        Qt.callLater(() => root.reconcileBluetoothOutput())
+        Qt.callLater(() => root.reconcileRouting())
+        outputSettle.restart()
+        stateDebounce.restart()
+    }
+    onInputDevicesChanged: Qt.callLater(() => root.reconcileRouting())
+    // Feedback on the island when the output changes (the OSD shows the level).
+    onSinkChanged: scheduleOutputEvent()
+
+    property Timer outputSettle: Timer {
+        interval: 700
+        onTriggered: root.evaluateOutputs()
+    }
+
+    property Timer profileGuard: Timer {
+        interval: 15000
+        onTriggered: {
+            root.profileSwitchAddress = ""
+            root.pendingOutputAddress = ""
+            if (root.pendingMicAddress) {
+                const address = root.pendingMicAddress
+                root.routingErrorAddress = address
+                root.routingError = "The microphone did not start"
+                root.pendingMicAddress = ""
+                // Do not leave the earbuds in call quality for nothing.
+                root.switchProfile(address, "hifi")
+            }
+        }
+    }
+
+    property Timer inputKeyGuard: Timer {
+        interval: 6000
+        onTriggered: root.pendingInputKey = ""
+    }
+
+    property Process profileProcess: Process {
+        property string mode: ""
+        property string address: ""
+        onExited: code => {
+            if (code !== 0 && mode === "headset") {
+                root.routingErrorAddress = address
+                root.routingError = code === 3 ? "This device has no microphone"
+                    : "Could not switch to the microphone"
+                root.pendingMicAddress = ""
+            }
+            if (code !== 0) {
+                root.profileSwitchAddress = ""
+                root.pendingOutputAddress = ""
+            }
+            root.refreshRoutingState()
+            Qt.callLater(() => root.runNextProfile())
+        }
+    }
+
+    property Process stateProcess: Process {
+        command: ["timeout", "8", root.helperPath, "state"]
+        stdout: StdioCollector {
+            onStreamFinished: root.applyRoutingState(text)
+        }
+        onExited: {
+            if (root.stateRefreshQueued) {
+                root.stateRefreshQueued = false
+                Qt.callLater(() => root.refreshRoutingState())
+            }
+        }
+    }
+
+    property Timer stateDebounce: Timer {
+        interval: 250
+        onTriggered: root.refreshRoutingState()
+    }
+
+    // pactl reports jack plugs and profile changes as card/sink events.
+    property int watcherRestarts: 0
+    property Process routingWatcher: Process {
+        command: ["pactl", "subscribe"]
+        running: Pipewire.ready
+        stdout: SplitParser {
+            onRead: line => {
+                root.watcherRestarts = 0
+                if (/ on (sink|card|server) /.test(line))
+                    root.stateDebounce.restart()
+            }
+        }
+        // pipewire-pulse restarting ends the subscription; come back a few
+        // times, but never respawn forever when pactl is not installed.
+        onExited: if (Pipewire.ready && root.watcherRestarts < 5) watcherRestart.restart()
+    }
+
+    property Timer watcherRestart: Timer {
+        interval: 3000
+        onTriggered: {
+            root.watcherRestarts += 1
+            root.routingWatcher.running = true
+        }
+    }
 
     property Timer bluetoothOutputTimeout: Timer {
         // BlueZ profile connection and WirePlumber node publication are
@@ -249,5 +687,15 @@ QtObject {
         interval: 900
         running: Pipewire.ready
         onTriggered: root.eventsEnabled = true
+    }
+
+    property Timer settleGuard: Timer {
+        interval: 2500
+        running: Pipewire.ready && !root.devicesSettled
+        onTriggered: {
+            root.knownOutputKeys = root.keySet(root.outputDevices)
+            root.devicesSettled = true
+            root.refreshRoutingState()
+        }
     }
 }

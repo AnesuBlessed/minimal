@@ -86,6 +86,7 @@ Rectangle {
                 spacing: Theme.space1
 
                 ColumnLayout {
+                    id: titleColumn
                     Layout.fillWidth: true
                     spacing: 0
                     Text {
@@ -99,13 +100,40 @@ Rectangle {
                         font.capitalization: Font.AllUppercase
                         font.letterSpacing: 1.1
                     }
-                    Text {
+                    // The device name doubles as the device picker: a
+                    // chevron right after it says "tap to choose".
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: root.detail
-                        color: Theme.surfaceText
-                        elide: Text.ElideRight
-                        font.family: Typefaces.soft
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
+                        spacing: 3
+                        Text {
+                            objectName: "level-control-detail"
+                            Layout.maximumWidth: Math.max(0, titleColumn.width
+                                - (root.expandable ? 16 : 0))
+                            text: root.detail
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            font.family: Typefaces.soft
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
+                            font.underline: root.expandable && headerHover.hovered
+                        }
+                        Text {
+                            objectName: "level-control-chooser"
+                            visible: root.expandable
+                            text: Icons.chevronDown
+                            color: root.expanded || headerHover.hovered
+                                ? Theme.surfaceText : Theme.surfaceVariantText
+                            rotation: root.expanded ? 180 : 0
+                            font.family: Icons.family
+                            font.pixelSize: Config.island.expandedPixelSize(11, true)
+
+                            Behavior on rotation {
+                                NumberAnimation {
+                                    duration: Animations.normal
+                                    easing.type: Animations.emphasizedEase
+                                }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
                     }
                 }
 
@@ -118,22 +146,11 @@ Rectangle {
                     font.letterSpacing: 0.4
                     font.features: { "tnum": 1 }
                 }
-                Text {
-                    visible: root.expandable
-                    text: Icons.chevronDown
-                    color: root.expanded ? Theme.surfaceText : Theme.surfaceVariantText
-                    rotation: root.expanded ? 180 : 0
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(13, true)
-
-                    Behavior on rotation {
-                        NumberAnimation {
-                            duration: Animations.normal
-                            easing.type: Animations.emphasizedEase
-                        }
-                    }
+                HoverHandler {
+                    id: headerHover
+                    enabled: root.available && root.expandable
+                    cursorShape: Qt.PointingHandCursor
                 }
-
                 TapHandler {
                     enabled: root.available && root.expandable
                     onTapped: root.detailsRequested()
