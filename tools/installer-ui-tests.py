@@ -42,6 +42,9 @@ assert "sync_gsettings_theme = true" in look
 assert "border_size      = 1" in look
 assert "gaps_in          = 4" in look and "gaps_out         = 8" in look
 assert 'hl.env("XCURSOR_SIZE", "24")' in (ROOT / "hypr/hardware.lua").read_text()
+# The session puts ~/.local/bin on PATH once, so user commands work in any shell.
+assert 'hl.env("PATH", user_bin .. ":" .. path)' in (ROOT / "hypr/hardware.lua").read_text()
+assert "Add ~/.local/bin to PATH" not in (ROOT / "install.sh").read_text()
 assert "gsettings-desktop-schemas" in installer
 assert "hyprctl setcursor Bibata-Modern-Ice 24" in (ROOT / "hypr/autostart.lua").read_text()
 
