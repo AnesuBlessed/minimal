@@ -138,6 +138,9 @@ for font in display/BebasNeue-Regular.ttf display/Montserrat-Bold.ttf \
     [[ -f "$ZENITH_ROOT/assets/fonts/$font" ]] \
         || log_fail "Missing greeter font assets/fonts/$font"
 done
+# The shell's own icon font: a subset built by scripts/subset-icons.sh.
+[[ -f "$ZENITH_ROOT/assets/fonts/lucide-shell.ttf" ]] \
+    || log_fail "Missing shell icon font assets/fonts/lucide-shell.ttf"
 [[ -f "$sddm_theme/backgrounds/rei.mp4" ]] \
     || log_fail "Missing SilentSDDM Rei background video"
 [[ -f "$sddm_theme/backgrounds/rei.png" ]] \

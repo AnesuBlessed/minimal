@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
                 "components/ControlTile.qml",
                 "panels/InsightCenter.qml", "panels/SessionPage.qml",
-                "core/Icons.qml", "assets/fonts/lucide.ttf"):
+                "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
     with (base / "core" / "qmldir").open("a") as f:
         f.write("singleton Icons 1.0 Icons.qml\n")

@@ -48,6 +48,10 @@ Rectangle {
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
                 smooth: true
+                // Apps send full-size pictures (a screenshot, a photo); decode them
+                // at twice the tile size rather than keeping every pixel.
+                sourceSize.width: 96
+                sourceSize.height: 96
                 // A broken picture falls through to the next candidate.
                 onStatusChanged: if (status === Image.Error) root.iconAttempt += 1
             }

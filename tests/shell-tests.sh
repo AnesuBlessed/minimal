@@ -1411,6 +1411,38 @@ code=0; out=$(audioctl state) || code=$?
 [[ $code == 1 && $out != *end* ]] || { echo "failed pactl looked like success" >&2; exit 1; }
 printf 'Audio routing helper tests passed.\n'
 
+# The shell loads a subset of Lucide (scripts/subset-icons.sh); every icon
+# named in core/Icons.qml must be in it, or it renders as a blank box.
+ROOT="$ROOT" python3 <<'PYTEST'
+import os, re, struct
+root = os.environ["ROOT"]
+data = open(os.path.join(root, "assets/fonts/lucide-shell.ttf"), "rb").read()
+tables = {data[12 + 16 * i:16 + 16 * i]: struct.unpack(">II", data[20 + 16 * i:28 + 16 * i])
+          for i in range(struct.unpack(">H", data[4:6])[0])}
+cmap = tables[b"cmap"][0]
+covered = set()
+for i in range(struct.unpack(">H", data[cmap + 2:cmap + 4])[0]):
+    offset = cmap + struct.unpack(">I", data[cmap + 8 + 8 * i:cmap + 12 + 8 * i])[0]
+    fmt = struct.unpack(">H", data[offset:offset + 2])[0]
+    if fmt == 4:
+        segs = struct.unpack(">H", data[offset + 6:offset + 8])[0] // 2
+        ends = struct.unpack(">%dH" % segs, data[offset + 14:offset + 14 + 2 * segs])
+        starts = struct.unpack(">%dH" % segs, data[offset + 16 + 2 * segs:offset + 16 + 4 * segs])
+        for start, end in zip(starts, ends):
+            covered.update(range(start, end + 1))
+    elif fmt == 12:
+        for g in range(struct.unpack(">I", data[offset + 12:offset + 16])[0]):
+            start, end, _ = struct.unpack(">III", data[offset + 16 + 12 * g:offset + 28 + 12 * g])
+            covered.update(range(start, end + 1))
+icons = open(os.path.join(root, "core/Icons.qml"), encoding="utf-8").read()
+wanted = {int(cp, 16) for cp in re.findall(r"\\u([0-9a-fA-F]{4})", icons)}
+assert len(wanted) > 50, len(wanted)
+missing = sorted("U+%04X" % cp for cp in wanted - covered)
+assert not missing, "run scripts/subset-icons.sh; lucide-shell.ttf lacks " + " ".join(missing)
+assert "lucide-shell.ttf" in icons
+PYTEST
+printf 'Icon font subset tests passed.\n'
+
 # The other suites (display, app theme, terminal, bench, update, backup,
 # lock layout, installer, native clients, QML) run from scripts/test.sh.
 printf 'Shell regression tests passed.\n'

@@ -9,7 +9,9 @@ QtObject {
     id: root
 
     readonly property FontLoader fontLoader: FontLoader {
-        source: Qt.resolvedUrl("../assets/fonts/lucide.ttf")
+        // A subset holding only the glyphs below (scripts/subset-icons.sh); the
+        // full font stays the system-wide copy for hyprlock and the greeter.
+        source: Qt.resolvedUrl("../assets/fonts/lucide-shell.ttf")
     }
     readonly property string family: fontLoader.status === FontLoader.Ready
         ? fontLoader.font.family : "lucide"
