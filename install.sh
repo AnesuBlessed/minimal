@@ -274,7 +274,7 @@ PACKAGES=(
     qt5ct qt6ct gnome-themes-extra dconf
 
     # Audio, network, hardware
-    pipewire pipewire-pulse wireplumber playerctl
+    pipewire pipewire-pulse wireplumber libpulse playerctl
     bluez bluez-utils networkmanager upower power-profiles-daemon
     brightnessctl pciutils wireless_tools curl polkit
 

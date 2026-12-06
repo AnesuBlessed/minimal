@@ -203,12 +203,15 @@ QtObject {
 
     readonly property QtObject audio: QtObject {
         readonly property int maxVolumePercent: 100
+        // Move playback to headphones, earbuds and USB headsets when they
+        // connect or are plugged in. Speakers, HDMI and virtual outputs never
+        // take over by themselves.
+        readonly property bool autoSwitchOutput: true
     }
 
     readonly property QtObject controlCenter: QtObject {
         readonly property int detailExpandedHeight: 560
         readonly property int detailHeight: 244
-        readonly property int detailResultLimit: 4
         readonly property int detailAnimation: 340
         readonly property int levelConfirmationTimeout: 600
     }

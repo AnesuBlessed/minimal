@@ -29,10 +29,12 @@ Item {
     readonly property bool informationViewActive: informationOption !== null
     readonly property bool detailSubviewActive: informationViewActive
     readonly property var detailModel: {
+        // Every device, current first: a short cap used to hide newly
+        // connected earbuds behind the built-in and HDMI outputs.
         if (displayedSection === "output")
-            return AudioService.outputDevices.slice(0, Config.controlCenter.detailResultLimit)
+            return AudioService.sortedOutputs
         if (displayedSection === "input")
-            return AudioService.inputDevices.slice(0, Config.controlCenter.detailResultLimit)
+            return AudioService.inputChoices
         if (displayedSection === "wifi") {
             const networks = NetworkService.wifiNetworks.slice()
             networks.sort((a, b) => Number(b.connected) - Number(a.connected)
@@ -113,7 +115,7 @@ Item {
 
     function optionTitle(option): string {
         if (displayedSection === "output" || displayedSection === "input")
-            return AudioService.displayName(option, "Audio device")
+            return AudioService.deviceLabel(option, "Audio device")
         if (displayedSection === "wifi")
             return option?.name || "Unnamed network"
         return BluetoothService.deviceName(option)
@@ -121,9 +123,21 @@ Item {
 
     function optionDetail(option): string {
         if (displayedSection === "output")
-            return option?.id === AudioService.sink?.id ? "Current output" : "Select output"
-        if (displayedSection === "input")
-            return option?.id === AudioService.source?.id ? "Current input" : "Select input"
+            return option?.id === AudioService.sink?.id
+                ? "Playing here · " + AudioService.kindLabel(option)
+                : AudioService.kindLabel(option)
+        if (displayedSection === "input") {
+            if (option?.virtualHeadset) {
+                if (AudioService.pendingMicAddress === option.address)
+                    return "Switching to headset mode…"
+                if (AudioService.routingErrorAddress === option.address)
+                    return AudioService.routingError
+                return "Bluetooth · use its microphone (call quality)"
+            }
+            return option?.id === AudioService.source?.id
+                ? "Listening here · " + AudioService.kindLabel(option)
+                : AudioService.kindLabel(option)
+        }
         if (displayedSection === "wifi") {
             if (option?.connected)
                 return "Connected"
@@ -836,10 +850,14 @@ Item {
                             icon: root.displayedSection === "wifi" ? Icons.wifi
                                 : root.displayedSection === "bluetooth"
                                     ? BluetoothService.deviceIcon(modelData)
-                                : root.displayedSection === "input" ? Icons.mic : Icons.volume
+                                : AudioService.deviceIcon(modelData,
+                                    root.displayedSection === "input")
                             selected: root.optionSelected(modelData)
                             available: root.optionAvailable(modelData)
-                            busy: modelData?.stateChanging || modelData?.pairing || false
+                            busy: modelData?.stateChanging || modelData?.pairing
+                                || (modelData?.virtualHeadset
+                                    && AudioService.pendingMicAddress === modelData.address)
+                                || false
                                 || (root.displayedSection === "bluetooth"
                                     && BluetoothService.deviceBusy(modelData))
                             informationAvailable: (root.displayedSection === "wifi"

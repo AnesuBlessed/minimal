@@ -98,8 +98,10 @@ QtObject {
     function isAudioDevice(device): bool {
         const iconName = String(device?.icon || "").toLowerCase()
         const name = deviceName(device).toLowerCase()
+        // The icon is the reliable signal; the name catches devices that
+        // report a generic icon (many earbuds do).
         return iconName.includes("audio") || iconName.includes("head")
-            || name.includes("airpod")
+            || /pods?\b|buds?\b|ear(phone|bud|pod)|head(phone|set)|airpod|speaker/.test(name)
     }
 
     function deviceReady(device): bool {

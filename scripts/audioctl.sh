@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  ZENITH — Audio Routing Helper
+# =============================================================================
+#  PipeWire's node graph (used directly by services/AudioService.qml) does not
+#  say which jack is in use or which Bluetooth profiles a device offers. This
+#  helper reads those through pactl (pipewire-pulse) and switches profiles.
+#
+#  Protocol:
+#    state
+#      -> sink<TAB>name<TAB>port label<TAB>headphones(0|1)
+#         card<TAB>address<TAB>headset available(0|1)<TAB>headset active(0|1)
+#         One line per sink and per Bluetooth card. No pactl: no output.
+#    profile <address> headset|hifi
+#      -> switches a Bluetooth card to its best call (microphone) profile or
+#         its best music profile. Exit 3: the device has no such profile;
+#         exit 4: no Bluetooth card for that address; exit 5: pactl missing.
+# =============================================================================
+set -euo pipefail
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# Card profiles are an object keyed by name in pactl's JSON; accept arrays too.
+profiles_jq='(.profiles // {}) | if type == "object"
+    then to_entries | map(.value + {name: .key}) else . end'
+
+case "${1:-}" in
+    state)
+        have pactl && have jq || exit 0
+        pactl -f json list sinks 2>/dev/null | jq -r '
+            .[]? | . as $s
+            | ([.ports[]? | select(.name == $s.active_port)][0] // {}) as $p
+            | ((($p.name // "") + " " + ($p.type // "")) | test("head(phone|set)"; "i")
+                and ($p.availability // "") != "not available") as $hp
+            | ["sink", $s.name, ($p.description // ""), (if $hp then 1 else 0 end)]
+            | @tsv' 2>/dev/null || true
+        pactl -f json list cards 2>/dev/null | jq -r "
+            .[]? | select(.name | startswith(\"bluez_card.\"))
+            | (.name | ltrimstr(\"bluez_card.\") | gsub(\"_\"; \":\")) as \$addr
+            | [$profiles_jq | .[] | select(.name | startswith(\"headset-head-unit\"))
+                | select(.available != false)] as \$hs
+            | [\"card\", \$addr, (if (\$hs | length) > 0 then 1 else 0 end),
+                (if (.active_profile // \"\" | startswith(\"headset-head-unit\")) then 1 else 0 end)]
+            | @tsv" 2>/dev/null || true
+        ;;
+    profile)
+        address="${2:-}" mode="${3:-}"
+        [[ $address =~ ^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$ ]] || { echo "bad address" >&2; exit 2; }
+        [[ $mode == headset || $mode == hifi ]] || { echo "bad mode" >&2; exit 2; }
+        have pactl && have jq || exit 5
+        upper=${address^^}
+        card="bluez_card.${upper//:/_}"
+        if [[ $mode == headset ]]; then
+            filter='select(.name | startswith("headset-head-unit"))'
+        else
+            filter='select(.name | startswith("a2dp"))'
+        fi
+        best=$(pactl -f json list cards 2>/dev/null | jq -r --arg card "$card" "
+            [.[]? | select(.name == \$card)] as \$c
+            | if (\$c | length) == 0 then \"NO_CARD\" else
+                ([\$c[0] | $profiles_jq | .[] | $filter | select(.available != false)]
+                 | sort_by(.priority // 0) | last | .name // \"NONE\") end")
+        case "$best" in
+            NO_CARD) exit 4 ;;
+            NONE|"") exit 3 ;;
+        esac
+        pactl set-card-profile "$card" "$best"
+        ;;
+    *)
+        echo "usage: audioctl.sh state | profile <address> headset|hifi" >&2
+        exit 2
+        ;;
+esac
