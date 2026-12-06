@@ -21,6 +21,11 @@
 #        lock-confirm.sh path    print the arm file's path
 
 WINDOW_MS=3000
+# Test hook: slow CI runners widen the window so timing cannot flake.
+case ${ZENITH_LOCK_CONFIRM_WINDOW_MS:-} in
+    ''|*[!0-9]*) ;;
+    *) WINDOW_MS=$ZENITH_LOCK_CONFIRM_WINDOW_MS ;;
+esac
 GAP_MS=400
 
 arm_path() {

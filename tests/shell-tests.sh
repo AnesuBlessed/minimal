@@ -266,6 +266,7 @@ grep -q 'lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
 
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"
+export ZENITH_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
 mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
 chmod 700 "$tmp/power-runtime"
 cat > "$tmp/powerbin/systemctl" <<'MOCK'
@@ -322,6 +323,7 @@ for action in suspend logout reboot poweroff; do
     grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
 done
 if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
+unset ZENITH_LOCK_CONFIRM_WINDOW_MS
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"
