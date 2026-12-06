@@ -728,14 +728,20 @@ mod tests {
         let mut seen = HashSet::new();
         for name in VARIED {
             let flags = curated_flags(&transition_for(name), "1");
-            assert!(flags.windows(2).any(|w| w[0] == "--transition-bezier"), "{name}");
+            assert!(
+                flags.windows(2).any(|w| w[0] == "--transition-bezier"),
+                "{name}"
+            );
             // No two named transitions may produce the same animation.
             let signature: Vec<String> = flags
                 .iter()
                 .filter(|flag| !flag.starts_with("--"))
                 .cloned()
                 .collect();
-            assert!(seen.insert(signature), "{name} duplicates another transition");
+            assert!(
+                seen.insert(signature),
+                "{name} duplicates another transition"
+            );
         }
         let reduced = transition_flags("expand", "1", true);
         assert_eq!(reduced, vec!["--transition-type", "none"]);
