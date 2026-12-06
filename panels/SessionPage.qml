@@ -163,8 +163,11 @@ FocusScope {
     onVisibleChanged: if (visible) reset()
 
     Keys.onPressed: event => {
-        if (event.isAutoRepeat && (event.key === Qt.Key_Return
-                || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+        // A held key never counts as a second press: auto-repeat must not
+        // confirm Restart or Shut down. Arrows may repeat to move.
+        const arrow = event.key === Qt.Key_Left || event.key === Qt.Key_Right
+            || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+        if (event.isAutoRepeat && !arrow) {
             event.accepted = true
             return
         }
@@ -195,7 +198,13 @@ FocusScope {
             const letter = event.text.toUpperCase()
             const index = actions.findIndex(entry => entry.key === letter)
             if (index >= 0) {
-                requestAction(index)
+                // While something is armed, another letter only steps back.
+                if (confirmationVisible && actions[index].action !== confirmationAction)
+                    cancelConfirmation()
+                else
+                    requestAction(index)
+                event.accepted = true
+            } else if (cancelConfirmation()) {
                 event.accepted = true
             }
         }
@@ -208,7 +217,9 @@ FocusScope {
         Row {
             id: keys
             Layout.alignment: Qt.AlignHCenter
-            spacing: 22
+            // No gaps: each cell is its key's whole click target, so only
+            // clicks clear of the row reach the backdrop and close the menu.
+            spacing: 0
 
             Repeater {
                 model: root.actions
@@ -230,7 +241,7 @@ FocusScope {
                         root.reveal * 1.6 - index * 0.12))
 
                     visible: shown
-                    width: 84
+                    width: 106
                     height: keyFace.height + Theme.space3 + label.height
                     opacity: rise * (root.confirmationVisible && !armed ? 0.38 : 1)
                     transform: Translate { y: (1 - cell.rise) * 18 }

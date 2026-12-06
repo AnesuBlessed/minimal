@@ -90,6 +90,11 @@ assert sixel not in run(height=4)
 assert sixel not in run(redirected=True)
 # --live redraws the details in place (cursor up, erase to line end) until a
 # key is pressed, then restores the cursor.
-live = run({"TERM": "xterm-256color", "TERM_NAME": "xterm"}, args=("--live",), keys=b"q")
+counter = os.path.join(tmp, "live-counter")
+live = run({"TERM": "xterm-256color", "TERM_NAME": "xterm", "LIVE_COUNTER": counter},
+           args=("--live",), keys=b"q")
 assert live.count(b"SYSTEM") >= 3 and b"\x1b[K" in live and live.endswith(b"\x1b[?25h")
+# Each refresh collects fresh readings: the first draw shows 2h 1m, a
+# refresh a later uptime.
+assert b"2h 1m" in live and (b"2h 2m" in live or b"2h 3m" in live), live[-600:]
 print("Terminal image PTY tests passed.")

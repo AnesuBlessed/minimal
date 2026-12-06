@@ -31,7 +31,9 @@ assert 'Wallpapers: %bSUPER + W%b\\n' in installer
 assert "(standalone picker)" not in installer
 # The exit notice is armed before the first prompt and cleared only once the
 # greeter is copied, so a cancelled [y/N] still warns about the login screen.
-assert installer.index("trap 'zenith_sddm_notice >&2' EXIT") < installer.index("Back up existing configuration and continue?")
+notice_trap = "trap 'rc=$?; (( rc == 0 )) || zenith_sddm_notice >&2' EXIT"
+assert installer.index(notice_trap) < installer.index('die "Run the installer as your desktop user')
+assert installer.index(notice_trap) < installer.index("Back up existing configuration and continue?")
 assert installer.index("SDDM_DEPLOYED=1") > installer.index('sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/zenith/')
 assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
 look = (ROOT / "hypr/looknfeel.lua").read_text()
@@ -77,6 +79,7 @@ sudo -v
 sleep 1.3
 zenith_ui_stage 7
 FASTFETCH_NOTICE=1
+if [[ $MODE == success ]]; then SDDM_DEPLOYED=1; fi
 echo '[WARN] fixture warning'
 if [[ $MODE == failure ]]; then echo '[ERROR] fixture failure'; exit 23; fi
 if [[ $MODE == interrupt ]]; then sleep 10; fi
@@ -131,6 +134,7 @@ sleep .4
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
         if mode == "success":
             assert rc == 0 and "Zenith is installed." in text and "1 warning(s)" in text
+            assert "NOT UPDATED" not in text, "a deployed login screen must not be reported missing"
             assert "Fastfetch configuration was preserved" in text
         elif mode == "failure":
             assert rc == 23 and "Installation stopped (exit 23)" in text and "fixture failure" in text

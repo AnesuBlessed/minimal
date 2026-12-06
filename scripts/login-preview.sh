@@ -7,9 +7,12 @@
 set -euo pipefail
 
 seconds=${1:-60}
-case $seconds in
-    ''|*[!0-9]*) echo "Usage: zenith-login-preview [seconds]" >&2; exit 2 ;;
-esac
+# timeout(1) treats 0 as "no limit", so require at least one second.
+if [[ ! $seconds =~ ^[0-9]+$ ]] || (( 10#$seconds < 1 )); then
+    echo "Usage: zenith-login-preview [seconds]   (1 or more; default 60)" >&2
+    exit 2
+fi
+seconds=$((10#$seconds))
 
 theme=/usr/share/sddm/themes/zenith
 greeter=$(command -v sddm-greeter-qt6 || command -v sddm-greeter || true)
@@ -22,8 +25,18 @@ if [[ ! -f $theme/components/Zenith.qml ]]; then
     exit 1
 fi
 
+log=$(mktemp "${TMPDIR:-/tmp}/zenith-login-preview.XXXXXX")
+trap 'rm -f -- "$log"' EXIT
 printf 'Showing the login screen for %ss (close it with your close-window key).\n' "$seconds"
+status=0
 QML2_IMPORT_PATH=$theme/components/ \
 QML_XHR_ALLOW_FILE_READ=1 \
 QT_IM_MODULE=qtvirtualkeyboard \
-    timeout -k 5 "$seconds" "$greeter" --test-mode --theme "$theme" >/dev/null 2>&1 || true
+    timeout -k 5 "$seconds" "$greeter" --test-mode --theme "$theme" >"$log" 2>&1 || status=$?
+# 124: the time ran out. 0 or a terminating signal: the window was closed.
+case $status in
+    0|124|130|143) exit 0 ;;
+esac
+echo "zenith-login-preview: the greeter stopped with status $status. Its last messages:" >&2
+tail -n 15 -- "$log" >&2
+exit 1

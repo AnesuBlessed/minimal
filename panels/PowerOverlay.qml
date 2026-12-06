@@ -110,13 +110,5 @@ PanelWindow {
                 overlay.hide()
             event.accepted = true
         }
-
-        // Keys sit above the backdrop's close area.
-        MouseArea {
-            anchors.centerIn: parent
-            width: Math.min(parent.width, 720)
-            height: 220
-            z: -1
-        }
     }
 }

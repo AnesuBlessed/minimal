@@ -36,9 +36,7 @@ QtObject {
     // before it finishes is held and replayed, so the very first
     // Super+Shift+S after login opens the selection instead of doing nothing.
     property bool probed: false
-    property var queuedRequest: null
-
-    Component.onCompleted: refreshAvailability()
+    property var queuedRequests: []
 
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/capturectl.sh"
@@ -80,8 +78,8 @@ QtObject {
     function scheduleScreenshot(mode: string, monitorName: string,
             outputMode: string): bool {
         if (!probed) {
-            queuedRequest = { kind: "screenshot", mode: mode,
-                monitor: monitorName || "", output: outputMode }
+            queuedRequests = queuedRequests.concat([{ kind: "screenshot", mode: mode,
+                monitor: monitorName || "", output: outputMode }])
             refreshAvailability()
             return true
         }
@@ -116,8 +114,8 @@ QtObject {
     function scheduleRecording(mode: string, monitorName: string,
             includeSystemAudio: bool): bool {
         if (!probed) {
-            queuedRequest = { kind: "recording", mode: mode,
-                monitor: monitorName || "", audio: includeSystemAudio }
+            queuedRequests = queuedRequests.concat([{ kind: "recording", mode: mode,
+                monitor: monitorName || "", audio: includeSystemAudio }])
             refreshAvailability()
             return true
         }
@@ -278,12 +276,16 @@ QtObject {
                     || root.statusMessage === "Capture tools unavailable")
                 root.statusMessage = "Capture tools ready"
             root.probed = true
-            const request = root.queuedRequest
-            root.queuedRequest = null
-            if (request && request.kind === "screenshot")
-                root.scheduleScreenshot(request.mode, request.monitor, request.output)
-            else if (request && request.kind === "recording")
-                root.scheduleRecording(request.mode, request.monitor, request.audio)
+            // Replay in order. A capture already in progress makes a later
+            // request return false, exactly as a second key press would.
+            const requests = root.queuedRequests
+            root.queuedRequests = []
+            for (const request of requests) {
+                if (request.kind === "screenshot")
+                    root.scheduleScreenshot(request.mode, request.monitor, request.output)
+                else
+                    root.scheduleRecording(request.mode, request.monitor, request.audio)
+            }
         }
     }
 

@@ -481,9 +481,14 @@ fi
 # which Hyprland blurs through its own layer namespace.
 grep -Fq 'target: "session-page"' "$ROOT/core/ShellActions.qml"
 grep -Fq 'root.sessionToggleRequested()' "$ROOT/core/ShellActions.qml"
-grep -Fq 'function onSessionToggleRequested()' "$ROOT/panels/PowerOverlay.qml"
+# The toggle handler must really open and close the overlay.
+awk '/function onSessionToggleRequested\(\)/,/^        }$/' "$ROOT/panels/PowerOverlay.qml" > "$tmp/power-toggle"
+grep -Fq 'overlay.hide()' "$tmp/power-toggle"
+grep -Fq 'overlay.show()' "$tmp/power-toggle"
 grep -Fq 'WlrLayershell.namespace: "zenith:power"' "$ROOT/panels/PowerOverlay.qml"
-grep -Fq 'namespace = "^(zenith:power)$"' "$ROOT/hypr/rules.lua"
+# ...and the layer rule that matches its namespace must enable blur.
+awk '/namespace = "\^\(zenith:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
+grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
 grep -Fq 'PowerOverlay {' "$ROOT/shell.qml"
 
 ! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"

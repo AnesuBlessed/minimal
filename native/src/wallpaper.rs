@@ -294,17 +294,24 @@ fn transition_for(kind: &str) -> Transition {
     }
 }
 
-/// The next entry of VARIED after the one used last, remembered in the
-/// state directory. A missing or unreadable file starts at the beginning.
-fn next_varied() -> &'static str {
-    let file = state().join("wallpaper-transition-index");
-    let last: usize = std::fs::read_to_string(&file)
+/// Where "Varied" remembers the entry it used last.
+fn varied_index_file() -> PathBuf {
+    state().join("wallpaper-transition-index")
+}
+
+/// The entry of VARIED after the one used last. Reading never advances the
+/// rotation: `remember_varied` does, once the new wallpaper is showing, so a
+/// failed change does not skip a transition.
+fn next_varied_index() -> usize {
+    let last: usize = std::fs::read_to_string(varied_index_file())
         .ok()
         .and_then(|text| text.trim().parse().ok())
         .unwrap_or(VARIED.len() - 1);
-    let next = (last + 1) % VARIED.len();
-    let _ = std::fs::write(&file, format!("{next}\n"));
-    VARIED[next]
+    (last + 1) % VARIED.len()
+}
+
+fn remember_varied(index: usize) {
+    let _ = std::fs::write(varied_index_file(), format!("{index}\n"));
 }
 
 fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
@@ -315,7 +322,7 @@ fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
         return flags;
     }
     let name = match kind {
-        "random" => next_varied(),
+        "random" => VARIED[next_varied_index()],
         other => other,
     };
     flags.extend(curated_flags(&transition_for(name), duration));
@@ -568,8 +575,14 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     let seed = palette["seed"].as_str().unwrap_or("#a899e6");
     tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
     tx.prepare(Some((&previous, monitor)))?;
+    // Resolve "Varied" here so the rotation advances only on success.
+    let varied = (transition == "random" && !reduced).then(next_varied_index);
+    let transition = varied.map_or(transition, |index| VARIED[index]);
     let result =
         apply_renderer(&wall, transition, duration, monitor, reduced).and_then(|()| tx.commit());
+    if let (Ok(()), Some(index)) = (&result, varied) {
+        remember_varied(index);
+    }
     if let Err(err) = result {
         return match recover_pending() {
             Ok(()) => Err(error(format!(
@@ -617,7 +630,7 @@ pub fn apply_random() -> Result {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0) as usize;
-    set(&items[seed % items.len()].path, "fade", "1.0", "", false)
+    set(&items[seed % items.len()].path, "random", "1.0", "", false)
 }
 
 /// Health probe used by the shell at boot and by the retry button.

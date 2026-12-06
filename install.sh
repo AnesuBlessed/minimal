@@ -17,7 +17,6 @@ log_err()   { printf "%b[ERROR]%b %s\n" "$red" "$reset" "$*" >&2; }
 die()       { log_err "$*"; exit 1; }
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-[[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
 # BEGIN INSTALLER PRESENTATION
 # Full-screen mode starts only after confirmation and sudo authentication.
@@ -242,6 +241,13 @@ zenith_ui_finish() {
 }
 # END INSTALLER PRESENTATION
 
+# Every failed exit from here on reports a login screen that was not
+# copied, including a cancelled prompt. The full-screen view replaces this
+# trap and prints the notice itself.
+SDDM_DEPLOYED=0
+trap 'rc=$?; (( rc == 0 )) || zenith_sddm_notice >&2' EXIT
+[[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
+
 # BEGIN INSTALLER PACKAGE HELPERS
 # Package lists and pure helpers. tests/installer-tests.sh extracts this block
 # and runs it against mock pacman/systemctl; it must not perform changes.
@@ -427,10 +433,6 @@ for arg in "$@"; do
         *) die "$usage" ;;
     esac
 done
-# Every exit from here on reports a login screen that was not copied. The
-# full-screen view replaces this trap and prints the notice itself.
-SDDM_DEPLOYED=0
-trap 'zenith_sddm_notice >&2' EXIT
 if ! $assume_yes; then
     printf '%s\n' "This will upgrade the system (pacman -Syu), install packages, enable services/SDDM, and replace desktop configuration."
     [[ -t 0 ]] || die "Confirmation required; run interactively or pass --yes."
@@ -856,6 +858,8 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
         || die "SDDM metadata Theme-Id '$theme_id' does not match the installed 'zenith' directory"
     [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
         || die "SDDM theme copy is incomplete (Main.qml missing)"
+    # The theme itself is in place; later steps only refresh its data.
+    SDDM_DEPLOYED=1
 
     # Older Zenith installers copied the engine to `silent/` (the repo folder
     # name). Remove that stale copy, but only if it is ours — never an
@@ -966,7 +970,6 @@ QML
     sh "$ROOT_DIR/scripts/lock-status.sh" snapshot >/dev/null 2>&1 || true
 
     sudo fc-cache -f >/dev/null 2>&1 || true
-    SDDM_DEPLOYED=1
     log_ok "SDDM greeter deployed (login screen matches the lock screen)."
 else
     log_warn "sddm/silent is missing from this checkout; the login screen was not updated."

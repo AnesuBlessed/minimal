@@ -70,10 +70,20 @@ fi
 [[ $cols =~ ^[0-9]+$ ]] || cols=80
 cols=$((10#$cols))
 # Very narrow terminals cannot fit the artwork or boxes. Never force overflow.
+live=0
+[[ ${1:-} == --live && -t 0 && -t 1 ]] && live=1
 if (( cols < 30 )); then
-    for item in "Zenith" "OS: ${data[0]:-Unavailable}" "CPU: ${data[8]:-Unavailable}"; do
-        printf '%s\n' "${item:0:cols}"
-    done
+    tiny() {
+        local item erase=''
+        (( live )) && erase=$'\033[K'
+        for item in "Zenith" "OS: ${data[0]:-Unavailable}" "Up: ${data[2]:-Unavailable}"; do
+            printf '%s%s\n' "${item:0:cols}" "$erase"
+        done
+    }
+    tiny
+    if (( live )); then
+        while ! IFS= read -r -s -n 1 -t 2 _; do collect; printf '\033[3A\r'; tiny; done
+    fi
     exit 0
 fi
 # Information is one quiet column, no boxes: a section kicker, aligned rows
@@ -168,8 +178,6 @@ info_rows=${#rows[@]}
 # information column is rewritten in place until a key is pressed. The
 # artwork is drawn once. Plain `fastfetch` (the shell greeting) stays a
 # single snapshot so it never holds up the prompt.
-live=0
-[[ ${1:-} == --live && -t 0 && -t 1 ]] && live=1
 # Rewrites the rows that were just printed. $1 is the column the
 # information starts at (0 when stacked); cursor motion, not spaces, so
 # Foot keeps the image cells to the left.

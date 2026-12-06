@@ -15,10 +15,17 @@ fi
 [[ $* == *'--format json'* && $* == *'/fastfetch/data.jsonc'* ]] || exit 2
 [[ $1 == --config && -f $2 ]] || exit 2
 disk_bytes=${DISK_BYTES:-'{"used":'"${DISK_USED:-96}"',"total":100}'}
+# Live-mode tests count calls so every refresh reports a later uptime.
+uptime=7200000
+if [[ -n ${LIVE_COUNTER:-} ]]; then
+    calls=$(( $(cat "$LIVE_COUNTER" 2>/dev/null || echo 0) + 1 ))
+    printf '%s\n' "$calls" > "$LIVE_COUNTER"
+    uptime=$((7200000 + calls * 60000))
+fi
 cat <<JSON
 [{"type":"OS","result":{"prettyName":"Arch Linux"}},
  {"type":"Kernel","result":{"name":"Linux","release":"6.test"}},
- {"type":"Uptime","result":{"uptime":7200000}},
+ {"type":"Uptime","result":{"uptime":${uptime}}},
  {"type":"Packages","result":{"all":123}},
  {"type":"WM","result":{"prettyName":"Hyprland"}},
  {"type":"Shell","result":{"prettyName":"bash"}},
