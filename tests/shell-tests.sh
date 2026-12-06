@@ -261,8 +261,10 @@ printf '1\n' > "$tmp/leds/input3::capslock/brightness"
 [[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
 # Without the Lucide font the Nerd Font glyphs are used instead.
 [[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
-grep -q 'lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
-grep -q 'lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
+grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+# fontconfig's answer from lock.sh wins over the font file being present.
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" ZENITH_LOCK_LUCIDE=false ZENITH_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 
 # Restart and Shut down need a deliberate second click on the lock screen.
 section "lock power confirm"

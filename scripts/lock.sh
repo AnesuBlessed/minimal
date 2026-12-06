@@ -96,6 +96,15 @@ trap release_lock_resources 0
 # private path once for the polling labels and the click handlers.
 ZENITH_LOCK_ARM=$("$SCRIPT_DIR/lock-confirm.sh" path 2>/dev/null) || ZENITH_LOCK_ARM=
 export ZENITH_LOCK_ARM
+# Whether fontconfig really resolves the Lucide icon font; the polling
+# labels use this instead of asking fontconfig several times a second.
+ZENITH_LOCK_LUCIDE=false
+# Bounded, so a slow font cache can never hold up the lock.
+if command -v fc-list >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 \
+        && timeout 1 fc-list lucide family 2>/dev/null | grep -q .; then
+    ZENITH_LOCK_LUCIDE=true
+fi
+export ZENITH_LOCK_LUCIDE
 "$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the

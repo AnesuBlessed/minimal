@@ -35,8 +35,14 @@ accent() {
 }
 
 # Fork-free variant of has_lucide for labels that poll several times a
-# second: install.sh copies the font to this exact path.
+# second. lock.sh asks fontconfig once per lock and exports the answer, so a
+# font file fontconfig cannot use still gets the Nerd Font fallbacks; without
+# it (hyprlock started directly) the installer's font path is the hint.
 lucide_installed() {
+    case ${ZENITH_LOCK_LUCIDE:-} in
+        true) return 0 ;;
+        false) return 1 ;;
+    esac
     [ -f "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/zenith/lucide.ttf" ]
 }
 
