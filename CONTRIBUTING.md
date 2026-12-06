@@ -104,7 +104,10 @@ has the checklist.
 - **Icons:** use the bundled Lucide font through the `Icons` singleton
   (`text: Icons.wifi`, `font.family: Icons.family`). Do not paste raw
   Nerd Font glyphs into shell QML; add a named entry to `core/Icons.qml`
-  (codepoints from lucide-static `font/codepoints.json`) instead.
+  (codepoints from lucide-static `font/codepoints.json`) instead, then run
+  `scripts/subset-icons.sh` (needs fontTools) to rebuild
+  `assets/fonts/lucide-shell.ttf`. The shell loads that small subset, not
+  the full `lucide.ttf`; the tests fail if an icon is missing from it.
 - Shell scripts must pass `shellcheck -S warning`. Rust must pass `cargo fmt`
   and clippy with no warnings.
 

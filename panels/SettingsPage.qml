@@ -36,6 +36,9 @@ Item {
     function saveWeatherLocation(): void {
         WeatherService.saveLocation(weatherNameDraft)
     }
+    // The Displays section is only built while open (or while a scale preview
+    // is pending); its controller registers here for the confirmation banner.
+    property var displayController: null
     readonly property bool livePreviewActive: section === "island"
         && (islandEditor === "geometry" || islandEditor === "content")
         && pillPreviewMode !== "expanded"
@@ -404,7 +407,7 @@ Item {
                 // the independent watchdog remains responsible if Settings closes.
                 Rectangle {
                     Layout.fillWidth: true
-                    visible: displayControl.previewing
+                    visible: !!root.displayController && root.displayController.previewing
                     implicitHeight: previewBannerBody.implicitHeight + Theme.space2 * 2
                     radius: Theme.radiusMedium
                     color: Qt.alpha(Theme.warning, 0.12)
@@ -417,9 +420,9 @@ Item {
                         spacing: Theme.space1
                         Text {
                             Layout.fillWidth: true
-                            text: "Keep " + (displayControl.preview.name || "display") + " at "
-                                + displayControl.previewDescription
-                                + "? Reverts in " + displayControl.preview.seconds + " s."
+                            text: "Keep " + (root.displayController?.preview?.name || "display") + " at "
+                                + (root.displayController?.previewDescription ?? "")
+                                + "? Reverts in " + root.displayController?.preview?.seconds + " s."
                             textFormat: Text.PlainText
                             color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
@@ -427,9 +430,9 @@ Item {
                             wrapMode: Text.WordWrap
                         }
                         Text {
-                            visible: displayControl.message.length > 0
+                            visible: (root.displayController?.message ?? "").length > 0
                             Layout.fillWidth: true
-                            text: displayControl.message
+                            text: (root.displayController?.message ?? "")
                             textFormat: Text.PlainText
                             color: Theme.error
                             font.family: Config.appearance.fontFamily
@@ -442,16 +445,16 @@ Item {
                             SettingsChoice {
                                 compact: true
                                 label: "Revert"
-                                available: !displayControl.inFlight
-                                onActivated: displayControl.run("revert", [displayControl.preview.token || ""])
+                                available: !(root.displayController?.inFlight ?? true)
+                                onActivated: root.displayController?.run("revert", [root.displayController?.preview?.token || ""])
                             }
                             SettingsChoice {
                                 compact: true
                                 label: "Keep"
                                 selected: true
-                                available: !displayControl.inFlight
-                                    && Number(displayControl.preview.seconds) > 0
-                                onActivated: displayControl.run("keep", [displayControl.preview.token || ""])
+                                available: !(root.displayController?.inFlight ?? true)
+                                    && Number(root.displayController?.preview?.seconds) > 0
+                                onActivated: root.displayController?.run("keep", [root.displayController?.preview?.token || ""])
                             }
                         }
                     }
@@ -471,195 +474,208 @@ Item {
                         width: parent.width
                         spacing: Theme.space2
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "account"
                             visible: root.section === "account"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.margins: Theme.space3
-                                    spacing: Theme.space3
-                                    Rectangle {
-                                        Layout.preferredWidth: 48
-                                        Layout.preferredHeight: 48
-                                        radius: Theme.radiusMedium
-                                        color: Theme.fillHover
-                                        clip: true
-                                        Image {
-                                            anchors.fill: parent
-                                            source: AvatarService.imageUrl
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            cache: false
+                                    SettingsGroup {
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            Layout.margins: Theme.space3
+                                            spacing: Theme.space3
+                                            Rectangle {
+                                                Layout.preferredWidth: 48
+                                                Layout.preferredHeight: 48
+                                                radius: Theme.radiusMedium
+                                                color: Theme.fillHover
+                                                clip: true
+                                                Image {
+                                                    anchors.fill: parent
+                                                    source: AvatarService.imageUrl
+                                                    fillMode: Image.PreserveAspectCrop
+                                                    asynchronous: true
+                                                    cache: false
+                                                    // A 48 px avatar; never decode the full photo.
+                                                    sourceSize.width: 128
+                                                    sourceSize.height: 128
+                                                }
+                                            }
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 1
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: "Profile picture"
+                                                    color: Theme.surfaceText
+                                                    font.family: Config.appearance.fontFamily
+                                                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                                                    font.weight: Font.Medium
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: "Lock screen, login, and account icons · PNG, JPEG, or WebP, cropped to a square"
+                                                    color: Theme.surfaceVariantText
+                                                    wrapMode: Text.WordWrap
+                                                    font.family: Config.appearance.fontFamily
+                                                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                                }
+                                            }
+                                            TextButton {
+                                                compact: true
+                                                text: AvatarService.selecting ? "Choosing…" : "Change picture"
+                                                busy: AvatarService.selecting
+                                                onClicked: AvatarService.choose()
+                                            }
                                         }
                                     }
-                                    ColumnLayout {
+                                    Text {
+                                        visible: AvatarService.message.length > 0
                                         Layout.fillWidth: true
-                                        spacing: 1
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: "Profile picture"
-                                            color: Theme.surfaceText
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                                            font.weight: Font.Medium
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: "Lock screen, login, and account icons · PNG, JPEG, or WebP, cropped to a square"
-                                            color: Theme.surfaceVariantText
-                                            wrapMode: Text.WordWrap
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                                        }
-                                    }
-                                    TextButton {
-                                        compact: true
-                                        text: AvatarService.selecting ? "Choosing…" : "Change picture"
-                                        busy: AvatarService.selecting
-                                        onClicked: AvatarService.choose()
+                                        Layout.leftMargin: Theme.space1
+                                        text: AvatarService.message
+                                        color: AvatarService.error || text.indexOf("could not") >= 0
+                                            ? Theme.error : Theme.surfaceVariantText
+                                        wrapMode: Text.WordWrap
+                                        font.family: Config.appearance.fontFamily
+                                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                                     }
                                 }
                             }
-                            Text {
-                                visible: AvatarService.message.length > 0
-                                Layout.fillWidth: true
-                                Layout.leftMargin: Theme.space1
-                                text: AvatarService.message
-                                color: AvatarService.error || text.indexOf("could not") >= 0
-                                    ? Theme.error : Theme.surfaceVariantText
-                                wrapMode: Text.WordWrap
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                            }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "appearance"
                             visible: root.section === "appearance"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                ChoiceRow {
-                                    divider: false
-                                    title: "Theme mode"
-                                    options: [{ id: "dark", label: "Dark" }, { id: "light", label: "Light" }]
-                                    current: Config.appearance.mode
-                                    onChosen: id => AppearanceService.setMode(id)
-                                }
-                                SettingsRow {
-                                    title: "Theme source"
-                                    detail: root.accentPaletteOpen
-                                        ? "Pick a color, then select it"
-                                        : (Config.appearance.themeSourceMode === "wallpaper"
-                                            ? "From the wallpaper" : "Custom color")
-                                            + " · updates Zenith and enabled integrations live"
-                                    stacked: true
-                                    ColumnLayout { Layout.fillWidth: true; spacing: Theme.space2
-                                        RowLayout { Layout.fillWidth: true; spacing: Theme.space2
-                                            AccentSwatch { swatchColor: Theme.primary; glyph: Icons.palette; selected: Config.appearance.themeSourceMode === "wallpaper"; onActivated: AppearanceService.setThemeSourceWallpaper() }
-                                            Repeater { model: SettingsStore.themePresetColors; delegate: AccentSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, false) } }
-                                            Repeater { model: Config.appearance.customThemeColors; delegate: AccentSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, true) } }
-                                            AccentSwatch { swatchColor: Theme.primary; glyph: Icons.plus; selected: accentPaletteOpen; onActivated: { root.stagedAccent = Config.appearance.themeSourceColor; root.accentPaletteOpen = !root.accentPaletteOpen } }
-                                            Item { Layout.fillWidth: true }
+                                    SettingsGroup {
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Theme mode"
+                                            options: [{ id: "dark", label: "Dark" }, { id: "light", label: "Light" }]
+                                            current: Config.appearance.mode
+                                            onChosen: id => AppearanceService.setMode(id)
                                         }
-                                        GridLayout { visible: root.accentPaletteOpen; Layout.alignment: Qt.AlignHCenter; columns: 9; columnSpacing: 4; rowSpacing: 4
-                                            Repeater { model: ["#1d4ed8","#2563eb","#3b82f6","#60a5fa","#93c5fd", "#047857","#059669","#10b981","#34d399","#6ee7b7", "#ca8a04","#eab308","#facc15","#fde047","#fef08a", "#c2410c","#ea580c","#f97316","#fb923c","#fdba74", "#be123c","#e11d48","#f43f5e","#fb7185","#fda4af", "#6d28d9","#7c3aed","#8b5cf6","#a78bfa","#c4b5fd", "#713f12","#854d0e","#a16207","#b45309","#d6a96c", "#111827","#374151","#6b7280","#9ca3af","#d1d5db", "#f9fafb","#e5e7eb","#cbd5e1","#94a3b8","#475569"]
-                                                delegate: AccentPaletteSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, true) }
-                                            }
-                                        }
-                                        RowLayout { visible: root.accentPaletteOpen; Layout.fillWidth: true
-                                            Rectangle { Layout.preferredWidth: 36; Layout.preferredHeight: 28; radius: Theme.radiusSmall; color: /^#[0-9a-fA-F]{6}$/.test(accentHex.text) ? accentHex.text : Theme.primary; border.width: Config.island.expandedItemBordersEnabled ? 1 : 0; border.color: Qt.alpha(Theme.outlineVariant, 0.72) }
-                                            TextInput {
-                                                id: accentHex
-                                                Layout.fillWidth: true
-                                                text: ""
-                                                selectByMouse: true
-                                                color: Theme.surfaceText
-                                                font.family: Config.appearance.monoFontFamily
-                                                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                                                validator: RegularExpressionValidator {
-                                                    regularExpression: /#[0-9a-fA-F]{6}/
+                                        SettingsRow {
+                                            title: "Theme source"
+                                            detail: root.accentPaletteOpen
+                                                ? "Pick a color, then select it"
+                                                : (Config.appearance.themeSourceMode === "wallpaper"
+                                                    ? "From the wallpaper" : "Custom color")
+                                                    + " · updates Zenith and enabled integrations live"
+                                            stacked: true
+                                            ColumnLayout { Layout.fillWidth: true; spacing: Theme.space2
+                                                RowLayout { Layout.fillWidth: true; spacing: Theme.space2
+                                                    AccentSwatch { swatchColor: Theme.primary; glyph: Icons.palette; selected: Config.appearance.themeSourceMode === "wallpaper"; onActivated: AppearanceService.setThemeSourceWallpaper() }
+                                                    Repeater { model: SettingsStore.themePresetColors; delegate: AccentSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, false) } }
+                                                    Repeater { model: Config.appearance.customThemeColors; delegate: AccentSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, true) } }
+                                                    AccentSwatch { swatchColor: Theme.primary; glyph: Icons.plus; selected: accentPaletteOpen; onActivated: { root.stagedAccent = Config.appearance.themeSourceColor; root.accentPaletteOpen = !root.accentPaletteOpen } }
+                                                    Item { Layout.fillWidth: true }
                                                 }
-                                                Text { anchors.verticalCenter: parent.verticalCenter; visible: !accentHex.text && !accentHex.activeFocus; text: "Enter hex value"; color: Theme.surfaceVariantText; font: accentHex.font }
-                                                onTextEdited: if (/^#[0-9a-fA-F]{6}$/.test(text)) root.stagedAccent = text.toLowerCase()
+                                                GridLayout { visible: root.accentPaletteOpen; Layout.alignment: Qt.AlignHCenter; columns: 9; columnSpacing: 4; rowSpacing: 4
+                                                    Repeater { model: ["#1d4ed8","#2563eb","#3b82f6","#60a5fa","#93c5fd", "#047857","#059669","#10b981","#34d399","#6ee7b7", "#ca8a04","#eab308","#facc15","#fde047","#fef08a", "#c2410c","#ea580c","#f97316","#fb923c","#fdba74", "#be123c","#e11d48","#f43f5e","#fb7185","#fda4af", "#6d28d9","#7c3aed","#8b5cf6","#a78bfa","#c4b5fd", "#713f12","#854d0e","#a16207","#b45309","#d6a96c", "#111827","#374151","#6b7280","#9ca3af","#d1d5db", "#f9fafb","#e5e7eb","#cbd5e1","#94a3b8","#475569"]
+                                                        delegate: AccentPaletteSwatch { required property string modelData; swatchColor: modelData; selected: Config.appearance.themeSourceMode === "color" && Config.appearance.themeSourceColor === modelData; onActivated: AppearanceService.setThemeSourceColor(modelData, true) }
+                                                    }
+                                                }
+                                                RowLayout { visible: root.accentPaletteOpen; Layout.fillWidth: true
+                                                    Rectangle { Layout.preferredWidth: 36; Layout.preferredHeight: 28; radius: Theme.radiusSmall; color: /^#[0-9a-fA-F]{6}$/.test(accentHex.text) ? accentHex.text : Theme.primary; border.width: Config.island.expandedItemBordersEnabled ? 1 : 0; border.color: Qt.alpha(Theme.outlineVariant, 0.72) }
+                                                    TextInput {
+                                                        id: accentHex
+                                                        Layout.fillWidth: true
+                                                        text: ""
+                                                        selectByMouse: true
+                                                        color: Theme.surfaceText
+                                                        font.family: Config.appearance.monoFontFamily
+                                                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                                        validator: RegularExpressionValidator {
+                                                            regularExpression: /#[0-9a-fA-F]{6}/
+                                                        }
+                                                        Text { anchors.verticalCenter: parent.verticalCenter; visible: !accentHex.text && !accentHex.activeFocus; text: "Enter hex value"; color: Theme.surfaceVariantText; font: accentHex.font }
+                                                        onTextEdited: if (/^#[0-9a-fA-F]{6}$/.test(text)) root.stagedAccent = text.toLowerCase()
+                                                    }
+                                                    TextButton { compact: true; text: "Pick"; onClicked: root.pickAccentFromScreen() }
+                                                    TextButton { compact: true; text: "Cancel"; onClicked: { root.stagedAccent=Config.appearance.themeSourceColor; root.accentPaletteOpen=false } }
+                                                    TextButton { compact: true; text: "Select"; enabled: /^#[0-9a-fA-F]{6}$/.test(accentHex.text); onClicked: { AppearanceService.setThemeSourceColor(root.stagedAccent, true); root.accentPaletteOpen=false } }
+                                                }
                                             }
-                                            TextButton { compact: true; text: "Pick"; onClicked: root.pickAccentFromScreen() }
-                                            TextButton { compact: true; text: "Cancel"; onClicked: { root.stagedAccent=Config.appearance.themeSourceColor; root.accentPaletteOpen=false } }
-                                            TextButton { compact: true; text: "Select"; enabled: /^#[0-9a-fA-F]{6}$/.test(accentHex.text); onClicked: { AppearanceService.setThemeSourceColor(root.stagedAccent, true); root.accentPaletteOpen=false } }
+                                        }
+                                        SliderRow {
+                                            title: "Surface opacity"
+                                            detail: "Panels and the Island"
+                                            from: 0.72
+                                            to: 1
+                                            stepSize: 0.01
+                                            displayScale: 100
+                                            suffix: "%"
+                                            value: Config.appearance.surfaceOpacity
+                                            onAdjusted: value => AppearanceService.setSurfaceOpacity(value)
                                         }
                                     }
-                                }
-                                SliderRow {
-                                    title: "Surface opacity"
-                                    detail: "Panels and the Island"
-                                    from: 0.72
-                                    to: 1
-                                    stepSize: 0.01
-                                    displayScale: 100
-                                    suffix: "%"
-                                    value: Config.appearance.surfaceOpacity
-                                    onAdjusted: value => AppearanceService.setSurfaceOpacity(value)
-                                }
-                            }
 
-                            InfoStrip {
-                                Layout.fillWidth: true
-                                visible: message.length > 0
-                                glyph: AppearanceService.errorMessage.length > 0 ? Icons.circleAlert : Icons.palette
-                                error: AppearanceService.errorMessage.length > 0
-                                message: AppearanceService.errorMessage.length > 0
-                                    ? AppearanceService.errorMessage : AppearanceService.statusMessage
-                            }
-
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Material, color style"
-                                SettingsGroup {
-                                    ChoiceRow {
-                                        divider: false
-                                        title: "Material"
-                                        detail: Config.appearance.material === "glass"
-                                            ? "Tinted translucent surfaces with compositor blur"
-                                            : "Zenith's original opaque surface treatment"
-                                        options: [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }]
-                                        current: Config.appearance.material
-                                        onChosen: id => AppearanceService.setMaterial(id)
+                                    InfoStrip {
+                                        Layout.fillWidth: true
+                                        visible: message.length > 0
+                                        glyph: AppearanceService.errorMessage.length > 0 ? Icons.circleAlert : Icons.palette
+                                        error: AppearanceService.errorMessage.length > 0
+                                        message: AppearanceService.errorMessage.length > 0
+                                            ? AppearanceService.errorMessage : AppearanceService.statusMessage
                                     }
-                                    SettingsRow {
-                                        title: "Color style"
-                                        detail: AppearanceService.changingScheme
-                                            ? "Generating a new palette…"
-                                            : "How Matugen interprets the theme source"
-                                        stacked: true
-                                        GridLayout {
-                                            Layout.fillWidth: true
-                                            columns: 5
-                                            columnSpacing: Theme.space1
-                                            rowSpacing: Theme.space1
-                                            Repeater {
-                                                model: [
-                                                    { id: "scheme-content", label: "Content" },
-                                                    { id: "scheme-tonal-spot", label: "Tonal" },
-                                                    { id: "scheme-vibrant", label: "Vibrant" },
-                                                    { id: "scheme-monochrome", label: "Monochrome" },
-                                                    { id: "scheme-expressive", label: "Expressive" },
-                                                    { id: "scheme-fidelity", label: "Fidelity" },
-                                                    { id: "scheme-fruit-salad", label: "Fruit salad" },
-                                                    { id: "scheme-neutral", label: "Neutral" },
-                                                    { id: "scheme-rainbow", label: "Rainbow" }
-                                                ]
-                                                delegate: SettingsChoice {
-                                                    required property var modelData
+
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Material, color style"
+                                        SettingsGroup {
+                                            ChoiceRow {
+                                                divider: false
+                                                title: "Material"
+                                                detail: Config.appearance.material === "glass"
+                                                    ? "Tinted translucent surfaces with compositor blur"
+                                                    : "Zenith's original opaque surface treatment"
+                                                options: [{ id: "solid", label: "Solid" }, { id: "glass", label: "Glass" }]
+                                                current: Config.appearance.material
+                                                onChosen: id => AppearanceService.setMaterial(id)
+                                            }
+                                            SettingsRow {
+                                                title: "Color style"
+                                                detail: AppearanceService.changingScheme
+                                                    ? "Generating a new palette…"
+                                                    : "How Matugen interprets the theme source"
+                                                stacked: true
+                                                GridLayout {
                                                     Layout.fillWidth: true
-                                                    compact: true
-                                                    label: modelData.label
-                                                    selected: Config.wallpaper.scheme === modelData.id
-                                                    available: !AppearanceService.changingScheme
-                                                    onActivated: AppearanceService.setScheme(modelData.id)
+                                                    columns: 5
+                                                    columnSpacing: Theme.space1
+                                                    rowSpacing: Theme.space1
+                                                    Repeater {
+                                                        model: [
+                                                            { id: "scheme-content", label: "Content" },
+                                                            { id: "scheme-tonal-spot", label: "Tonal" },
+                                                            { id: "scheme-vibrant", label: "Vibrant" },
+                                                            { id: "scheme-monochrome", label: "Monochrome" },
+                                                            { id: "scheme-expressive", label: "Expressive" },
+                                                            { id: "scheme-fidelity", label: "Fidelity" },
+                                                            { id: "scheme-fruit-salad", label: "Fruit salad" },
+                                                            { id: "scheme-neutral", label: "Neutral" },
+                                                            { id: "scheme-rainbow", label: "Rainbow" }
+                                                        ]
+                                                        delegate: SettingsChoice {
+                                                            required property var modelData
+                                                            Layout.fillWidth: true
+                                                            compact: true
+                                                            label: modelData.label
+                                                            selected: Config.wallpaper.scheme === modelData.id
+                                                            available: !AppearanceService.changingScheme
+                                                            onActivated: AppearanceService.setScheme(modelData.id)
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -668,1020 +684,1085 @@ Item {
                             }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "idle"
                             visible: root.section === "idle"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Keep awake"
-                                    detail: "Pause every idle stage"
-                                    checked: IdleService.inhibited
-                                    onToggled: enabled => {
-                                        if (enabled !== IdleService.inhibited)
-                                            IdleService.toggleInhibition()
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Keep awake"
+                                            detail: "Pause every idle stage"
+                                            checked: IdleService.inhibited
+                                            onToggled: enabled => {
+                                                if (enabled !== IdleService.inhibited)
+                                                    IdleService.toggleInhibition()
+                                            }
+                                        }
                                     }
-                                }
-                            }
 
-                            GroupLabel { text: "Idle sequence" }
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Manage Hypridle timing"
-                                    detail: IdleService.statusLabel
-                                    checked: Config.idle.managed
-                                    onToggled: enabled => IdleService.setManaged(enabled)
-                                }
-                                StepRow {
-                                    title: "Dim screen after"
-                                    value: Config.idle.dimMinutes
-                                    from: 1; to: 999; suffix: "min"
-                                    onAdjusted: value => IdleService.setMetric("dimMinutes", value)
-                                }
-                                StepRow {
-                                    title: "Lock after"
-                                    value: Config.idle.lockMinutes
-                                    from: 1; to: 999; suffix: "min"
-                                    onAdjusted: value => IdleService.setMetric("lockMinutes", value)
-                                }
-                                StepRow {
-                                    title: "Display off after"
-                                    value: Config.idle.displayOffMinutes
-                                    from: 1; to: 999; suffix: "min"
-                                    onAdjusted: value => IdleService.setMetric("displayOffMinutes", value)
-                                }
-                                StepRow {
-                                    title: "Suspend after"
-                                    value: Config.idle.suspendMinutes
-                                    from: 1; to: 999; suffix: "min"
-                                    onAdjusted: value => IdleService.setMetric("suspendMinutes", value)
-                                }
-                            }
+                                    GroupLabel { text: "Idle sequence" }
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Manage Hypridle timing"
+                                            detail: IdleService.statusLabel
+                                            checked: Config.idle.managed
+                                            onToggled: enabled => IdleService.setManaged(enabled)
+                                        }
+                                        StepRow {
+                                            title: "Dim screen after"
+                                            value: Config.idle.dimMinutes
+                                            from: 1; to: 999; suffix: "min"
+                                            onAdjusted: value => IdleService.setMetric("dimMinutes", value)
+                                        }
+                                        StepRow {
+                                            title: "Lock after"
+                                            value: Config.idle.lockMinutes
+                                            from: 1; to: 999; suffix: "min"
+                                            onAdjusted: value => IdleService.setMetric("lockMinutes", value)
+                                        }
+                                        StepRow {
+                                            title: "Display off after"
+                                            value: Config.idle.displayOffMinutes
+                                            from: 1; to: 999; suffix: "min"
+                                            onAdjusted: value => IdleService.setMetric("displayOffMinutes", value)
+                                        }
+                                        StepRow {
+                                            title: "Suspend after"
+                                            value: Config.idle.suspendMinutes
+                                            from: 1; to: 999; suffix: "min"
+                                            onAdjusted: value => IdleService.setMetric("suspendMinutes", value)
+                                        }
+                                    }
 
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Hibernate, dim level, power sound"
-                                SettingsGroup {
-                                    StepRow {
-                                        divider: false
-                                        title: "Hibernate after"
-                                        value: Config.idle.hibernateMinutes
-                                        from: 1; to: 999; suffix: "min"
-                                        onAdjusted: value => IdleService.setMetric("hibernateMinutes", value)
-                                    }
-                                    StepRow {
-                                        title: "Dim brightness"
-                                        detail: "Screen level while dimmed"
-                                        value: Config.idle.dimPercent
-                                        from: 5; to: 90; suffix: "%"
-                                        onAdjusted: value => IdleService.setMetric("dimPercent", value)
-                                    }
-                                    ToggleRow {
-                                        title: "Power connection sound"
-                                        detail: Config.idle.powerSoundsEnabled
-                                            ? "Play a chime when external power changes"
-                                            : "Off · power changes stay visual only"
-                                        checked: Config.idle.powerSoundsEnabled
-                                        onToggled: enabled => SettingsStore.setPowerSoundsEnabled(enabled)
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Hibernate, dim level, power sound"
+                                        SettingsGroup {
+                                            StepRow {
+                                                divider: false
+                                                title: "Hibernate after"
+                                                value: Config.idle.hibernateMinutes
+                                                from: 1; to: 999; suffix: "min"
+                                                onAdjusted: value => IdleService.setMetric("hibernateMinutes", value)
+                                            }
+                                            StepRow {
+                                                title: "Dim brightness"
+                                                detail: "Screen level while dimmed"
+                                                value: Config.idle.dimPercent
+                                                from: 5; to: 90; suffix: "%"
+                                                onAdjusted: value => IdleService.setMetric("dimPercent", value)
+                                            }
+                                            ToggleRow {
+                                                title: "Power connection sound"
+                                                detail: Config.idle.powerSoundsEnabled
+                                                    ? "Play a chime when external power changes"
+                                                    : "Off · power changes stay visual only"
+                                                checked: Config.idle.powerSoundsEnabled
+                                                onToggled: enabled => SettingsStore.setPowerSoundsEnabled(enabled)
+                                            }
+                                        }
+                                        ResetRow { onReset: IdleService.resetPolicy() }
                                     }
                                 }
-                                ResetRow { onReset: IdleService.resetPolicy() }
                             }
                         }
 
-                        ColumnLayout {
+                        // Kept while a scale preview is pending, so the banner above can
+                        // confirm or revert it from any section.
+                        Loader {
+                            active: root.section === "displays"
+                                || (root.displayController !== null
+                                    && (root.displayController.previewing || root.displayController.inFlight))
                             visible: root.section === "displays"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            DisplayOverview {
-                                id: displayOverview
-                                Layout.fillWidth: true
-                                active: root.section === "displays" && root.visible
-                                previewing: displayControl.previewing
-                                controllerBusy: displayControl.inFlight
-                                onPlacementRequested: (name, anchor, side, alignment) =>
-                                    displayControl.run("preview-place", [name, anchor, side, alignment])
-                            }
+                                    DisplayOverview {
+                                        id: displayOverview
+                                        Layout.fillWidth: true
+                                        active: root.section === "displays" && root.visible
+                                        previewing: displayControl.previewing
+                                        controllerBusy: displayControl.inFlight
+                                        onPlacementRequested: (name, anchor, side, alignment) =>
+                                            displayControl.run("preview-place", [name, anchor, side, alignment])
+                                    }
 
-                            DisplayScaleControl {
-                                id: displayControl
-                                Layout.fillWidth: true
-                                active: root.visible && (root.section === "displays" || previewing)
-                                display: displayOverview.selected
-                                displays: displayOverview.displays
-                                snapshotValid: displayOverview.errorMessage.length === 0
-                                showAdvanced: root.advancedOpen
-                                onDisplayRefreshRequested: { displayOverview.refresh(); specialDisplays.refresh() }
-                            }
+                                    DisplayScaleControl {
+                                        id: displayControl
+                                        Component.onCompleted: root.displayController = displayControl
+                                        Component.onDestruction: {
+                                            if (root.displayController === displayControl)
+                                                root.displayController = null
+                                        }
+                                        Layout.fillWidth: true
+                                        active: root.visible && (root.section === "displays" || previewing)
+                                        display: displayOverview.selected
+                                        displays: displayOverview.displays
+                                        snapshotValid: displayOverview.errorMessage.length === 0
+                                        showAdvanced: root.advancedOpen
+                                        onDisplayRefreshRequested: { displayOverview.refresh(); specialDisplays.refresh() }
+                                    }
 
-                            SettingsGroup {
-                                visible: HyprlandService.connectedMonitors.length > 1
-                                ChoiceRow {
-                                    divider: false
-                                    title: "Island placement"
-                                    detail: HyprlandService.connectedMonitors.length + " displays · top center"
-                                    options: [{ id: "all", label: "All displays" }, { id: "primary", label: "Primary only" }]
-                                    current: Config.displays.islandPolicy
-                                    onChosen: id => HyprlandService.setIslandPolicy(id)
+                                    SettingsGroup {
+                                        visible: HyprlandService.connectedMonitors.length > 1
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Island placement"
+                                            detail: HyprlandService.connectedMonitors.length + " displays · top center"
+                                            options: [{ id: "all", label: "All displays" }, { id: "primary", label: "Primary only" }]
+                                            current: Config.displays.islandPolicy
+                                            onChosen: id => HyprlandService.setIslandPolicy(id)
+                                        }
+                                    }
+
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Exact position, mirroring, automatic restore, saved layouts"
+
+                                        DisplaySpecialControl {
+                                            id: specialDisplays
+                                            Layout.fillWidth: true
+                                            active: root.section === "displays" && root.visible
+                                            display: displayOverview.selected
+                                            displays: displayOverview.displays
+                                            previewing: displayControl.previewing
+                                            controllerBusy: displayControl.inFlight
+                                            onPreviewRequested: (action, args) => displayControl.run(action, args)
+                                        }
+
+                                        DisplayAutoControl {
+                                            Layout.fillWidth: true
+                                            active: root.section === "displays" && root.visible
+                                            busy: displayControl.previewing || displayControl.inFlight
+                                        }
+
+                                        DisplayProfileControl {
+                                            Layout.fillWidth: true
+                                            active: root.section === "displays" && root.visible
+                                            display: displayOverview.selected
+                                            snapshotValid: displayOverview.errorMessage.length === 0
+                                            previewing: displayControl.previewing
+                                            controllerBusy: displayControl.inFlight
+                                            onPreviewRequested: name => displayControl.run("preview-profile", [name])
+                                        }
+
+                                        ResetRow { onReset: HyprlandService.resetDisplayPreferences() }
+                                    }
                                 }
-                            }
-
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Exact position, mirroring, automatic restore, saved layouts"
-
-                                DisplaySpecialControl {
-                                    id: specialDisplays
-                                    Layout.fillWidth: true
-                                    active: root.section === "displays" && root.visible
-                                    display: displayOverview.selected
-                                    displays: displayOverview.displays
-                                    previewing: displayControl.previewing
-                                    controllerBusy: displayControl.inFlight
-                                    onPreviewRequested: (action, args) => displayControl.run(action, args)
-                                }
-
-                                DisplayAutoControl {
-                                    Layout.fillWidth: true
-                                    active: root.section === "displays" && root.visible
-                                    busy: displayControl.previewing || displayControl.inFlight
-                                }
-
-                                DisplayProfileControl {
-                                    Layout.fillWidth: true
-                                    active: root.section === "displays" && root.visible
-                                    display: displayOverview.selected
-                                    snapshotValid: displayOverview.errorMessage.length === 0
-                                    previewing: displayControl.previewing
-                                    controllerBusy: displayControl.inFlight
-                                    onPreviewRequested: name => displayControl.run("preview-profile", [name])
-                                }
-
-                                ResetRow { onReset: HyprlandService.resetDisplayPreferences() }
                             }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "notifications"
                             visible: root.section === "notifications"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Do not disturb"
-                                    detail: "Silence alerts, keep history"
-                                    checked: NotificationService.doNotDisturb
-                                    onToggled: enabled => NotificationService.setDoNotDisturb(enabled)
-                                }
-                                ToggleRow {
-                                    title: "Notification banners"
-                                    detail: "Standard notifications appear in the Island"
-                                    checked: Config.notifications.showPopups
-                                    onToggled: enabled => NotificationService.setShowPopups(enabled)
-                                }
-                                ToggleRow {
-                                    title: "Allow critical alerts"
-                                    checked: Config.notifications.allowCriticalAlerts
-                                    onToggled: enabled => NotificationService.setAllowCriticalAlerts(enabled)
-                                }
-                            }
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Do not disturb"
+                                            detail: "Silence alerts, keep history"
+                                            checked: NotificationService.doNotDisturb
+                                            onToggled: enabled => NotificationService.setDoNotDisturb(enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Notification banners"
+                                            detail: "Standard notifications appear in the Island"
+                                            checked: Config.notifications.showPopups
+                                            onToggled: enabled => NotificationService.setShowPopups(enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Allow critical alerts"
+                                            checked: Config.notifications.allowCriticalAlerts
+                                            onToggled: enabled => NotificationService.setAllowCriticalAlerts(enabled)
+                                        }
+                                    }
 
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Banner timing, history size"
-                                SettingsGroup {
-                                    StepRow {
-                                        divider: false
-                                        title: "Standard banner time"
-                                        value: Config.notifications.timeout / 1000
-                                        from: 2; to: 10; suffix: "sec"
-                                        onAdjusted: value => NotificationService.setDuration("timeout", value * 1000)
-                                    }
-                                    StepRow {
-                                        title: "Critical banner time"
-                                        value: Config.notifications.criticalTimeout / 1000
-                                        from: 4; to: 15; suffix: "sec"
-                                        onAdjusted: value => NotificationService.setDuration("criticalTimeout", value * 1000)
-                                    }
-                                    StepRow {
-                                        title: "History size"
-                                        detail: "Recent items, stored locally"
-                                        value: Config.notifications.historyLimit
-                                        from: 20; to: 100
-                                        onAdjusted: value => NotificationService.setHistoryLimit(value)
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Banner timing, history size"
+                                        SettingsGroup {
+                                            StepRow {
+                                                divider: false
+                                                title: "Standard banner time"
+                                                value: Config.notifications.timeout / 1000
+                                                from: 2; to: 10; suffix: "sec"
+                                                onAdjusted: value => NotificationService.setDuration("timeout", value * 1000)
+                                            }
+                                            StepRow {
+                                                title: "Critical banner time"
+                                                value: Config.notifications.criticalTimeout / 1000
+                                                from: 4; to: 15; suffix: "sec"
+                                                onAdjusted: value => NotificationService.setDuration("criticalTimeout", value * 1000)
+                                            }
+                                            StepRow {
+                                                title: "History size"
+                                                detail: "Recent items, stored locally"
+                                                value: Config.notifications.historyLimit
+                                                from: 20; to: 100
+                                                onAdjusted: value => NotificationService.setHistoryLimit(value)
+                                            }
+                                        }
+                                        ResetRow { onReset: NotificationService.resetPreferences() }
                                     }
                                 }
-                                ResetRow { onReset: NotificationService.resetPreferences() }
                             }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "media"
                             visible: root.section === "media"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Track-change presentation"
-                                    detail: "Show new playback briefly"
-                                    checked: Config.media.enabled
-                                    onToggled: enabled => MediaService.setPresentationsEnabled(enabled)
-                                }
-                                ChoiceRow {
-                                    title: "Hover presence"
-                                    detail: "Artwork in the hover view"
-                                    options: [
-                                        { id: "hidden", label: "Hidden" },
-                                        { id: "playing", label: "Playing" },
-                                        { id: "available", label: "Available" }
-                                    ]
-                                    current: Config.media.hoverMode
-                                    onChosen: id => MediaService.setHoverMode(id)
-                                }
-                            }
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Track-change presentation"
+                                            detail: "Show new playback briefly"
+                                            checked: Config.media.enabled
+                                            onToggled: enabled => MediaService.setPresentationsEnabled(enabled)
+                                        }
+                                        ChoiceRow {
+                                            title: "Hover presence"
+                                            detail: "Artwork in the hover view"
+                                            options: [
+                                                { id: "hidden", label: "Hidden" },
+                                                { id: "playing", label: "Playing" },
+                                                { id: "available", label: "Available" }
+                                            ]
+                                            current: Config.media.hoverMode
+                                            onChosen: id => MediaService.setHoverMode(id)
+                                        }
+                                    }
 
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Presentation time, player priority"
-                                SettingsGroup {
-                                    StepRow {
-                                        divider: false
-                                        title: "Presentation time"
-                                        detail: "How long a track change stays visible"
-                                        value: Config.media.presentationTimeout / 1000
-                                        from: 2; to: 10; suffix: "sec"
-                                        onAdjusted: value => MediaService.setPresentationTimeout(value * 1000)
-                                    }
-                                    ChoiceRow {
-                                        title: "Player priority"
-                                        detail: "Initial player"
-                                        options: [{ id: "keep", label: "Keep selected" }, { id: "playing", label: "Prefer playing" }]
-                                        current: Config.media.preferPlaying ? "playing" : "keep"
-                                        onChosen: id => MediaService.setPreferPlaying(id === "playing")
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Presentation time, player priority"
+                                        SettingsGroup {
+                                            StepRow {
+                                                divider: false
+                                                title: "Presentation time"
+                                                detail: "How long a track change stays visible"
+                                                value: Config.media.presentationTimeout / 1000
+                                                from: 2; to: 10; suffix: "sec"
+                                                onAdjusted: value => MediaService.setPresentationTimeout(value * 1000)
+                                            }
+                                            ChoiceRow {
+                                                title: "Player priority"
+                                                detail: "Initial player"
+                                                options: [{ id: "keep", label: "Keep selected" }, { id: "playing", label: "Prefer playing" }]
+                                                current: Config.media.preferPlaying ? "playing" : "keep"
+                                                onChosen: id => MediaService.setPreferPlaying(id === "playing")
+                                            }
+                                        }
+                                        ResetRow { onReset: MediaService.resetPreferences() }
                                     }
                                 }
-                                ResetRow { onReset: MediaService.resetPreferences() }
                             }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "wallpaper"
                             visible: root.section === "wallpaper"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            SettingsGroup {
-                                ChoiceRow {
-                                    divider: false
-                                    title: "Apply selections to"
-                                    detail: Config.wallpaper.target === "all"
-                                        ? "One selection updates every display"
-                                        : "The display that opened Zenith"
-                                    options: [{ id: "current", label: "This display" }, { id: "all", label: "All displays" }]
-                                    current: Config.wallpaper.target
-                                    onChosen: id => WallpaperService.setTarget(id)
-                                }
-                                SettingsRow {
-                                    title: "Transition"
-                                    detail: Config.appearance.reducedMotion
-                                        ? "Reduce motion applies changes instantly; your choice is saved"
-                                        : WallpaperService.backendDetail
-                                    stacked: true
-                                    GridLayout {
-                                        Layout.fillWidth: true
-                                        columns: 4
-                                        columnSpacing: Theme.space1
-                                        rowSpacing: Theme.space1
-                                        Repeater {
-                                            model: [
-                                                { id: "fade", label: "Dissolve" }, { id: "slide", label: "Curtain" },
-                                                { id: "wipe", label: "Sweep" }, { id: "wave", label: "Ripple" },
-                                                { id: "expand", label: "Bloom" }, { id: "contract", label: "Iris" },
-                                                { id: "spotlight", label: "Dawn" }, { id: "random", label: "Varied" }
-                                            ]
-                                            delegate: SettingsChoice {
-                                                required property var modelData
+                                    SettingsGroup {
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Apply selections to"
+                                            detail: Config.wallpaper.target === "all"
+                                                ? "One selection updates every display"
+                                                : "The display that opened Zenith"
+                                            options: [{ id: "current", label: "This display" }, { id: "all", label: "All displays" }]
+                                            current: Config.wallpaper.target
+                                            onChosen: id => WallpaperService.setTarget(id)
+                                        }
+                                        SettingsRow {
+                                            title: "Transition"
+                                            detail: Config.appearance.reducedMotion
+                                                ? "Reduce motion applies changes instantly; your choice is saved"
+                                                : WallpaperService.backendDetail
+                                            stacked: true
+                                            GridLayout {
                                                 Layout.fillWidth: true
-                                                compact: true
-                                                label: modelData.label
-                                                selected: Config.wallpaper.transition === modelData.id
-                                                onActivated: WallpaperService.setTransition(modelData.id)
+                                                columns: 4
+                                                columnSpacing: Theme.space1
+                                                rowSpacing: Theme.space1
+                                                Repeater {
+                                                    model: [
+                                                        { id: "fade", label: "Dissolve" }, { id: "slide", label: "Curtain" },
+                                                        { id: "wipe", label: "Sweep" }, { id: "wave", label: "Ripple" },
+                                                        { id: "expand", label: "Bloom" }, { id: "contract", label: "Iris" },
+                                                        { id: "spotlight", label: "Dawn" }, { id: "random", label: "Varied" }
+                                                    ]
+                                                    delegate: SettingsChoice {
+                                                        required property var modelData
+                                                        Layout.fillWidth: true
+                                                        compact: true
+                                                        label: modelData.label
+                                                        selected: Config.wallpaper.transition === modelData.id
+                                                        onActivated: WallpaperService.setTransition(modelData.id)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                }
-                            }
 
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Duration, picker layout, login video, library"
-                                SettingsGroup {
-                                    SliderRow {
-                                        divider: false
-                                        title: "Transition duration"
-                                        from: 0.3; to: 2.5; stepSize: 0.1
-                                        decimals: 1
-                                        suffix: " s"
-                                        value: Config.wallpaper.transitionDuration
-                                        onAdjusted: value => WallpaperService.setTransitionDuration(value)
-                                    }
-                                    SettingsRow {
-                                        title: "Picker layout"
-                                        detail: "Used by Super + W"
-                                        Repeater {
-                                            model: WallpaperService.pickerLayouts
-                                            delegate: SettingsChoice {
-                                                required property string modelData
-                                                compact: true
-                                                label: WallpaperService.pickerLayoutLabel(modelData)
-                                                selected: WallpaperService.pickerLayout === modelData
-                                                onActivated: WallpaperService.setPickerLayout(modelData)
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Duration, picker layout, login video, library"
+                                        SettingsGroup {
+                                            SliderRow {
+                                                divider: false
+                                                title: "Transition duration"
+                                                from: 0.3; to: 2.5; stepSize: 0.1
+                                                decimals: 1
+                                                suffix: " s"
+                                                value: Config.wallpaper.transitionDuration
+                                                onAdjusted: value => WallpaperService.setTransitionDuration(value)
+                                            }
+                                            SettingsRow {
+                                                title: "Picker layout"
+                                                detail: "Used by Super + W"
+                                                Repeater {
+                                                    model: WallpaperService.pickerLayouts
+                                                    delegate: SettingsChoice {
+                                                        required property string modelData
+                                                        compact: true
+                                                        label: WallpaperService.pickerLayoutLabel(modelData)
+                                                        selected: WallpaperService.pickerLayout === modelData
+                                                        onActivated: WallpaperService.setPickerLayout(modelData)
+                                                    }
+                                                }
+                                            }
+                                            SettingsRow {
+                                                title: "Login screen video"
+                                                detail: LoginVideoService.message.length > 0
+                                                    ? LoginVideoService.message
+                                                    : "Silent H.264 in ~/Videos/Zenith Login · used by SDDM at the next login"
+                                                detailColor: LoginVideoService.error ? Theme.error : Theme.surfaceVariantText
+                                                TextButton {
+                                                    compact: true
+                                                    text: LoginVideoService.busy ? "Please wait…" : "Choose video"
+                                                    busy: LoginVideoService.busy
+                                                    onClicked: LoginVideoService.run("choose")
+                                                }
+                                                TextButton {
+                                                    compact: true
+                                                    text: "Restore default"
+                                                    enabled: !LoginVideoService.busy
+                                                    onClicked: LoginVideoService.run("reset")
+                                                }
+                                            }
+                                            SettingsRow {
+                                                title: "Library"
+                                                detail: "~/Pictures/Wallpapers"
                                             }
                                         }
-                                    }
-                                    SettingsRow {
-                                        title: "Login screen video"
-                                        detail: LoginVideoService.message.length > 0
-                                            ? LoginVideoService.message
-                                            : "Silent H.264 in ~/Videos/Zenith Login · used by SDDM at the next login"
-                                        detailColor: LoginVideoService.error ? Theme.error : Theme.surfaceVariantText
-                                        TextButton {
-                                            compact: true
-                                            text: LoginVideoService.busy ? "Please wait…" : "Choose video"
-                                            busy: LoginVideoService.busy
-                                            onClicked: LoginVideoService.run("choose")
-                                        }
-                                        TextButton {
-                                            compact: true
-                                            text: "Restore default"
-                                            enabled: !LoginVideoService.busy
-                                            onClicked: LoginVideoService.run("reset")
-                                        }
-                                    }
-                                    SettingsRow {
-                                        title: "Library"
-                                        detail: "~/Pictures/Wallpapers"
+                                        ResetRow { onReset: WallpaperService.resetPreferences() }
                                     }
                                 }
-                                ResetRow { onReset: WallpaperService.resetPreferences() }
                             }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "dashboard"
                             visible: root.section === "dashboard"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
 
-                            GroupLabel { text: "Overview sections · the center keeps Media or System" }
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Calendar, weather, and notification context"
-                                    checked: Config.dashboard.showHero
-                                    onToggled: enabled => SettingsStore.setDashboardSection("showHero", enabled)
-                                }
-                                ToggleRow {
-                                    title: "Media card"
-                                    checked: Config.dashboard.showMedia
-                                    onToggled: enabled => SettingsStore.setDashboardSection("showMedia", enabled)
-                                }
-                                ToggleRow {
-                                    title: "System health card"
-                                    checked: Config.dashboard.showSystem
-                                    onToggled: enabled => SettingsStore.setDashboardSection("showSystem", enabled)
-                                }
-                                ToggleRow {
-                                    title: "Quick status strip"
-                                    checked: Config.dashboard.showQuickStrip
-                                    onToggled: enabled => SettingsStore.setDashboardSection("showQuickStrip", enabled)
-                                }
-                            }
-
-                            GroupLabel { text: "Weather" }
-                            SettingsGroup {
-                                SettingsRow {
-                                    divider: false
-                                    title: "Location"
-                                    // Type a city name and save — Open-Meteo's geocoder resolves it.
-                                    detail: WeatherService.geocoding
-                                        ? "Finding '" + root.weatherNameDraft + "'…"
-                                        : WeatherService.errorMessage.length > 0
-                                            ? WeatherService.errorMessage
-                                            : WeatherService.configured
-                                                ? "Saved: " + Config.weather.locationName
-                                                : "Type a city name — coordinates are found automatically"
-                                    detailColor: WeatherService.errorMessage.length > 0 ? Theme.error : Theme.surfaceVariantText
-                                    stacked: true
-                                    WeatherField {
-                                        Layout.fillWidth: true
-                                        label: "City name"
-                                        value: root.weatherNameDraft
-                                        onEdited: value => root.weatherNameDraft = value
-                                        Keys.onReturnPressed: if (root.weatherDraftValid) root.saveWeatherLocation()
-                                        Keys.onEnterPressed: if (root.weatherDraftValid) root.saveWeatherLocation()
-                                    }
-                                    TextButton {
-                                        compact: true
-                                        text: WeatherService.geocoding ? "Saving…" : "Save"
-                                        enabled: root.weatherDraftValid
-                                        onClicked: root.saveWeatherLocation()
-                                    }
-                                    TextButton {
-                                        compact: true
-                                        text: "Clear"
-                                        enabled: WeatherService.configured && !WeatherService.geocoding
-                                        onClicked: {
-                                            SettingsStore.clearWeatherLocation()
-                                            root.weatherNameDraft = ""
+                                    GroupLabel { text: "Overview sections · the center keeps Media or System" }
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Calendar, weather, and notification context"
+                                            checked: Config.dashboard.showHero
+                                            onToggled: enabled => SettingsStore.setDashboardSection("showHero", enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Media card"
+                                            checked: Config.dashboard.showMedia
+                                            onToggled: enabled => SettingsStore.setDashboardSection("showMedia", enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "System health card"
+                                            checked: Config.dashboard.showSystem
+                                            onToggled: enabled => SettingsStore.setDashboardSection("showSystem", enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Quick status strip"
+                                            checked: Config.dashboard.showQuickStrip
+                                            onToggled: enabled => SettingsStore.setDashboardSection("showQuickStrip", enabled)
                                         }
                                     }
+
+                                    GroupLabel { text: "Weather" }
+                                    SettingsGroup {
+                                        SettingsRow {
+                                            divider: false
+                                            title: "Location"
+                                            // Type a city name and save — Open-Meteo's geocoder resolves it.
+                                            detail: WeatherService.geocoding
+                                                ? "Finding '" + root.weatherNameDraft + "'…"
+                                                : WeatherService.errorMessage.length > 0
+                                                    ? WeatherService.errorMessage
+                                                    : WeatherService.configured
+                                                        ? "Saved: " + Config.weather.locationName
+                                                        : "Type a city name — coordinates are found automatically"
+                                            detailColor: WeatherService.errorMessage.length > 0 ? Theme.error : Theme.surfaceVariantText
+                                            stacked: true
+                                            WeatherField {
+                                                Layout.fillWidth: true
+                                                label: "City name"
+                                                value: root.weatherNameDraft
+                                                onEdited: value => root.weatherNameDraft = value
+                                                Keys.onReturnPressed: if (root.weatherDraftValid) root.saveWeatherLocation()
+                                                Keys.onEnterPressed: if (root.weatherDraftValid) root.saveWeatherLocation()
+                                            }
+                                            TextButton {
+                                                compact: true
+                                                text: WeatherService.geocoding ? "Saving…" : "Save"
+                                                enabled: root.weatherDraftValid
+                                                onClicked: root.saveWeatherLocation()
+                                            }
+                                            TextButton {
+                                                compact: true
+                                                text: "Clear"
+                                                enabled: WeatherService.configured && !WeatherService.geocoding
+                                                onClicked: {
+                                                    SettingsStore.clearWeatherLocation()
+                                                    root.weatherNameDraft = ""
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ResetRow { onReset: SettingsStore.resetDashboard() }
                                 }
                             }
-
-                            ResetRow { onReset: SettingsStore.resetDashboard() }
                         }
 
-                        ColumnLayout {
+                        Loader {
+                            active: root.section === "shortcuts"
                             visible: root.section === "shortcuts"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Manage Zenith shortcuts"
-                                    detail: ShortcutService.errorMessage.length > 0
-                                        ? ShortcutService.errorMessage
-                                        : ShortcutService.installed
-                                            ? ShortcutService.statusLabel + " · reversible"
-                                            : ShortcutService.statusLabel
-                                    detailColor: ShortcutService.errorMessage.length > 0 ? Theme.error : Theme.surfaceVariantText
-                                    checked: ShortcutService.installed
-                                    toggleAvailable: !ShortcutService.busy
-                                    onToggled: enabled => ShortcutService.setManaged(enabled)
-                                }
-                            }
-
-                            GroupLabel {
-                                visible: ShortcutService.installed
-                                text: "Zenith actions · turned-off actions still work in the shell"
-                            }
-                            SettingsGroup {
-                                visible: ShortcutService.installed && ShortcutService.entries.length > 0
-                                Repeater {
-                                    model: ShortcutService.entries
-                                    delegate: ToggleRow {
-                                        required property var modelData
-                                        required property int index
-                                        divider: index > 0
-                                        title: modelData.label
-                                        detail: modelData.keys
-                                        checked: ShortcutService.enabled(modelData.id)
-                                        toggleAvailable: !ShortcutService.busy && ShortcutService.installed
-                                        onToggled: enabled => ShortcutService.setEnabled(modelData.id, enabled)
-                                    }
-                                }
-                            }
-
-                            ResetRow {
-                                available: !ShortcutService.busy
-                                onReset: ShortcutService.resetPreferences()
-                            }
-                        }
-
-                        ColumnLayout {
-                            visible: root.section === "island"
-                                && root.islandEditor === "overview"
-                            Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            SettingsGroup {
-                                SettingsLinkRow {
-                                    divider: false
-                                    title: "Size"
-                                    detail: "Resting "
-                                        + Math.round((Config.island.dormantWidth - 150) / 170 * 100) + "% · hover "
-                                        + Math.round((Config.island.hoverWidth - 470) / 290 * 100) + "% · expanded "
-                                        + Math.round((Config.island.expandedWidth - 620) / 280 * 100) + "%"
-                                    actionText: "Live edit"
-                                    onActivated: {
-                                        root.pillPreviewMode = "rest"
-                                        root.islandEditor = "geometry"
-                                        settingsScroll.contentY = 0
-                                    }
-                                }
-                                SettingsLinkRow {
-                                    title: "Content"
-                                    detail: "Resting slot, hover items, and sizes"
-                                    actionText: "Customize"
-                                    onActivated: {
-                                        root.pillPreviewMode = "rest"
-                                        root.islandEditor = "content"
-                                        settingsScroll.contentY = 0
-                                    }
-                                }
-                                SettingsLinkRow {
-                                    title: "Placement"
-                                    detail: "Gap and workspace clearance"
-                                    actionText: "Edit"
-                                    onActivated: root.islandEditor = "placement"
-                                }
-                            }
-
-                            SettingsGroup {
-                                ChoiceRow {
-                                    divider: false
-                                    title: "Style"
-                                    detail: Config.appearance.islandAttached
-                                        ? "Connected to the top edge"
-                                        : "Detached, using the top gap"
-                                    options: [{ id: "floating", label: "Floating" }, { id: "attached", label: "Attached" }]
-                                    current: Config.appearance.islandStyle
-                                    onChosen: id => AppearanceService.setIslandStyle(id)
-                                }
-                                ChoiceRow {
-                                    title: "Clock"
-                                    detail: "Resting, hover, and clock views"
-                                    options: [{ id: "12", label: "12 hour" }, { id: "24", label: "24 hour" }]
-                                    current: Config.appearance.use24HourClock ? "24" : "12"
-                                    onChosen: id => SettingsStore.setClock24Hour(id === "24")
-                                }
-                                ToggleRow {
-                                    title: "Reduce motion"
-                                    detail: "Fewer morphs and fades"
-                                    checked: Config.appearance.reducedMotion
-                                    onToggled: enabled => AppearanceService.setReducedMotion(enabled)
-                                }
-                            }
-
-                            SettingsAdvanced {
-                                open: root.advancedOpen
-                                onToggled: root.advancedOpen = !root.advancedOpen
-                                summary: "Border, auto hide, density, corners, animation"
-                                SettingsGroup {
-                                    ToggleRow {
-                                        divider: false
-                                        title: "Border"
-                                        detail: Config.island.borderEnabled
-                                            ? "Uses the active theme outline"
-                                            : "Hidden · thickness is kept"
-                                        checked: Config.island.borderEnabled
-                                        onToggled: enabled => AppearanceService.setIslandBorderEnabled(enabled)
-                                    }
-                                    SliderRow {
-                                        visible: Config.island.borderEnabled
-                                        title: "Border thickness"
-                                        from: 1; to: 4
-                                        suffix: " px"
-                                        value: Config.island.borderThickness
-                                        onAdjusted: value => AppearanceService.setIslandMetric("borderThickness", value)
-                                    }
-                                }
-                                SettingsGroup {
-                                    ToggleRow {
-                                        divider: false
-                                        title: "Auto hide"
-                                        detail: Config.island.autoHide
-                                            ? (Config.island.showRevealLip
-                                                ? "Leaves a four-pixel reveal edge at the top"
-                                                : "Invisible until you reach the top edge")
-                                            : "The resting Island stays visible"
-                                        checked: Config.island.autoHide
-                                        onToggled: enabled => SettingsStore.setIslandAutoHide(enabled)
-                                    }
-                                    ToggleRow {
-                                        visible: Config.island.autoHide
-                                        title: "Reveal lip"
-                                        checked: Config.island.showRevealLip
-                                        onToggled: enabled => SettingsStore.setIslandRevealLip(enabled)
-                                    }
-                                    StepRow {
-                                        visible: Config.island.autoHide
-                                        title: "Hide after"
-                                        value: Config.island.autoHideDelay / 1000
-                                        from: 1; to: 10; suffix: "sec"
-                                        onAdjusted: value => SettingsStore.setIslandMetric("autoHideDelay", value * 1000)
-                                    }
-                                }
-                                SettingsGroup {
-                                    ChoiceRow {
-                                        divider: false
-                                        title: "Density"
-                                        detail: "Spacing between items"
-                                        options: [
-                                            { id: "compact", label: "Compact" },
-                                            { id: "balanced", label: "Balanced" },
-                                            { id: "airy", label: "Airy" }
-                                        ]
-                                        current: Config.appearance.density
-                                        onChosen: id => AppearanceService.setDensity(id)
-                                    }
-                                    ChoiceRow {
-                                        title: "Corners"
-                                        detail: "Card and picker corners"
-                                        options: [
-                                            { id: "subtle", label: "Subtle" },
-                                            { id: "balanced", label: "Balanced" },
-                                            { id: "round", label: "Round" }
-                                        ]
-                                        current: Config.appearance.cornerStyle
-                                        onChosen: id => AppearanceService.setCornerStyle(id)
-                                    }
-                                    ChoiceRow {
-                                        title: "Animation"
-                                        detail: Config.appearance.reducedMotion
-                                            ? "Off while Reduce motion is on"
-                                            : "Morph and feedback timing"
-                                        options: [
-                                            { id: "quick", label: "Quick" },
-                                            { id: "balanced", label: "Balanced" },
-                                            { id: "calm", label: "Calm" }
-                                        ]
-                                        current: Config.appearance.motionSpeed
-                                        choicesAvailable: !Config.appearance.reducedMotion
-                                        onChosen: id => AppearanceService.setMotionSpeed(id)
-                                    }
-                                }
-                                ResetRow { onReset: AppearanceService.resetIslandAndMotion() }
-                            }
-                        }
-
-                        ColumnLayout {
-                            visible: root.section === "island"
-                                && root.islandEditor === "geometry"
-                            Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                TextButton {
-                                    text: "‹ Back"
-                                    onClicked: root.islandEditor = "overview"
-                                }
-                                Item { Layout.fillWidth: true }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 78
-                                    label: "Resting"
-                                    selected: root.pillPreviewMode === "rest"
-                                    onActivated: root.pillPreviewMode = "rest"
-                                }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 78
-                                    label: "Hover"
-                                    selected: root.pillPreviewMode === "hover"
-                                    onActivated: root.pillPreviewMode = "hover"
-                                }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 78
-                                    label: "Expanded"
-                                    selected: root.pillPreviewMode === "expanded"
-                                    onActivated: root.pillPreviewMode = "expanded"
-                                }
-                            }
-
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: root.pillPreviewMode === "rest"
-                                    ? "Resting size" : root.pillPreviewMode === "hover"
-                                        ? "Hover size" : "Expanded size"
-                                detail: root.pillPreviewMode === "expanded"
-                                    ? "Width and layout scale for every expanded page"
-                                    : "Width and height for this Island state"
-                                contentHeight: 52
+                            sourceComponent: Component {
                                 ColumnLayout {
-                                    anchors.fill: parent
                                     spacing: Theme.space2
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "rest"
-                                        Layout.fillWidth: true
-                                        label: "Resting width"
-                                        value: Config.island.dormantWidth
-                                        from: 150; to: 320
-                                        displayPercent: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("dormantWidth", value)
+
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Manage Zenith shortcuts"
+                                            detail: ShortcutService.errorMessage.length > 0
+                                                ? ShortcutService.errorMessage
+                                                : ShortcutService.installed
+                                                    ? ShortcutService.statusLabel + " · reversible"
+                                                    : ShortcutService.statusLabel
+                                            detailColor: ShortcutService.errorMessage.length > 0 ? Theme.error : Theme.surfaceVariantText
+                                            checked: ShortcutService.installed
+                                            toggleAvailable: !ShortcutService.busy
+                                            onToggled: enabled => ShortcutService.setManaged(enabled)
+                                        }
                                     }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "hover"
-                                        Layout.fillWidth: true
-                                        label: "Hover width"
-                                        value: Config.island.hoverWidth
-                                        from: 470; to: 760
-                                        displayPercent: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("hoverWidth", value)
+
+                                    GroupLabel {
+                                        visible: ShortcutService.installed
+                                        text: "Zenith actions · turned-off actions still work in the shell"
                                     }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "expanded"
-                                        Layout.fillWidth: true
-                                        label: "Expanded width"
-                                        value: Config.island.expandedWidth
-                                        from: 620; to: 900
-                                        displayPercent: true
-                                        applyOnRelease: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("expandedWidth", value)
+                                    SettingsGroup {
+                                        visible: ShortcutService.installed && ShortcutService.entries.length > 0
+                                        Repeater {
+                                            model: ShortcutService.entries
+                                            delegate: ToggleRow {
+                                                required property var modelData
+                                                required property int index
+                                                divider: index > 0
+                                                title: modelData.label
+                                                detail: modelData.keys
+                                                checked: ShortcutService.enabled(modelData.id)
+                                                toggleAvailable: !ShortcutService.busy && ShortcutService.installed
+                                                onToggled: enabled => ShortcutService.setEnabled(modelData.id, enabled)
+                                            }
+                                        }
                                     }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "expanded"
-                                        Layout.fillWidth: true
-                                        label: "Expanded scale"
-                                        value: Config.island.expandedScale * 100
-                                        from: 80; to: 120; suffix: "%"
-                                        applyOnRelease: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("expandedScale", value)
-                                    }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "rest"
-                                        Layout.fillWidth: true
-                                        label: "Resting height"
-                                        value: Config.island.restHeightIncrease
-                                        from: 0; to: 32
-                                        displayPercent: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("restHeightIncrease", value)
-                                    }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "hover"
-                                        Layout.fillWidth: true
-                                        label: "Hover height"
-                                        value: Config.island.hoverHeightIncrease
-                                        from: 0; to: 32
-                                        displayPercent: true
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("hoverHeightIncrease", value)
+
+                                    ResetRow {
+                                        available: !ShortcutService.busy
+                                        onReset: ShortcutService.resetPreferences()
                                     }
                                 }
                             }
                         }
 
-                        ColumnLayout {
-                            visible: root.section === "island"
-                                && root.islandEditor === "placement"
+                        Loader {
+                            active: root.section === "island" && root.islandEditor === "overview"
+                            visible: root.section === "island" && root.islandEditor === "overview"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            TextButton {
-                                text: "‹ Back"
-                                onClicked: root.islandEditor = "overview"
-                            }
-
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: "Screen placement"
-                                detail: "Placement and workspace gap"
-                                contentHeight: 52
+                            sourceComponent: Component {
                                 ColumnLayout {
-                                    anchors.fill: parent
                                     spacing: Theme.space2
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "Top gap"
-                                        value: Config.island.topMargin
-                                        from: 0; to: 16
-                                        available: !Config.appearance.islandAttached
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("topMargin", value)
+
+                                    SettingsGroup {
+                                        SettingsLinkRow {
+                                            divider: false
+                                            title: "Size"
+                                            detail: "Resting "
+                                                + Math.round((Config.island.dormantWidth - 150) / 170 * 100) + "% · hover "
+                                                + Math.round((Config.island.hoverWidth - 470) / 290 * 100) + "% · expanded "
+                                                + Math.round((Config.island.expandedWidth - 620) / 280 * 100) + "%"
+                                            actionText: "Live edit"
+                                            onActivated: {
+                                                root.pillPreviewMode = "rest"
+                                                root.islandEditor = "geometry"
+                                                settingsScroll.contentY = 0
+                                            }
+                                        }
+                                        SettingsLinkRow {
+                                            title: "Content"
+                                            detail: "Resting slot, hover items, and sizes"
+                                            actionText: "Customize"
+                                            onActivated: {
+                                                root.pillPreviewMode = "rest"
+                                                root.islandEditor = "content"
+                                                settingsScroll.contentY = 0
+                                            }
+                                        }
+                                        SettingsLinkRow {
+                                            title: "Placement"
+                                            detail: "Gap and workspace clearance"
+                                            actionText: "Edit"
+                                            onActivated: root.islandEditor = "placement"
+                                        }
                                     }
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        label: "Workspace clearance"
-                                        value: Config.island.reservedSpace
-                                        from: 26; to: 52
-                                        onAdjusted: value => AppearanceService
-                                            .setIslandMetric("reservedSpace", value)
+
+                                    SettingsGroup {
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Style"
+                                            detail: Config.appearance.islandAttached
+                                                ? "Connected to the top edge"
+                                                : "Detached, using the top gap"
+                                            options: [{ id: "floating", label: "Floating" }, { id: "attached", label: "Attached" }]
+                                            current: Config.appearance.islandStyle
+                                            onChosen: id => AppearanceService.setIslandStyle(id)
+                                        }
+                                        ChoiceRow {
+                                            title: "Clock"
+                                            detail: "Resting, hover, and clock views"
+                                            options: [{ id: "12", label: "12 hour" }, { id: "24", label: "24 hour" }]
+                                            current: Config.appearance.use24HourClock ? "24" : "12"
+                                            onChosen: id => SettingsStore.setClock24Hour(id === "24")
+                                        }
+                                        ToggleRow {
+                                            title: "Reduce motion"
+                                            detail: "Fewer morphs and fades"
+                                            checked: Config.appearance.reducedMotion
+                                            onToggled: enabled => AppearanceService.setReducedMotion(enabled)
+                                        }
+                                    }
+
+                                    SettingsAdvanced {
+                                        open: root.advancedOpen
+                                        onToggled: root.advancedOpen = !root.advancedOpen
+                                        summary: "Border, auto hide, density, corners, animation"
+                                        SettingsGroup {
+                                            ToggleRow {
+                                                divider: false
+                                                title: "Border"
+                                                detail: Config.island.borderEnabled
+                                                    ? "Uses the active theme outline"
+                                                    : "Hidden · thickness is kept"
+                                                checked: Config.island.borderEnabled
+                                                onToggled: enabled => AppearanceService.setIslandBorderEnabled(enabled)
+                                            }
+                                            SliderRow {
+                                                visible: Config.island.borderEnabled
+                                                title: "Border thickness"
+                                                from: 1; to: 4
+                                                suffix: " px"
+                                                value: Config.island.borderThickness
+                                                onAdjusted: value => AppearanceService.setIslandMetric("borderThickness", value)
+                                            }
+                                        }
+                                        SettingsGroup {
+                                            ToggleRow {
+                                                divider: false
+                                                title: "Auto hide"
+                                                detail: Config.island.autoHide
+                                                    ? (Config.island.showRevealLip
+                                                        ? "Leaves a four-pixel reveal edge at the top"
+                                                        : "Invisible until you reach the top edge")
+                                                    : "The resting Island stays visible"
+                                                checked: Config.island.autoHide
+                                                onToggled: enabled => SettingsStore.setIslandAutoHide(enabled)
+                                            }
+                                            ToggleRow {
+                                                visible: Config.island.autoHide
+                                                title: "Reveal lip"
+                                                checked: Config.island.showRevealLip
+                                                onToggled: enabled => SettingsStore.setIslandRevealLip(enabled)
+                                            }
+                                            StepRow {
+                                                visible: Config.island.autoHide
+                                                title: "Hide after"
+                                                value: Config.island.autoHideDelay / 1000
+                                                from: 1; to: 10; suffix: "sec"
+                                                onAdjusted: value => SettingsStore.setIslandMetric("autoHideDelay", value * 1000)
+                                            }
+                                        }
+                                        SettingsGroup {
+                                            ChoiceRow {
+                                                divider: false
+                                                title: "Density"
+                                                detail: "Spacing between items"
+                                                options: [
+                                                    { id: "compact", label: "Compact" },
+                                                    { id: "balanced", label: "Balanced" },
+                                                    { id: "airy", label: "Airy" }
+                                                ]
+                                                current: Config.appearance.density
+                                                onChosen: id => AppearanceService.setDensity(id)
+                                            }
+                                            ChoiceRow {
+                                                title: "Corners"
+                                                detail: "Card and picker corners"
+                                                options: [
+                                                    { id: "subtle", label: "Subtle" },
+                                                    { id: "balanced", label: "Balanced" },
+                                                    { id: "round", label: "Round" }
+                                                ]
+                                                current: Config.appearance.cornerStyle
+                                                onChosen: id => AppearanceService.setCornerStyle(id)
+                                            }
+                                            ChoiceRow {
+                                                title: "Animation"
+                                                detail: Config.appearance.reducedMotion
+                                                    ? "Off while Reduce motion is on"
+                                                    : "Morph and feedback timing"
+                                                options: [
+                                                    { id: "quick", label: "Quick" },
+                                                    { id: "balanced", label: "Balanced" },
+                                                    { id: "calm", label: "Calm" }
+                                                ]
+                                                current: Config.appearance.motionSpeed
+                                                choicesAvailable: !Config.appearance.reducedMotion
+                                                onChosen: id => AppearanceService.setMotionSpeed(id)
+                                            }
+                                        }
+                                        ResetRow { onReset: AppearanceService.resetIslandAndMotion() }
                                     }
                                 }
                             }
                         }
 
-                        ColumnLayout {
-                            visible: root.section === "island"
-                                && root.islandEditor === "content"
+                        Loader {
+                            active: root.section === "island" && root.islandEditor === "geometry"
+                            visible: root.section === "island" && root.islandEditor === "geometry"
                             Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            RowLayout {
-                                Layout.fillWidth: true
-                                TextButton {
-                                    text: "‹ Back"
-                                    onClicked: root.islandEditor = "overview"
-                                }
-                                Item { Layout.fillWidth: true }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 84
-                                    label: "Resting"
-                                    selected: root.pillPreviewMode === "rest"
-                                    onActivated: root.pillPreviewMode = "rest"
-                                }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 84
-                                    label: "Hover"
-                                    selected: root.pillPreviewMode === "hover"
-                                    onActivated: root.pillPreviewMode = "hover"
-                                }
-                                SettingsChoice {
-                                    Layout.preferredWidth: 84
-                                    label: "Expanded"
-                                    selected: root.pillPreviewMode === "expanded"
-                                    onActivated: root.pillPreviewMode = "expanded"
-                                }
-                            }
-
-                            // The resting Island chooses its own slot, so there is
-                            // nothing to arrange; explain what it will show instead.
-                            SettingsCard {
-                                visible: root.pillPreviewMode === "rest"
-                                Layout.fillWidth: true
-                                title: "Resting Island"
-                                detail: "The clock, plus whichever one thing matters right now"
-                                contentHeight: restSlotExplainer.implicitHeight
-                                Text {
-                                    id: restSlotExplainer
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    text: "Shown in this order of priority: screen recording, "
-                                        + "playing media, low battery (20% or less), keep awake, "
-                                        + "then the weather. With none of these, only the clock shows."
-                                    wrapMode: Text.WordWrap
-                                    color: Theme.surfaceVariantText
-                                    font.family: Config.appearance.fontFamily
-                                    font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                                }
-                            }
-
-                            SettingsCard {
-                                visible: root.pillPreviewMode === "hover"
-                                Layout.fillWidth: true
-                                title: "Hover Island items"
-                                detail: "Drag items into slots, between slots, or into remove"
-                                contentHeight: 224
-                                IslandOrderEditor {
-                                    anchors.fill: parent
-                                    context: "hover"
-                                }
-                            }
-
-                            SettingsCard {
-                                Layout.fillWidth: true
-                                title: root.pillPreviewMode === "rest"
-                                    ? "Resting spacing & scale"
-                                    : root.pillPreviewMode === "hover"
-                                        ? "Hover spacing & scale"
-                                        : "Expanded font & top icons"
-                                detail: root.pillPreviewMode === "rest"
-                                    ? "Tune resting spacing, text, and icon scale"
-                                    : root.pillPreviewMode === "hover"
-                                        ? "Adjust item gaps and outer padding independently"
-                                        : "Size text and top navigation icons independently of layout scale"
-                                contentHeight: root.pillPreviewMode === "rest"
-                                    ? 110 : root.pillPreviewMode === "hover" ? 140 : 84
+                            sourceComponent: Component {
                                 ColumnLayout {
-                                    anchors.fill: parent
                                     spacing: Theme.space2
-                                    MetricRow {
-                                        visible: root.pillPreviewMode !== "expanded"
-                                        Layout.fillWidth: true
-                                        label: "Item spacing"
-                                        value: root.pillPreviewMode === "rest"
-                                            ? Config.island.restItemSpacing
-                                            : Config.island.hoverItemSpacing
-                                        from: 2
-                                        to: root.pillPreviewMode === "rest" ? 18 : 20
-                                        onAdjusted: value => root.setIslandSpacing(
-                                            root.pillPreviewMode, value)
-                                    }
-                                    MetricRow {
-                                        visible: root.pillPreviewMode === "hover"
-                                        Layout.fillWidth: true
-                                        label: "Outer edge padding"
-                                        value: Config.island.hoverEdgePadding
-                                        from: 8; to: 48
-                                        onAdjusted: value => SettingsStore
-                                            .setIslandMetric("hoverEdgePadding", value)
-                                    }
-                                    PreferenceToggleRow {
-                                        visible: root.pillPreviewMode !== "expanded"
-                                        Layout.fillWidth: true
-                                        label: "Sync font and icons"
-                                        checked: root.pillPreviewMode === "rest"
-                                            ? Config.island.restScaleSynced
-                                            : Config.island.hoverScaleSynced
-                                        onToggled: enabled => SettingsStore
-                                            .setIslandContentSync(
-                                                root.pillPreviewMode, enabled)
-                                    }
-                                    MetricRow {
-                                        Layout.fillWidth: true
-                                        // Synced: one slider drives both, so show one.
-                                        label: root.contentScaleSynced
-                                            ? "Text and icon size" : "Font size"
-                                        value: (root.pillPreviewMode === "rest"
-                                            ? Config.island.restTextScale
-                                            : root.pillPreviewMode === "hover"
-                                                ? Config.island.hoverTextScale
-                                                : Config.island.expandedTextScale) * 100
-                                        from: 80; to: 130; suffix: "%"
-                                        onAdjusted: value => SettingsStore
-                                            .setIslandContentScale(
-                                                root.pillPreviewMode, "text", value)
-                                    }
-                                    MetricRow {
-                                        visible: !root.contentScaleSynced
-                                        Layout.fillWidth: true
-                                        label: root.pillPreviewMode === "expanded"
-                                            ? "Top icon size" : "Icon size"
-                                        value: (root.pillPreviewMode === "rest"
-                                            ? Config.island.restIconScale
-                                            : root.pillPreviewMode === "hover"
-                                                ? Config.island.hoverIconScale
-                                                : Config.island.expandedIconScale) * 100
-                                        from: 80; to: 130; suffix: "%"
-                                        onAdjusted: value => SettingsStore
-                                            .setIslandContentScale(
-                                                root.pillPreviewMode, "icon", value)
-                                    }
-                                    PreferenceToggleRow {
-                                        visible: root.pillPreviewMode === "expanded"
-                                        Layout.fillWidth: true
-                                        label: "Show borders on cards and controls"
-                                        checked: Config.island.expandedItemBordersEnabled
-                                        onToggled: enabled => SettingsStore
-                                            .setExpandedItemBordersEnabled(enabled)
-                                    }
-                                }
-                            }
-                        }
 
-                        ColumnLayout {
-                            visible: root.section === "integrations"
-                            Layout.fillWidth: true
-                            spacing: Theme.space2
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        TextButton {
+                                            text: "‹ Back"
+                                            onClicked: root.islandEditor = "overview"
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 78
+                                            label: "Resting"
+                                            selected: root.pillPreviewMode === "rest"
+                                            onActivated: root.pillPreviewMode = "rest"
+                                        }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 78
+                                            label: "Hover"
+                                            selected: root.pillPreviewMode === "hover"
+                                            onActivated: root.pillPreviewMode = "hover"
+                                        }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 78
+                                            label: "Expanded"
+                                            selected: root.pillPreviewMode === "expanded"
+                                            onActivated: root.pillPreviewMode = "expanded"
+                                        }
+                                    }
 
-                            SettingsGroup {
-                                ToggleRow {
-                                    divider: false
-                                    title: "Zenith shell"
-                                    detail: "Wallpaper-derived semantic colors"
-                                    checked: Config.appearance.wallpaperPaletteEnabled
-                                    onToggled: enabled => AppearanceService.setZenithPaletteEnabled(enabled)
-                                }
-                                ToggleRow {
-                                    title: "Hyprlock"
-                                    detail: "Zenith palette, wallpaper, and lock layout"
-                                    checked: Config.externalThemes.hyprlockEnabled
-                                    toggleAvailable: !AppearanceService.changingIntegration
-                                    onToggled: enabled => AppearanceService.setHyprlockEnabled(enabled)
-                                }
-                                ToggleRow {
-                                    title: "Terminal tools"
-                                    detail: "Kitty, Starship, and Fastfetch palettes"
-                                    checked: AppearanceService.terminalThemesEnabled
-                                    toggleAvailable: AppearanceService.terminalThemesReady
-                                        && !AppearanceService.changingIntegration
-                                    onToggled: enabled => AppearanceService.setTerminalThemesEnabled(enabled)
-                                }
-                            }
-
-                            GroupLabel { text: "Manual · Zenith leaves these untouched" }
-                            SettingsGroup {
-                                Repeater {
-                                    model: [
-                                        { name: "Hyprland", detail: "Window borders and compositor colors" },
-                                        { name: "GTK / Thunar", detail: "Application toolkit theme" },
-                                        { name: "Qt", detail: "Qt application color scheme" }
-                                    ]
-                                    delegate: SettingsRow {
-                                        required property var modelData
-                                        required property int index
-                                        divider: index > 0
-                                        title: modelData.name
-                                        detail: modelData.detail
-                                        Text {
-                                            text: "Manual"
-                                            color: Theme.surfaceVariantText
-                                            font.family: Config.appearance.fontFamily
-                                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                    SettingsCard {
+                                        Layout.fillWidth: true
+                                        title: root.pillPreviewMode === "rest"
+                                            ? "Resting size" : root.pillPreviewMode === "hover"
+                                                ? "Hover size" : "Expanded size"
+                                        detail: root.pillPreviewMode === "expanded"
+                                            ? "Width and layout scale for every expanded page"
+                                            : "Width and height for this Island state"
+                                        contentHeight: 52
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            spacing: Theme.space2
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "rest"
+                                                Layout.fillWidth: true
+                                                label: "Resting width"
+                                                value: Config.island.dormantWidth
+                                                from: 150; to: 320
+                                                displayPercent: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("dormantWidth", value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "hover"
+                                                Layout.fillWidth: true
+                                                label: "Hover width"
+                                                value: Config.island.hoverWidth
+                                                from: 470; to: 760
+                                                displayPercent: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("hoverWidth", value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "expanded"
+                                                Layout.fillWidth: true
+                                                label: "Expanded width"
+                                                value: Config.island.expandedWidth
+                                                from: 620; to: 900
+                                                displayPercent: true
+                                                applyOnRelease: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("expandedWidth", value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "expanded"
+                                                Layout.fillWidth: true
+                                                label: "Expanded scale"
+                                                value: Config.island.expandedScale * 100
+                                                from: 80; to: 120; suffix: "%"
+                                                applyOnRelease: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("expandedScale", value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "rest"
+                                                Layout.fillWidth: true
+                                                label: "Resting height"
+                                                value: Config.island.restHeightIncrease
+                                                from: 0; to: 32
+                                                displayPercent: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("restHeightIncrease", value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "hover"
+                                                Layout.fillWidth: true
+                                                label: "Hover height"
+                                                value: Config.island.hoverHeightIncrease
+                                                from: 0; to: 32
+                                                displayPercent: true
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("hoverHeightIncrease", value)
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            InfoStrip {
-                                Layout.fillWidth: true
-                                glyph: Icons.info
-                                message: "Managed targets are reversible."
+                        Loader {
+                            active: root.section === "island" && root.islandEditor === "placement"
+                            visible: root.section === "island" && root.islandEditor === "placement"
+                            Layout.fillWidth: true
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
+
+                                    TextButton {
+                                        text: "‹ Back"
+                                        onClicked: root.islandEditor = "overview"
+                                    }
+
+                                    SettingsCard {
+                                        Layout.fillWidth: true
+                                        title: "Screen placement"
+                                        detail: "Placement and workspace gap"
+                                        contentHeight: 52
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            spacing: Theme.space2
+                                            MetricRow {
+                                                Layout.fillWidth: true
+                                                label: "Top gap"
+                                                value: Config.island.topMargin
+                                                from: 0; to: 16
+                                                available: !Config.appearance.islandAttached
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("topMargin", value)
+                                            }
+                                            MetricRow {
+                                                Layout.fillWidth: true
+                                                label: "Workspace clearance"
+                                                value: Config.island.reservedSpace
+                                                from: 26; to: 52
+                                                onAdjusted: value => AppearanceService
+                                                    .setIslandMetric("reservedSpace", value)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Loader {
+                            active: root.section === "island" && root.islandEditor === "content"
+                            visible: root.section === "island" && root.islandEditor === "content"
+                            Layout.fillWidth: true
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        TextButton {
+                                            text: "‹ Back"
+                                            onClicked: root.islandEditor = "overview"
+                                        }
+                                        Item { Layout.fillWidth: true }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 84
+                                            label: "Resting"
+                                            selected: root.pillPreviewMode === "rest"
+                                            onActivated: root.pillPreviewMode = "rest"
+                                        }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 84
+                                            label: "Hover"
+                                            selected: root.pillPreviewMode === "hover"
+                                            onActivated: root.pillPreviewMode = "hover"
+                                        }
+                                        SettingsChoice {
+                                            Layout.preferredWidth: 84
+                                            label: "Expanded"
+                                            selected: root.pillPreviewMode === "expanded"
+                                            onActivated: root.pillPreviewMode = "expanded"
+                                        }
+                                    }
+
+                                    // The resting Island chooses its own slot, so there is
+                                    // nothing to arrange; explain what it will show instead.
+                                    SettingsCard {
+                                        visible: root.pillPreviewMode === "rest"
+                                        Layout.fillWidth: true
+                                        title: "Resting Island"
+                                        detail: "The clock, plus whichever one thing matters right now"
+                                        contentHeight: restSlotExplainer.implicitHeight
+                                        Text {
+                                            id: restSlotExplainer
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            text: "Shown in this order of priority: screen recording, "
+                                                + "playing media, low battery (20% or less), keep awake, "
+                                                + "then the weather. With none of these, only the clock shows."
+                                            wrapMode: Text.WordWrap
+                                            color: Theme.surfaceVariantText
+                                            font.family: Config.appearance.fontFamily
+                                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                                        }
+                                    }
+
+                                    SettingsCard {
+                                        visible: root.pillPreviewMode === "hover"
+                                        Layout.fillWidth: true
+                                        title: "Hover Island items"
+                                        detail: "Drag items into slots, between slots, or into remove"
+                                        contentHeight: 224
+                                        IslandOrderEditor {
+                                            anchors.fill: parent
+                                            context: "hover"
+                                        }
+                                    }
+
+                                    SettingsCard {
+                                        Layout.fillWidth: true
+                                        title: root.pillPreviewMode === "rest"
+                                            ? "Resting spacing & scale"
+                                            : root.pillPreviewMode === "hover"
+                                                ? "Hover spacing & scale"
+                                                : "Expanded font & top icons"
+                                        detail: root.pillPreviewMode === "rest"
+                                            ? "Tune resting spacing, text, and icon scale"
+                                            : root.pillPreviewMode === "hover"
+                                                ? "Adjust item gaps and outer padding independently"
+                                                : "Size text and top navigation icons independently of layout scale"
+                                        contentHeight: root.pillPreviewMode === "rest"
+                                            ? 110 : root.pillPreviewMode === "hover" ? 140 : 84
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            spacing: Theme.space2
+                                            MetricRow {
+                                                visible: root.pillPreviewMode !== "expanded"
+                                                Layout.fillWidth: true
+                                                label: "Item spacing"
+                                                value: root.pillPreviewMode === "rest"
+                                                    ? Config.island.restItemSpacing
+                                                    : Config.island.hoverItemSpacing
+                                                from: 2
+                                                to: root.pillPreviewMode === "rest" ? 18 : 20
+                                                onAdjusted: value => root.setIslandSpacing(
+                                                    root.pillPreviewMode, value)
+                                            }
+                                            MetricRow {
+                                                visible: root.pillPreviewMode === "hover"
+                                                Layout.fillWidth: true
+                                                label: "Outer edge padding"
+                                                value: Config.island.hoverEdgePadding
+                                                from: 8; to: 48
+                                                onAdjusted: value => SettingsStore
+                                                    .setIslandMetric("hoverEdgePadding", value)
+                                            }
+                                            PreferenceToggleRow {
+                                                visible: root.pillPreviewMode !== "expanded"
+                                                Layout.fillWidth: true
+                                                label: "Sync font and icons"
+                                                checked: root.pillPreviewMode === "rest"
+                                                    ? Config.island.restScaleSynced
+                                                    : Config.island.hoverScaleSynced
+                                                onToggled: enabled => SettingsStore
+                                                    .setIslandContentSync(
+                                                        root.pillPreviewMode, enabled)
+                                            }
+                                            MetricRow {
+                                                Layout.fillWidth: true
+                                                // Synced: one slider drives both, so show one.
+                                                label: root.contentScaleSynced
+                                                    ? "Text and icon size" : "Font size"
+                                                value: (root.pillPreviewMode === "rest"
+                                                    ? Config.island.restTextScale
+                                                    : root.pillPreviewMode === "hover"
+                                                        ? Config.island.hoverTextScale
+                                                        : Config.island.expandedTextScale) * 100
+                                                from: 80; to: 130; suffix: "%"
+                                                onAdjusted: value => SettingsStore
+                                                    .setIslandContentScale(
+                                                        root.pillPreviewMode, "text", value)
+                                            }
+                                            MetricRow {
+                                                visible: !root.contentScaleSynced
+                                                Layout.fillWidth: true
+                                                label: root.pillPreviewMode === "expanded"
+                                                    ? "Top icon size" : "Icon size"
+                                                value: (root.pillPreviewMode === "rest"
+                                                    ? Config.island.restIconScale
+                                                    : root.pillPreviewMode === "hover"
+                                                        ? Config.island.hoverIconScale
+                                                        : Config.island.expandedIconScale) * 100
+                                                from: 80; to: 130; suffix: "%"
+                                                onAdjusted: value => SettingsStore
+                                                    .setIslandContentScale(
+                                                        root.pillPreviewMode, "icon", value)
+                                            }
+                                            PreferenceToggleRow {
+                                                visible: root.pillPreviewMode === "expanded"
+                                                Layout.fillWidth: true
+                                                label: "Show borders on cards and controls"
+                                                checked: Config.island.expandedItemBordersEnabled
+                                                onToggled: enabled => SettingsStore
+                                                    .setExpandedItemBordersEnabled(enabled)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Loader {
+                            active: root.section === "integrations"
+                            visible: root.section === "integrations"
+                            Layout.fillWidth: true
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
+
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Zenith shell"
+                                            detail: "Wallpaper-derived semantic colors"
+                                            checked: Config.appearance.wallpaperPaletteEnabled
+                                            onToggled: enabled => AppearanceService.setZenithPaletteEnabled(enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Hyprlock"
+                                            detail: "Zenith palette, wallpaper, and lock layout"
+                                            checked: Config.externalThemes.hyprlockEnabled
+                                            toggleAvailable: !AppearanceService.changingIntegration
+                                            onToggled: enabled => AppearanceService.setHyprlockEnabled(enabled)
+                                        }
+                                        ToggleRow {
+                                            title: "Terminal tools"
+                                            detail: "Kitty, Starship, and Fastfetch palettes"
+                                            checked: AppearanceService.terminalThemesEnabled
+                                            toggleAvailable: AppearanceService.terminalThemesReady
+                                                && !AppearanceService.changingIntegration
+                                            onToggled: enabled => AppearanceService.setTerminalThemesEnabled(enabled)
+                                        }
+                                    }
+
+                                    GroupLabel { text: "Manual · Zenith leaves these untouched" }
+                                    SettingsGroup {
+                                        Repeater {
+                                            model: [
+                                                { name: "Hyprland", detail: "Window borders and compositor colors" },
+                                                { name: "GTK / Thunar", detail: "Application toolkit theme" },
+                                                { name: "Qt", detail: "Qt application color scheme" }
+                                            ]
+                                            delegate: SettingsRow {
+                                                required property var modelData
+                                                required property int index
+                                                divider: index > 0
+                                                title: modelData.name
+                                                detail: modelData.detail
+                                                Text {
+                                                    text: "Manual"
+                                                    color: Theme.surfaceVariantText
+                                                    font.family: Config.appearance.fontFamily
+                                                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    InfoStrip {
+                                        Layout.fillWidth: true
+                                        glyph: Icons.info
+                                        message: "Managed targets are reversible."
+                                    }
+                                }
                             }
                         }
                     }

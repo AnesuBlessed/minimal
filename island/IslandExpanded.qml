@@ -40,11 +40,20 @@ Item {
         id: evictionTimer
         interval: 60000
         onTriggered: {
-            // Settings is the heaviest page and the one users expect to open
-            // instantly. Keep it resident; rebuilding it cold is the only
-            // delay that is actually noticeable. Other pages still release.
-            root.warmPages = root.warmPages.settings ? { settings: true } : ({})
+            // Every page releases, Settings included: it now builds only the
+            // open section, so a cold open is quick and pinning it all day
+            // is no longer worth the memory.
+            root.warmPages = ({})
+            reclaimTimer.restart()
         }
+    }
+    // Loaders destroy pages with deleteLater; collect once that has happened
+    // so the JavaScript heap actually shrinks instead of waiting for the next
+    // allocation-driven collection.
+    Timer {
+        id: reclaimTimer
+        interval: 1500
+        onTriggered: gc()
     }
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.

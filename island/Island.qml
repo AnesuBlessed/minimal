@@ -543,20 +543,23 @@ PanelWindow {
             Theme.dark ? 0.62 : 0.48)
         opacity: visible ? 1 : 0
 
-        IslandDormant {
+        // A second resting/hover island exists only while Settings edits
+        // the island live; it used to be built at startup and kept for good.
+        Loader {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             width: liveEditPreview.bodyWidth
-            visible: window.liveEditMode === "rest"
+            active: window.liveEditActive
+            sourceComponent: window.liveEditMode === "hover" ? hoverPreview : restPreview
         }
-        IslandHover {
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: liveEditPreview.bodyWidth
-            visible: window.liveEditMode === "hover"
-            monitor: window.monitor
+        Component {
+            id: restPreview
+            IslandDormant {}
+        }
+        Component {
+            id: hoverPreview
+            IslandHover { monitor: window.monitor }
         }
 
         Behavior on bodyWidth {
