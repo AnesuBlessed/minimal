@@ -474,6 +474,7 @@ done
 if [[ -n $lua_bin ]]; then
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT"
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+    "$lua_bin" "$ROOT/tests/env-path-tests.lua" "$ROOT"
 else
     skip "Lua not installed: keybinding execution tests"
 fi

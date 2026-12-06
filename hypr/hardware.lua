@@ -7,6 +7,19 @@ hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
+-- User commands (zenith-fetch, zenith-login-preview) live in ~/.local/bin.
+-- Put it on PATH for everything the session starts, so it works in any shell
+-- (fish, zsh, bash) without editing the user's shell configuration.
+local home = os.getenv("HOME") or ""
+-- An empty PATH would leave a trailing ":" (the current directory), so fall
+-- back to the standard system directories instead.
+local path = os.getenv("PATH") or ""
+if path == "" then path = "/usr/local/bin:/usr/bin" end
+local user_bin = home .. "/.local/bin"
+if home ~= "" and not (":" .. path .. ":"):find(":" .. user_bin .. ":", 1, true) then
+    hl.env("PATH", user_bin .. ":" .. path)
+end
+
 -- Toolkit Wayland Enforcement
 hl.env("GDK_BACKEND", "wayland,x11,*")
 hl.env("CLUTTER_BACKEND", "wayland")

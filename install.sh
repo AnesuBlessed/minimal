@@ -743,7 +743,9 @@ for user_cmd in zenith-login-preview:login-preview.sh zenith-fetch:zenith-fetch.
 done
 case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
-    *) log_warn "Add ~/.local/bin to PATH to use zenith-login-preview and zenith-fetch." ;;
+    # Hyprland puts ~/.local/bin on PATH for the session (hypr/hardware.lua),
+    # so the commands work in any shell after the next Hyprland login.
+    *) log_info "zenith-login-preview and zenith-fetch work in new terminals after you log back in to Hyprland." ;;
 esac
 
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
