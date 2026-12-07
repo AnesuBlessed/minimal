@@ -66,28 +66,51 @@ QtObject {
     // Provenance by app identity: match a notification's desktopEntry/appName
     // against live toplevel classes. Exact-window focus stays honest because
     // activate() revalidates the snapshot against the live toplevel list.
+    // Names an app may go by: "org.mozilla.Thunderbird.desktop" also matches
+    // a window class "thunderbird", "Google Chrome" also "google-chrome".
+    function identityKeys(desktopEntry, appName): var {
+        const keys = []
+        const add = value => {
+            const key = String(value || "").trim().toLowerCase()
+            if (key.length > 0 && keys.indexOf(key) < 0)
+                keys.push(key)
+        }
+        const entry = String(desktopEntry || "").replace(/\.desktop$/i, "")
+        const name = String(appName || "")
+        add(entry)
+        add(entry.split(".").pop())
+        add(name)
+        add(name.replace(/\s+/g, "-"))
+        add(name.replace(/\s+/g, ""))
+        return keys
+    }
+
     function identityProvenance(desktopEntry, appName, availableToplevels): var {
-        const wanted = String(desktopEntry || "").toLowerCase()
-            .replace(/\.desktop$/, "")
-        const wantedName = String(appName || "").toLowerCase()
-        if (!wanted && !wantedName)
+        const keys = identityKeys(desktopEntry, appName)
+        if (keys.length === 0)
             return null
+        const matches = value => {
+            const text = String(value || "").toLowerCase()
+            return text.length > 0 && (keys.indexOf(text) >= 0
+                || keys.indexOf(text.split(".").pop()) >= 0)
+        }
         const candidates = (availableToplevels || toplevels).filter(toplevel => {
             const ipc = toplevel?.lastIpcObject || {}
             if (!validAddress(toplevel?.lastIpcObject?.address || toplevel?.address))
                 return false
-            const cls = String(ipc.class || "").toLowerCase()
-            const initial = String(ipc.initialClass || "").toLowerCase()
-            const appId = String(toplevel?.wayland?.appId || "").toLowerCase()
-            return (wanted && (cls === wanted || initial === wanted || appId === wanted))
-                || (wantedName && (cls === wantedName || initial === wantedName
-                    || appId === wantedName))
+            return matches(ipc.class) || matches(ipc.initialClass)
+                || matches(toplevel?.wayland?.appId)
         })
         if (candidates.length === 0)
             return null
-        // Prefer the focused window of the app, then any candidate.
+        // Prefer the app's focused window, then the one used most recently.
+        const recency = toplevel => {
+            const id = Number(toplevel?.lastIpcObject?.focusHistoryID)
+            return Number.isFinite(id) && id >= 0 ? id : Number.MAX_SAFE_INTEGER
+        }
         const focused = candidates.find(candidate => candidate?.activated)
-        const candidate = focused || candidates[0]
+        const candidate = focused
+            || candidates.slice().sort((a, b) => recency(a) - recency(b))[0]
         return { address: String(candidate.lastIpcObject?.address || candidate.address),
             pid: Number(candidate.lastIpcObject?.pid) || 0,
             stableId: stableClientId(candidate) }

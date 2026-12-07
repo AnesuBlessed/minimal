@@ -104,20 +104,50 @@ fn blur_sharpness_respecting_size(image: &DynamicImage, radius: f32) -> DynamicI
         .resize_exact(w, h, FilterType::Triangle)
 }
 
-/// Lightly dim and vignette the already-blurred lock image. The lock and
-/// greeter share these pixels; no compositor blur is needed on each frame.
+/// Deterministic per-pixel grain in 0..1, so a regenerated lock image is
+/// byte-identical for the same wallpaper.
+fn grain(x: u32, y: u32) -> f32 {
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h & 0xFFFF) as f32 / 65535.0
+}
+
+/// Finish the already-blurred lock image like the glass behind the terminal:
+/// the same vibrancy, contrast, brightness and noise as Hyprland's blur
+/// (hypr/looknfeel.lua), a dark glass tint like foot's translucent
+/// background, and a soft vignette. The lock and greeter share these pixels;
+/// no compositor blur is needed on each frame.
 fn tint_lock_background(image: &mut image::RgbaImage) {
+    const VIBRANCY: f32 = 0.18;
+    const CONTRAST: f32 = 0.95;
+    const BRIGHTNESS: f32 = 0.92;
+    const NOISE: f32 = 0.012;
+    const GLASS: f32 = 0.25;
+    const GLASS_TINT: [f32; 3] = [10.0 / 255.0, 10.0 / 255.0, 16.0 / 255.0];
     let (w, h) = image.dimensions();
     let cx = w as f32 / 2.0;
     let cy = h as f32 / 2.0;
     let max_r2 = (cx * cx + cy * cy).max(1.0);
     for (x, y, p) in image.enumerate_pixels_mut() {
+        let rgb = [p[0], p[1], p[2]].map(|c| c as f32 / 255.0);
+        let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        let max = rgb[0].max(rgb[1]).max(rgb[2]);
+        let min = rgb[0].min(rgb[1]).min(rgb[2]);
+        // Vibrancy lifts muted colours more than already vivid ones.
+        let boost = 1.0 + VIBRANCY * (1.0 - (max - min));
         let dx = x as f32 - cx;
         let dy = y as f32 - cy;
-        let v = 1.0 - 0.22 * ((dx * dx + dy * dy) / max_r2).min(1.0);
-        p[0] = (p[0] as f32 * 0.72 * v) as u8;
-        p[1] = (p[1] as f32 * 0.72 * v) as u8;
-        p[2] = (p[2] as f32 * 0.74 * v) as u8;
+        let vignette = 1.0 - 0.16 * ((dx * dx + dy * dy) / max_r2).min(1.0);
+        let noise = (grain(x, y) - 0.5) * 2.0 * NOISE;
+        for (i, channel) in rgb.iter().enumerate() {
+            let vivid = luma + (channel - luma) * boost;
+            let shaped = ((vivid - 0.5) * CONTRAST + 0.5) * BRIGHTNESS;
+            let glass = shaped * (1.0 - GLASS) + GLASS_TINT[i] * GLASS;
+            let value = (glass * vignette + noise).clamp(0.0, 1.0);
+            p[i] = (value * 255.0).round() as u8;
+        }
     }
 }
 
@@ -238,7 +268,7 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
             mon.width.min(screen.width()),
             mon.height.min(screen.height()),
         ),
-        9.0 * mon.scale as f32,
+        20.0 * mon.scale as f32,
     );
     let mut lock_tinted = lock_bg.to_rgba8();
     tint_lock_background(&mut lock_tinted);
@@ -303,8 +333,9 @@ mod tests {
         tint_lock_background(&mut pixels);
         let centre = pixels.get_pixel(50, 50);
         let corner = pixels.get_pixel(0, 0);
-        assert_eq!(centre[0], 144);
-        assert!((110..=113).contains(&corner[0])); // old treatment was ~79
+        // Glass like the terminal's: about 0.69 of the light, grain of ±3.
+        assert!((134..=141).contains(&centre[0]), "centre {}", centre[0]);
+        assert!((111..=121).contains(&corner[0]), "corner {}", corner[0]);
         assert!(corner[0] < centre[0]);
         assert_eq!(corner[3], 255);
     }

@@ -307,20 +307,40 @@ Singleton {
         exactFocusTimer.restart()
     }
 
+    // The installed application a notification came from, if any.
+    function desktopEntryFor(entry): var {
+        if (typeof DesktopEntries === "undefined" || !entry)
+            return null
+        const id = String(entry.desktopEntry || "").replace(/\.desktop$/i, "")
+        let app = id.length > 0 ? DesktopEntries.byId(id) : null
+        if (!app && typeof DesktopEntries.heuristicLookup === "function") {
+            const name = id || String(entry.appName || "")
+            app = name.length > 0 && name !== "Application"
+                ? DesktopEntries.heuristicLookup(name) : null
+        }
+        return app && !app.noDisplay ? app : null
+    }
+
     function canActivate(entry): bool {
         if (!entry)
             return false
         if ((entry.actions || []).some(action => action?.identifier === "default"))
             return true
         return HyprlandService.hasValidExactProvenance(entry.provenance)
+            || HyprlandService.identityProvenance(entry.desktopEntry, entry.appName) !== null
+            || desktopEntryFor(entry) !== null
     }
 
+    // Clicking a notification takes you to the app it came from:
+    // 1. the exact window that sent it, if it is still open;
+    // 2. otherwise the app's own "default" action (it may open the right
+    //    chat or tab) and the app's open window, most recently used first;
+    // 3. otherwise the app is opened from its desktop entry.
+    // The Island's focus grab is released first (requestTransientDismiss),
+    // then the window is focused once the grab is gone.
     function activate(entry): bool {
         if (!entry)
             return false
-        // When we have an exact live origin, release the expanded Island focus
-        // grab first, then focus that verified window. A producer default action
-        // is retained for entries without exact provenance.
         if (HyprlandService.hasValidExactProvenance(entry.provenance)) {
             requestTransientDismiss(entry)
             activationCompleted()
@@ -329,15 +349,23 @@ Singleton {
         }
         const defaultAction = (entry.actions || []).find(action =>
             action?.identifier === "default")
-        if (defaultAction) {
+        if (defaultAction)
             defaultAction.invoke()
+        const live = HyprlandService.identityProvenance(entry.desktopEntry, entry.appName)
+        if (live || defaultAction) {
+            requestTransientDismiss(entry)
+            activationCompleted()
+            if (live)
+                queueExactFocus(live)
+            return true
+        }
+        const app = desktopEntryFor(entry)
+        if (app) {
+            app.execute()
             requestTransientDismiss(entry)
             activationCompleted()
             return true
         }
-        // Freedesktop metadata identifies an application, not a particular
-        // window. Without a live producer action or revalidated provenance,
-        // leaving the notification in history is safer than guessing.
         return false
     }
 

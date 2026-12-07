@@ -164,6 +164,25 @@ if [[ -n $prev_root ]]; then
     replace_line "${bashrc_prompt_line[@]}"
 fi
 
+# Fish: the manual opt-in from INSTALL.md is a `source …/prompt.fish` line,
+# often written with the old checkout (~/zenith/scripts) or config path. Point
+# exactly that form at the stable ~/.config/minimal/scripts/prompt.fish, and
+# a dangling fish_prompt link at the checkout. Nothing else in Fish changes.
+fish_source='^([[:space:]]*source[[:space:]]+)(["'"'"']?)[^"'"'"'[:space:]]*/(zenith|\.config/zenith)/scripts/prompt\.fish\2([[:space:]]*)$'
+for fish_file in "$CONFIG_HOME/fish/config.fish" "$CONFIG_HOME/fish/conf.d/"*.fish; do
+    [[ -f $fish_file && -O $fish_file ]] || continue
+    if grep -Eq -- "$fish_source" "$fish_file"; then
+        sed -i --follow-symlinks -E "s#$fish_source#\1~/.config/minimal/scripts/prompt.fish\4#" -- "$fish_file"
+        note "updated the prompt line in $(basename -- "$fish_file")"
+    fi
+done
+fish_prompt_link="$CONFIG_HOME/fish/functions/fish_prompt.fish"
+if [[ -L $fish_prompt_link && ! -e $fish_prompt_link \
+        && $(readlink -- "$fish_prompt_link") == */zenith/scripts/prompt.fish ]]; then
+    ln -sfn -- "$ROOT_DIR/scripts/prompt.fish" "$fish_prompt_link"
+    note "relinked the Fish prompt"
+fi
+
 # Fastfetch logo files the old installer wrote next to its config.
 for dir in "$CONFIG_HOME/minimal/fastfetch" "$CONFIG_HOME/fastfetch"; do
     logo="$dir/$OLD-logo.txt"
