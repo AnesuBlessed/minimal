@@ -1757,7 +1757,8 @@ grep -F '1 pass, size 10' <<< "$bench_out" >/dev/null || fail "bench summary mis
 evals=$(grep '^eval' "$blur/bench/log")
 [[ $(sed -n 1p <<< "$evals") == *"enabled = true, size = 7, passes = 3,"* ]] \
     || fail "the current-settings run must have blur on: $evals"
-[[ $(tail -n 1 <<< "$evals") == *"enabled = false, size = 7, passes = 3, vibrancy = 0.18, noise = 0.012 "* ]] \
+# jq 1.7 keeps the float as written (0.180000), 1.6 shortens it (0.18).
+[[ $(tail -n 1 <<< "$evals") =~ "enabled = false, size = 7, passes = 3, vibrancy = 0.18"0*", noise = 0.012"0*" }" ]] \
     || fail "original settings not restored: $evals"
 printf 'Blur bench tests passed.\n'
 
