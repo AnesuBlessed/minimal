@@ -207,7 +207,7 @@ pub fn preferred_mode() -> String {
     "dark".into()
 }
 
-fn seed_from_image(img: &image::DynamicImage) -> String {
+pub fn seed_from_image(img: &image::DynamicImage) -> String {
     let thumb = img.resize_exact(48, 48, image::imageops::FilterType::Triangle);
     let rgb = thumb.to_rgb8();
     let mut best = (168u8, 153u8, 230u8);
@@ -529,18 +529,29 @@ fn hex_to_rgb_str(hex: &str) -> String {
 /// Applies the palette for an existing wallpaper file, honouring an explicit
 /// colour seed from settings when the user picked "custom colour".
 pub fn regenerate_from(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, true)
+    regenerate(tx, path, true, None)
+}
+
+/// `regenerate_from` with the wallpaper seed already computed from an image
+/// the caller decoded, so the wallpaper is not decoded a second time.
+pub fn regenerate_from_seed(tx: &mut FileTransaction, path: &Path, seed: String) -> Result<Value> {
+    regenerate(tx, path, true, Some(seed))
 }
 
 /// Regenerates from the wallpaper itself, ignoring a stored custom colour. Used
 /// when the user explicitly switches the theme source back to the wallpaper.
 pub fn regenerate_wallpaper(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, false)
+    regenerate(tx, path, false, None)
 }
 
-fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Result<Value> {
+fn regenerate(
+    tx: &mut FileTransaction,
+    path: &Path,
+    honor_color: bool,
+    seed: Option<String>,
+) -> Result<Value> {
     let settings = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
-    let mut seed = extract_seed(path);
+    let mut seed = seed.unwrap_or_else(|| extract_seed(path));
     let mut scheme = "scheme-content".to_string();
     if let Ok(raw) = fs::read_to_string(settings) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {

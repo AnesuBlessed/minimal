@@ -559,12 +559,18 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     } else {
         visual.clone()
     };
-    wallpaper_align::generate_alignment_crops(&mut tx, &visual)?;
+    // Decode once for the derived images and the palette seed. For a video,
+    // `visual` is the same ffmpeg frame the seed used to be taken from.
+    let decoded = image::open(&visual)?;
+    wallpaper_align::generate_alignment_crops_from(&mut tx, &decoded)?;
+    let seed = palette::seed_from_image(&decoded);
+    // Free the full-size pixels before the rest of the transaction.
+    drop(decoded);
     tx.stage(
         &state().join("current_wallpaper_image"),
         format!("{}\n", published_visual.display()),
     )?;
-    let palette = palette::regenerate_from(&mut tx, &wall)?;
+    let palette = palette::regenerate_from_seed(&mut tx, &wall, seed)?;
     tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
     let _ = thumbs::refresh_index();
     let picker_current = thumbs::link_for(&wall).unwrap_or_else(|| wall.clone());
