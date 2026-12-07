@@ -841,14 +841,9 @@ pub fn daemon() -> Result {
                     }
                 },
             };
-            match next {
-                Ok(stream) => {
-                    if serve_client(stream, &mut engine) == Served::Quit {
-                        quit = true;
-                        break;
-                    }
-                }
-                Err(err) => return Err(err.into()),
+            if serve_client(next?, &mut engine) == Served::Quit {
+                quit = true;
+                break;
             }
         }
         if quit {

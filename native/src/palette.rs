@@ -526,14 +526,10 @@ fn hex_to_rgb_str(hex: &str) -> String {
     )
 }
 
-/// Applies the palette for an existing wallpaper file, honouring an explicit
-/// colour seed from settings when the user picked "custom colour".
-pub fn regenerate_from(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, true, None)
-}
-
-/// `regenerate_from` with the wallpaper seed already computed from an image
-/// the caller decoded, so the wallpaper is not decoded a second time.
+/// Applies the palette for a wallpaper, honouring an explicit colour seed from
+/// settings when the user picked "custom colour". `seed` is the wallpaper's
+/// own seed, computed from the image the caller already decoded, so the
+/// wallpaper is not decoded a second time.
 pub fn regenerate_from_seed(tx: &mut FileTransaction, path: &Path, seed: String) -> Result<Value> {
     regenerate(tx, path, true, Some(seed))
 }
