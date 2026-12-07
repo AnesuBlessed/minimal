@@ -30,10 +30,11 @@ case "${1:-}" in
             "$here/lock-day.sh" fresh && exit 0
             "$here/lock-day.sh" >/dev/null 2>&1 &
         fi
-        if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
-            mode=$(jq -r '.mode // "dark"' "$PALETTE" 2>/dev/null)
-            [ "$mode" = "light" ] || mode=dark
-            a=$(jq -r --arg g "$mode" '.[$g].primary // empty' "$PALETTE" 2>/dev/null)
+        if valid_color "${MINIMAL_LOCK_ACCENT:-}"; then
+            ACCENT=$MINIMAL_LOCK_ACCENT
+        elif command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
+            a=$(jq -r '(if .mode == "light" then "light" else "dark" end) as $g
+                | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
             valid_color "$a" && ACCENT="$a"
         fi
         printf '<span foreground="%s" alpha="58%%" letter_spacing="1024">%s</span>' \
@@ -45,7 +46,8 @@ case "${1:-}" in
     weekday)
         # One letter per line reads as a vertical word without rotating
         # the label, which keeps hyprlock's alignment exact.
-        letters=$(date +%A | upper | sed 's/./&\n/g' | sed '/^$/d')
+        # The substitution drops the trailing newline after the last letter.
+        letters=$(date +%A | upper | sed 's/./&\n/g')
         printf '<span weight="semibold">%s</span>' "$letters"
         ;;
     *)

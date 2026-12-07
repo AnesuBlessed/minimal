@@ -209,6 +209,7 @@ case "$1" in
   +%H) printf 13 ;;
   +%I) printf 01 ;;
   +%M) printf 05 ;;
+  '+%H %M %I') printf '13 05 01' ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -261,8 +262,54 @@ printf '1\n' > "$tmp/leds/input3::capslock/brightness"
 [[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
 # Without the Lucide font the Nerd Font glyphs are used instead.
 [[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
-grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh lockglyph$' "$ROOT/hypr/hyprlock.conf"
+# The field's glyph is drawn once, so it must not follow Caps Lock there:
+# the polling caption (and the field's accent ring) show it instead.
+[[ $(field lockglyph rest) == *'alpha="60%"'*$'\ue531'* ]]
+grep -q '^  text = cmd\[update:0\] .*/lock-status.sh lockglyph rest$' "$ROOT/hypr/hyprlock.conf"
 grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+# Idle budget: every label tick restarts a shell and redraws the whole lock
+# frame. Only the two captions may poll faster than every 10 s, no faster
+# than four times a second, and the power icons render once.
+fast=$(grep -o 'cmd\[update:[0-9]*\].*' "$ROOT/hypr/hyprlock.conf" \
+    | awk -F'[]:[]' '$3 > 0 && $3 < 10000' | sed 's/.*scripts\///' | sort | tr '\n' '|')
+[[ $fast == 'lock-status.sh powerhint|lock-status.sh unlockhint|' ]] \
+    || fail "unexpected fast-polling lock labels: $fast"
+if grep -Eq 'cmd\[update:([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9])\]' "$ROOT/hypr/hyprlock.conf"; then
+    fail 'a lock label polls faster than every 250 ms'
+fi
+[[ $(grep -c 'cmd\[update:0\] .*lock-status.sh powericon [1-4]$' "$ROOT/hypr/hyprlock.conf") == 4 ]]
+if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep 'fc-list' >/dev/null; then
+    fail 'lock labels must not query fontconfig (it runs before the first frame)'
+fi
+# Sunrise/sunset in one jq pass, still validated.
+mkdir -p "$tmp/sunstate/minimal"
+printf '%s\n' '{"sunrise":"06:12","sunset":"18:40"}' > "$tmp/sunstate/minimal/weather.json"
+[[ $(XDG_STATE_HOME="$tmp/sunstate" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" sun) == 'Sunrise 06:12  ·  Sunset 18:40' ]]
+printf '%s\n' '{"sunrise":"06:12"}' > "$tmp/sunstate/minimal/weather.json"
+[[ -z $(XDG_STATE_HOME="$tmp/sunstate" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" sun) ]]
+# The weather labels share one cached jq pass; a newer weather.json, or a
+# different weather file, is never answered from the old cache.
+mkdir -p "$tmp/wxrun" "$tmp/wxa/minimal" "$tmp/wxb/minimal"
+wx() { XDG_RUNTIME_DIR="$tmp/wxrun" XDG_STATE_HOME="$1" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" "$2"; }
+printf '%s\n' '{"temperature":21.2,"condition":"Clear","windSpeed":5,"lowTemperature":11}' > "$tmp/wxa/minimal/weather.json"
+touch -d '2020-01-01 00:00:00' "$tmp/wxa/minimal/weather.json"
+[[ $(wx "$tmp/wxa" temp) == *'>21°C<'* && $(wx "$tmp/wxa" condition) == Clear ]]
+[[ -s $tmp/wxrun/minimal-lock-weather ]]
+[[ $(wx "$tmp/wxa" tonight) == 'Wind 5 km/h · tonight 11°C' ]]
+printf '%s\n' '{"temperature":30,"condition":"Rain","temperatureUnit":"fahrenheit"}' > "$tmp/wxb/minimal/weather.json"
+touch -d '2020-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
+[[ $(wx "$tmp/wxb" temp) == *'>30°F<'* && $(wx "$tmp/wxb" condition) == Rain ]]
+printf '%s\n' '{"temperature":25,"condition":"Cloudy"}' > "$tmp/wxb/minimal/weather.json"
+touch -d '2099-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
+[[ $(wx "$tmp/wxb" temp) == *'>25°C<'* && $(wx "$tmp/wxb" condition) == Cloudy ]]
+# The greeting's first name comes from GECOS without cut pipelines.
+mkdir -p "$tmp/hellobin"
+printf '#!/bin/sh\necho "anesu:x:1000:1000:Anesu Blessed,,,:/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
+printf '#!/bin/sh\necho 08\n' > "$tmp/hellobin/date"
+chmod +x "$tmp/hellobin/getent" "$tmp/hellobin/date"
+[[ $(PATH="$tmp/hellobin:$PATH" USER=anesu sh "$ROOT/scripts/lock-status.sh" hello) == 'Good morning, <span weight="semibold">Anesu</span>' ]]
+printf '#!/bin/sh\necho "anesu:x:1000:1000::/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
+[[ $(PATH="$tmp/hellobin:$PATH" USER=anesu sh "$ROOT/scripts/lock-status.sh" hello) == *'>Anesu</span>' ]]
 # fontconfig's answer from lock.sh wins over the font file being present.
 [[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LOCK_LUCIDE=false MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 
