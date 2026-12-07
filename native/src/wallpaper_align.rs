@@ -288,7 +288,9 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
     );
     let mut lock_tinted = lock_bg.to_rgba8();
     tint_lock_background(&mut lock_tinted);
-    let lock_image = DynamicImage::ImageRgba8(lock_tinted);
+    // Stored without the (always opaque) alpha channel: hyprlock decodes this
+    // file on the lock's critical path, and RGB is a quarter fewer bytes.
+    let lock_image = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(lock_tinted).into_rgb8());
     stage_image(tx, &lock_image, &cache_dir.join("wall.lock.png"))?;
 
     // SDDM greeter runs as its own user and cannot read $HOME, so mirror the

@@ -110,6 +110,8 @@ Singleton {
             body: plainText(notification.body).slice(0, 4096),
             urgency: notification.urgency,
             critical: critical,
+            // Milliseconds as sent over D-Bus; -1 = server default, 0 = never.
+            expireTimeout: Number(notification.expireTimeout ?? -1),
             popupEligible: shouldPresent,
             timestamp: Date.now(),
             // Preserve unlabeled `default` actions: many applications use
@@ -178,6 +180,7 @@ Singleton {
                 title: (plainText(n.summary) || "Notification").slice(0, 4096),
                 body: plainText(n.body).slice(0, 4096),
                 urgency: n.urgency, critical: critical, popupEligible: eligible,
+                expireTimeout: Number(n.expireTimeout ?? -1),
                 actions: (n.actions || []).filter(action => !!action),
                 timestamp: Math.max(Date.now(), old.timestamp + 1), unread: true
             })

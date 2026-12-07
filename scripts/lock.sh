@@ -32,34 +32,39 @@ LOCK_CONFIG=
 LOCK_TEMP=
 LOCK_UPGRADE=
 LOCK_SCALE=1
+# Settings, palette and monitor scale come from ONE jq pass (lock-layout.sh
+# env) and are exported to the label commands. Everything here runs before
+# hyprlock starts, and every jq start costs tens of milliseconds on a slow
+# CPU; three separate passes were most of this script's own time.
 reduced=false
-# Settings and palette are read once here (one jq pass each) and exported to
-# the label commands: hyprlock runs those one after another before its first
-# frame, and every jq start costs tens of milliseconds on a slow CPU.
 MINIMAL_LOCK_CLOCK=24
-settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
-if command -v jq >/dev/null 2>&1 && [ -f "$settings" ]; then
-    case $(jq -r '"\(.appearance.reducedMotion == true) \(
-        if .appearance.use24HourClock == false then 12 else 24 end)"' "$settings" 2>/dev/null) in
-        "true 12") reduced=true MINIMAL_LOCK_CLOCK=12 ;;
-        "true 24") reduced=true ;;
-        "false 12") MINIMAL_LOCK_CLOCK=12 ;;
-    esac
-fi
 MINIMAL_LOCK_ACCENT=
+scale=1
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
 palette="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
-if command -v jq >/dev/null 2>&1 && [ -r "$palette" ]; then
-    MINIMAL_LOCK_ACCENT=$(jq -r '(if .mode == "light" then "light" else "dark" end) as $g
-        | .[$g].primary // empty' "$palette" 2>/dev/null)
-    case $MINIMAL_LOCK_ACCENT in
-        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
-        *) MINIMAL_LOCK_ACCENT= ;;
+if [ -x "$SCRIPT_DIR/lock-layout.sh" ] \
+        && lock_env=$("$SCRIPT_DIR/lock-layout.sh" env "$settings" "$palette" 2>/dev/null); then
+    read -r env_reduced env_clock env_scale env_accent <<EOF
+$lock_env
+EOF
+    case $env_reduced in true|false) reduced=$env_reduced ;; esac
+    case $env_clock in 12|24) MINIMAL_LOCK_CLOCK=$env_clock ;; esac
+    case $env_scale in 1|0.[0-9]|0.[0-9][0-9]|0.[0-9][0-9][0-9]) scale=$env_scale ;; esac
+    case $env_accent in
+        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+            MINIMAL_LOCK_ACCENT=$env_accent ;;
     esac
 fi
 export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
-if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
-        && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
+runtime_ok=false
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
         && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
+    runtime_ok=true
+fi
+# On smaller logical screens, render a private temporary copy of Minimal's
+# recognized layout. If detection or rendering fails, use Hyprlock's normal
+# configured file rather than risking a broken authentication screen.
+if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ "$runtime_ok" = true ]; then
     source_config="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf"
     # Existing unmodified V1 installs use the new bundled design without
     # overwriting the user's config or losing its current wallpaper palette.
@@ -78,7 +83,6 @@ if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
             LOCK_UPGRADE=
         fi
     fi
-    scale=$("$SCRIPT_DIR/lock-layout.sh" scale 2>/dev/null) || scale=1
     case "$scale:$reduced" in
         0.*:*|1:true)
             LOCK_TEMP=$(umask 077; mktemp "$XDG_RUNTIME_DIR/minimal-lock-layout.XXXXXXXX.conf") || LOCK_TEMP=
@@ -96,19 +100,24 @@ export MINIMAL_LOCK_REDUCED_MOTION="$reduced"
 
 # Drip behaviour: freeze the notification stack while the screen is locked
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
+# The hold is sent in the background so it overlaps hyprlock's start-up;
+# the release waits for it, so a hold can never land after its release.
 NOTIFYCTL="$SCRIPT_DIR/../build/minimal-notifyctl"
+HOLD_PID=
 if [ -x "$NOTIFYCTL" ]; then
     # A stalled notification daemon must not use the whole sleep-delay budget.
     if command -v timeout >/dev/null 2>&1; then
-        timeout 1 "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+        timeout 1 "$NOTIFYCTL" hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
     else
-        "$NOTIFYCTL" hold '{"source":"lock"}' >/dev/null 2>&1 || true
+        "$NOTIFYCTL" hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
     fi
+    HOLD_PID=$!
 fi
 # Always release this hold and remove a temporary layout, including on errors.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 release_lock_resources() {
     if [ -x "$NOTIFYCTL" ]; then
+        [ -z "$HOLD_PID" ] || wait "$HOLD_PID" 2>/dev/null || true
         "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
     fi
     [ -z "$LOCK_TEMP" ] || rm -f -- "$LOCK_TEMP"
@@ -117,8 +126,13 @@ release_lock_resources() {
 trap release_lock_resources 0
 
 # A Restart/Shut down arm must never carry over between locks. Resolve its
-# private path once for the polling labels and the click handlers.
-MINIMAL_LOCK_ARM=$("$SCRIPT_DIR/lock-confirm.sh" path 2>/dev/null) || MINIMAL_LOCK_ARM=
+# private path once for the polling labels and the click handlers (the same
+# rule as lock-confirm.sh's arm_path, without starting another shell).
+if [ "$runtime_ok" = true ]; then
+    MINIMAL_LOCK_ARM="$XDG_RUNTIME_DIR/minimal-lock-arm"
+else
+    MINIMAL_LOCK_ARM="$HOME/.cache/minimal/lock-arm"
+fi
 export MINIMAL_LOCK_ARM
 # Whether the Lucide icon font is available; the labels use this instead of
 # asking fontconfig themselves. The installer's copy is a plain file test
@@ -132,7 +146,7 @@ elif command -v fc-list >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 \
     MINIMAL_LOCK_LUCIDE=true
 fi
 export MINIMAL_LOCK_LUCIDE
-"$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
+rm -f -- "$MINIMAL_LOCK_ARM"
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # caption polls this file. The watcher exits by itself when hyprlock goes away.
@@ -148,7 +162,7 @@ else
     hyprlock 9>&-
 fi
 LOCK_STATUS=$?
-"$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
+rm -f -- "$MINIMAL_LOCK_ARM"
 
 kill "$HOVER_PID" 2>/dev/null || true
 wait "$HOVER_PID" 2>/dev/null || true

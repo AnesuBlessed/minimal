@@ -608,6 +608,10 @@ section "notification JavaScript"
 # The daemon creates notify-state.json after the shell starts; a watcher that
 # opened before creation must retry instead of staying empty forever.
 grep -Fq 'stateRetryTimer.restart()' "$ROOT/services/NotificationBridge.qml"
+# The countdown ring repaints the whole Island (and its blur): at most 4 Hz.
+grep -Fq '? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))' "$ROOT/island/NotifyCard.qml"
+grep -Fq 'interval: root.countdownInterval' "$ROOT/island/NotifyCard.qml"
+if grep -Eq 'interval: (100|50)$' "$ROOT/island/NotifyCard.qml"; then fail "notification card polls faster than 4 Hz"; fi
 grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qml"
 # Auto hide leaves no resting Island, so popups must be free-floating: no
 # leftover pill, no drip connector, and no phantom input region on top.
@@ -653,7 +657,7 @@ function methods(path, begin, end) {
   const start = text.indexOf(begin), stop = text.indexOf(end, start);
   assert(start >= 0 && stop > start);
   return text.slice(start, stop)
-    .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string)/g, 'function $1($2)')
+    .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string|int|real)/g, 'function $1($2)')
     .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
 }
 let saved = '';
@@ -731,6 +735,15 @@ bridge.root = bridge; vm.createContext(bridge);
 vm.runInContext(methods('/services/NotificationBridge.qml', 'function sync(entries:', 'function hold('), bridge);
 bridge.sync([{id: 2, timestamp: 2}, {id: 1, timestamp: 1}]);
 assert.deepStrictEqual(Array.from(bridge.sent.cards, card => card.id), [1, 2]);
+// notify-send -t is honoured (clamped); -1/0 and junk use the settings, and
+// a critical alert can only be made to stay longer.
+bridge.sync([{id: 1, timestamp: 1, expireTimeout: 3000}, {id: 2, timestamp: 2, expireTimeout: -1},
+  {id: 3, timestamp: 3, expireTimeout: 0}, {id: 4, timestamp: 4, expireTimeout: 120000},
+  {id: 5, timestamp: 5, expireTimeout: 200}, {id: 6, timestamp: 6, expireTimeout: 'x'},
+  {id: 7, timestamp: 7, critical: true, expireTimeout: 2000},
+  {id: 8, timestamp: 8, critical: true, expireTimeout: 12000}]);
+assert.deepStrictEqual(Object.fromEntries(Array.from(bridge.sent.cards, card => [card.id, card.timeout])),
+  {1: 3000, 2: 5000, 3: 5000, 4: 30000, 5: 1000, 6: 5000, 7: 9000, 8: 12000});
 const calls = [];
 const surface = {presentationTarget:true, notificationSurfaceHeld:false,
   NotificationBridge:{active:true, hold: value => calls.push('hold:'+value),
@@ -1357,8 +1370,10 @@ try:
     start = time.monotonic(); command('ping', {})
     assert time.monotonic() - start < 1.5, 'slow client blocked notification engine'
     slow.close(); thread.join(timeout=2)
-    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000}
-                               for i in range(1, 5)]})
+    # Card 4 is critical so it waits for a slot; a plain one would age in
+    # the queue and go straight to history (the burst rule).
+    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000,
+                                'critical': i == 4} for i in range(1, 5)]})
     state = wait(lambda: (v if (v := snapshot()).get('frozen')
                           and len(v.get('cards', [])) == 3 else None))
     assert state['overflow'] == 1
@@ -1375,7 +1390,8 @@ try:
     assert [x['id'] for x in state['expired'][:3]] == [1, 2, 3], state
     assert [x['id'] for x in state['cards']] == [4], state
     assert state['cards'][0]['remaining'] > 0.8, state
-    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000}]})
+    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000,
+                                'critical': True}]})
     wait(lambda: not snapshot()['expired'])
     print('Native notification queue, hold and lock recovery tests passed.')
 finally:

@@ -2,6 +2,24 @@
 # Fit Minimal's known lock layout to the smallest active logical screen.
 # No configuration is edited in place; a caller can use the rendered copy.
 set -eu
+# The layout factor for the smallest active logical screen: 1 from 800x650
+# up, never below 0.25, and an error for invalid monitor data. Shared by the
+# `scale` and `env` modes.
+SCALE_DEF='def lock_scale:
+      if type != "array" then error("invalid monitors") else . end |
+      [ .[] | select(.disabled != true) ] as $active |
+      select(($active|length)>0 and ($active|length)<=32) |
+      [ $active[] |
+        select((.width|type)=="number" and (.height|type)=="number" and
+          (.scale|type)=="number" and (.transform|type)=="number" and
+          .width>0 and .height>0 and .width<=32768 and .height<=32768 and
+          .scale>=0.25 and .scale<=8 and
+          .transform>=0 and .transform<=7 and (.transform|floor)==.transform) |
+        ((.transform==1 or .transform==3 or .transform==5 or .transform==7)) as $r |
+        {w:((if $r then .height else .width end)/.scale),
+         h:((if $r then .width else .height end)/.scale)} |
+        [(.w/800),(.h/650),1] | min ] |
+      select(length==($active|length)) | min | select(.>=0.25) | ((.*1000|floor)/1000);'
 case "${1:-}" in
   upgrade)
     # Render the new bundled layout only if the installed V1 layout still
@@ -54,22 +72,35 @@ case "${1:-}" in
   scale)
     command -v hyprctl >/dev/null && command -v jq >/dev/null && command -v timeout >/dev/null || exit 1
     monitors=$(timeout 2 hyprctl -j monitors all 2>/dev/null) || exit 1
-    printf '%s\n' "$monitors" | jq -er '
-      if type != "array" then error("invalid monitors") else . end |
-      [ .[] | select(.disabled != true) ] as $active |
-      select(($active|length)>0 and ($active|length)<=32) |
-      [ $active[] |
-        select((.width|type)=="number" and (.height|type)=="number" and
-          (.scale|type)=="number" and (.transform|type)=="number" and
-          .width>0 and .height>0 and .width<=32768 and .height<=32768 and
-          .scale>=0.25 and .scale<=8 and
-          .transform>=0 and .transform<=7 and (.transform|floor)==.transform) |
-        ((.transform==1 or .transform==3 or .transform==5 or .transform==7)) as $r |
-        {w:((if $r then .height else .width end)/.scale),
-         h:((if $r then .width else .height end)/.scale)} |
-        [(.w/800),(.h/650),1] | min ] |
-      select(length==($active|length)) | min | select(.>=0.25) | ((.*1000|floor)/1000)
-    ' ;;
+    printf '%s\n' "$monitors" | jq -er "$SCALE_DEF lock_scale" ;;
+  env)
+    # Everything lock.sh needs before it starts hyprlock, from ONE jq run:
+    # jq takes tens of milliseconds to start on a slow CPU, and this sits on
+    # the lock's critical path. Prints "REDUCED CLOCK SCALE [ACCENT]"; any
+    # unreadable or invalid input falls back to its default (false 24 1 and
+    # no accent), so a broken settings file never blocks the lock.
+    [ "$#" = 3 ] || exit 1
+    settings=$2; palette=$3
+    [ -f "$settings" ] && [ -r "$settings" ] || settings=/dev/null
+    [ -f "$palette" ] && [ -r "$palette" ] || palette=/dev/null
+    command -v jq >/dev/null || exit 1
+    monitors=null
+    if command -v hyprctl >/dev/null && command -v timeout >/dev/null; then
+      monitors=$(timeout 2 hyprctl -j monitors all 2>/dev/null) || monitors=null
+    fi
+    jq -rn --arg monitors "$monitors" --rawfile settings "$settings" \
+        --rawfile palette "$palette" "$SCALE_DEF"'
+      (try ($settings | fromjson) catch {}) as $s |
+      (try ($palette | fromjson) catch {}) as $p |
+      (try ($s.appearance.reducedMotion == true) catch false) as $reduced |
+      (try (if $s.appearance.use24HourClock == false then 12 else 24 end)
+        catch 24) as $clock |
+      ([try ($monitors | fromjson | lock_scale) catch empty] | .[0] // 1) as $scale |
+      ([try ((if $p.mode == "light" then "light" else "dark" end) as $g
+          | $p[$g].primary
+          | select(type == "string" and test("^#[0-9a-fA-F]{6}$")))
+        catch empty] | .[0] // "") as $accent |
+      "\($reduced) \($clock) \($scale) \($accent)"' ;;
   render)
     [ "$#" = 3 ] || [ "$#" = 4 ] || exit 1
     factor=$2; input=$3; reduced=${4:-false}
