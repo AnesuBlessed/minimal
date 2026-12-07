@@ -809,39 +809,51 @@ pub fn daemon() -> Result {
         } else {
             Duration::ZERO
         };
+        // Wait for the first command, then move the clock across the wait
+        // BEFORE applying it: a card added now must start its entrance from
+        // zero instead of being credited the idle time.
+        let mut pending = None;
+        if !wait.is_zero() {
+            match clients.recv_timeout(wait) {
+                Ok(next) => pending = Some(next),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(error("notify socket listener stopped"));
+                }
+            }
+        }
+        let now = Instant::now();
+        let elapsed = now.duration_since(last);
+        last = now;
+        engine.advance(elapsed.as_secs_f64());
+
         // Drain every pending client before animating: one per loop would
         // add a frame of latency to each queued command.
         let mut quit = false;
-        for index in 0..MAX_CLIENTS_PER_TICK {
-            let next = if index == 0 && !wait.is_zero() {
-                clients
-                    .recv_timeout(wait)
-                    .map_err(|err| err == mpsc::RecvTimeoutError::Disconnected)
-            } else {
-                clients
-                    .try_recv()
-                    .map_err(|err| err == mpsc::TryRecvError::Disconnected)
+        for _ in 0..MAX_CLIENTS_PER_TICK {
+            let next = match pending.take() {
+                Some(next) => next,
+                None => match clients.try_recv() {
+                    Ok(next) => next,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        return Err(error("notify socket listener stopped"));
+                    }
+                },
             };
             match next {
-                Ok(Ok(stream)) => {
+                Ok(stream) => {
                     if serve_client(stream, &mut engine) == Served::Quit {
                         quit = true;
                         break;
                     }
                 }
-                Ok(Err(err)) => return Err(err.into()),
-                Err(false) => break,
-                Err(true) => return Err(error("notify socket listener stopped")),
+                Err(err) => return Err(err.into()),
             }
         }
         if quit {
             break;
         }
-
-        let now = Instant::now();
-        let elapsed = now.duration_since(last);
-        last = now;
-        engine.advance(elapsed.as_secs_f64());
 
         // Before any long sleep (at rest, or a steady stack) the snapshot is
         // flushed, so the last frame of a movement is never left unwritten.
