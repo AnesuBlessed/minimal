@@ -4,6 +4,7 @@ import QtQuick
 import "core"
 import "island"
 import "panels"
+import "picker"
 import "services"
 
 ShellRoot {
@@ -104,6 +105,18 @@ ShellRoot {
             required property var modelData
             screen: modelData
         }
+    }
+
+    // Wallpaper picker (Super+W): built only while open. minimal-ctl reaches
+    // it through ShellActions' control socket, so no second Quickshell starts.
+    PickerHost {
+        id: picker
+    }
+    Connections {
+        target: ShellActions
+        function onPickerToggleRequested(): void { picker.toggle() }
+        function onPickerOpenRequested(): void { picker.open = true }
+        function onPickerCloseRequested(): void { picker.open = false }
     }
 
     // Full-screen power menu (Super+Escape, the Island's power icon).

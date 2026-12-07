@@ -20,6 +20,9 @@ QtObject {
     signal settingsOpenRequested(string section)
     signal settingsCloseRequested()
     signal insightOpenRequested(string page)
+    signal pickerToggleRequested()
+    signal pickerOpenRequested()
+    signal pickerCloseRequested()
 
 
     property IpcHandler controlCenterIpc: IpcHandler {
@@ -195,10 +198,77 @@ QtObject {
         }
 
         function wallpaper(): string {
-            // Wallpapers are chosen exclusively in the standalone picker.
-            Quickshell.execDetached([Quickshell.shellDir
-                + "/build/minimal-ctl", "toggle", "picker"])
+            // Wallpapers are chosen exclusively in the picker.
+            root.pickerOpenRequested()
             return "WALLPAPER_PICKER_OPEN_SUCCESS"
+        }
+    }
+
+    // The wallpaper picker (picker/PickerHost.qml) lives in this process.
+    property IpcHandler pickerIpc: IpcHandler {
+        target: "picker"
+
+        function toggle(): string {
+            root.pickerToggleRequested()
+            return "PICKER_TOGGLE_SUCCESS"
+        }
+
+        function open(): string {
+            root.pickerOpenRequested()
+            return "PICKER_OPEN_SUCCESS"
+        }
+
+        function close(): string {
+            root.pickerCloseRequested()
+            return "PICKER_CLOSE_SUCCESS"
+        }
+    }
+
+    // `minimal-ctl toggle picker` (Super+W) writes one line here instead of
+    // starting `quickshell ipc`, which is a whole process start on the
+    // keybind's hot path. $XDG_RUNTIME_DIR is private to the user; without
+    // it the socket stays off and minimal-ctl starts the standalone picker.
+    readonly property string controlSocketPath: {
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR")
+        return runtime ? runtime + "/minimal-shell.sock" : ""
+    }
+    property int controlConnections: 0
+
+    function handleControlLine(line: string): void {
+        const command = String(line).trim()
+        if (command === "picker toggle")
+            root.pickerToggleRequested()
+        else if (command === "picker open")
+            root.pickerOpenRequested()
+        else if (command === "picker close")
+            root.pickerCloseRequested()
+        else if (command !== "")
+            console.warn("Minimal: unknown control command:", command)
+    }
+
+    // Quickshell keeps every handler Socket until the server stops, so
+    // restart it now and then rather than grow by one object per keypress.
+    function recycleControlSocket(): void {
+        if (root.controlConnections < 64)
+            return
+        root.controlConnections = 0
+        root.controlSocket.active = false
+        root.controlSocket.active = true
+    }
+
+    property SocketServer controlSocket: SocketServer {
+        path: root.controlSocketPath
+        active: root.controlSocketPath !== ""
+        handler: Component {
+            Socket {
+                parser: SplitParser {
+                    onRead: line => {
+                        root.controlConnections += 1
+                        root.handleControlLine(line)
+                        Qt.callLater(root.recycleControlSocket)
+                    }
+                }
+            }
         }
     }
 

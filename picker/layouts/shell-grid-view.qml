@@ -74,7 +74,7 @@ PanelWindow {
     }
 
     FileView {
-        path: Quickshell.shellPath("config.json")
+        path: Zn.configPath
         watchChanges: true
         onFileChanged: reload()
 
@@ -429,7 +429,7 @@ PanelWindow {
                     main.activateCurrent();
                     event.accepted = true; return;
                 } else if (event.key === Qt.Key_Escape) {
-                    Qt.quit();
+                    Zn.close();
                     event.accepted = true; return;
                 } else { return; }
                 
@@ -571,6 +571,6 @@ PanelWindow {
         if (folderModel.count === 0) return
         const filePath = folderModel.get(main.selectedIndex, "filePath")
         Zn.apply(filePath)
-        Qt.quit()
+        Zn.close()
     }
 }

@@ -57,7 +57,7 @@ PanelWindow {
     Component.onCompleted: Zn.generateThumbs()
 
     FileView {
-        path: Quickshell.shellPath("config.json")
+        path: Zn.configPath
         watchChanges: true
         onFileChanged: reload()
 
@@ -189,7 +189,7 @@ PanelWindow {
         if (folderModel.count === 0)
             return
         Zn.apply(folderModel.get(main.selectedIndex, "filePath"))
-        Qt.quit()
+        Zn.close()
     }
 
     Item {
@@ -428,7 +428,7 @@ PanelWindow {
                 else if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
                     main.activateCurrent()
                 else if (event.key === Qt.Key_Escape)
-                    Qt.quit()
+                    Zn.close()
                 else
                     return
                 event.accepted = true

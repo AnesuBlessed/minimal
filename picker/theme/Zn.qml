@@ -17,11 +17,24 @@ QtObject {
         || (home + "/.local/state")
     readonly property string cacheHome: Quickshell.env("XDG_CACHE_HOME")
         || (home + "/.cache")
+    // Standalone, Quickshell's root is the picker directory; inside the
+    // desktop shell (PickerHost) it is the checkout itself.
     readonly property string repoRoot: {
         const env = Quickshell.env("MINIMAL_ROOT")
         if (env)
             return env
-        return Quickshell.shellDir + "/.."
+        const dir = String(Quickshell.shellDir).replace(/\/+$/, "")
+        return dir.endsWith("/picker") ? dir.slice(0, -7) : dir
+    }
+    readonly property string configPath: repoRoot + "/picker/config.json"
+
+    // Layouts call close() (Esc, or after applying) instead of Qt.quit():
+    // inside the desktop shell, quitting would take the whole shell down.
+    // PickerHost closes the windows; the standalone fallback then quits.
+    // Deferred, so the layout calling it is not destroyed mid-handler.
+    signal closeRequested()
+    function close(): void {
+        Qt.callLater(root.closeRequested)
     }
     readonly property string nativeBinary: repoRoot + "/build/minimal-native"
     readonly property string palettePath: stateHome + "/minimal/palette.json"
@@ -120,9 +133,9 @@ QtObject {
         let path = String(raw)
         if (path.indexOf("file://") === 0)
             path = decodeURIComponent(path.substring(7))
-        // Detached: the picker quits immediately after this call, and the
+        // Detached: the picker closes immediately after this call, and the
         // wallpaper transaction (swww + palette + crops + hyprctl) must
-        // outlive the short-lived picker process.
+        // outlive a standalone picker process.
         const args = [nativeBinary, "wallpaper", "set", path,
             "--transition", settingsTransition,
             "--duration", settingsDuration.toFixed(1)]

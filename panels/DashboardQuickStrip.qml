@@ -101,8 +101,7 @@ RowLayout {
             border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
             function activate(): void {
                 if (modelData.page === "wallpaper")
-                    Quickshell.execDetached([Quickshell.shellDir
-                        + "/build/minimal-ctl", "toggle", "picker"])
+                    ShellActions.pickerOpenRequested()
                 else
                     root.pageRequested(modelData.page)
             }

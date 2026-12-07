@@ -74,9 +74,9 @@ run_latency() {
         close_if_open "$namespace" "$target"
         MINIMAL_CTL="$CTL" "$ROOT_DIR/build/minimal-bench" "$target" "$RUNS" || failed=1
     done
-    printf '\nThe picker is a standalone Quickshell process; a bare Quickshell\n'
-    printf 'window costs ~300 ms to initialise on this class of hardware, so the\n'
-    printf 'picker figure includes its whole cold start.\n'
+    printf '\nThe picker is hosted by the running desktop shell (no Quickshell\n'
+    printf 'cold start). Without the shell it falls back to a standalone\n'
+    printf 'Quickshell process, which costs ~300 ms more on this class of hardware.\n'
     return "$failed"
 }
 

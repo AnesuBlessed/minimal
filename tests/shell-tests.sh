@@ -602,6 +602,57 @@ grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
 grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
 grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
+# The picker lives in the desktop shell: a layout that quits, or reads its
+# config relative to the Quickshell root, would take the shell down or read
+# the wrong file once hosted there.
+for layout in floating coverflow grid-view; do
+    if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-$layout.qml"; then
+        fail "picker layout $layout quits or reads its config from the Quickshell root"
+    fi
+    grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-$layout.qml"
+done
+grep -q '^    PickerHost {' "$ROOT/shell.qml"
+grep -q 'active: root.open$' "$ROOT/picker/PickerHost.qml"
+grep -q 'target: "picker"' "$ROOT/core/ShellActions.qml"
+if grep -q 'toggle", "picker"' "$ROOT/core/ShellActions.qml" "$ROOT/panels/DashboardQuickStrip.qml"; then
+    fail "the shell still starts a second picker process"
+fi
+# minimal-ctl hands Super+W to the shell's socket, and only starts the
+# standalone picker when nothing (or a stale or foreign file) answers there.
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" -o "$tmp/minimal-ctl-real"
+pick_rt="$tmp/picker-rt"
+mkdir -p "$pick_rt"
+chmod 700 "$pick_rt"
+python3 - "$tmp/minimal-ctl-real" "$pick_rt" <<'PY'
+import os, socket, subprocess, sys
+ctl, rt = sys.argv[1], sys.argv[2]
+sock = os.path.join(rt, "minimal-shell.sock")
+env = dict(os.environ, XDG_RUNTIME_DIR=rt, MINIMAL_ROOT=os.path.join(rt, "no-root"))
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(sock)
+server.listen(1)
+def toggle():
+    # The forked fallback child keeps stderr open, so this also collects
+    # its "picker missing" report (there is no picker under no-root).
+    result = subprocess.run([ctl, "toggle", "picker"], env=env,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 0, result
+    return b"picker missing" in result.stderr
+assert not toggle(), "the shell socket was ignored"
+conn, _ = server.accept()
+conn.settimeout(2)
+assert conn.recv(64) == b"picker toggle\n"
+conn.close()
+server.close()
+# Stale socket: nothing listens, so the standalone picker starts instead.
+assert toggle(), "no fallback for a stale socket"
+os.unlink(sock)
+# A regular file is never a shell socket.
+open(sock, "w").close()
+assert toggle(), "no fallback for a non-socket"
+os.unlink(sock)
+assert toggle(), "no fallback without a socket"
+PY
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
 section "notification JavaScript"

@@ -17,6 +17,8 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <errno.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 
 /* Create (if needed) and verify a private runtime directory. A directory in
  * a shared location such as /tmp could be pre-created or replaced with a
@@ -192,6 +194,38 @@ static int pid_matches(pid_t pid, unsigned long long start, const char *target) 
     return strcmp(comm, "rofi") == 0 && cmdline_contains(pid, "rofi");
 }
 
+/* The desktop shell hosts the picker and listens on a control socket in the
+ * user's private runtime directory (core/ShellActions.qml). One connect and
+ * one write replace a whole `quickshell ipc` process start. Returns 0 when
+ * the shell took the command, -1 when it is not there (no socket, stale
+ * socket, or no runtime directory) and the caller should fall back. */
+static int send_shell_command(const char *command) {
+    const char *xdg = getenv("XDG_RUNTIME_DIR");
+    if (!xdg || !*xdg) return -1;
+
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    int n = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/minimal-shell.sock", xdg);
+    if (n < 0 || (size_t)n >= sizeof(addr.sun_path)) return -1;
+
+    /* Only talk to a socket we own: never hand a keypress to another user. */
+    struct stat st;
+    if (lstat(addr.sun_path, &st) != 0 || !S_ISSOCK(st.st_mode) || st.st_uid != getuid())
+        return -1;
+
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return -1;
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        close(fd);
+        return -1;
+    }
+    size_t len = strlen(command);
+    ssize_t written = send(fd, command, len, MSG_NOSIGNAL);
+    close(fd);
+    return written == (ssize_t)len ? 0 : -1;
+}
+
 int main(int argc, char **argv) {
     if (argc < 3 || strcmp(argv[1], "toggle") != 0) {
         fprintf(stderr, "Usage: %s toggle <launcher|clipboard|window|picker>\n", argv[0]);
@@ -222,7 +256,15 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* 2. Process is not active: spawn immediately */
+    /* 2. The picker lives in the desktop shell; only start the standalone
+     *    fallback when the shell is not answering on its socket. */
+    if (strcmp(target, "picker") == 0
+            && getenv("MINIMAL_PICKER_STANDALONE") == NULL
+            && send_shell_command("picker toggle\n") == 0) {
+        return 0;
+    }
+
+    /* 3. Process is not active: spawn immediately */
     const char *root = get_minimal_root();
     pid_t child = fork();
     if (child < 0) {
@@ -268,8 +310,8 @@ int main(int argc, char **argv) {
             char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path, NULL};
             execvp("rofi", args);
         } else if (strcmp(target, "picker") == 0) {
-            /* Wallpaper picker: a standalone Quickshell config with the same
-             * native backend as the in-shell wallpaper page. */
+            /* Standalone wallpaper picker: the fallback when the desktop
+             * shell is not running. Same layouts and native backend. */
             char shell_dir[PATH_MAX], shell_qml[PATH_MAX];
             snprintf(shell_dir, sizeof(shell_dir), "%s/picker", root);
             snprintf(shell_qml, sizeof(shell_qml), "%s/picker/shell.qml", root);
