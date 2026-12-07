@@ -33,6 +33,11 @@ const PARENT_CHECK: Duration = Duration::from_secs(1);
 const SNAPSHOT_MS: u64 = 32;
 const DROP_IN_MS: f64 = 650.0;
 const DROP_OUT_MS: f64 = 400.0;
+/// Card movement below this many pixels (or pixels per second) is invisible.
+const SETTLED_PX: f64 = 0.01;
+/// Longest stretch of time one wake-up advances the clock by, so a suspend
+/// with cards on screen does not replay hours of ticks on resume.
+const MAX_CATCH_UP_S: f64 = 2.0;
 
 fn runtime_minimal_dir() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
@@ -125,6 +130,13 @@ impl Spring {
                 || part.velocity.abs() > 0.0005
                 || part.target.abs() > 0.0005
         });
+    }
+
+    /// At rest to well under a pixel: nothing visible would change.
+    fn settled(&self) -> bool {
+        self.parts.iter().all(|part| {
+            (part.target - part.value).abs() <= SETTLED_PX && part.velocity.abs() <= SETTLED_PX
+        })
     }
 }
 
@@ -308,6 +320,42 @@ impl Engine {
         self.cards.is_empty() || self.holds.iter().any(|source| source != "hover")
     }
 
+    /// Something on screen is animating: a card dropping in or out, or the
+    /// stack sliding. A steady countdown is not movement; the shell draws the
+    /// countdown ring itself from the published `remaining` and `timeoutMs`.
+    fn moving(&self) -> bool {
+        self.cards.iter().enumerate().any(|(index, card)| {
+            let drop_in = if card.reduced_motion { 1.0 } else { DROP_IN_MS };
+            !card.y.settled()
+                || (index < MAX_VISIBLE && (card.entrance_ms < drop_in || card.exit_ms.is_some()))
+        })
+    }
+
+    /// Time until the first visible card runs out, while the clock runs.
+    fn next_expiry(&self) -> Option<Duration> {
+        if !self.holds.is_empty() {
+            return None;
+        }
+        self.cards
+            .iter()
+            .take(MAX_VISIBLE)
+            .filter(|card| card.exit_ms.is_none())
+            .map(|card| (card.timeout_ms as f64 - card.age_ms).max(0.0))
+            .min_by(f64::total_cmp)
+            .map(|ms| Duration::from_secs_f64(ms / 1000.0))
+    }
+
+    /// Advance the clock by a long interval (a steady-state wake-up) in the
+    /// same small steps the animation uses, so springs stay stable.
+    fn advance(&mut self, seconds: f64) {
+        let mut left = seconds.clamp(0.0, MAX_CATCH_UP_S);
+        while left > 0.0 {
+            let step = left.min(0.05);
+            self.tick(step);
+            left -= step;
+        }
+    }
+
     fn tick(&mut self, dt: f64) {
         // Hover pauses the clock, not the liquid movement: a user may close a
         // hovered card. Lock/hidden-surface holds pause the entire presentation.
@@ -397,7 +445,7 @@ impl Engine {
                         .cloned()
                         .unwrap_or_default(),
                     "x": 0.0,
-                    "y": card.y.value(),
+                    "y": (card.y.value() * 100.0).round() / 100.0,
                     "width": card.width,
                     "height": card.height,
                     "morph": match card.exit_ms {
@@ -405,6 +453,7 @@ impl Engine {
                         None => (card.entrance_ms / if card.reduced_motion { 1.0 } else { DROP_IN_MS }).clamp(0.0, 1.0),
                     },
                     "remaining": (1.0 - card.age_ms / card.timeout_ms as f64).clamp(0.0, 1.0),
+                    "timeoutMs": card.timeout_ms,
                     "exiting": card.exit_ms.is_some(),
                     "depth": index,
                 })
@@ -424,11 +473,22 @@ impl Engine {
     }
 
     /// Publish only when the snapshot content changes, and give each published
-    /// frame a revision that the QML bridge will accept.
+    /// frame a revision that the QML bridge will accept. Countdown progress
+    /// alone is not a change: the shell animates the ring locally, so a
+    /// steady stack costs no snapshot writes or JSON parsing until something
+    /// moves, a hold starts or ends, or a card expires.
     fn changed_snapshot(&mut self, previous: &str) -> Option<(String, String)> {
         let mut snapshot = self.snapshot();
         snapshot["revision"] = json!(0);
-        let signature = snapshot.to_string();
+        let mut comparable = snapshot.clone();
+        if let Some(cards) = comparable["cards"].as_array_mut() {
+            for card in cards {
+                if let Some(card) = card.as_object_mut() {
+                    card.remove("remaining");
+                }
+            }
+        }
+        let signature = comparable.to_string();
         if signature == previous {
             return None;
         }
@@ -733,9 +793,19 @@ pub fn daemon() -> Result {
         // At rest (nothing on screen, or the stack frozen under the lock) the
         // loop sleeps until a command arrives or the next parent/lock check
         // is due, so an idle shell wakes this process once a second rather
-        // than ten times. While cards move it ticks every TICK_MS.
-        let wait = if engine.resting() && !snapshot_pending {
-            PARENT_CHECK.saturating_sub(last_parent_check.elapsed())
+        // than ten times. While cards move it ticks every TICK_MS. A steady
+        // stack (cards only counting down) sleeps until the next card runs
+        // out, a command arrives, or the parent check is due.
+        let until_check = PARENT_CHECK.saturating_sub(last_parent_check.elapsed());
+        let wait = if snapshot_pending {
+            Duration::ZERO
+        } else if engine.resting() {
+            until_check
+        } else if !engine.moving() {
+            engine
+                .next_expiry()
+                .map_or(until_check, |expiry| expiry.min(until_check))
+                .max(Duration::from_millis(1))
         } else {
             Duration::ZERO
         };
@@ -771,12 +841,13 @@ pub fn daemon() -> Result {
         let now = Instant::now();
         let elapsed = now.duration_since(last);
         last = now;
-        engine.tick(elapsed.as_secs_f64().min(0.05));
+        engine.advance(elapsed.as_secs_f64());
 
-        // At rest the snapshot is flushed before sleeping, so the last frame
-        // (an empty stack, or the frozen flag) is never left unwritten.
+        // Before any long sleep (at rest, or a steady stack) the snapshot is
+        // flushed, so the last frame of a movement is never left unwritten.
         since_snapshot += elapsed;
-        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) || engine.resting() {
+        let settled = engine.resting() || !engine.moving();
+        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) || settled {
             snapshot_pending = false;
             if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
                 // A failed write (runtime directory removed, disk full) must
@@ -798,7 +869,7 @@ pub fn daemon() -> Result {
             }
             since_snapshot = Duration::ZERO;
         }
-        if !engine.resting() {
+        if !settled {
             thread::sleep(Duration::from_millis(TICK_MS));
         } else if snapshot_pending {
             // A failed write is retried at the old idle cadence.
@@ -956,6 +1027,48 @@ mod tests {
         engine.handle("release", &json!({"source": "lock"}));
         engine.tick(0.70);
         assert_eq!(engine.cards[0].age_ms, 50.0);
+    }
+
+    #[test]
+    fn a_steady_countdown_publishes_nothing_and_sleeps_until_expiry() {
+        let mut engine = Engine::default();
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 2000}]}),
+        );
+        assert!(engine.moving());
+        engine.advance(0.70); // entrance done, stack settled
+        assert!(!engine.moving());
+        let (signature, settled) = engine.changed_snapshot("").unwrap();
+        let settled: Value = serde_json::from_str(&settled).unwrap();
+        assert_eq!(settled["cards"][0]["timeoutMs"], 2000);
+        // The clock keeps running, but the ring is drawn by the shell: no new
+        // frame until something visible changes.
+        engine.advance(0.50);
+        assert!(engine.changed_snapshot(&signature).is_none());
+        let left = engine.next_expiry().unwrap().as_secs_f64();
+        assert!((left - 1.45).abs() < 0.01, "left {left}");
+        // A hover hold stops the clock: nothing to wake up for.
+        engine.handle("hold", &json!({"source": "hover"}));
+        assert!(engine.next_expiry().is_none());
+        engine.handle("release", &json!({"source": "hover"}));
+        // Running out starts the exit, which is movement again.
+        engine.advance(1.50);
+        assert!(engine.moving());
+        assert!(engine.cards[0].exit_ms.is_some());
+    }
+
+    #[test]
+    fn catching_up_after_a_long_sleep_is_bounded() {
+        let mut engine = Engine::default();
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 60000}]}),
+        );
+        engine.advance(3600.0);
+        // Entrance (0.65 s) plus at most MAX_CATCH_UP_S of countdown.
+        assert!(engine.cards[0].age_ms <= MAX_CATCH_UP_S * 1000.0);
+        assert!(engine.cards[0].exit_ms.is_none());
     }
 
     #[test]

@@ -87,6 +87,31 @@ Item {
     readonly property real contentOpacity: smooth(0.63, 0.92, morph)
     readonly property real remaining: Math.max(0, Math.min(1,
         Number(modelData?.remaining ?? 1)))
+    // Countdown ring: the engine republishes `remaining` only when something
+    // else changes (movement, a hold, an expiry), so a steady stack costs no
+    // snapshot parsing. The card runs the clock itself at 10 Hz from the last
+    // published value and stops it while the stack is frozen (hover, lock)
+    // or the card is still dropping in or leaving.
+    readonly property real timeoutMs: Number(modelData?.timeoutMs || 0)
+    readonly property bool countdownRunning: timeoutMs > 0 && morph >= 1
+        && !modelData?.exiting && !NotificationBridge.frozen
+    property real countdownBase: remaining
+    property real countdownSince: 0
+    property real shownRemaining: remaining
+    function syncCountdown(): void {
+        countdownBase = remaining
+        countdownSince = Date.now()
+        shownRemaining = remaining
+    }
+    onRemainingChanged: syncCountdown()
+    onCountdownRunningChanged: syncCountdown()
+    Timer {
+        interval: 100
+        repeat: true
+        running: root.countdownRunning && root.visible
+        onTriggered: root.shownRemaining = Math.max(0, root.countdownBase
+            - (Date.now() - root.countdownSince) / root.timeoutMs)
+    }
     readonly property real pillY: (root.detached
         ? -4 : (-Config.notifications.cardGap - 8)) * (1 - fall)
     readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
@@ -333,7 +358,7 @@ Item {
                 id: countdown
                 Layout.preferredWidth: 18
                 Layout.preferredHeight: 18
-                property real fraction: root.remaining
+                property real fraction: root.shownRemaining
                 property color ringColor: root.accent
                 property bool paused: NotificationBridge.frozen
                 Accessible.role: Accessible.StaticText
