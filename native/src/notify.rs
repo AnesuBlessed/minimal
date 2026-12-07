@@ -1094,7 +1094,11 @@ mod tests {
         // Card 4 waited about 1.4 s, then dropped in with its age kept.
         let card = engine.cards.iter().find(|card| card.id == 4).unwrap();
         assert!(card.entrance_ms > 0.0);
-        assert!(card.age_ms >= 1000.0 && card.age_ms < 2000.0, "age {}", card.age_ms);
+        assert!(
+            card.age_ms >= 1000.0 && card.age_ms < 2000.0,
+            "age {}",
+            card.age_ms
+        );
         assert!(!engine.expired.iter().any(|e| e["id"] == 4));
     }
 
