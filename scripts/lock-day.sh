@@ -29,7 +29,11 @@ valid_color() {
     esac
 }
 
-if command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
+# lock.sh reads the palette once per lock and exports the accent. `path`
+# runs on hyprlock's main thread (reload_cmd), so it must not start jq.
+if valid_color "${MINIMAL_LOCK_ACCENT:-}"; then
+    ACCENT=$MINIMAL_LOCK_ACCENT
+elif command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then
     a=$(jq -r '(if .mode == "light" then "light" else "dark" end) as $g
         | .[$g].primary // empty' "$PALETTE" 2>/dev/null)
     valid_color "$a" && ACCENT="$a"

@@ -35,6 +35,13 @@ hl.config({
         -- that keeps large soft areas from banding. Still dual-filter (not
         -- Gaussian) and only redrawn when something behind changes.
         -- hardware.lua turns it off on weak GPUs.
+        --
+        -- xray: glass shows the blurred wallpaper rather than re-blurring
+        -- whatever window sits behind it. Tiled windows rarely overlap, so it
+        -- looks the same, but the blur is computed once and cached instead of
+        -- every frame while windows move or animate (the audit measured blur
+        -- at +50% GPU on an Intel UHD 600). The third pass runs at 1/8
+        -- resolution and costs little, so the frosting stays as it is.
         blur = {
             enabled           = (hardware.blur ~= false),
             size              = 7,
@@ -45,7 +52,7 @@ hl.config({
             brightness        = 0.92,
             new_optimizations = true,
             ignore_opacity    = true,
-            xray              = false,
+            xray              = true,
         },
     },
 

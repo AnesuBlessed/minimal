@@ -152,11 +152,19 @@ fn tint_lock_background(image: &mut image::RgbaImage) {
 }
 
 pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
+    let img = image::open(wall_path)?;
+    generate_alignment_crops_from(tx, &img)
+}
+
+/// The same derivatives from an image the caller already decoded: decoding a
+/// large wallpaper is the most expensive step of a change (a 4K image is
+/// ~33 MB and hundreds of ms on the N4000), so a change decodes it once and
+/// shares it with the palette seed.
+pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImage) -> Result {
     let mon = active_monitor();
     let cache_dir = cache();
     fs::create_dir_all(&cache_dir)?;
 
-    let img = image::open(wall_path)?;
     let (img_w, img_h) = img.dimensions();
 
     if img_w == 0 || img_h == 0 {
@@ -187,7 +195,15 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     // -------------------------------------------------------------------------
     let tile_w = 212u32;
     let tile_h = 120u32;
-    let fitted = img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8();
+    // Lanczos over a full 4K image for a 212 px tile is wasted work: shrink
+    // it cheaply to twice the tile first, then filter that properly.
+    let fitted = if img_w > tile_w * 4 && img_h > tile_h * 4 {
+        img.thumbnail(tile_w * 2, tile_h * 2)
+            .resize(tile_w, tile_h, FilterType::Lanczos3)
+            .to_rgba8()
+    } else {
+        img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8()
+    };
     let mut tile = image::RgbaImage::new(tile_w, tile_h);
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
     let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;

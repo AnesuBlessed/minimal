@@ -16,10 +16,14 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 # These best-effort updates can involve image conversion, network and D-Bus.
 # Never make the actual screen lock wait for them: logind's sleep inhibitor
 # has a time limit. Close the guard fd so a slow helper cannot keep it held
-# after the locker exits. The avatar cache is published atomically.
-"$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
-"$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
-"$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
+# after the locker exits. The avatar cache is published atomically. They run
+# at low priority: on a 2-core laptop they otherwise compete with hyprlock's
+# own start-up, which is what the user is waiting for.
+LOW=
+command -v nice >/dev/null 2>&1 && LOW="nice -n 15"
+$LOW "$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
+$LOW "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
+$LOW "$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
 
 # On smaller logical screens, render a private temporary copy of Minimal's
 # recognized layout. If detection or rendering fails, use Hyprlock's normal
@@ -29,6 +33,30 @@ LOCK_TEMP=
 LOCK_UPGRADE=
 LOCK_SCALE=1
 reduced=false
+# Settings and palette are read once here (one jq pass each) and exported to
+# the label commands: hyprlock runs those one after another before its first
+# frame, and every jq start costs tens of milliseconds on a slow CPU.
+MINIMAL_LOCK_CLOCK=24
+settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
+if command -v jq >/dev/null 2>&1 && [ -f "$settings" ]; then
+    case $(jq -r '"\(.appearance.reducedMotion == true) \(
+        if .appearance.use24HourClock == false then 12 else 24 end)"' "$settings" 2>/dev/null) in
+        "true 12") reduced=true MINIMAL_LOCK_CLOCK=12 ;;
+        "true 24") reduced=true ;;
+        "false 12") MINIMAL_LOCK_CLOCK=12 ;;
+    esac
+fi
+MINIMAL_LOCK_ACCENT=
+palette="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
+if command -v jq >/dev/null 2>&1 && [ -r "$palette" ]; then
+    MINIMAL_LOCK_ACCENT=$(jq -r '(if .mode == "light" then "light" else "dark" end) as $g
+        | .[$g].primary // empty' "$palette" 2>/dev/null)
+    case $MINIMAL_LOCK_ACCENT in
+        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) ;;
+        *) MINIMAL_LOCK_ACCENT= ;;
+    esac
+fi
+export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
 if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
         && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
         && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
@@ -51,12 +79,6 @@ if [ -x "$SCRIPT_DIR/lock-layout.sh" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] \
         fi
     fi
     scale=$("$SCRIPT_DIR/lock-layout.sh" scale 2>/dev/null) || scale=1
-    settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
-    reduced=false
-    if command -v jq >/dev/null 2>&1 && [ -f "$settings" ] \
-            && jq -e '.appearance.reducedMotion == true' "$settings" >/dev/null 2>&1; then
-        reduced=true
-    fi
     case "$scale:$reduced" in
         0.*:*|1:true)
             LOCK_TEMP=$(umask 077; mktemp "$XDG_RUNTIME_DIR/minimal-lock-layout.XXXXXXXX.conf") || LOCK_TEMP=
@@ -98,11 +120,14 @@ trap release_lock_resources 0
 # private path once for the polling labels and the click handlers.
 MINIMAL_LOCK_ARM=$("$SCRIPT_DIR/lock-confirm.sh" path 2>/dev/null) || MINIMAL_LOCK_ARM=
 export MINIMAL_LOCK_ARM
-# Whether fontconfig really resolves the Lucide icon font; the polling
-# labels use this instead of asking fontconfig several times a second.
+# Whether the Lucide icon font is available; the labels use this instead of
+# asking fontconfig themselves. The installer's copy is a plain file test
+# (fc-list took tens of milliseconds on a slow CPU, on every lock); only a
+# font installed elsewhere costs a bounded fontconfig query.
 MINIMAL_LOCK_LUCIDE=false
-# Bounded, so a slow font cache can never hold up the lock.
-if command -v fc-list >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 \
+if [ -s "${XDG_DATA_HOME:-$HOME/.local/share}/fonts/minimal/lucide.ttf" ]; then
+    MINIMAL_LOCK_LUCIDE=true
+elif command -v fc-list >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 \
         && timeout 1 fc-list lucide family 2>/dev/null | grep -q .; then
     MINIMAL_LOCK_LUCIDE=true
 fi
@@ -110,7 +135,7 @@ export MINIMAL_LOCK_LUCIDE
 "$SCRIPT_DIR/lock-confirm.sh" clear 9>&- >/dev/null 2>&1 || true
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
-# labels poll this file. The watcher exits by itself when hyprlock goes away.
+# caption polls this file. The watcher exits by itself when hyprlock goes away.
 "$SCRIPT_DIR/lock-hover.sh" watch >/dev/null 2>&1 &
 HOVER_PID=$!
 

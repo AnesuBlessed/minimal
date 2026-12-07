@@ -17,13 +17,14 @@ xml_escape() {
     printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
-# Lucide is the shell's icon font; install.sh also installs it for fontconfig.
-has_lucide() {
-    command -v fc-list >/dev/null 2>&1 && fc-list lucide family 2>/dev/null | grep -q .
-}
-
 # The wallpaper accent, as used by the lock screen's day number. Sets ACCENT.
 accent() {
+    # lock.sh reads the palette once per lock and exports the accent; the
+    # captions that use it poll several times a second.
+    case ${MINIMAL_LOCK_ACCENT:-} in
+      \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+        ACCENT=$MINIMAL_LOCK_ACCENT; return ;;
+    esac
     PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
     ACCENT=$(jq -r '(.mode // "dark") as $m
       | (if $m == "light" then "light" else "dark" end) as $g
@@ -34,10 +35,12 @@ accent() {
     esac
 }
 
-# Fork-free variant of has_lucide for labels that poll several times a
-# second. lock.sh asks fontconfig once per lock and exports the answer, so a
-# font file fontconfig cannot use still gets the Nerd Font fallbacks; without
-# it (hyprlock started directly) the installer's font path is the hint.
+# Whether the Lucide icon font is available, without forking: hyprlock runs
+# every label command in turn on one thread before its first frame, so a
+# fontconfig query here delayed the lock. lock.sh works the answer out once
+# per lock and exports it; without it (hyprlock started directly) the
+# installer's font path is the hint. Lucide is the shell's icon font and
+# install.sh installs it for fontconfig.
 lucide_installed() {
     case ${MINIMAL_LOCK_LUCIDE:-} in
         true) return 0 ;;
@@ -56,6 +59,69 @@ caps_on() {
         [ "${v:-0}" != 0 ] && return 0
     done
     return 1
+}
+
+# Every weather label from ONE jq pass. hyprlock runs its label commands one
+# after another before the first frame, and jq costs tens of milliseconds on
+# a slow CPU, so five separate passes delayed every lock. The result is cached
+# in the private runtime directory until weather.json changes (or another
+# weather file is asked for). Sets W_TEMP W_COND W_KIND W_RISE W_SET
+# W_TONIGHT; fails when there is no weather file.
+weather_fields() {
+    W_SRC="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/weather.json"
+    [ -f "$W_SRC" ] || return 1
+    W_CACHE=
+    if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ]; then
+        W_CACHE="$XDG_RUNTIME_DIR/minimal-lock-weather"
+        if [ -s "$W_CACHE" ] && [ "$W_CACHE" -nt "$W_SRC" ]; then
+            {
+                read -r W_FOR; read -r W_TEMP; read -r W_COND; read -r W_KIND
+                read -r W_RISE; read -r W_SET; read -r W_TONIGHT
+            } < "$W_CACHE"
+            [ "$W_FOR" = "$W_SRC" ] && return 0
+        fi
+    fi
+    W_LINES=$(jq -r '
+        (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
+        | (try ((.temperature|round|tostring) + $unit) catch ""),
+          (try (.condition // "" | tostring) catch ""),
+          (try ((.weatherCode // -1) as $c | (.isDay != false and .isDay != 0) as $d
+            | if $c == 0 then (if $d then "sun" else "moon" end)
+              elif $c == 1 or $c == 2 then (if $d then "partly" else "partly-night" end)
+              elif $c == 3 then "cloud"
+              elif $c == 45 or $c == 48 then "fog"
+              elif $c >= 51 and $c <= 57 then "drizzle"
+              elif $c >= 61 and $c <= 67 then "rain"
+              elif $c >= 80 and $c <= 82 then "pour"
+              elif ($c >= 71 and $c <= 77) or $c == 85 or $c == 86 then "snow"
+              elif $c >= 95 then "storm"
+              else "cloud" end) catch "cloud"),
+          (try (.sunrise // "" | tostring) catch ""),
+          (try (.sunset // "" | tostring) catch ""),
+          (try (((.tonightLowTemperature // .lowTemperature)) as $low
+            | [ (if (.windSpeed|type) == "number"
+                 then "Wind " + (.windSpeed|round|tostring) + " km/h"
+                   + (if (.windDirection|type) == "string" and .windDirection != ""
+                      then " " + .windDirection else "" end)
+                 else empty end),
+                (if ($low|type) == "number"
+                 then "tonight " + ($low|round|tostring) + $unit else empty end) ]
+            | join(" · ") | if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else . end)
+            catch "")
+        | gsub("[\\n\\r]"; " ")' "$W_SRC" 2>/dev/null) || return 1
+    {
+        read -r W_TEMP; read -r W_COND; read -r W_KIND
+        read -r W_RISE; read -r W_SET; read -r W_TONIGHT
+    } <<EOF
+$W_LINES
+EOF
+    if [ -n "$W_CACHE" ]; then
+        W_TMP="$W_CACHE.$$"
+        if printf '%s\n%s\n' "$W_SRC" "$W_LINES" > "$W_TMP" 2>/dev/null; then
+            mv -f -- "$W_TMP" "$W_CACHE" 2>/dev/null || rm -f -- "$W_TMP"
+        fi
+    fi
+    return 0
 }
 
 case "$1" in
@@ -104,20 +170,18 @@ case "$1" in
     fi
     ;;
   temp)
-    # Prefer the same Open-Meteo snapshot the icon and hi/lo use, so the
-    # four weather widgets can never disagree. wttr.in is the fallback.
-    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/minimal/weather.json"
-    T=$(jq -j '(.temperature|round|tostring) + (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end)' "$CACHE" 2>/dev/null)
+    # The same Open-Meteo snapshot as the icon and the other weather lines,
+    # so the widgets can never disagree. wttr.in is the fallback.
+    T=
+    weather_fields && T=$W_TEMP
     if [ -z "$T" ]; then
       T=$("$0" weather | awk '{print $1}' | sed 's/^+//')
     fi
     [ -n "$T" ] && printf '<span weight="bold">%s</span>' "$T"
     ;;
   condition)
-    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/minimal/weather.json"
-    C=$(jq -j '.condition // empty' "$CACHE" 2>/dev/null)
+    C=
+    weather_fields && C=$W_COND
     [ -z "$C" ] && C=$("$0" weather | cut -d' ' -f2-)
     printf '%s' "$C"
     ;;
@@ -136,20 +200,9 @@ case "$1" in
   wicon)
     # The shell's Lucide outline icons when the font is installed (install.sh
     # copies it to ~/.local/share/fonts/minimal); Nerd Font glyphs otherwise.
-    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/minimal/weather.json"
-    KIND=$(jq -r '(.weatherCode // -1) as $c | (.isDay != false and .isDay != 0) as $d
-        | if $c == 0 then (if $d then "sun" else "moon" end)
-          elif $c == 1 or $c == 2 then (if $d then "partly" else "partly-night" end)
-          elif $c == 3 then "cloud"
-          elif $c == 45 or $c == 48 then "fog"
-          elif $c >= 51 and $c <= 57 then "drizzle"
-          elif $c >= 61 and $c <= 67 then "rain"
-          elif $c >= 80 and $c <= 82 then "pour"
-          elif ($c >= 71 and $c <= 77) or $c == 85 or $c == 86 then "snow"
-          elif $c >= 95 then "storm"
-          else "cloud" end' "$CACHE" 2>/dev/null) || KIND=sun
-    if has_lucide; then
+    KIND=sun
+    weather_fields && KIND=$W_KIND
+    if lucide_installed; then
       case "$KIND" in
         sun) G='' ;; moon) G='' ;; partly) G='' ;;
         partly-night) G='' ;; fog) G='' ;; drizzle) G='' ;;
@@ -172,30 +225,16 @@ case "$1" in
   tonight)
     # "Wind 9 km/h NE · tonight 14°C": the wind now and the overnight low
     # (hourly forecast, 19:00–07:00) from the Minimal weather cache.
-    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/minimal/weather.json"
-    [ -f "$CACHE" ] || exit 0
-    jq -j '(if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
-        | ((.tonightLowTemperature // .lowTemperature)) as $low
-        | [ (if (.windSpeed|type) == "number"
-             then "Wind " + (.windSpeed|round|tostring) + " km/h"
-               + (if (.windDirection|type) == "string" and .windDirection != ""
-                  then " " + .windDirection else "" end)
-             else empty end),
-            (if ($low|type) == "number"
-             then "tonight " + ($low|round|tostring) + $unit else empty end) ]
-        | join(" · ") | if length > 0 then (.[0:1] | ascii_upcase) + .[1:] else . end' "$CACHE" 2>/dev/null
+    weather_fields || exit 0
+    printf '%s' "$W_TONIGHT"
     ;;
   sun)
     # Sunrise and sunset, with Lucide's sunrise/sunset icons when available.
-    STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
-    CACHE="$STATE/minimal/weather.json"
-    [ -f "$CACHE" ] || exit 0
-    RISE=$(jq -r '.sunrise // empty' "$CACHE" 2>/dev/null)
-    SET=$(jq -r '.sunset // empty' "$CACHE" 2>/dev/null)
+    weather_fields || exit 0
+    RISE=$W_RISE SET=$W_SET
     case "$RISE" in [0-9]*:[0-9]*) ;; *) exit 0 ;; esac
     case "$SET" in [0-9]*:[0-9]*) ;; *) exit 0 ;; esac
-    if has_lucide; then
+    if lucide_installed; then
       printf '<span font_family="lucide"></span>  %s     <span font_family="lucide"></span>  %s' "$RISE" "$SET"
     else
       printf 'Sunrise %s  ·  Sunset %s' "$RISE" "$SET"
@@ -203,15 +242,22 @@ case "$1" in
     ;;
   hello)
     # One quiet line above the lock screen date: "Good evening, Anesu".
-    HOUR=$(date +%H | sed 's/^0*//')
-    [ -z "$HOUR" ] && HOUR=0
+    # Two forks (date, getent): this runs before the lock's first frame.
+    HOUR=$(date +%H)
+    HOUR=${HOUR#0}
+    case $HOUR in ''|*[!0-9]*) HOUR=0 ;; esac
     if [ "$HOUR" -lt 5 ]; then MSG="Still up"
     elif [ "$HOUR" -lt 12 ]; then MSG="Good morning"
     elif [ "$HOUR" -lt 17 ]; then MSG="Good afternoon"
     elif [ "$HOUR" -lt 21 ]; then MSG="Good evening"
     else MSG="Good night"
     fi
-    NAME=$(getent passwd "$USER" 2>/dev/null | cut -d: -f5 | cut -d, -f1 | cut -d' ' -f1)
+    # The first word of the GECOS full name (field 5, before any comma).
+    NAME=$(getent passwd "$USER" 2>/dev/null)
+    case $NAME in
+      *:*:*:*:*) NAME=${NAME#*:*:*:*:}; NAME=${NAME%%:*}; NAME=${NAME%%,*}; NAME=${NAME%% *} ;;
+      *) NAME= ;;
+    esac
     [ -n "$NAME" ] || NAME=$(printf '%s' "$USER" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
     printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
     ;;
@@ -322,8 +368,10 @@ case "$1" in
     ;;
   lockglyph)
     # The icon inside the password field's left edge: a keyhole lock, which
-    # becomes an accent Caps Lock arrow while Caps Lock is on.
-    if caps_on; then
+    # becomes an accent Caps Lock arrow while Caps Lock is on. `lockglyph
+    # rest` is the keyhole only, for a label drawn once (update:0): the
+    # caption below and the field's accent ring already show Caps Lock.
+    if [ "${2:-}" != rest ] && caps_on; then
       accent
       if lucide_installed; then
         printf '<span font_family="lucide" foreground="%s">%s</span>' "$ACCENT" ""
