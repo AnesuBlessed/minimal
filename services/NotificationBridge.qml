@@ -96,13 +96,26 @@ Singleton {
                 height: Config.notifications.cardHeight,
                 gap: Config.notifications.cardGap,
                 reducedMotion: !!Config.appearance?.reducedMotion,
-                timeout: entry?.critical
-                    ? Config.notifications.criticalTimeout
-                    : Config.notifications.timeout
+                timeout: root.timeoutFor(entry)
             }
         })
         root.latestPayload = { cards: cards }
         root.enqueue("sync", root.latestPayload)
+    }
+
+    // Honour the sender's expire timeout (`notify-send -t 3000`). -1 asks for
+    // the server default and 0 for "never"; both get the configured timeout,
+    // since a card that never leaves would hold a slot of the stack forever.
+    // A critical alert may ask to stay longer, never shorter.
+    function timeoutFor(entry: var): int {
+        const fallback = entry?.critical
+            ? Config.notifications.criticalTimeout
+            : Config.notifications.timeout
+        const requested = Number(entry?.expireTimeout)
+        if (!Number.isFinite(requested) || requested <= 0)
+            return fallback
+        const clamped = Math.round(Math.max(1000, Math.min(30000, requested)))
+        return entry?.critical ? Math.max(fallback, clamped) : clamped
     }
 
     function hold(source: string): void {

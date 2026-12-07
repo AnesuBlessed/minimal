@@ -106,9 +106,15 @@ Item {
         Number(modelData?.remaining ?? 1)))
     // Countdown ring: the engine republishes `remaining` only when something
     // else changes (movement, a hold, an expiry), so a steady stack costs no
-    // snapshot parsing. The card runs the clock itself at 10 Hz from the last
+    // snapshot parsing. The card runs the clock itself from the last
     // published value and stops it while the stack is frozen (hover, lock)
     // or the card is still dropping in or leaving.
+    //
+    // Every ring step repaints the whole Island surface and makes the
+    // compositor blur it again, so step about once per pixel of arc (a
+    // 7 px radius is ~44 px round) and never more than 4 times a second:
+    // 4 Hz for the default 5 s card instead of 10 Hz. Reduced motion steps
+    // once a second.
     readonly property real timeoutMs: Number(modelData?.timeoutMs || 0)
     readonly property bool countdownRunning: timeoutMs > 0 && morph >= 1
         && !root.cardExiting && !NotificationBridge.frozen
@@ -122,8 +128,10 @@ Item {
     }
     onRemainingChanged: syncCountdown()
     onCountdownRunningChanged: syncCountdown()
+    readonly property int countdownInterval: Config.appearance?.reducedMotion
+        ? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))
     Timer {
-        interval: 100
+        interval: root.countdownInterval
         repeat: true
         running: root.countdownRunning && root.visible
         onTriggered: root.shownRemaining = Math.max(0, root.countdownBase
