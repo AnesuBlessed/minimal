@@ -91,4 +91,55 @@ printf remote > "$tmp/author/remote-file"; git -C "$tmp/author" add .; git -C "$
 local_head=$(git rev-parse HEAD)
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'diverged tree updated' >&2; exit 1; fi
 [[ $(git rev-parse HEAD) == "$local_head" ]]
+
+# minimal-update: the one-step update. A pre-rename checkout in ~/zenith
+# moves to ~/minimal, local edits are stashed, the picker choice survives,
+# install.sh gets the arguments, and a failed install moves the folder back.
+mu="$tmp/mu"
+mkdir -p "$mu/seed/scripts" "$mu/seed/picker" "$mu/home/.config/zenith"
+cp "$ROOT/scripts/minimal-update.sh" "$mu/seed/scripts/"
+printf '{"active_layout":"default"}\n' > "$mu/seed/picker/config.json"
+cat > "$mu/seed/install.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$PWD" "$*" > "$MU_LOG"
+[[ ${MU_INSTALL_FAIL:-0} != 1 ]] || exit 3
+[[ ${MU_INSTALL_DEPLOY:-1} != 1 ]] || { mkdir -p "$XDG_CONFIG_HOME/minimal"; printf '%s\n' "$PWD" > "$XDG_CONFIG_HOME/minimal/root"; }
+MOCK
+chmod +x "$mu/seed/install.sh" "$mu/seed/scripts/minimal-update.sh"
+git -C "$mu/seed" init -q -b main
+git -C "$mu/seed" add .; git -C "$mu/seed" commit -qm initial
+git clone -q --bare "$mu/seed" "$mu/remote.git"
+git clone -q "$mu/remote.git" "$mu/home/zenith"
+git clone -q "$mu/remote.git" "$mu/author"
+printf 'upstream\n' > "$mu/author/feature"
+git -C "$mu/author" add .; git -C "$mu/author" commit -qm feature; git -C "$mu/author" push -q
+printf '%s\n' "$mu/home/zenith" > "$mu/home/.config/zenith/root"
+printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
+printf 'my notes\n' > "$mu/home/zenith/notes.txt"
+run_update() {
+    ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
+        MU_LOG="$mu/log" bash "$1" --yes --plain )
+}
+# Fail before deploying: the checkout returns to ~/zenith, untouched otherwise.
+if MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 run_update "$mu/home/zenith/scripts/minimal-update.sh" >/dev/null 2>&1; then
+    fail "a failed install must fail the update"
+fi
+[[ -d $mu/home/zenith/.git && ! -e $mu/home/minimal ]] || fail "failed install must move the checkout back"
+[[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] || fail "install.sh must run from the moved checkout"
+git -C "$mu/home/zenith" stash pop -q
+[[ $(cat "$mu/home/zenith/notes.txt") == 'my notes' ]] || fail "stashed notes"
+printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
+# A successful update.
+update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fail "update failed: $update_log"
+[[ -d $mu/home/minimal/.git && ! -e $mu/home/zenith ]] || fail "checkout not moved to ~/minimal"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$(git -C "$mu/author" rev-parse HEAD)" ]] || fail "not at origin/main"
+[[ -f $mu/home/minimal/feature && ! -e $mu/home/minimal/notes.txt ]] || fail "worktree not updated"
+[[ $(cat "$mu/home/minimal/picker/config.json") == '{"active_layout":"chosen"}' ]] || fail "picker choice lost"
+git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
+[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "install.sh arguments not passed through"
+grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
+# Already renamed: runs in place from the new root file.
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
+[[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
+    || fail "an already renamed checkout must stay put"
 echo 'Update tool tests passed.'

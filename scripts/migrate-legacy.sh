@@ -20,6 +20,16 @@ OLD=zenith OLD_TITLE=Zenith OLD_UPPER=ZENITH
 
 note() { printf 'migrate: %s\n' "$*"; }
 
+# Where the checkout was at the last install. minimal-update moves a checkout
+# named after the old project (~/zenith) to ~/minimal before this runs.
+prev_root=""
+for file in "$CONFIG_HOME/minimal/root" "$CONFIG_HOME/$OLD/root"; do
+    if [[ -z $prev_root && -f $file && ! -L $file ]]; then
+        prev_root=$(head -n1 -- "$file")
+    fi
+done
+[[ $prev_root == /?* && $prev_root != "$ROOT_DIR" ]] || prev_root=""
+
 # Directories as old:new pairs. Their contents move as they are.
 pairs=(
     "$CONFIG_HOME/$OLD:$CONFIG_HOME/minimal"
@@ -88,6 +98,33 @@ for pair in "${moved[@]}"; do
     done
 done
 
+# The checkout moved: stored paths and links into it follow. Paths are only
+# rewritten with a trailing slash, so a sibling folder with a longer name
+# that merely starts the same way is never touched.
+if [[ -n $prev_root ]]; then
+    for dir in "${rewrite_dirs[@]}"; do
+        [[ -d $dir && ! -L $dir ]] || continue
+        while IFS= read -r -d '' file; do
+            if grep -qIF -- "$prev_root/" "$file" 2>/dev/null; then
+                sed -i "s/$(escape "$prev_root/")/$(escape "$ROOT_DIR/")/g" -- "$file"
+            fi
+        done < <(find "$dir" -xdev -type f -size -1024k -print0 2>/dev/null)
+    done
+    for dir in "${rewrite_dirs[@]}" "$HOME/.local/bin" "$CONFIG_HOME/fish/functions"; do
+        [[ -d $dir && ! -L $dir ]] || continue
+        while IFS= read -r -d '' link; do
+            target=$(readlink -- "$link")
+            if [[ $target == "$prev_root"/* ]]; then
+                ln -sfn -- "$ROOT_DIR/${target#"$prev_root"/}" "$link"
+            fi
+        done < <(find "$dir" -xdev -type l -print0 2>/dev/null)
+    done
+    bashrc_prompt_line=("$HOME/.bashrc"
+        "[ -f \"$prev_root/scripts/prompt.sh\" ] && source \"$prev_root/scripts/prompt.sh\""
+        "[ -f \"$ROOT_DIR/scripts/prompt.sh\" ] && source \"$ROOT_DIR/scripts/prompt.sh\"")
+    note "checkout moved: $prev_root -> $ROOT_DIR"
+fi
+
 # ~/.config/fastfetch was linked to the old config folder.
 fastfetch_link="$CONFIG_HOME/fastfetch"
 if [[ -L $fastfetch_link && $(readlink -- "$fastfetch_link") == "$CONFIG_HOME/$OLD/fastfetch" ]]; then
@@ -123,6 +160,9 @@ replace_line "$kitty_dir/kitty.conf" \
 replace_line "$kitty_dir/kitty.conf" \
     "include $kitty_dir/$OLD-theme.conf" "include $kitty_dir/minimal-theme.conf"
 replace_line "$HOME/.bashrc" "# Project $OLD_TITLE prompt" "# Project Minimal prompt"
+if [[ -n $prev_root ]]; then
+    replace_line "${bashrc_prompt_line[@]}"
+fi
 
 # Fastfetch logo files the old installer wrote next to its config.
 for dir in "$CONFIG_HOME/minimal/fastfetch" "$CONFIG_HOME/fastfetch"; do
@@ -132,8 +172,9 @@ for dir in "$CONFIG_HOME/minimal/fastfetch" "$CONFIG_HOME/fastfetch"; do
 done
 
 # Old commands, but only links that point into this checkout's scripts.
-for cmd in "$OLD-fetch" "$OLD-login-preview"; do
+for cmd in "$OLD-fetch" "$OLD-login-preview" "$OLD-update"; do
     path="$HOME/.local/bin/$cmd"
+    # (Links into a moved checkout were repointed above, so one check suffices.)
     if [[ -L $path && $(readlink -- "$path") == "$ROOT_DIR/scripts/"* ]]; then
         rm -f -- "$path"
         note "removed old command $cmd"
