@@ -530,9 +530,17 @@ grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
 done
+# Every picker layout shares the quarter-resolution blurred backdrop, and
+# the gallery layout keeps its real mirror reflection and date pill.
 for layout in floating coverflow grid-view; do
-    sed -n '/id: bgImageB/,/^ *}/p' "$ROOT/picker/layouts/shell-$layout.qml" | grep -q 'sourceSize.width:'
+    grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-$layout.qml"
+    ! grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"
 done
+grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
 section "notification JavaScript"

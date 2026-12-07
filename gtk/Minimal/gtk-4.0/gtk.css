@@ -1,0 +1,3 @@
+/* Minimal — GTK 4 keeps the stock dark theme (libadwaita apps follow the
+ * color-scheme preference on their own). Needed so the theme name resolves. */
+@import url("resource:///org/gtk/libgtk/theme/Default/Default-dark.css");

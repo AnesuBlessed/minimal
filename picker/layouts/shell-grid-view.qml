@@ -54,7 +54,7 @@ PanelWindow {
     }
 
     // Any background image becoming Ready reveals the panel.
-    // Called from both bgImageA and bgImageB onStatusChanged.
+    // Called when the backdrop's first image is decoded.
     function maybeReveal() {
         if (!contentRevealed) {
             contentRevealed = true
@@ -204,12 +204,12 @@ PanelWindow {
         const fullPath = getFullQualitySource(fileName)
 
         currentImagePath = fullPath
+        // The blurred wash only needs the small thumbnail.
+        backdrop.source = getThumbnailSource(fileName)
         if (!bgToggle) {
-            bgImageB.source = fullPath
             previewImageB.source = fullPath
             bgToggle = true
         } else {
-            bgImageA.source = fullPath
             previewImageA.source = fullPath
             bgToggle = false
         }
@@ -246,55 +246,12 @@ PanelWindow {
             anchors.fill: parent
             z: 0
 
-            Image {
-                id: bgImageA
+            Backdrop {
+                id: backdrop
                 anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: false
-                opacity: bgToggle ? 0.0 : 1.0
-                Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
-                // Blur-fuel source: decode at 1/3 screen resolution.
-                // Scaled up + blurred afterwards, so the visual result
-                // is identical while decode + GPU blur cost drop ~9x.
-                sourceSize.width: Math.max(160, Screen.width / 3)
-                sourceSize.height: Math.max(90, Screen.height / 3)
-            }
-
-            Image {
-                id: bgImageB
-                anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: false
-                opacity: bgToggle ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 400; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
-                sourceSize.width: Math.max(160, Screen.width / 3)
-                sourceSize.height: Math.max(90, Screen.height / 3)
-            }
-
-            MultiEffect {
-                anchors.fill: parent
-                source: bgImageA
-                opacity: bgImageA.opacity
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 80
                 brightness: -0.35
                 saturation: 0.15
-            }
-
-            MultiEffect {
-                anchors.fill: parent
-                source: bgImageB
-                opacity: bgImageB.opacity
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 80
-                brightness: -0.35
-                saturation: 0.15
+                onReadyChanged: if (ready) main.maybeReveal()
             }
 
             Rectangle {
@@ -393,9 +350,10 @@ PanelWindow {
 
                         Text {
                             anchors.centerIn: parent
-                            text: gridImg.status === Image.Error ? (isVideo ? "🎬" : "✖") : ""
+                            text: gridImg.status === Image.Error ? "Unavailable" : ""
                             color: Zn.muted
-                            font.pixelSize: 20 * main.uiScale
+                            font.family: Zn.fontSoft
+                            font.pixelSize: Math.max(10, Math.round(12 * main.uiScale))
                             visible: gridImg.status !== Image.Ready
                         }
 
@@ -433,8 +391,9 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 text: "VIDEO"
                                 color: Zn.accent
+                                font.family: Zn.fontHeading
                                 font.pixelSize: 8
-                                font.weight: Font.Bold
+                                font.weight: Font.DemiBold
                                 font.letterSpacing: 1
                             }
                         }
@@ -505,9 +464,10 @@ PanelWindow {
                     Text {
                         text: "CURRENTLY ACTIVE"
                         color: Zn.accent
-                        font.pixelSize: 13 * main.uiScale
-                        font.letterSpacing: 4
-                        font.weight: Font.Bold
+                        font.family: Zn.fontHeading
+                        font.pixelSize: Math.max(9, Math.round(12 * main.uiScale))
+                        font.letterSpacing: 3
+                        font.weight: Font.DemiBold
                     }
 
                     Rectangle {
@@ -535,9 +495,10 @@ PanelWindow {
                     Text {
                         text: "NEW SELECTION"
                         color: Zn.text
-                        font.pixelSize: 13 * main.uiScale
-                        font.letterSpacing: 4
-                        font.weight: Font.Bold
+                        font.family: Zn.fontHeading
+                        font.pixelSize: Math.max(9, Math.round(12 * main.uiScale))
+                        font.letterSpacing: 3
+                        font.weight: Font.DemiBold
                     }
 
                     Rectangle {
@@ -587,14 +548,18 @@ PanelWindow {
                             width: parent.width
                             text: folderModel.count > 0 ? folderModel.get(main.selectedIndex, "fileName") : ""
                             color: Zn.text
-                            font.pixelSize: 15 * main.uiScale
-                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            rightPadding: hintText.implicitWidth + 12
+                            font.family: Zn.fontSoft
+                            font.pixelSize: Math.max(11, Math.round(15 * main.uiScale))
                         }
                         Text {
                             anchors.right: parent.right
-                            text: "ENTER to apply · ESC to close"
+                            id: hintText
+                            text: "Enter to apply  ·  Esc to close"
                             color: Zn.muted
-                            font.pixelSize: 12 * main.uiScale
+                            font.family: Zn.fontSoft
+                            font.pixelSize: Math.max(10, Math.round(12 * main.uiScale))
                         }
                     }
                 }

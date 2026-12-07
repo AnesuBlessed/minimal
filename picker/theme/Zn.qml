@@ -53,6 +53,29 @@ QtObject {
     readonly property string thumbDir: cacheHome + "/minimal/thumbs"
     readonly property string thumbBase: "file://" + thumbDir + "/"
 
+    // Typefaces shared with the shell (core/Typefaces.qml): Bebas Neue for
+    // figures, Montserrat for tracked capitals, Jost for soft text. Loaded
+    // from the checkout, with the fontconfig names install.sh registers as
+    // the fallback.
+    readonly property string fontAssets: repoRoot + "/assets/fonts/display/"
+    readonly property FontLoader numeralLoader: FontLoader {
+        source: "file://" + root.fontAssets + "BebasNeue-Regular.ttf"
+    }
+    readonly property FontLoader headingLoader: FontLoader {
+        source: "file://" + root.fontAssets + "Montserrat-SemiBold.ttf"
+    }
+    readonly property FontLoader softLoader: FontLoader {
+        source: "file://" + root.fontAssets + "Jost-Regular.ttf"
+    }
+    readonly property string fontNumeral: numeralLoader.status === FontLoader.Ready
+        ? numeralLoader.font.family : "Bebas Neue"
+    readonly property string fontHeading: headingLoader.status === FontLoader.Ready
+        ? headingLoader.font.family : "Montserrat"
+    readonly property string fontSoft: softLoader.status === FontLoader.Ready
+        ? softLoader.font.family : "Jost"
+    property bool settings24Hour: true
+    readonly property string timeFormat: settings24Hour ? "HH:mm" : "h:mm AP"
+
     property var palette: ({})
     property bool dark: true
     property bool thumbsRunning: false
@@ -126,6 +149,7 @@ QtObject {
                 (parsed?.appearance?.reducedMotion === true)
                 || (wallpaper.reducedMotion === true)
             settingsTargetAll = wallpaper.target === "all"
+            settings24Hour = parsed?.appearance?.use24HourClock !== false
         } catch (error) {
             console.warn("Minimal picker: settings unreadable:", error)
         }
