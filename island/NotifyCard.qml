@@ -9,9 +9,26 @@ import "../services"
 Item {
     id: root
     required property var modelData
+    // Plain copies of the snapshot fields. While anything moves, the engine
+    // publishes a new snapshot object up to 30 times a second, and a binding
+    // on the object re-runs on every one (icon theme lookups, the history
+    // search, rebuilding the action buttons). A string, number or bool
+    // property only notifies when its value really changes, so those
+    // bindings now re-run only when the card's content changes.
+    readonly property real cardId: Number(modelData?.id || 0)
+    readonly property real cardTimestamp: Number(modelData?.timestamp || 0)
+    readonly property string cardApp: String(modelData?.app || "Application")
+    readonly property string cardTitle: String(modelData?.title || "Notification")
+    readonly property string cardBody: String(modelData?.body || "")
+    readonly property string cardIconName: String(modelData?.icon || "")
+    readonly property string cardImage: String(modelData?.image || "")
+    readonly property bool cardCritical: !!modelData?.critical
+    readonly property bool cardExiting: !!modelData?.exiting
+    readonly property string actionLabelsKey: JSON.stringify(
+        (modelData?.actionLabels || []).slice(0, 3))
+    readonly property var actionLabels: JSON.parse(actionLabelsKey)
     Accessible.role: Accessible.Button
-    Accessible.name: String(modelData?.app || "Application") + ": "
-        + String(modelData?.title || "Notification")
+    Accessible.name: root.cardApp + ": " + root.cardTitle
     property bool hostHasDrip: false
     // Auto hide presents notifications as free-floating cards. There is no
     // resting pill to attach to, so no connector and no head offset.
@@ -44,7 +61,7 @@ Item {
             NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
     }
     onCardKeyChanged: delayActions()
-    readonly property real cardVersion: Number(modelData?.timestamp || 0)
+    readonly property real cardVersion: root.cardTimestamp
     onCardVersionChanged: delayActions()
     onYChanged: {
         if (Math.abs(y - lastGateY) >= 0.5) {
@@ -61,22 +78,22 @@ Item {
     }
 
     readonly property var entry: {
-        const id = Number(root.modelData?.id || 0)
-        const timestamp = Number(root.modelData?.timestamp || 0)
+        const id = root.cardId
+        const timestamp = root.cardTimestamp
         const history = NotificationService.history || []
         return history.find(candidate => candidate.id === id
             && candidate.timestamp === timestamp) || null
     }
-    readonly property color accent: root.modelData?.critical
+    readonly property color accent: root.cardCritical
         ? Theme.error : Theme.primary
     readonly property var iconCandidates: NotificationService.iconCandidates(
-        root.modelData?.image || "", root.modelData?.icon || "")
+        root.cardImage, root.cardIconName)
     property int iconAttempt: 0
     onIconCandidatesChanged: iconAttempt = 0
     readonly property string iconSource: iconCandidates[iconAttempt] || ""
     // No placeholder bell when the app sent no usable picture; critical
     // alerts keep their warning glyph.
-    readonly property bool showsIcon: !!root.modelData?.critical
+    readonly property bool showsIcon: root.cardCritical
         || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
     // A small bead grows from the preceding surface, pinches free and
@@ -94,7 +111,7 @@ Item {
     // or the card is still dropping in or leaving.
     readonly property real timeoutMs: Number(modelData?.timeoutMs || 0)
     readonly property bool countdownRunning: timeoutMs > 0 && morph >= 1
-        && !modelData?.exiting && !NotificationBridge.frozen
+        && !root.cardExiting && !NotificationBridge.frozen
     property real countdownBase: remaining
     property real countdownSince: 0
     property real shownRemaining: remaining
@@ -183,7 +200,7 @@ Item {
         color: root.liquidColor
         border.width: root.morph >= 0.8 && !root.hostHasDrip ? 1 : 0
         // A hairline, not an accent ring; only critical alerts carry colour.
-        border.color: root.modelData?.critical ? Qt.alpha(Theme.error, 0.55)
+        border.color: root.cardCritical ? Qt.alpha(Theme.error, 0.55)
             : Theme.hairline
 
         // Soft top sheen, matching the glass surfaces.
@@ -205,7 +222,7 @@ Item {
     RowLayout {
             id: cardContent
             opacity: root.contentOpacity
-            enabled: root.morph >= 0.92 && !root.modelData?.exiting
+            enabled: root.morph >= 0.92 && !root.cardExiting
             anchors.fill: parent
             anchors.margins: Theme.space3
             spacing: Theme.space3
@@ -215,10 +232,10 @@ Item {
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 44
                 radius: Theme.radiusMedium
-                color: root.modelData?.critical
+                color: root.cardCritical
                     ? Qt.alpha(Theme.error, 0.14) : Theme.fillSubtle
                 border.width: 1
-                border.color: root.modelData?.critical
+                border.color: root.cardCritical
                     ? Qt.alpha(Theme.error, 0.35) : Theme.hairline
                 clip: true
                 TapHandler { onTapped: root.activateCard() }
@@ -262,7 +279,7 @@ Item {
                     // App name as a quiet poster kicker.
                     Text {
                         Layout.fillWidth: true
-                        text: String(root.modelData?.app || "Application").toUpperCase()
+                        text: root.cardApp.toUpperCase()
                         textFormat: Text.PlainText
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
@@ -272,7 +289,7 @@ Item {
                     }
 
                     Text {
-                        visible: !!root.modelData?.critical
+                        visible: root.cardCritical
                         text: "CRITICAL"
                         color: Theme.error
                         font.family: Typefaces.heading
@@ -283,7 +300,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: root.modelData?.title || "Notification"
+                    text: root.cardTitle
                     textFormat: Text.PlainText
                     color: Theme.surfaceText
                     elide: Text.ElideRight
@@ -296,7 +313,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: root.modelData?.body || ""
+                    text: root.cardBody
                     textFormat: Text.PlainText
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
@@ -308,11 +325,11 @@ Item {
 
             // The engine carries up to three labeled actions.
             Row {
-                visible: (root.modelData?.actionLabels || []).length > 0
+                visible: root.actionLabels.length > 0
                 spacing: Theme.space1
 
                 Repeater {
-                    model: (root.modelData?.actionLabels || []).slice(0, 3)
+                    model: root.actionLabels
 
                     delegate: Rectangle {
                         required property string modelData

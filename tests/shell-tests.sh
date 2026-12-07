@@ -1357,8 +1357,10 @@ try:
     start = time.monotonic(); command('ping', {})
     assert time.monotonic() - start < 1.5, 'slow client blocked notification engine'
     slow.close(); thread.join(timeout=2)
-    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000}
-                               for i in range(1, 5)]})
+    # Card 4 is critical so it waits for a slot; a plain one would age in
+    # the queue and go straight to history (the burst rule).
+    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000,
+                                'critical': i == 4} for i in range(1, 5)]})
     state = wait(lambda: (v if (v := snapshot()).get('frozen')
                           and len(v.get('cards', [])) == 3 else None))
     assert state['overflow'] == 1
@@ -1375,7 +1377,8 @@ try:
     assert [x['id'] for x in state['expired'][:3]] == [1, 2, 3], state
     assert [x['id'] for x in state['cards']] == [4], state
     assert state['cards'][0]['remaining'] > 0.8, state
-    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000}]})
+    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000,
+                                'critical': True}]})
     wait(lambda: not snapshot()['expired'])
     print('Native notification queue, hold and lock recovery tests passed.')
 finally:

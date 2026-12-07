@@ -33,6 +33,10 @@ const PARENT_CHECK: Duration = Duration::from_secs(1);
 const SNAPSHOT_MS: u64 = 32;
 const DROP_IN_MS: f64 = 650.0;
 const DROP_OUT_MS: f64 = 400.0;
+/// A card that waited in the queue and has less than this left (or half its
+/// timeout, if shorter) goes straight to history instead of dropping in for
+/// a moment and leaving again.
+const LATE_ENTRY_MS: f64 = 1500.0;
 /// Card movement below this many pixels (or pixels per second) is invisible.
 const SETTLED_PX: f64 = 0.01;
 /// Longest stretch of time one wake-up advances the clock by, so a suspend
@@ -242,6 +246,20 @@ fn card_from_value(value: &Value) -> Card {
     }
 }
 
+impl Card {
+    fn late_entry_ms(&self) -> f64 {
+        LATE_ENTRY_MS.min(self.timeout_ms as f64 * 0.5)
+    }
+
+    /// Waited in the queue until too little of its lifetime is left to be
+    /// worth an entrance. Critical alerts always wait for a slot.
+    fn waited_too_long(&self) -> bool {
+        !self.critical
+            && self.age_ms > 0.0
+            && self.timeout_ms as f64 - self.age_ms <= self.late_entry_ms()
+    }
+}
+
 fn retarget(spring: &mut Spring, current: &mut f64, target: f64) {
     if (*current - target).abs() > 0.001 {
         spring.retarget(target);
@@ -331,16 +349,27 @@ impl Engine {
         })
     }
 
-    /// Time until the first visible card runs out, while the clock runs.
+    /// Time until the first visible card runs out, or a waiting card goes to
+    /// history, while the clock runs.
     fn next_expiry(&self) -> Option<Duration> {
         if !self.holds.is_empty() {
             return None;
         }
         self.cards
             .iter()
-            .take(MAX_VISIBLE)
-            .filter(|card| card.exit_ms.is_none())
-            .map(|card| (card.timeout_ms as f64 - card.age_ms).max(0.0))
+            .enumerate()
+            .filter(|(_, card)| card.exit_ms.is_none())
+            .filter_map(|(index, card)| {
+                let left = card.timeout_ms as f64 - card.age_ms;
+                if index < MAX_VISIBLE {
+                    Some(left)
+                } else if card.critical {
+                    None
+                } else {
+                    Some(left - card.late_entry_ms())
+                }
+            })
+            .map(|ms| ms.max(0.0))
             .min_by(f64::total_cmp)
             .map(|ms| Duration::from_secs_f64(ms / 1000.0))
     }
@@ -374,7 +403,17 @@ impl Engine {
                 retarget(&mut card.y, &mut card.target_y, slot);
                 card.y.step(dt);
             }
+            if card.entrance_ms == 0.0 && card.exit_ms.is_none() && card.waited_too_long() {
+                expired_keys.push((card.id, card.timestamp, "expired"));
+                continue;
+            }
             if index >= MAX_VISIBLE {
+                // A waiting card's lifetime runs from its arrival (as in mako
+                // or dunst), so a burst drains into history instead of keeping
+                // the stack animating for one full timeout per card.
+                if !clock_held && !card.critical {
+                    card.age_ms = (card.age_ms + dt * 1000.0).min(card.timeout_ms as f64);
+                }
                 continue;
             }
             if !previous_ready && card.entrance_ms == 0.0 && card.exit_ms.is_none() {
@@ -973,9 +1012,10 @@ mod tests {
 
     #[test]
     fn queued_cards_wait_for_a_visible_slot_and_drop_in_order() {
+        // Critical alerts never age in the queue, so all four are shown.
         let mut engine = Engine::default();
         let cards: Vec<Value> = (1..=4)
-            .map(|id| json!({"id": id, "timestamp": id, "timeout": 100}))
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 100, "critical": true}))
             .collect();
         engine.handle("sync", &json!({"cards": cards}));
         engine.tick(0.10);
@@ -991,6 +1031,71 @@ mod tests {
         assert!(engine.expired.iter().any(|e| e["id"] == 4));
         assert_eq!(engine.expired.len(), 4);
         assert_eq!(engine.expired[0]["id"], 1);
+    }
+
+    #[test]
+    fn a_burst_drains_waiting_cards_into_history() {
+        let mut engine = Engine::default();
+        let cards: Vec<Value> = (1..=6)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 5000}))
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        // The three visible cards drop in; the waiting ones age meanwhile.
+        engine.advance(2.0);
+        assert!((engine.cards[3].age_ms - 2000.0).abs() < 1.0);
+        assert!((engine.cards[0].age_ms - (2000.0 - DROP_IN_MS)).abs() < 1.0);
+        // With 1.5 s left they go to history without an entrance, in order,
+        // and the badge counts down. The visible cards are untouched.
+        let left = engine.next_expiry().unwrap().as_secs_f64();
+        assert!((left - 1.5).abs() < 0.01, "left {left}");
+        engine.advance(1.6);
+        let expired: Vec<u64> = engine
+            .expired
+            .iter()
+            .map(|e| e["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(expired, vec![4, 5, 6]);
+        assert!(engine.expired.iter().all(|e| e["reason"] == "expired"));
+        assert_eq!(engine.snapshot()["overflow"], 0);
+        assert_eq!(engine.cards.len(), 3);
+        assert!(engine.cards.iter().all(|card| card.exit_ms.is_none()));
+    }
+
+    #[test]
+    fn hover_and_critical_alerts_keep_waiting_cards_queued() {
+        let mut engine = Engine::default();
+        let mut cards: Vec<Value> = (1..=4)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 2000}))
+            .collect();
+        cards.push(json!({"id": 5, "timestamp": 5, "timeout": 2000, "critical": true}));
+        engine.handle("sync", &json!({"cards": cards}));
+        engine.handle("hold", &json!({"source": "hover"}));
+        engine.advance(1.0);
+        assert_eq!(engine.cards[3].age_ms, 0.0);
+        engine.handle("release", &json!({"source": "hover"}));
+        engine.advance(1.1);
+        // The plain card waited 1 s of its 2 s: half is the late threshold.
+        assert!(engine.expired.iter().any(|e| e["id"] == 4));
+        let critical = engine.cards.iter().find(|card| card.id == 5).unwrap();
+        assert_eq!(critical.age_ms, 0.0);
+    }
+
+    #[test]
+    fn a_card_that_waited_still_gets_its_slot_with_enough_time_left() {
+        let mut engine = Engine::default();
+        let cards: Vec<Value> = (1..=4)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 10000}))
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        engine.advance(1.0);
+        engine.handle("dismiss", &json!({"id": 1, "timestamp": 1}));
+        engine.advance(1.0);
+        // Card 4 waited about 1.4 s, then dropped in with its age kept.
+        let card = engine.cards.iter().find(|card| card.id == 4).unwrap();
+        assert!(card.entrance_ms > 0.0);
+        assert!(card.age_ms >= 1000.0 && card.age_ms < 2000.0, "age {}", card.age_ms);
+        assert!(!engine.expired.iter().any(|e| e["id"] == 4));
     }
 
     #[test]
