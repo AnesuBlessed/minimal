@@ -61,10 +61,11 @@ Here is what it does, step by step:
    out.
 
 **Coming from Zenith?** The project was renamed. Your install predates the
-`minimal-update` command, so run it once straight from GitHub:
+`minimal-update` command, so run it once straight from GitHub. This works from
+any shell, fish included:
 
 ```sh
-bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minimal/main/scripts/minimal-update.sh)
+bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minimal/main/scripts/minimal-update.sh)'
 ```
 
 It moves the checkout from `~/zenith` to `~/minimal`, and the installer moves
