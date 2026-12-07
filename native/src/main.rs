@@ -1,5 +1,6 @@
 mod clipboard;
 mod config;
+mod daemon_watch;
 mod notify;
 mod palette;
 mod theme;
@@ -88,6 +89,8 @@ fn dispatch(args: &[String]) -> Result {
                 }
                 "ensure" => wallpaper::ensure(),
                 "repaint" => wallpaper::repaint(),
+                // Long-running: restarts the wallpaper daemon if it dies.
+                "watch" => daemon_watch::watch(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
                     wallpaper::thumbnails(force)
@@ -151,6 +154,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper probe                 Report wallpaper daemon availability");
             println!("  wallpaper recover               Recover an interrupted wallpaper or theme update");
             println!("  wallpaper current               Print the active wallpaper path");
+            println!("  wallpaper watch                 Restart the wallpaper daemon if it exits");
             println!("  wallpaper thumbs [--force]      Generate picker thumbnails");
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");
             println!("  align                           Regenerate launcher/clipboard crops");

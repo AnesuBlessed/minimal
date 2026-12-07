@@ -174,6 +174,10 @@ QtObject {
         setValue("appearance", "reducedMotion", enabled)
     }
 
+    function setBlurOffOnBattery(enabled: bool): void {
+        setValue("appearance", "blurOffOnBattery", enabled)
+    }
+
     function setMotionSpeed(speed: string): bool {
         return setValidatedValue("appearance", "motionSpeed", speed,
             validMotionSpeeds)

@@ -34,6 +34,49 @@ ShellRoot {
         displayAutostart.running = true
         appDarkTheme.running = true
         wallpaperLibrary.running = true
+        blurSaver.request(shellRoot.blurSaverActive)
+    }
+
+    // Restarts awww-daemon (and repaints) if it aborts; its panic message is
+    // kept in ~/.local/state/minimal/wallpaper-daemon.log. The watcher ends
+    // with the shell; one runs per user (a second one waits its turn).
+    Process {
+        id: wallpaperWatch
+        running: true
+        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "watch"]
+        onExited: code => { if (code !== 0) wallpaperWatchRetry.restart() }
+    }
+    Timer {
+        id: wallpaperWatchRetry
+        interval: 60000
+        onTriggered: wallpaperWatch.running = true
+    }
+
+    // Settings → Appearance → "Turn off blur on battery". Hyprland's blur is
+    // the largest GPU cost on integrated graphics; the script only restores
+    // blur it turned off itself.
+    readonly property bool blurSaverActive: Config.appearance.blurOffOnBattery
+        && BatteryService.onBattery
+    onBlurSaverActiveChanged: blurSaver.request(blurSaverActive)
+    Process {
+        id: blurSaver
+        property string pending: ""
+        function request(off: bool): void {
+            pending = off ? "off" : "on"
+            if (!running)
+                launch()
+        }
+        function launch(): void {
+            command = [Quickshell.shellDir + "/scripts/blur-saver.sh", pending]
+            pending = ""
+            running = true
+        }
+        onExited: code => {
+            if (code !== 0)
+                console.warn("Minimal: could not change compositor blur for the power source")
+            if (pending !== "")
+                launch()
+        }
     }
 
     // Also prepares the directory for existing installations after an update.

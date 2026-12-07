@@ -169,12 +169,17 @@ fn wallpaper_daemon() -> (&'static str, &'static str) {
     }
 }
 
+/// The daemon's process name, for the watcher (`daemon_watch.rs`).
+pub fn daemon_name() -> &'static str {
+    wallpaper_daemon().1
+}
+
 fn daemon_running() -> bool {
     let (cli, _) = wallpaper_daemon();
     run(cli, &["query"]).is_ok_and(|o| o.status.success())
 }
 
-fn ensure_daemon() -> Result {
+pub fn ensure_daemon() -> Result {
     if daemon_running() {
         return Ok(());
     }
@@ -186,10 +191,11 @@ fn ensure_daemon() -> Result {
         )));
     }
     if exists(daemon) {
+        // stderr is logged: awww reports its panics there before aborting.
         let _ = Command::new(daemon)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(crate::daemon_watch::daemon_stderr())
             .spawn();
     }
     for _ in 0..30 {

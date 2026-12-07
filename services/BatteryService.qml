@@ -15,9 +15,13 @@ QtObject {
     readonly property bool charging: available && batteries.some(device =>
         device.state === UPowerDeviceState.Charging
             || device.state === UPowerDeviceState.PendingCharge)
+    // Some firmware keeps reporting a full battery as discharging on AC, with
+    // no energy flowing. Against UPower's AC verdict, only believe a
+    // discharge that actually draws power (blur saver, power events).
     readonly property bool discharging: available && batteries.some(device =>
-        device.state === UPowerDeviceState.Discharging
+        (device.state === UPowerDeviceState.Discharging
             || device.state === UPowerDeviceState.PendingDischarge)
+        && (UPower.onBattery || Math.abs(device.changeRate) > 0.01))
     // Some firmware exposes an always-online USB-C source to UPower. Prefer
     // the battery's actual discharge state so source and runtime remain
     // correct on those systems, while retaining UPower as a fallback.
