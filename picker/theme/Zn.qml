@@ -165,12 +165,23 @@ QtObject {
         onFileChanged: reload()
     }
 
+    // Not during the picker's first frame: on a 2-core laptop the library
+    // scan competed with opening the window. Thumbnails are normally cached
+    // already; a new wallpaper still appears, because FolderListModel watches
+    // the index this refreshes.
     function generateThumbs(): void {
-        if (thumbsRunning)
+        if (thumbsRunning || thumbsDelay.running)
             return
-        thumbsRunning = true
-        thumbsProcess.command = [nativeBinary, "wallpaper", "thumbs"]
-        thumbsProcess.running = true
+        thumbsDelay.start()
+    }
+
+    property Timer thumbsDelay: Timer {
+        interval: 700
+        onTriggered: {
+            root.thumbsRunning = true
+            root.thumbsProcess.command = [root.nativeBinary, "wallpaper", "thumbs"]
+            root.thumbsProcess.running = true
+        }
     }
 
     property Process thumbsProcess: Process {
