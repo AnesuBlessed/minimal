@@ -1678,6 +1678,90 @@ run_migration >/dev/null
 [[ $(cd "$mh" && find . -printf '%p %l\n' | sort) == "$before" ]] || fail "a second migration must change nothing"
 printf 'Legacy name migration tests passed.\n'
 
+# blur-saver.sh: blur off on battery, back on with AC, but only blur it
+# turned off itself, and only within the same Hyprland instance.
+section "blur saver"
+blur=$tmp/blur
+mkdir -p "$blur/bin" "$blur/run"
+cat > "$blur/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$BLUR_LOG"
+if [[ $1 == -j ]]; then cat "$BLUR_STATE"; exit 0; fi
+if [[ $1 == eval ]]; then
+    value=true; [[ $2 == *"enabled = false"* ]] && value=false
+    printf '{"option":"decoration:blur:enabled","bool":%s,"set":true}\n' "$value" > "$BLUR_STATE"
+    echo ok
+fi
+MOCK
+chmod +x "$blur/bin/hyprctl"
+(
+    export PATH="$blur/bin:$PATH" BLUR_LOG="$blur/log" BLUR_STATE="$blur/state"
+    export XDG_RUNTIME_DIR="$blur/run" HYPRLAND_INSTANCE_SIGNATURE=instance-a
+    saver=$ROOT/scripts/blur-saver.sh marker=$blur/run/minimal-blur-saver
+    echo '{"option":"decoration:blur:enabled","int":1,"set":true}' > "$BLUR_STATE"
+    bash "$saver" off || fail "blur saver off"
+    grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "blur must be off on battery"
+    [[ $(cat "$marker") == instance-a ]] || fail "marker must name the instance"
+    bash "$saver" off || fail "second off"
+    [[ $(grep -c '^eval' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
+    bash "$saver" on || fail "blur saver on"
+    grep '"bool":true' "$BLUR_STATE" >/dev/null || fail "AC power must restore blur"
+    [[ ! -e $marker ]] || fail "marker must go once blur is restored"
+    # Blur the user (or hardware.lua) turned off is never switched on.
+    echo '{"option":"decoration:blur:enabled","bool":false,"set":true}' > "$BLUR_STATE"
+    : > "$BLUR_LOG"
+    bash "$saver" off || fail "off with blur already off"
+    bash "$saver" on || fail "on with blur already off"
+    if grep '^eval' "$BLUR_LOG" >/dev/null; then fail "blur that was off must stay off"; fi
+    # A marker from an earlier Hyprland instance is dropped, not acted on.
+    echo '{"option":"decoration:blur:enabled","int":1,"set":true}' > "$BLUR_STATE"
+    bash "$saver" off || fail "off before restart"
+    HYPRLAND_INSTANCE_SIGNATURE=instance-b bash "$saver" on || fail "on after restart"
+    [[ ! -e $marker ]] || fail "stale marker must be removed"
+    grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "stale marker must not restore blur"
+    rc=0; bash "$saver" sideways 2>/dev/null || rc=$?
+    [[ $rc == 2 ]] || fail "bad usage must exit 2, got $rc"
+    env -u HYPRLAND_INSTANCE_SIGNATURE bash "$saver" off || fail "outside Hyprland must be a no-op"
+)
+grep -F 'blurSaver.request(blurSaverActive)' "$ROOT/shell.qml" >/dev/null || fail "shell must run the blur saver"
+grep -F '"blurOffOnBattery", true' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
+printf 'Blur saver tests passed.\n'
+
+# blur-bench.sh: applies each candidate live and always restores the
+# settings it found, including blur that was off (getoption "bool": false).
+section "blur bench"
+mkdir -p "$blur/bench/bin"
+cat > "$blur/bench/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$BLUR_LOG"
+case "$*" in
+    "-j getoption decoration:blur:enabled") echo '{"option":"x","bool":false,"set":true}';;
+    "-j getoption decoration:blur:size") echo '{"option":"x","int":7,"set":true}';;
+    "-j getoption decoration:blur:passes") echo '{"option":"x","int":3,"set":true}';;
+    "-j getoption decoration:blur:vibrancy") echo '{"option":"x","float":0.180000,"set":true}';;
+    "-j getoption decoration:blur:noise") echo '{"option":"x","float":0.012000,"set":true}';;
+    "-j clients") echo '[{"class":"minimal-blur-bench","address":"0xabc"}]';;
+    *) echo ok;;
+esac
+MOCK
+printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$blur/bench/bin/foot"
+chmod +x "$blur/bench/bin/"*
+echo 1000 > "$blur/bench/rc6"
+sleep 30 &
+fake_hypr=$!
+bench_out=$(PATH="$blur/bench/bin:$PATH" BLUR_LOG="$blur/bench/log" BLUR_BENCH_RC6="$blur/bench/rc6" \
+    BLUR_BENCH_PID=$fake_hypr ROUNDS=1 SECONDS_PER_RUN=1 bash "$ROOT/tools/blur-bench.sh") \
+    || fail "blur bench failed: $bench_out"
+kill "$fake_hypr" 2>/dev/null || true
+grep -F '1 pass, size 10' <<< "$bench_out" >/dev/null || fail "bench summary missing"
+evals=$(grep '^eval' "$blur/bench/log")
+[[ $(sed -n 1p <<< "$evals") == *"enabled = true, size = 7, passes = 3,"* ]] \
+    || fail "the current-settings run must have blur on: $evals"
+# jq 1.7 keeps the float as written (0.180000), 1.6 shortens it (0.18).
+[[ $(tail -n 1 <<< "$evals") =~ "enabled = false, size = 7, passes = 3, vibrancy = 0.18"0*", noise = 0.012"0*" }" ]] \
+    || fail "original settings not restored: $evals"
+printf 'Blur bench tests passed.\n'
+
 # The other suites (display, app theme, terminal, bench, update, backup,
 # lock layout, installer, native clients, QML) run from scripts/test.sh.
 printf 'Shell regression tests passed.\n'

@@ -643,6 +643,12 @@ Item {
                                                 current: Config.appearance.material
                                                 onChosen: id => AppearanceService.setMaterial(id)
                                             }
+                                            ToggleRow {
+                                                title: "Turn off blur on battery"
+                                                detail: "Saves GPU power; blur returns on AC power"
+                                                checked: Config.appearance.blurOffOnBattery
+                                                onToggled: enabled => SettingsStore.setBlurOffOnBattery(enabled)
+                                            }
                                             SettingsRow {
                                                 title: "Color style"
                                                 detail: AppearanceService.changingScheme

@@ -58,6 +58,9 @@ QtObject {
         }
         readonly property bool reducedMotion: SettingsStore.boolValue(
             "appearance", "reducedMotion", false)
+        // Compositor blur off while on battery (scripts/blur-saver.sh).
+        readonly property bool blurOffOnBattery: SettingsStore.boolValue(
+            "appearance", "blurOffOnBattery", true)
         readonly property string motionSpeed: {
             const candidate = SettingsStore.value("appearance", "motionSpeed",
                 "balanced")
