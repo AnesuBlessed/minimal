@@ -124,7 +124,7 @@ hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(shell(qs_ipc .. " call control-ce
 hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell(qs_ipc .. " call settings open")))
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifications toggle")))
 
--- Wallpaper picker (standalone hyprquickpaper layouts + native backend)
+-- Wallpaper picker (hosted by the desktop shell; minimal-ctl uses its socket)
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(minimal_ctl .. " toggle picker"))
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("minimal-native") .. " wallpaper random"))
 
