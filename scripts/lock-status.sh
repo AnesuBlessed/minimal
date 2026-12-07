@@ -156,28 +156,25 @@ case "$1" in
     fi
     ;;
   weather)
+    # Cache only. hyprlock runs label commands synchronously, so a network
+    # fetch here (the old wttr.in curl, up to 4 s) stalled the lock frame
+    # whenever weather.json was missing. A fresh legacy wttr.in snapshot is
+    # still shown; otherwise the label stays blank until the shell's
+    # WeatherService writes weather.json.
     CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/weather"
     if [ -f "$CACHE" ] && [ "$(find "$CACHE" -mmin -60 2>/dev/null)" ]; then
       cat "$CACHE"
-    else
-      # Fetch from wttr.in (temp + condition, no icon glyph)
-      DATA=$(curl -sf --max-time 4 "wttr.in/?format=%t+%C" 2>/dev/null)
-      if [ -n "$DATA" ]; then
-        mkdir -p "$(dirname "$CACHE")"
-        printf '%s' "$DATA" > "$CACHE"
-        printf '%s' "$DATA"
-      fi
     fi
     ;;
   temp)
     # The same Open-Meteo snapshot as the icon and the other weather lines,
-    # so the widgets can never disagree. wttr.in is the fallback.
+    # so the widgets can never disagree. A cached wttr.in line is the fallback.
     T=
     weather_fields && T=$W_TEMP
     if [ -z "$T" ]; then
       T=$("$0" weather | awk '{print $1}' | sed 's/^+//')
     fi
-    [ -n "$T" ] && printf '<span weight="bold">%s</span>' "$T"
+    if [ -n "$T" ]; then printf '<span weight="bold">%s</span>' "$T"; fi
     ;;
   condition)
     C=
