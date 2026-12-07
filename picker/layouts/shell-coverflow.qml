@@ -19,7 +19,6 @@ PanelWindow {
     color: "transparent"
     property int speed: 5000
     property string currentImagePath: ""
-    property bool bgToggle: false
 
     // -----------------------------------------------------
     // COVERFLOW TUNABLES
@@ -151,20 +150,9 @@ PanelWindow {
 
     function updateBackground() {
         if (folderModel.count === 0) return
-        const fileName = folderModel.get(pathView.currentIndex, "fileName")
-        // Uses getThumbnailSource so videos resolve to their cached .jpg
-        // instead of the raw .mp4/.webm, which Image cannot render. The
-        // background is heavily blurred anyway, so the small thumbnail is
-        // plenty and decodes faster than the HQ still.
-        const fullPath = getThumbnailSource(fileName)
-        currentImagePath = fullPath
-        if (!bgToggle) {
-            bgImageB.source = fullPath
-            bgToggle = true
-        } else {
-            bgImageA.source = fullPath
-            bgToggle = false
-        }
+        // Videos resolve to their cached .jpg; the blurred wash only needs
+        // the small thumbnail.
+        currentImagePath = getThumbnailSource(folderModel.get(pathView.currentIndex, "fileName"))
     }
 
     // -----------------------------------------------------
@@ -174,73 +162,22 @@ PanelWindow {
         id: backgroundLayer
         anchors.fill: parent
 
-        Image {
-            id: bgImageA
+        Backdrop {
             anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: false
-            smooth: true
-            visible: false
-            opacity: bgToggle ? 0.0 : 1.0
-            Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.InOutQuad } }
-        
-            // Blur-fuel source: decode at 1/3 screen resolution.
-            // Scaled up + blurred afterwards, so the visual result
-            // is identical while decode + GPU blur cost drop ~9x.
-            sourceSize.width: Math.max(160, Screen.width / 3)
-            sourceSize.height: Math.max(90, Screen.height / 3)
-        }
-
-
-        Image {
-            id: bgImageB
-            anchors.fill: parent
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            cache: false
-            smooth: true
-            visible: false
-            opacity: bgToggle ? 1.0 : 0.0
-            Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.InOutQuad } }
-            sourceSize.width: Math.max(160, Screen.width / 3)
-            sourceSize.height: Math.max(90, Screen.height / 3)
-        }
-
-        MultiEffect {
-            anchors.fill: parent
-            source: bgImageA
-            opacity: bgImageA.opacity
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 72
+            source: main.currentImagePath
             brightness: -0.25
             saturation: 0.05
         }
 
-        MultiEffect {
+        // Soft accent glow behind the strip: one radial gradient pass
+        // instead of a separately blurred layer.
+        RadialGradient {
             anchors.fill: parent
-            source: bgImageB
-            opacity: bgImageB.opacity
-            blurEnabled: true
-            blur: 1.0
-            blurMax: 72
-            brightness: -0.25
-            saturation: 0.05
-        }
-
-        Rectangle {
-            width: parent.width * 0.5
-            height: parent.height * 0.9
-            anchors.centerIn: parent
-            radius: width * 0.5
-            color: Zn.accent
-            opacity: 0.18
-            layer.enabled: true
-            layer.effect: MultiEffect {
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 90
+            horizontalRadius: parent.width * 0.32
+            verticalRadius: parent.height * 0.5
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.alpha(Zn.accent, 0.16) }
+                GradientStop { position: 1.0; color: "transparent" }
             }
         }
 
@@ -424,10 +361,11 @@ PanelWindow {
 
                 Text {
                     id: alt
-                    text: "Loading..."
-                    color: Zn.accent
+                    text: "Loading"
+                    color: Zn.muted
                     anchors.centerIn: parent
-                    font.pixelSize: 14 * main.uiScale
+                    font.family: Zn.fontSoft
+                    font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))
                     visible: img.status !== Image.Ready
                 }
 
@@ -444,7 +382,7 @@ PanelWindow {
                     anchors.fill: parent
                     fillMode: Image.PreserveAspectCrop
                     asynchronous: true
-                    cache: false
+                    cache: true
                     smooth: true
                     mipmap: true
                     layer.enabled: true
@@ -510,9 +448,10 @@ PanelWindow {
                     Text {
                         anchors.centerIn: parent
                         text: "VIDEO"
-                        color: Zn.accent
-                        font.pixelSize: 9 * main.uiScale
-                        font.weight: Font.Bold
+                        color: Zn.text
+                        font.family: Zn.fontHeading
+                        font.pixelSize: Math.max(8, Math.round(9 * main.uiScale))
+                        font.weight: Font.DemiBold
                         font.letterSpacing: 1
                     }
                 }
@@ -569,30 +508,29 @@ PanelWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "MINIMAL"
             color: Zn.text
-            font.pixelSize: 60 * main.uiScale
-            font.letterSpacing: 12 * main.uiScale
-            font.family: "sans-serif"
-            font.capitalization: Font.AllUppercase
-            style: Text.Raised
-            styleColor: "#40000000"
+            font.family: Zn.fontNumeral
+            font.pixelSize: Math.round(64 * main.uiScale)
+            font.letterSpacing: Math.round(10 * main.uiScale)
+            leftPadding: font.letterSpacing
         }
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: "WALLPAPERS"
             color: Zn.text
-            font.pixelSize: 16 * main.uiScale
-            font.letterSpacing: 4 * main.uiScale
-            font.family: "sans-serif"
+            font.family: Zn.fontHeading
+            font.weight: Font.DemiBold
+            font.pixelSize: Math.max(9, Math.round(14 * main.uiScale))
+            font.letterSpacing: 4
+            leftPadding: 4
         }
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Super + W to change · Enter to apply"
-            color: Zn.text
-            font.pixelSize: 14 * main.uiScale
-            font.letterSpacing: 3 * main.uiScale
-            font.family: "sans-serif"
+            text: "Arrows or H / L to browse  ·  Enter to apply  ·  Esc to close"
+            color: Qt.alpha(Zn.text, 0.62)
+            font.family: Zn.fontSoft
+            font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))
         }
 
         Item { width: 1; height: 14 * main.uiScale }

@@ -530,9 +530,17 @@ grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
 done
+# Every picker layout shares the quarter-resolution blurred backdrop, and
+# the gallery layout keeps its real mirror reflection and date pill.
 for layout in floating coverflow grid-view; do
-    sed -n '/id: bgImageB/,/^ *}/p' "$ROOT/picker/layouts/shell-$layout.qml" | grep -q 'sourceSize.width:'
+    grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-$layout.qml"
+    ! grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"
 done
+grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
 section "notification JavaScript"
@@ -626,6 +634,35 @@ assert.equal(deferred.length, 1); deferred.shift()();
 assert.equal(updates.history[0].title, 'Complete');
 assert.equal(updates.history[0].key, originalKey);
 assert(updates.history[0].timestamp > originalTime);
+// Notification clicks reach the app: loose identity matching, newest window.
+const hypr = {toplevels: [], validAddress: a => /^0x[0-9a-f]+$/.test(String(a)), stableClientId: () => ''};
+hypr.root = hypr; vm.createContext(hypr);
+vm.runInContext(methods('/services/HyprlandService.qml', 'function identityKeys(', 'function snapshotToplevelForPid('), hypr);
+const top = (address, cls, focus) => ({lastIpcObject: {address, class: cls, pid: 7, focusHistoryID: focus}});
+const tops = [top('0x1', 'thunderbird', 3), top('0x2', 'google-chrome', 5), top('0x3', 'google-chrome', 1)];
+assert.equal(hypr.identityProvenance('org.mozilla.Thunderbird.desktop', 'Thunderbird', tops).address, '0x1');
+assert.equal(hypr.identityProvenance('', 'Google Chrome', tops).address, '0x3');
+assert.equal(hypr.identityProvenance('', 'notify-send', tops), null);
+const activations = [];
+const notif = {pendingExactFocus: null, activations,
+  HyprlandService: {hasValidExactProvenance: p => !!(p && p.exact),
+    identityProvenance: (entry, name) => name === 'Open' ? {address: '0x9'} : null},
+  DesktopEntries: {byId: id => id === 'closed-app' ? {noDisplay: false, execute() { activations.push('launch'); }} : null,
+    heuristicLookup: () => null},
+  requestTransientDismiss() { activations.push('dismiss'); }, activationCompleted() {},
+  queueExactFocus(p) { activations.push('focus:' + p.address); }};
+notif.root = notif; vm.createContext(notif);
+vm.runInContext(methods('/services/NotificationService.qml', 'function desktopEntryFor(', 'function invokeAction('), notif);
+const invoked = {identifier: 'default', invoke() { activations.push('action'); }};
+assert(notif.activate({provenance: {exact: true, address: '0x5'}}));
+assert(notif.activate({appName: 'Open', actions: [invoked]}));
+assert(notif.activate({appName: 'Gone', actions: [invoked]}));
+assert(notif.activate({appName: 'Closed', desktopEntry: 'closed-app.desktop', actions: []}));
+assert(!notif.activate({appName: 'notify-send', actions: []}));
+assert.deepStrictEqual(activations, ['dismiss', 'focus:0x5', 'action', 'dismiss', 'focus:0x9',
+  'action', 'dismiss', 'launch', 'dismiss']);
+assert(!notif.canActivate({appName: 'notify-send', actions: []}));
+assert(notif.canActivate({appName: 'Closed', desktopEntry: 'closed-app'}));
 const bridge = {Config: {appearance: {reducedMotion: false}, island: {mediaWidth: 720}, notifications: {
   cardHeight: 74, cardGap: 8, timeout: 5000, criticalTimeout: 9000}},
   plain: x => x, enqueue: (cmd, payload) => { bridge.sent = payload; }};
@@ -1467,6 +1504,9 @@ printf '%s\n' '# Project Zenith prompt' "[ -f \"$old_root/scripts/prompt.sh\" ] 
     '# my own zenith notes' > "$mh/.bashrc"
 mkdir -p "$mh/.config/fish/functions"
 ln -s "$old_root/scripts/prompt.fish" "$mh/.config/fish/functions/fish_prompt.fish"
+mkdir -p "$mh/.config/fish/conf.d"
+printf '%s\n' 'set -g fish_greeting' "source $mh/zenith/scripts/prompt.fish" > "$mh/.config/fish/config.fish"
+printf '%s\n' "  source '~/.config/zenith/scripts/prompt.fish'" 'echo zenith' > "$mh/.config/fish/conf.d/mine.fish"
 ln -s "$old_root/scripts/minimal-fetch.sh" "$mh/.local/bin/minimal-fetch"
 printf '%s\n' "$old_root/assets/wallpapers/default.jpg" > "$mh/.local/state/zenith/current_wallpaper"
 printf '%s\n' "$mig/zenith-other/x" > "$mh/.local/state/zenith/sibling"
@@ -1493,6 +1533,10 @@ grep -qxF "include $mh/.config/kitty/minimal-theme.conf" "$mh/.config/kitty/kitt
 [[ $(cat "$mh/.bashrc") == "# Project Minimal prompt"$'\n'"[ -f \"$mroot/scripts/prompt.sh\" ] && source \"$mroot/scripts/prompt.sh\""$'\n'"# my own zenith notes" ]] \
     || fail "bashrc lines"
 [[ $(readlink "$mh/.config/fish/functions/fish_prompt.fish") == "$mroot/scripts/prompt.fish" ]] || fail "fish prompt link"
+[[ $(cat "$mh/.config/fish/config.fish") == $'set -g fish_greeting\nsource ~/.config/minimal/scripts/prompt.fish' ]] \
+    || fail "fish source line: $(cat "$mh/.config/fish/config.fish")"
+[[ $(cat "$mh/.config/fish/conf.d/mine.fish") == $'  source ~/.config/minimal/scripts/prompt.fish\necho zenith' ]] \
+    || fail "fish conf.d line: $(cat "$mh/.config/fish/conf.d/mine.fish")"
 [[ $(readlink "$mh/.local/bin/minimal-fetch") == "$mroot/scripts/minimal-fetch.sh" ]] || fail "command link"
 [[ $(cat "$mh/.local/state/minimal/current_wallpaper") == "$mroot/assets/wallpapers/default.jpg" ]] \
     || fail "stored checkout path not rewritten"

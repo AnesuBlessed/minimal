@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=X-GNOME-Metatheme
+Name=Minimal
+Comment=Adwaita-dark with a translucent, blurred Thunar
+Encoding=UTF-8
+
+[X-GNOME-Metatheme]
+GtkTheme=Minimal
+IconTheme=Tela-circle-dracula

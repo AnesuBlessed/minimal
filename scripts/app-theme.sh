@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Minimal dark application preference. Does not edit existing GTK/Qt config files.
+# Minimal dark application preference: dark GTK/Qt, the Minimal GTK theme
+# (Adwaita-dark plus a translucent Thunar) and the launcher's icon theme.
+# Does not edit existing GTK/Qt config files.
 # 'disable' restores GSettings only if they still contain Minimal's values.
 set -u
 umask 077
@@ -7,7 +9,12 @@ command=${1:-apply}
 [[ $# -le 1 && $command =~ ^(apply|enable|disable|status)$ ]] || { echo 'Usage: app-theme.sh [apply|enable|disable|status]' >&2; exit 2; }
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
-[[ $config == /* && $state == /* ]] || { echo 'app-theme: XDG paths must be absolute' >&2; exit 1; }
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# Thunar gets the launcher's icons; other themes stay the user's choice.
+icon_theme=Tela-circle-dracula
+icon_dirs=${MINIMAL_ICON_DIRS:-$data/icons:$HOME/.icons:/usr/share/icons}
+[[ $config == /* && $state == /* && $data == /* ]] || { echo 'app-theme: XDG paths must be absolute' >&2; exit 1; }
 dir=$state/minimal/app-theme
 if [[ $command == status ]]; then
     [[ -e $dir/disabled ]] && echo 'APP_DARK=disabled' || echo 'APP_DARK=enabled'
@@ -39,10 +46,16 @@ set_key() {
     gsettings set "$schema" "$key" "$value" >/dev/null 2>&1
 }
 restore_key() {
-    local key=$1 expected=$2 saved=$dir/$1.before old current
+    local key=$1 saved=$dir/$1.before old current expected ours=0
+    shift
     [[ -f $saved && ! -L $saved && -O $saved ]] || return 0
     current=$(gsettings get "$schema" "$key" 2>/dev/null) || return 1
-    if [[ $current == "'$expected'" || $current == "\"$expected\"" ]]; then
+    # Any value Minimal has ever set counts as ours (older releases used
+    # Adwaita-dark for gtk-theme).
+    for expected in "$@"; do
+        [[ $current == "'$expected'" || $current == "\"$expected\"" ]] && ours=1
+    done
+    if ((ours)); then
         IFS= read -r old < "$saved" || return 1
         gsettings set "$schema" "$key" "$old" >/dev/null 2>&1 || return 1
         rm -f -- "$saved"
@@ -55,6 +68,33 @@ restore_key() {
 }
 # Configure Qt only when no user config exists. Qt 5/6 both use QT_QPA_PLATFORMTHEME=qt5ct;
 # qt6ct explicitly advertises that alias. Existing configs remain user-owned.
+# ~/.local/share/themes/Minimal is a link to the checkout, so updates restyle
+# Thunar without reinstalling. A real folder of that name is the user's own.
+theme_link() {
+    local themes=$data/themes link=$data/themes/Minimal
+    [[ -f $root/gtk/Minimal/gtk-3.0/gtk.css ]] || return 1
+    if [[ -L $link ]]; then
+        [[ $(readlink -- "$link") == */gtk/Minimal ]] || return 1
+    elif [[ -e $link ]]; then
+        return 1
+    fi
+    [[ ! -L $data && ! -L $themes ]] || return 1
+    mkdir -p -- "$themes" && ln -sfn -- "$root/gtk/Minimal" "$link"
+}
+restore_theme_link() {
+    local link=$data/themes/Minimal
+    [[ -L $link && $(readlink -- "$link") == */gtk/Minimal ]] && rm -f -- "$link"
+    return 0
+}
+icon_theme_installed() {
+    local base
+    local -a bases
+    IFS=: read -r -a bases <<< "$icon_dirs"
+    for base in "${bases[@]}"; do
+        [[ -n $base && -f $base/$icon_theme/index.theme ]] && return 0
+    done
+    return 1
+}
 qt_config() {
     local version=$1 path="$config/qt${1}ct" file="$config/qt${1}ct/qt${1}ct.conf"
     local scheme="${MINIMAL_QT_SHARE_DIR:-/usr/share}/qt${1}ct/colors/darker.conf"
@@ -91,10 +131,13 @@ if [[ $command == disable ]]; then
     failure=0
     if command -v gsettings >/dev/null 2>&1; then
         restore_key color-scheme prefer-dark || { echo 'app-theme: could not restore color-scheme' >&2; failure=1; }
-        restore_key gtk-theme Adwaita-dark || { echo 'app-theme: could not restore gtk-theme' >&2; failure=1; }
+        restore_key gtk-theme Minimal Adwaita-dark || { echo 'app-theme: could not restore gtk-theme' >&2; failure=1; }
+        restore_key icon-theme "$icon_theme" || { echo 'app-theme: could not restore icon-theme' >&2; failure=1; }
     else
         echo 'app-theme: gsettings unavailable; previous settings were not restored' >&2; failure=1
     fi
+    # Keep the theme folder while any GTK setting still names it.
+    [[ $(gsettings get "$schema" gtk-theme 2>/dev/null) == "'Minimal'" ]] || restore_theme_link
     restore_qt 5
     restore_qt 6
     printf '%s\n' 'APP_DARK=disabled (Qt environment changes require a new session)'
@@ -106,7 +149,12 @@ qt_config 5 || failure=1
 qt_config 6 || failure=1
 if command -v gsettings >/dev/null 2>&1; then
     set_key color-scheme prefer-dark || { echo 'app-theme: could not set color-scheme' >&2; failure=1; }
-    set_key gtk-theme Adwaita-dark || { echo 'app-theme: could not set gtk-theme' >&2; failure=1; }
+    gtk_theme=Adwaita-dark
+    theme_link && gtk_theme=Minimal
+    set_key gtk-theme "$gtk_theme" || { echo 'app-theme: could not set gtk-theme' >&2; failure=1; }
+    if icon_theme_installed; then
+        set_key icon-theme "$icon_theme" || { echo 'app-theme: could not set icon-theme' >&2; failure=1; }
+    fi
 else
     echo 'app-theme: gsettings unavailable' >&2; failure=1
 fi
