@@ -281,6 +281,20 @@ fi
 if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep 'fc-list' >/dev/null; then
     fail 'lock labels must not query fontconfig (it runs before the first frame)'
 fi
+# The lock never touches the network: with no weather data, temp/condition
+# stay blank instead of running curl inside hyprlock's synchronous spawn.
+mkdir -p "$tmp/nonet/bin" "$tmp/nonet/state" "$tmp/nonet/cache"
+printf '#!/bin/sh\ntouch "%s"\nprintf "+20C Sunny"\n' "$tmp/nonet/called" > "$tmp/nonet/bin/curl"
+chmod +x "$tmp/nonet/bin/curl"
+for label in temp condition weather; do
+    out=$(PATH="$tmp/nonet/bin:$PATH" XDG_STATE_HOME="$tmp/nonet/state" XDG_CACHE_HOME="$tmp/nonet/cache" \
+        XDG_RUNTIME_DIR="$tmp/nonet" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" "$label")
+    [[ -z $out ]] || fail "lock $label without weather data printed: $out"
+done
+[[ ! -e $tmp/nonet/called ]] || fail 'lock labels must not fetch weather over the network'
+if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep -E '\b(curl|wget)\b' >/dev/null; then
+    fail 'lock-status.sh must not use curl/wget'
+fi
 # Sunrise/sunset in one jq pass, still validated.
 mkdir -p "$tmp/sunstate/minimal"
 printf '%s\n' '{"sunrise":"06:12","sunset":"18:40"}' > "$tmp/sunstate/minimal/weather.json"
