@@ -7,7 +7,7 @@ hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
 hl.env("XDG_SESSION_TYPE", "wayland")
 hl.env("XDG_SESSION_DESKTOP", "Hyprland")
 
--- User commands (minimal-fetch, minimal-login-preview) live in ~/.local/bin.
+-- User commands (minimal-update, minimal-fetch, minimal-login-preview) live in ~/.local/bin.
 -- Put it on PATH for everything the session starts, so it works in any shell
 -- (fish, zsh, bash) without editing the user's shell configuration.
 local home = os.getenv("HOME") or ""

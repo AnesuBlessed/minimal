@@ -42,22 +42,34 @@ development; hardware and compositor compatibility can vary.
 
 ## Update
 
-Copy this into a terminal inside your Hyprland session whenever there is a new
-version. It works from any shell (bash, zsh or fish):
+Run this in a terminal inside your Hyprland session whenever there is a new
+version, from any shell (bash, zsh or fish):
 
 ```sh
-bash -c 'set -e; R="$(cat ~/.config/minimal/root 2>/dev/null || echo ~/minimal)"; cd "$R"; git stash push -u -m "before-update-$(date +%F-%H%M)" >/dev/null || true; git fetch origin; git checkout -q main; git reset --hard origin/main; ./install.sh; pkill -x quickshell || true; sleep 1; setsid -f quickshell -p "$R" >/dev/null 2>&1; echo; echo "Minimal is up to date: $(git log --oneline -1)"'
+minimal-update
 ```
 
 Here is what it does, step by step:
 
-1. Finds your Minimal checkout, falling back to `~/minimal`.
-2. Saves any local edits with `git stash`. Get them back with `git stash pop`.
+1. Finds your Minimal checkout (normally `~/minimal`).
+2. Sets any local edits aside with `git stash`; get them back with
+   `git stash pop`. Your wallpaper picker layout is kept.
 3. Moves the checkout to the latest `main`.
-4. Runs the installer, which adds any new packages and fonts and relinks the
-   configuration.
+4. Runs the installer, which backs up first, adds any new packages and fonts
+   and relinks the configuration. Pass `--yes` to skip its confirmation.
 5. Restarts the shell, so the changes show up straight away without logging
    out.
+
+**Coming from Zenith?** The project was renamed. Your install predates the
+`minimal-update` command, so run it once straight from GitHub:
+
+```sh
+bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minimal/main/scripts/minimal-update.sh)
+```
+
+It moves the checkout from `~/zenith` to `~/minimal`, and the installer moves
+your settings, wallpapers and login theme to the new names. Log out and back
+in once afterwards.
 
 ## First steps
 

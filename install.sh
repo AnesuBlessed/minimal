@@ -743,7 +743,8 @@ chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # User commands. A file the user put there under the same name is kept.
 mkdir -p "$HOME/.local/bin"
-for user_cmd in minimal-login-preview:login-preview.sh minimal-fetch:minimal-fetch.sh; do
+for user_cmd in minimal-update:minimal-update.sh minimal-login-preview:login-preview.sh \
+        minimal-fetch:minimal-fetch.sh; do
     cmd_path="$HOME/.local/bin/${user_cmd%%:*}"
     if [[ -L $cmd_path || ! -e $cmd_path ]]; then
         ln -sfn "$ROOT_DIR/scripts/${user_cmd#*:}" "$cmd_path"
@@ -755,7 +756,7 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     # Hyprland puts ~/.local/bin on PATH for the session (hypr/hardware.lua),
     # so the commands work in any shell after the next Hyprland login.
-    *) log_info "minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland." ;;
+    *) log_info "minimal-update, minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland." ;;
 esac
 
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so

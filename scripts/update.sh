@@ -115,6 +115,6 @@ printf 'Personal configs, system services and SDDM were not changed; review rele
 # The project was renamed from Zenith; moving an install's folders needs the
 # installer, which also redeploys the configs that point at them.
 if [[ -d ${XDG_CONFIG_HOME:-$HOME/.config}/zenith && ! -L ${XDG_CONFIG_HOME:-$HOME/.config}/zenith ]]; then
-    printf '\nZenith is now Minimal. Run ./install.sh once to move your settings and\n'
-    printf 'wallpapers to the new folders (it backs everything up first).\n'
+    printf '\nZenith is now Minimal. Run scripts/minimal-update.sh once to move your\n'
+    printf 'settings, wallpapers and this checkout to the new names (it backs up first).\n'
 fi

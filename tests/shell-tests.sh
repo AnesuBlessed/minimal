@@ -1460,7 +1460,16 @@ ln -s "$mh/.config/zenith/fastfetch" "$mh/.config/fastfetch"
 printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind()' > "$mh/.config/hypr/shortcuts.lua"
 printf '%s\n' 'font_size 11' '# ZENITH-MANAGED-TERMINAL' "include $mh/.config/kitty/zenith-theme.conf" \
     > "$mh/.config/kitty/kitty.conf"
-printf '%s\n' '# Project Zenith prompt' '# my own zenith notes' > "$mh/.bashrc"
+# The checkout itself moved from $mig/zenith (minimal-update does that).
+old_root="$mig/zenith"
+printf '%s\n' "$old_root" > "$mh/.config/zenith/root"
+printf '%s\n' '# Project Zenith prompt' "[ -f \"$old_root/scripts/prompt.sh\" ] && source \"$old_root/scripts/prompt.sh\"" \
+    '# my own zenith notes' > "$mh/.bashrc"
+mkdir -p "$mh/.config/fish/functions"
+ln -s "$old_root/scripts/prompt.fish" "$mh/.config/fish/functions/fish_prompt.fish"
+ln -s "$old_root/scripts/minimal-fetch.sh" "$mh/.local/bin/minimal-fetch"
+printf '%s\n' "$old_root/assets/wallpapers/default.jpg" > "$mh/.local/state/zenith/current_wallpaper"
+printf '%s\n' "$mig/zenith-other/x" > "$mh/.local/state/zenith/sibling"
 ln -s "$mroot/scripts/zenith-fetch.sh" "$mh/.local/bin/zenith-fetch"
 ln -s /usr/bin/true "$mh/.local/bin/zenith-login-preview"
 run_migration() {
@@ -1481,7 +1490,13 @@ grep -q 'stay in' <<< "$migration_log" || fail "a clash must be reported"
 [[ $(sed -n 1p "$mh/.config/hypr/shortcuts.lua") == '-- MINIMAL-MANAGED-SHORTCUTS' ]] || fail "shortcut marker"
 grep -qxF "include $mh/.config/kitty/minimal-theme.conf" "$mh/.config/kitty/kitty.conf" || fail "kitty include"
 [[ -f $mh/.config/kitty/minimal-theme.conf && ! -e $mh/.config/kitty/zenith-theme.conf ]] || fail "kitty theme"
-[[ $(cat "$mh/.bashrc") == $'# Project Minimal prompt\n# my own zenith notes' ]] || fail "bashrc lines"
+[[ $(cat "$mh/.bashrc") == "# Project Minimal prompt"$'\n'"[ -f \"$mroot/scripts/prompt.sh\" ] && source \"$mroot/scripts/prompt.sh\""$'\n'"# my own zenith notes" ]] \
+    || fail "bashrc lines"
+[[ $(readlink "$mh/.config/fish/functions/fish_prompt.fish") == "$mroot/scripts/prompt.fish" ]] || fail "fish prompt link"
+[[ $(readlink "$mh/.local/bin/minimal-fetch") == "$mroot/scripts/minimal-fetch.sh" ]] || fail "command link"
+[[ $(cat "$mh/.local/state/minimal/current_wallpaper") == "$mroot/assets/wallpapers/default.jpg" ]] \
+    || fail "stored checkout path not rewritten"
+[[ $(cat "$mh/.local/state/minimal/sibling") == "$mig/zenith-other/x" ]] || fail "a sibling folder must not change"
 [[ ! -e $mh/.local/bin/zenith-fetch && -L $mh/.local/bin/zenith-login-preview ]] \
     || fail "only links into the checkout may be removed"
 [[ ! -e $mroot/build/zenith-native ]] || fail "old binary kept"

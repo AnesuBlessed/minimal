@@ -137,27 +137,35 @@ writing new settings.
 
 ## Updating
 
+`minimal-update` does the whole update: it sets local edits aside with
+`git stash`, moves the checkout to the latest `main`, runs `./install.sh`
+(which backs up first; `minimal-update --yes` skips its prompt) and restarts
+the shell. The installer links it into `~/.local/bin`; it is also
+`scripts/minimal-update.sh` in the checkout.
+
+For a cautious update that only rebuilds the native binaries:
+
 ```bash
 cd ~/minimal
 ./scripts/update.sh --check    # show what would change
 ./scripts/update.sh --apply    # fast-forward and rebuild the native binaries
 ```
 
-The updater needs a clean checkout, except for changes to the wallpaper picker
+That updater needs a clean checkout, except for changes to the wallpaper picker
 configuration when the update does not change that file. It builds the new version before switching
 to it and keeps the previous binaries. It does **not** overwrite configuration
 that the installer copied (Hyprland, foot, SDDM). Re-run `./install.sh` to
 redeploy that; it backs everything up again first.
 
 **Coming from Zenith.** The project was renamed from Zenith to Minimal. Run
-`./install.sh` once after updating, not just `update.sh`: after its backup it
-moves `~/.config/zenith`, `~/.local/state/zenith`, `~/.cache/zenith`,
+`scripts/minimal-update.sh` once (or `./install.sh`), not just `update.sh`.
+`minimal-update` moves a checkout in `~/zenith` to `~/minimal`; after its
+backup, the installer repoints everything at the new folder and moves `~/.config/zenith`, `~/.local/state/zenith`, `~/.cache/zenith`,
 `~/.local/share/zenith` (your wallpaper library), `~/Videos/Zenith Login` and
 `/var/lib/zenith` to the `minimal` names, rewrites the paths stored inside
 them, replaces the `zenith` login theme and the `zenith-fetch` and
 `zenith-login-preview` commands, and points the checkout at
-`github.com/AnesuBlessed/minimal`. The checkout folder itself can keep its
-name.
+`github.com/AnesuBlessed/minimal`.
 
 ## Backups, restoring and uninstalling
 
