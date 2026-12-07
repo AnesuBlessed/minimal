@@ -265,6 +265,9 @@ PACKAGES=(
     # Desktop essentials
     foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
     thunar-archive-plugin android-udev
+    # Complete icon set for Thunar when the optional Tela-circle AUR build
+    # is unavailable (scripts/app-theme.sh picks whichever is whole).
+    papirus-icon-theme
 
     # Shell, launcher, clipboard, capture
     'rofi-wayland|rofi' cliphist wl-clipboard grim slurp swappy wf-recorder

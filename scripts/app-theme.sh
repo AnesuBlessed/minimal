@@ -11,8 +11,15 @@ config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-# Thunar gets the launcher's icons; other themes stay the user's choice.
-icon_theme=Tela-circle-dracula
+# Icons for Thunar and other GTK apps: the launcher's Tela-circle when it is
+# fully installed (it is an optional AUR package), else Papirus-Dark from the
+# official repositories. Each theme is checked by real folder and file icons,
+# not just its index.theme, so a broken install never leaves placeholder boxes.
+icon_themes=(Tela-circle-dracula Papirus-Dark)
+declare -A icon_probes=(
+    [Tela-circle-dracula]="scalable/places/folder.svg scalable/mimetypes/text-x-generic.svg"
+    [Papirus-Dark]="48x48/places/folder.svg 48x48/mimetypes/text-x-generic.svg"
+)
 icon_dirs=${MINIMAL_ICON_DIRS:-$data/icons:$HOME/.icons:/usr/share/icons}
 [[ $config == /* && $state == /* && $data == /* ]] || { echo 'app-theme: XDG paths must be absolute' >&2; exit 1; }
 dir=$state/minimal/app-theme
@@ -86,12 +93,22 @@ restore_theme_link() {
     [[ -L $link && $(readlink -- "$link") == */gtk/Minimal ]] && rm -f -- "$link"
     return 0
 }
-icon_theme_installed() {
-    local base
-    local -a bases
+# Print the first icon theme whose probe icons all resolve (-e follows the
+# symlinks both themes use); nonzero when none is usable.
+usable_icon_theme() {
+    local theme base probe complete
+    local -a bases probes
     IFS=: read -r -a bases <<< "$icon_dirs"
-    for base in "${bases[@]}"; do
-        [[ -n $base && -f $base/$icon_theme/index.theme ]] && return 0
+    for theme in "${icon_themes[@]}"; do
+        read -r -a probes <<< "${icon_probes[$theme]}"
+        for base in "${bases[@]}"; do
+            [[ -n $base && -f $base/$theme/index.theme ]] || continue
+            complete=1
+            for probe in "${probes[@]}"; do
+                [[ -e $base/$theme/$probe ]] || { complete=0; break; }
+            done
+            ((complete)) && { printf '%s\n' "$theme"; return 0; }
+        done
     done
     return 1
 }
@@ -132,7 +149,7 @@ if [[ $command == disable ]]; then
     if command -v gsettings >/dev/null 2>&1; then
         restore_key color-scheme prefer-dark || { echo 'app-theme: could not restore color-scheme' >&2; failure=1; }
         restore_key gtk-theme Minimal Adwaita-dark || { echo 'app-theme: could not restore gtk-theme' >&2; failure=1; }
-        restore_key icon-theme "$icon_theme" || { echo 'app-theme: could not restore icon-theme' >&2; failure=1; }
+        restore_key icon-theme "${icon_themes[@]}" || { echo 'app-theme: could not restore icon-theme' >&2; failure=1; }
     else
         echo 'app-theme: gsettings unavailable; previous settings were not restored' >&2; failure=1
     fi
@@ -152,8 +169,12 @@ if command -v gsettings >/dev/null 2>&1; then
     gtk_theme=Adwaita-dark
     theme_link && gtk_theme=Minimal
     set_key gtk-theme "$gtk_theme" || { echo 'app-theme: could not set gtk-theme' >&2; failure=1; }
-    if icon_theme_installed; then
+    if icon_theme=$(usable_icon_theme); then
         set_key icon-theme "$icon_theme" || { echo 'app-theme: could not set icon-theme' >&2; failure=1; }
+    else
+        # An earlier release may have chosen a theme that is now missing or
+        # broken; hand the user's own choice back rather than show boxes.
+        restore_key icon-theme "${icon_themes[@]}" || { echo 'app-theme: could not restore icon-theme' >&2; failure=1; }
     fi
 else
     echo 'app-theme: gsettings unavailable' >&2; failure=1

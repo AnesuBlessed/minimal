@@ -21,7 +21,16 @@ chmod +x "$tmp/bin/gsettings"
 printf "'default'\n" > "$tmp/settings/color-scheme"
 printf "'User-theme'\n" > "$tmp/settings/gtk-theme"
 printf "'User-icons'\n" > "$tmp/settings/icon-theme"
-mkdir -p "$tmp/icons/Tela-circle-dracula"; touch "$tmp/icons/Tela-circle-dracula/index.theme"
+# Fake icon themes: Tela complete via symlinks, as the real package ships it.
+tela="$tmp/icons/Tela-circle-dracula"
+mkdir -p "$tela/scalable/places" "$tela/scalable/mimetypes"
+touch "$tela/index.theme" "$tela/scalable/places/default-folder.svg" "$tela/scalable/mimetypes/text-x-generic.svg"
+ln -s default-folder.svg "$tela/scalable/places/folder.svg"
+papirus="$tmp/papirus"
+mkdir -p "$papirus/Papirus/48x48/places" "$papirus/Papirus/48x48/mimetypes" "$papirus/Papirus-Dark"
+touch "$papirus/Papirus-Dark/index.theme" "$papirus/Papirus/48x48/places/folder.svg" \
+    "$papirus/Papirus/48x48/mimetypes/text-x-generic.svg"
+ln -s ../Papirus/48x48 "$papirus/Papirus-Dark/48x48"
 export HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/config" XDG_STATE_HOME="$tmp/home/state"
 export XDG_DATA_HOME="$tmp/home/data" MINIMAL_ICON_DIRS="$tmp/none:$tmp/icons"
 export MINIMAL_QT_SHARE_DIR="$tmp/share" FAKE_SETTINGS="$tmp/settings" PATH="$tmp/bin:$PATH"
@@ -81,6 +90,19 @@ env XDG_STATE_HOME="$own/state" XDG_DATA_HOME="$own/data" FAKE_SETTINGS="$own/se
 grep -qx "'Adwaita-dark'" "$own/settings/gtk-theme"
 grep -qx "'User-icons'" "$own/settings/icon-theme"
 [[ -d $own/data/themes/Minimal && ! -L $own/data/themes/Minimal ]]
+# A Tela install with only index.theme (or a broken link) is not used:
+# Papirus-Dark takes over, and with neither, Minimal's old choice is undone.
+ico="$tmp/ico"; mkdir -p "$ico/settings" "$ico/icons/Tela-circle-dracula/scalable/places"
+cp "$tmp/settings/color-scheme" "$tmp/settings/gtk-theme" "$ico/settings/"
+printf "'User-icons'\n" > "$ico/settings/icon-theme"
+touch "$ico/icons/Tela-circle-dracula/index.theme"
+ln -s missing.svg "$ico/icons/Tela-circle-dracula/scalable/places/folder.svg"
+ico_env=(XDG_STATE_HOME="$ico/state" XDG_DATA_HOME="$ico/data" FAKE_SETTINGS="$ico/settings")
+env "${ico_env[@]}" MINIMAL_ICON_DIRS="$ico/icons:$papirus" bash "$root/scripts/app-theme.sh" apply >/dev/null
+grep -qx "'Papirus-Dark'" "$ico/settings/icon-theme"
+printf "'Tela-circle-dracula'\n" > "$ico/settings/icon-theme"
+env "${ico_env[@]}" MINIMAL_ICON_DIRS="$ico/icons" bash "$root/scripts/app-theme.sh" apply >/dev/null
+grep -qx "'User-icons'" "$ico/settings/icon-theme"
 # Refuse symlinked state and leave its target untouched.
 mkdir -p "$tmp/unsafe/minimal" "$tmp/target"
 ln -s "$tmp/target" "$tmp/unsafe/minimal/app-theme"
