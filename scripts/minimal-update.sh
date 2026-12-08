@@ -19,6 +19,22 @@ set -euo pipefail
 main() {
     note() { printf 'minimal-update: %s\n' "$*"; }
     fail() { printf 'minimal-update: %s\n' "$*" >&2; exit 1; }
+    # The shell owns the desktop notification service, so it is gone while
+    # the shell restarts. Wait quietly (up to 15 s) until the new shell owns
+    # it again: anything that notifies the moment this command ends (fish's
+    # `done` plugin on CachyOS, for one) otherwise fails with "The name is
+    # not activatable".
+    wait_for_notifications() {
+        command -v busctl >/dev/null 2>&1 || return 0
+        local i owner
+        for ((i = 0; i < 75; i++)); do
+            owner=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+                org.freedesktop.DBus NameHasOwner s org.freedesktop.Notifications 2>/dev/null) || owner=
+            [[ $owner == *true* ]] && return 0
+            sleep 0.2
+        done
+        note "the shell is still starting; notifications are back in a moment"
+    }
 
     local config="${XDG_CONFIG_HOME:-$HOME/.config}"
     local root="" file self candidate
@@ -107,7 +123,11 @@ main() {
     if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v quickshell >/dev/null 2>&1; then
         pkill -x quickshell >/dev/null 2>&1 || true
         sleep 1
-        setsid -f quickshell -p "$root" >/dev/null 2>&1 || note "start the shell with: quickshell -p $root"
+        if setsid -f quickshell -p "$root" >/dev/null 2>&1; then
+            wait_for_notifications
+        else
+            note "start the shell with: quickshell -p $root"
+        fi
     else
         note "log in to Hyprland to load the new shell."
     fi
