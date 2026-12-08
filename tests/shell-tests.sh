@@ -1819,7 +1819,8 @@ chmod +x "$blur/bin/hyprctl"
     env -u HYPRLAND_INSTANCE_SIGNATURE bash "$saver" off || fail "outside Hyprland must be a no-op"
 )
 grep -F 'blurSaver.request(blurSaverActive)' "$ROOT/shell.qml" >/dev/null || fail "shell must run the blur saver"
-grep -F '"blurOffOnBattery", true' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
+grep -F '"blurOffOnBattery", false' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
+grep -F 'property: "backdropBlur"' "$ROOT/shell.qml" >/dev/null || fail "glass must know when the blur saver is on"
 printf 'Blur saver tests passed.\n'
 
 # blur-bench.sh: applies each candidate live and always restores the

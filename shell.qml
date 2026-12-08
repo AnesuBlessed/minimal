@@ -58,6 +58,11 @@ ShellRoot {
     readonly property bool blurSaverActive: Config.appearance.blurOffOnBattery
         && BatteryService.onBattery
     onBlurSaverActiveChanged: blurSaver.request(blurSaverActive)
+    Binding {
+        target: SurfaceMaterial
+        property: "backdropBlur"
+        value: !shellRoot.blurSaverActive
+    }
     Process {
         id: blurSaver
         property string pending: ""

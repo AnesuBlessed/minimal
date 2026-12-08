@@ -8,8 +8,13 @@ QtObject {
     id: root
 
     readonly property bool glass: Config.appearance.material === "glass"
-    readonly property real glassOpacity: Math.max(0.54, Math.min(0.70,
-        0.30 + Config.appearance.surfaceOpacity * 0.40))
+    // False while scripts/blur-saver.sh has the compositor blur off (battery
+    // saver, set from shell.qml). Unblurred translucent glass would let the
+    // text of the windows behind it be read, so glass turns nearly opaque
+    // until the blur is back.
+    property bool backdropBlur: true
+    readonly property real glassOpacity: !backdropBlur ? 0.97
+        : Math.max(0.54, Math.min(0.70, 0.30 + Config.appearance.surfaceOpacity * 0.40))
     readonly property color tint: Qt.alpha(Theme.primary,
         Theme.dark ? 0.11 : 0.075)
     // Frost: a light veil in the dark theme. Over a bright wallpaper the
@@ -46,7 +51,7 @@ QtObject {
         const compactTint = Qt.alpha(Theme.primary,
             compact * (Theme.dark ? 0.09 : 0.055))
         const base = Qt.tint(glassBase, compactTint)
-        const opacity = glassOpacity - compact * 0.09
+        const opacity = glassOpacity - (backdropBlur ? compact * 0.09 : 0)
         // Preserve state/accent tints from callers without letting an opaque
         // source color defeat the material translucency.
         return Qt.alpha(Qt.tint(base, Qt.alpha(solidColor, 0.16)), opacity)

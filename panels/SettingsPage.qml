@@ -645,7 +645,7 @@ Item {
                                             }
                                             ToggleRow {
                                                 title: "Turn off blur on battery"
-                                                detail: "Saves GPU power; blur returns on AC power"
+                                                detail: "Saves GPU power; glass turns nearly opaque until AC power returns"
                                                 checked: Config.appearance.blurOffOnBattery
                                                 onToggled: enabled => SettingsStore.setBlurOffOnBattery(enabled)
                                             }
