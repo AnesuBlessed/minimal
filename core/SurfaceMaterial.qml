@@ -12,8 +12,15 @@ QtObject {
         0.30 + Config.appearance.surfaceOpacity * 0.40))
     readonly property color tint: Qt.alpha(Theme.primary,
         Theme.dark ? 0.11 : 0.075)
+    // Frost: a light veil in the dark theme. Over a bright wallpaper the
+    // blurred backdrop lights the glass by itself; over a dark one there is
+    // almost no light to diffuse and the glass read as a solid dark panel.
+    // The veil gives every wallpaper the same milky, frosted look. It only
+    // changes the tint: the blur strength and xray (windows never show
+    // through) stay as they are, and it costs nothing to draw.
+    readonly property color frost: Qt.alpha("#ffffff", Theme.dark ? 0.09 : 0)
     readonly property color glassBase: Qt.alpha(
-        Qt.tint(Theme.surfaceContainer, tint), glassOpacity)
+        Qt.tint(Qt.tint(Theme.surfaceContainer, tint), frost), glassOpacity)
     readonly property color glassOutline: Qt.alpha(
         Qt.tint(Theme.outlineVariant, Qt.alpha("#ffffff",
             Theme.dark ? 0.22 : 0.40)), Theme.dark ? 0.76 : 0.68)
