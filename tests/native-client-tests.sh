@@ -135,4 +135,6 @@ assert requests[1] == {"cmd": "sync", "cards": [{"id": 7}]}, requests
 assert requests[2] == {"cmd": "dismiss", "id": 1}, requests
 PY
 
+bash "$ROOT/tests/picker-protocol-tests.sh"
+
 echo "Native client tests passed."

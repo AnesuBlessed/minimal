@@ -1063,6 +1063,53 @@ mod tests {
     }
 
     #[test]
+    fn overflow_badge_counts_down_as_waiting_cards_expire() {
+        let mut engine = Engine::default();
+        // Three waiters with different timeouts leave the queue one at a
+        // time; the "+N waiting" badge must follow them down, not jump 3->0.
+        let cards: Vec<Value> = (1..=6)
+            .map(|id| {
+                let timeout = if id == 4 {
+                    5000
+                } else if id == 5 {
+                    5500
+                } else {
+                    6000
+                };
+                json!({"id": id, "timestamp": id, "timeout": timeout})
+            })
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        engine.advance(2.0);
+        engine.advance(1.5);
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        engine.advance(0.5);
+        assert_eq!(
+            engine.snapshot()["overflow"],
+            2,
+            "first waiter should leave"
+        );
+        engine.advance(0.5);
+        assert_eq!(
+            engine.snapshot()["overflow"],
+            1,
+            "second waiter should leave"
+        );
+        engine.advance(0.5);
+        assert_eq!(engine.snapshot()["overflow"], 0);
+        assert_eq!(engine.snapshot()["overflow"], 0);
+        let expired: Vec<u64> = engine
+            .expired
+            .iter()
+            .map(|e| e["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(expired, vec![4, 5, 6]);
+        assert!(engine.expired.iter().all(|e| e["reason"] == "expired"));
+        assert_eq!(engine.cards.len(), 3);
+    }
+
+    #[test]
     fn hover_and_critical_alerts_keep_waiting_cards_queued() {
         let mut engine = Engine::default();
         let mut cards: Vec<Value> = (1..=4)
