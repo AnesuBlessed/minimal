@@ -204,13 +204,18 @@ PanelWindow {
         const fullPath = getFullQualitySource(fileName)
 
         currentImagePath = fullPath
-        // The blurred wash only needs the small thumbnail.
-        backdrop.source = getThumbnailSource(fileName)
+        // The blurred wash and the two crossfade previews only ever display
+        // a panel-sized image. Feeding them the original decodes a 4K bitmap
+        // (33 MB RGBA) into the shell's pixmap cache, which survives close.
+        // `currentImagePath` keeps the original for Zn.apply().
+        const previewPath = isVideoFile(fileName)
+            ? getVideoPreviewSource(fileName) : getThumbnailSource(fileName)
+        backdrop.source = previewPath
         if (!bgToggle) {
-            previewImageB.source = fullPath
+            previewImageB.source = previewPath
             bgToggle = true
         } else {
-            previewImageA.source = fullPath
+            previewImageA.source = previewPath
             bgToggle = false
         }
     }
@@ -485,6 +490,8 @@ PanelWindow {
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
                             source: main.appliedWallpaperPath
+                            sourceSize.width: Math.max(1, Math.round(width))
+                            sourceSize.height: Math.max(1, Math.round(height))
                         }
                     }
                 }
@@ -526,6 +533,8 @@ PanelWindow {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
+                            sourceSize.width: Math.max(1, Math.round(width))
+                            sourceSize.height: Math.max(1, Math.round(height))
                             opacity: bgToggle ? 0.0 : 1.0
                             Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
                         }
@@ -534,6 +543,8 @@ PanelWindow {
                             anchors.fill: parent
                             fillMode: Image.PreserveAspectCrop
                             asynchronous: true
+                            sourceSize.width: Math.max(1, Math.round(width))
+                            sourceSize.height: Math.max(1, Math.round(height))
                             opacity: bgToggle ? 1.0 : 0.0
                             Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.InOutQuad } }
                         }
