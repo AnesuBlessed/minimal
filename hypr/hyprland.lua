@@ -22,7 +22,9 @@ package.loaded["rules"]     = nil
 package.loaded["shortcuts"] = nil
 
 -- Modular Component Inclusions
-require("paths")
+-- Kept as a local: the lock-env callback below calls paths.quote, and
+-- paths.lua returns its table instead of setting a global.
+local paths = require("paths")
 require("colors")
 require("monitors")
 require("hardware")
@@ -30,3 +32,17 @@ require("autostart")
 require("looknfeel")
 require("keybinds")
 require("rules")
+
+-- lock.sh caches the jq-derived layout env on the lock's critical path.
+-- Monitor changes and config reloads are the only ways that cache can go
+-- stale, so invalidate it here rather than paying for `hyprctl -j monitors`
+-- on every Super+L. The callback only forks `touch` on those rare events.
+local lock_env_stamp = (os.getenv("XDG_RUNTIME_DIR") or "/tmp") .. "/minimal-lock-env-stamp"
+local function invalidate_lock_env()
+    hl.exec_cmd("touch " .. paths.quote(lock_env_stamp))
+end
+for _, event in ipairs({
+    "monitor.added", "monitor.removed", "monitor.layout_changed", "config.reloaded",
+}) do
+    hl.on(event, invalidate_lock_env)
+end

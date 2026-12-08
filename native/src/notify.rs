@@ -1098,7 +1098,6 @@ mod tests {
         );
         engine.advance(0.5);
         assert_eq!(engine.snapshot()["overflow"], 0);
-        assert_eq!(engine.snapshot()["overflow"], 0);
         let expired: Vec<u64> = engine
             .expired
             .iter()
