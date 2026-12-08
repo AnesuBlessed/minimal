@@ -1,9 +1,12 @@
 //! Keeps the wallpaper on screen when the wallpaper daemon dies.
 //!
-//! awww-daemon occasionally aborts (a panic inside awww itself: the core
-//! dumps show it calling abort() from its own main loop). Nothing noticed:
-//! the desktop stayed bare until the next wallpaper change, and the panic
-//! message was lost because the daemon's output went to /dev/null.
+//! awww-daemon can abort (a Rust panic turned into abort()). Nothing
+//! noticed: the desktop stayed bare until the next wallpaper change, and the
+//! panic message was lost because the daemon's output went to /dev/null.
+//! The aborts seen so far came from two daemons started at the same moment
+//! at login (`wallpaper::start_daemon` now lets only one start) and from
+//! Hyprland closing the Wayland socket under the daemon at logout
+//! (`scripts/sessionctl.sh` now stops it first).
 //!
 //! The daemon's stderr now goes to `wallpaper-daemon.log` in the state
 //! directory, and `minimal-native wallpaper watch`, started by the shell,
@@ -110,7 +113,7 @@ fn process_state(stat: &str) -> Option<char> {
 /// The newest running process of ours with this command name. Zombies are
 /// skipped: a daemon this watcher restarted is its child, and stays listed
 /// under the same name after it dies until it is reaped.
-fn daemon_pid(name: &str) -> Option<i32> {
+pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
     // SAFETY: geteuid has no preconditions and cannot fail.
     let uid = unsafe { geteuid() };
     let mut found: Option<i32> = None;
@@ -154,11 +157,26 @@ fn session_gone(parent: u32) -> bool {
         return true;
     }
     let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-    if dir.is_empty() || display.is_empty() {
+    if dir.is_empty() {
         return false;
     }
-    !PathBuf::from(dir).join(display).exists()
+    let dir = PathBuf::from(dir);
+    let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
+    if session_ending(&dir, &signature) {
+        return true;
+    }
+    let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+    !display.is_empty() && !dir.join(display).exists()
+}
+
+/// `scripts/sessionctl.sh` writes the Hyprland instance signature here just
+/// before it stops the daemon and ends the session, so the daemon's exit is
+/// not mistaken for a crash. A marker from an earlier login names another
+/// instance and is ignored.
+fn session_ending(runtime_dir: &Path, signature: &str) -> bool {
+    !signature.is_empty()
+        && fs::read_to_string(runtime_dir.join("minimal-session-ending"))
+            .is_ok_and(|marker| marker.trim() == signature)
 }
 
 #[derive(Debug, PartialEq)]
@@ -202,11 +220,13 @@ fn wait_for_exit(pid: i32, parent: u32) -> Wait {
     }
 }
 
-/// One watcher per user. A new shell's watcher waits here until the previous
-/// one has exited (it follows its shell, see `watch`).
-fn watch_lock() -> Result<fs::File> {
-    let dir = state();
-    fs::create_dir_all(&dir)?;
+/// Opens `path` (created private, never through a symlink) and waits for an
+/// exclusive flock on it. The lock lasts as long as the returned file. std
+/// opens files close-on-exec, so a daemon started meanwhile does not keep it.
+pub(crate) fn lock_exclusive(path: &Path) -> Result<fs::File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -214,7 +234,7 @@ fn watch_lock() -> Result<fs::File> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(O_NOFOLLOW)
-        .open(dir.join("wallpaper-watch.lock"))?;
+        .open(path)?;
     // SAFETY: a valid descriptor; LOCK_EX, blocking.
     while unsafe { flock(file.as_raw_fd(), 2) } != 0 {
         let err = std::io::Error::last_os_error();
@@ -223,6 +243,12 @@ fn watch_lock() -> Result<fs::File> {
         }
     }
     Ok(file)
+}
+
+/// One watcher per user. A new shell's watcher waits here until the previous
+/// one has exited (it follows its shell, see `watch`).
+fn watch_lock() -> Result<fs::File> {
+    lock_exclusive(&state().join("wallpaper-watch.lock"))
 }
 
 fn restore() {
@@ -303,6 +329,18 @@ mod tests {
         let pid = daemon_pid(comm.trim_end()).unwrap();
         assert!(pid >= std::process::id() as i32);
         assert_eq!(daemon_pid("no-such-command-x"), None);
+    }
+
+    #[test]
+    fn only_this_sessions_marker_means_it_is_ending() {
+        let dir = std::env::temp_dir().join(format!("minimal-ending-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!session_ending(&dir, "abc"));
+        fs::write(dir.join("minimal-session-ending"), "abc\n").unwrap();
+        assert!(session_ending(&dir, "abc"));
+        assert!(!session_ending(&dir, "next-login"));
+        assert!(!session_ending(&dir, ""));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

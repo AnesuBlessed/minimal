@@ -58,9 +58,10 @@ QtObject {
         }
         readonly property bool reducedMotion: SettingsStore.boolValue(
             "appearance", "reducedMotion", false)
-        // Compositor blur off while on battery (scripts/blur-saver.sh).
+        // Compositor blur off while on battery (scripts/blur-saver.sh). Off
+        // by default: without blur, glass must turn nearly opaque.
         readonly property bool blurOffOnBattery: SettingsStore.boolValue(
-            "appearance", "blurOffOnBattery", true)
+            "appearance", "blurOffOnBattery", false)
         readonly property string motionSpeed: {
             const candidate = SettingsStore.value("appearance", "motionSpeed",
                 "balanced")

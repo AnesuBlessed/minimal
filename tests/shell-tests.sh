@@ -48,12 +48,27 @@ cat > "$MINIMAL_ROOT/scripts/lock.sh" <<'MOCK'
 printf 'lock-helper\n' >> "$SESSION_LOG"
 MOCK
 chmod +x "$MINIMAL_ROOT/scripts/lock.sh"
+# Ending the session stops the wallpaper daemon first (it aborts with a core
+# dump when Hyprland closes its socket) and marks this Hyprland instance as
+# ending so the watcher does not restart it. pkill finding nothing ends it.
+cat > "$tmp/bin/pkill" <<'MOCK'
+#!/usr/bin/env bash
+printf 'pkill %s\n' "$*" >> "$SESSION_LOG"
+exit 1
+MOCK
+chmod +x "$tmp/bin/pkill"
+mkdir -p "$tmp/runtime"
 for action in lock logout suspend hibernate reboot shutdown; do
-    bash "$ROOT/scripts/sessionctl.sh" "$action"
+    XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
+        bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-printf '%s\n' 'lock-helper' 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
-    'systemctl hibernate' 'systemctl reboot' 'systemctl poweroff' > "$tmp/expected-session"
+stop="pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon"
+printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
+    'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
+    > "$tmp/expected-session"
 cmp "$SESSION_LOG" "$tmp/expected-session"
+[[ $(cat "$tmp/runtime/minimal-session-ending") == test-instance ]] \
+    || fail "session end marker"
 # Hyprland before 0.57 only knows the legacy dispatcher name; logout must
 # still work there when the Lua form is rejected.
 cat > "$tmp/bin/hyprctl" <<'MOCK'
@@ -64,7 +79,8 @@ MOCK
 chmod +x "$tmp/bin/hyprctl"
 : > "$SESSION_LOG"
 bash "$ROOT/scripts/sessionctl.sh" logout
-printf '%s\n' 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' > "$tmp/expected-legacy"
+printf '%s\n' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' \
+    > "$tmp/expected-legacy"
 cmp "$SESSION_LOG" "$tmp/expected-legacy"
 if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
     echo 'failed reboot incorrectly reported success' >&2; exit 1
@@ -73,7 +89,8 @@ if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
     echo 'unknown session action accepted' >&2; exit 1
 fi
 unset MINIMAL_ROOT SESSION_LOG
-rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl"
+rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl" \
+    "$tmp/bin/pkill"
 
 shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
 shot2=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
@@ -237,7 +254,9 @@ reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_REDUCED_MOTION
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
 # Hover names the action in the caption; nothing is shown at rest.
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
-[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2) == *'rise="3072"'* ]]
+# The icons render once per lock and stay at rest; hover lives in the caption.
+icon=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2)
+[[ $icon == *'alpha="72%"'* && $icon != *rise=* && $icon != *foreground=* ]]
 rm -f "$tmp/hover-runtime/minimal-lock-hover"
 [[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
@@ -345,7 +364,8 @@ calls() { cat "$tmp/power-calls" 2>/dev/null; }
 power poweroff
 [[ -z $(calls) && $(power state) == poweroff ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
-[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
+# The armed prompt is the caption's job; the icon itself does not change.
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
 # Timing is driven by explicit timestamps (and a wide gap via the test hook)
 # so slow CI runners cannot turn a "too quick" click into a confirmation.
 export MINIMAL_LOCK_CONFIRM_GAP_MS=2000
@@ -891,7 +911,7 @@ assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
 // adjustments follow the active compact state, and auto-hide releases space.
 const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
-const zoneEnd = islandSource.indexOf('\n\n    // A separate namespace', zoneStart);
+const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
 const zoneExpr = islandSource.slice(zoneStart + '    exclusiveZone: '.length, zoneEnd);
 const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:30,
@@ -1799,7 +1819,8 @@ chmod +x "$blur/bin/hyprctl"
     env -u HYPRLAND_INSTANCE_SIGNATURE bash "$saver" off || fail "outside Hyprland must be a no-op"
 )
 grep -F 'blurSaver.request(blurSaverActive)' "$ROOT/shell.qml" >/dev/null || fail "shell must run the blur saver"
-grep -F '"blurOffOnBattery", true' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
+grep -F '"blurOffOnBattery", false' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
+grep -F 'property: "backdropBlur"' "$ROOT/shell.qml" >/dev/null || fail "glass must know when the blur saver is on"
 printf 'Blur saver tests passed.\n'
 
 # blur-bench.sh: applies each candidate live and always restores the

@@ -88,6 +88,46 @@ impl ImageSummary {
     }
 }
 
+/// Longest text preview in the "copied" notification.
+const PREVIEW_CHARS: usize = 60;
+
+/// The notification body for a copied history row's preview text.
+/// Notification cards render plain text, so nothing needs escaping.
+fn copy_message(preview: &str) -> String {
+    if let Some(summary) = ImageSummary::parse(preview) {
+        return format!("Copied {}", summary.label());
+    }
+    let flat = preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut short: String = flat.chars().take(PREVIEW_CHARS).collect();
+    if flat.chars().count() > PREVIEW_CHARS {
+        short.push('…');
+    }
+    format!("Copied “{short}”")
+}
+
+/// Confirms a copy from the clipboard history with a desktop notification,
+/// so it shows as an Island card and stays in the notification history.
+/// `row` is the raw cliphist row (`id<TAB>preview`). Images carry their
+/// thumbnail as the notification icon.
+fn notify_copied(row: &[u8]) {
+    let row = String::from_utf8_lossy(row).into_owned();
+    let (id, preview) = row.split_once('\t').unwrap_or(("", row.as_str()));
+    let (id, preview) = (id.trim(), preview.trim());
+    let mut command = Command::new("notify-send");
+    command.args(["-a", "Minimal", "-t", "2500"]);
+    if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
+        if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir)) {
+            command.arg("-i").arg(icon);
+        }
+    }
+    command.arg("Clipboard").arg(copy_message(preview));
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
 fn thumb_dir() -> Option<PathBuf> {
     // Persistent, not $XDG_RUNTIME_DIR: the cache used to live under the
     // runtime dir, so every login threw it away and the first clipboard open
@@ -186,7 +226,9 @@ pub fn clipboard_mode() -> Result {
                 if let Some(mut stdin) = wl.stdin.take() {
                     stdin.write_all(&output.stdout)?;
                 }
-                let _ = wl.wait();
+                if wl.wait().is_ok_and(|status| status.success()) {
+                    notify_copied(&raw);
+                }
             }
         }
         std::process::exit(0);
@@ -302,6 +344,18 @@ mod tests {
         assert!(ImageSummary::parse("[[ binary data 449 KiB png ]]").is_none());
         assert!(ImageSummary::parse("[[ binary data 449 KiB png 1280 ]]").is_none());
         assert!(ImageSummary::parse("[[ binary data 449 KiB png axb ]]").is_none());
+    }
+
+    #[test]
+    fn copy_message_previews_text_and_images() {
+        assert_eq!(copy_message("hello\n  world"), "Copied “hello world”");
+        let long = "x".repeat(PREVIEW_CHARS + 5);
+        let expected = format!("Copied “{}…”", "x".repeat(PREVIEW_CHARS));
+        assert_eq!(copy_message(&long), expected);
+        assert_eq!(
+            copy_message("[[ binary data 449 KiB png 1280x720 ]]"),
+            "Copied Image · 1280×720 · 449 KiB"
+        );
     }
 
     #[test]

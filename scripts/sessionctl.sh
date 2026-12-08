@@ -26,6 +26,27 @@ play_sound() {
     if [[ -x "$helper" ]]; then "$helper" "$1" >/dev/null 2>&1 || true; fi
 }
 
+# awww-daemon panics (BrokenPipe, then abort() and a core dump) when Hyprland
+# closes the Wayland socket under it. On SIGTERM it exits cleanly and removes
+# its own socket, so stop it before the session ends. The marker tells the
+# shell's wallpaper watcher (native/src/daemon_watch.rs) that this Hyprland
+# instance is ending, so it does not start the daemon again; a new login has a
+# new instance signature and ignores a leftover marker.
+stop_wallpaper_daemon() {
+    local uid i
+    uid=$(id -u)
+    if [[ -n "${XDG_RUNTIME_DIR:-}" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+        printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" \
+            > "$XDG_RUNTIME_DIR/minimal-session-ending" 2>/dev/null || true
+    fi
+    have pkill || return 0
+    pkill -TERM -u "$uid" -x 'awww-daemon|swww-daemon' >/dev/null 2>&1 || return 0
+    for ((i = 0; i < 20; i++)); do
+        pgrep -u "$uid" -x 'awww-daemon|swww-daemon' >/dev/null 2>&1 || return 0
+        sleep 0.05
+    done
+}
+
 case "$cmd" in
     probe)
         if have hyprlock || have loginctl; then echo "LOCK=ready"; else echo "LOCK=missing"; fi
@@ -48,6 +69,7 @@ case "$cmd" in
         # Hyprland 0.57+ replaced the legacy dispatcher names with Lua
         # dispatchers; older releases still accept the plain name. Try the
         # current form first, then fall back so one helper works on both.
+        stop_wallpaper_daemon
         if ! hyprctl dispatch 'hl.dsp.exit()' >/dev/null 2>&1; then
             hyprctl dispatch exit
         fi
@@ -65,11 +87,13 @@ case "$cmd" in
 
     reboot)
         play_sound disconnected
+        stop_wallpaper_daemon
         systemctl reboot
         ;;
 
     shutdown)
         play_sound disconnected
+        stop_wallpaper_daemon
         systemctl poweroff
         ;;
 

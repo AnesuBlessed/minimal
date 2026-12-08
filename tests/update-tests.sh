@@ -142,6 +142,26 @@ grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
     || fail "an already renamed checkout must stay put"
+# Inside Hyprland the shell is restarted, and the update waits until the new
+# shell owns the notification service again (fish's `done` plugin notifies
+# the moment the command ends). Mocks: the bus reports no owner twice.
+mkdir -p "$mu/hyprbin"
+for tool in pkill setsid; do
+    printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/$tool"
+done
+printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/quickshell"
+cat > "$mu/hyprbin/busctl" <<'MOCK'
+#!/bin/sh
+echo call >> "$MU_BUS_LOG"
+[ "$(wc -l < "$MU_BUS_LOG")" -ge 3 ] && echo 'b true' || echo 'b false'
+MOCK
+chmod +x "$mu/hyprbin/"*
+update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
+    HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
+    MU_BUS_LOG="$mu/bus-log" bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
+    || fail "update inside Hyprland failed: $update_log"
+[[ $(wc -l < "$mu/bus-log") -eq 3 ]] || fail "update did not wait for the notification service"
+if grep -q 'still starting' <<< "$update_log"; then fail "waited the full 15 s"; fi
 # A local commit on main is not protected by `git stash`. The updater must
 # refuse instead of deleting it with `git reset --hard`.
 printf 'my own commit\n' > "$mu/home/minimal/local-only.txt"

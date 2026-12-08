@@ -74,7 +74,10 @@ hl.layer_rule({
     ignore_alpha = 0,
 })
 
--- Quickshell Dynamic Island & Overlays: Frosted Glass
+-- Quickshell Dynamic Island & Overlays: Frosted Glass. Both Island
+-- namespaces are frosted: Solid's translucent parts (the dormant pill is 88 %
+-- opaque) are blurred too, so nothing behind the Island is ever readable.
+-- `quickshell` is the default namespace of the in-shell picker layouts.
 hl.layer_rule({
     name  = "quickshell_island",
     match = {
