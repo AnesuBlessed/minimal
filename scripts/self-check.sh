@@ -54,12 +54,13 @@ if have coredumpctl; then
     # every update (reset to origin/main).
     since=$(stat -c %Y "$ROOT_DIR/.git/logs/HEAD" 2>/dev/null || date -d "$(uptime -s)" +%s)
     since_text=$(date -d "@$since" '+%H:%M %d %b')
-    recent=$(coredumpctl list awww-daemon --since="@$since" --no-pager --no-legend 2>/dev/null \
-        | awk 'NF { n++; last = $2 " " $3 } END { if (n) print n " (last " last ")" }')
+    recent=$(coredumpctl list awww-daemon hypridle --since="@$since" --no-pager --no-legend 2>/dev/null \
+        | awk 'NF { n++; k = split($(NF - 1), exe, "/"); last = $2 " " $3 " " exe[k] }
+               END { if (n) print n " (last " last ")" }')
     if [[ -n $recent ]]; then
-        fail "awww-daemon crashed since the last update ($since_text): $recent"
+        fail "a session daemon crashed since the last update ($since_text): $recent"
     else
-        pass "no awww-daemon crash since the last update ($since_text)"
+        pass "no awww-daemon or hypridle crash since the last update ($since_text)"
     fi
 fi
 

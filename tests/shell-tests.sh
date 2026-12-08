@@ -48,8 +48,8 @@ cat > "$MINIMAL_ROOT/scripts/lock.sh" <<'MOCK'
 printf 'lock-helper\n' >> "$SESSION_LOG"
 MOCK
 chmod +x "$MINIMAL_ROOT/scripts/lock.sh"
-# Ending the session stops the wallpaper daemon first (it aborts with a core
-# dump when Hyprland closes its socket) and marks this Hyprland instance as
+# Ending the session stops the wallpaper daemon and hypridle first (both
+# abort with a core dump when Hyprland closes their socket) and marks this Hyprland instance as
 # ending so the watcher does not restart it. pkill finding nothing ends it.
 cat > "$tmp/bin/pkill" <<'MOCK'
 #!/usr/bin/env bash
@@ -62,7 +62,7 @@ for action in lock logout suspend hibernate reboot shutdown; do
     XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
         bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-stop="pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon"
+stop="pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon|hypridle"
 printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
     'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
     > "$tmp/expected-session"
@@ -1925,7 +1925,7 @@ MOCK
 out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
     bash "$ROOT/scripts/self-check.sh" 2>&1) && fail "self-check must report a crash after the update"
-[[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11)'* ]] || fail "crash report: $out"
+[[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11 awww-daemon)'* ]] || fail "crash report: $out"
 
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).
