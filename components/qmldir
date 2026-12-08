@@ -9,6 +9,7 @@ IslandSurface 1.0 IslandSurface.qml
 LevelControl 1.0 LevelControl.qml
 LevelTrack 1.0 LevelTrack.qml
 Kicker 1.0 Kicker.qml
+ArtworkPalette 1.0 ArtworkPalette.qml
 MediaArtwork 1.0 MediaArtwork.qml
 MediaBackdrop 1.0 MediaBackdrop.qml
 MediaTransport 1.0 MediaTransport.qml

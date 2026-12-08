@@ -15,6 +15,13 @@ Item {
     // The Island keeps all presentation items alive. Drop the image source
     // once the media presentation has faded out.
     property bool active: true
+    // The cover's most vivid colour draws the progress ring.
+    readonly property color accent: artPalette.ready ? artPalette.accent : Theme.surfaceText
+
+    ArtworkPalette {
+        id: artPalette
+        source: root.active ? MediaService.artwork : ""
+    }
 
     function formatTime(seconds: real): string {
         if (!Number.isFinite(seconds) || seconds < 0)
@@ -130,7 +137,7 @@ Item {
                     }
                     ShapePath {
                         fillColor: "transparent"
-                        strokeColor: state.progress > 0.003 ? Theme.surfaceText : "transparent"
+                        strokeColor: state.progress > 0.003 ? root.accent : "transparent"
                         strokeWidth: 2.5
                         capStyle: ShapePath.RoundCap
                         PathAngleArc {

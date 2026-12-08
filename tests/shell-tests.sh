@@ -1283,6 +1283,28 @@ assert.deepStrictEqual(shotCalls.pop(), ['region', 0]); assert.equal(shot.countd
 shot.screenshotDelay.running = false; shot.accept = false;
 assert.equal(shot.scheduleDelayedScreenshot('monitor', 'eDP-1', 'save', 3), false);
 assert.equal(shot.delaySeconds, 0); assert.equal(shot.countdownRemaining, 0);
+// Artwork colours: the most vivid hue wins over a larger dull area, a grey
+// cover is not vivid, transparent pixels are ignored.
+const art = {}; vm.createContext(art);
+vm.runInContext(methods('/components/ArtworkPalette.qml', 'function analyse(', 'function finish('), art);
+const artPixels = (list) => list.flatMap(([n, px]) => Array(n).fill(px)).flat();
+const sunset = art.analyse(artPixels([[700, [40, 20, 50, 255]], [300, [240, 90, 120, 255]]]));
+assert.equal(sunset.vivid, true);
+assert(sunset.accent[0] > 0.9 && sunset.accent[1] < 0.4, 'pink accent');
+assert(Math.abs(sunset.base[0] - (0.7 * 40 + 0.3 * 240) / 255) < 0.01, 'average base');
+const fog = art.analyse(artPixels([[1000, [180, 175, 170, 255]]]));
+assert.equal(fog.vivid, false);
+assert.equal(art.analyse(artPixels([[10, [255, 0, 0, 0]]])), null);
+// Battery history: UPower's log is parsed (bad lines dropped, sorted), and
+// resampling carries the last reading forward without inventing a past.
+const charge = {}; vm.createContext(charge);
+vm.runInContext(methods('/services/BatteryService.qml', 'function parseHistory(', 'function mergeHistory('), charge);
+const chargeLog = charge.parseHistory('1200\t80.000\tdischarging\nbad line\n600\t90.0\tdischarging\n1800\t70\tcharging\n0\t50\tx\n2400\t140\tx');
+// (JSON: arrays made inside the vm context have another Array prototype.)
+assert.equal(JSON.stringify(chargeLog.map(e => [e.t, e.p, e.charging])),
+  JSON.stringify([[600, 0.9, false], [1200, 0.8, false], [1800, 0.7, true]]));
+assert.equal(JSON.stringify(charge.resampleHistory(chargeLog, 2400, 3000, 5)), '[0.9,0.8,0.7,0.7]');
+assert.equal(JSON.stringify(charge.resampleHistory([], 2400, 2400, 4)), '[]');
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
