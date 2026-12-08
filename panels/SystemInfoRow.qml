@@ -9,6 +9,9 @@ Item {
     property string value: "Unavailable"
     // Kept for callers that still pass one; rows are monochrome now.
     property color accent: Theme.surfaceVariantText
+    // Shared label column, so values line up across rows. A label wider
+    // than the column widens its own row instead of running into the value.
+    property real labelWidth: 56
 
     implicitHeight: Math.max(labelText.implicitHeight, valueText.implicitHeight) + 2
 
@@ -18,7 +21,7 @@ Item {
 
         Text {
             id: labelText
-            Layout.preferredWidth: 56
+            Layout.preferredWidth: Math.max(root.labelWidth, implicitWidth)
             text: root.label
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily

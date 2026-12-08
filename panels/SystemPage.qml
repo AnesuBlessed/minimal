@@ -187,15 +187,22 @@ Item {
                 }
             }
 
+            // Takes exactly the height its rows need, whatever the text
+            // size; the usage rings above give up the difference.
             Panel {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.preferredHeight: 1
+                Layout.preferredHeight: implicitHeight
                 title: "This device"
 
-                SystemInfoRow { Layout.fillWidth: true; label: "GPU"; value: SystemService.gpuModel }
                 SystemInfoRow {
                     Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "GPU"
+                    value: SystemService.gpuModel
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
                     label: "Display"
                     value: Math.round(Screen.width * Screen.devicePixelRatio) + " × "
                         + Math.round(Screen.height * Screen.devicePixelRatio)
@@ -203,23 +210,49 @@ Item {
                 }
                 SystemInfoRow {
                     Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
                     label: "OS"
                     value: SystemService.osName
                         + (SystemService.kernelRelease ? "  ·  " + SystemService.kernelRelease : "")
                 }
                 SystemInfoRow {
                     Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
                     visible: BatteryService.healthAvailable
                     label: "Battery"
                     value: BatteryService.healthPercentageInt + "% health  ·  " + BatteryService.healthLabel
                 }
-                SystemInfoRow { Layout.fillWidth: true; label: "Uptime"; value: SystemService.uptimeLabel }
-                Item { Layout.fillHeight: true }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "Uptime"
+                    value: SystemService.uptimeLabel
+                }
             }
         }
     }
 
     // The headline number of a graph panel: a tall Bebas Neue figure.
+    // Width of the widest "This device" label at the current text size.
+    readonly property real infoLabelWidth: Math.ceil(Math.max(displayMetrics.advanceWidth,
+        batteryMetrics.advanceWidth, uptimeMetrics.advanceWidth))
+    TextMetrics {
+        id: displayMetrics
+        font.family: Config.appearance.fontFamily
+        font.pixelSize: root.px(Theme.textCaption)
+        text: "Display"
+    }
+    TextMetrics {
+        id: batteryMetrics
+        font: displayMetrics.font
+        text: "Battery"
+    }
+    TextMetrics {
+        id: uptimeMetrics
+        font: displayMetrics.font
+        text: "Uptime"
+    }
+
     component BigReading: Text {
         property bool alert: false
         Layout.alignment: Qt.AlignBaseline

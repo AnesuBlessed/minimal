@@ -95,8 +95,9 @@ DashboardCard {
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
-            // The cover keeps its shape: square for album art, 16:9 for a
-            // video thumbnail; never stretched to the card's height.
+            // Album art sits in a circle; a video thumbnail keeps its 16:9
+            // frame, which a circle would crop. Never stretched to the
+            // card's height.
             ClippingRectangle {
                 id: coverFrame
                 objectName: "dashboard-media-cover"
@@ -107,7 +108,7 @@ DashboardCard {
                 Layout.preferredWidth: frameWidth
                 Layout.preferredHeight: artPalette.video ? Math.round(frameWidth * 9 / 16) : side
                 Layout.alignment: Qt.AlignVCenter
-                radius: Theme.radiusMedium
+                radius: artPalette.video ? Theme.radiusMedium : width / 2
                 color: Theme.fillSubtle
 
                 MediaArtwork {

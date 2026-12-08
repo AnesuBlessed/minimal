@@ -88,6 +88,10 @@ ColumnLayout {
         color: Qt.alpha(Theme.surfaceVariantText, 0.85)
         horizontalAlignment: Text.AlignHCenter
         elide: Text.ElideRight
+        // Shrinks a little before eliding, so "2.6 GB / 3.6 GB" stays whole
+        // at large text sizes.
+        fontSizeMode: Text.HorizontalFit
+        minimumPixelSize: Math.max(8, font.pixelSize - 3)
         font.family: Config.appearance.fontFamily
         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         font.features: { "tnum": 1 }
