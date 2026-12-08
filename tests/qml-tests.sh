@@ -50,6 +50,22 @@ if problems:
     sys.exit(1)
 PY
 
+section "grid picker decodes previews at panel size"
+python3 - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+text = (Path(sys.argv[1]) / "picker" / "layouts" / "shell-grid-view.qml").read_text()
+assert "const previewPath = isVideoFile(fileName)" in text, "preview source not chosen"
+assert "? getVideoPreviewSource(fileName) : getThumbnailSource(fileName)" in text, (
+    "previews still use the full-resolution wallpaper"
+)
+assert text.count("sourceSize.width: Math.max(1, Math.round(width))") >= 3, (
+    "panel-sized Images need sourceSize"
+)
+assert "currentImagePath = fullPath" in text, "apply path lost its full-quality source"
+print("grid previews decode thumbnails, not 4K originals")
+PY
+
 section "QML syntax"
 qmlformat=""
 for candidate in qmlformat /usr/lib/qt6/bin/qmlformat pyside6-qmlformat; do
