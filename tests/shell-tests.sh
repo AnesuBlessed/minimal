@@ -1835,6 +1835,22 @@ sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == fals
     || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
 
+section "fast wallpaper and library updates"
+# The new wallpaper is shown before its crops, palette and consumers are
+# built (they used to delay it by a second or more on 2-core laptops).
+python3 - "$ROOT/native/src/wallpaper.rs" <<'PY'
+import sys
+source = open(sys.argv[1]).read()
+body = source[source.index("pub fn set("):source.index("fn stage_derivatives(")]
+shown = body.index("apply_renderer(&wall, shown")
+assert shown < body.index("stage_derivatives("), "wallpaper must show before derivatives"
+assert shown < body.index("lower_priority()"), "derivatives run at lower priority"
+assert "restore_previous_screen" in body, "a failed update must put the old wallpaper back"
+PY
+# New library files are thumbnailed when they land, and the shell reloads.
+grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
+grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
+
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).
 section "blur bench"

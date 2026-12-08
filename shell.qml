@@ -53,6 +53,24 @@ ShellRoot {
         onTriggered: wallpaperWatch.running = true
     }
 
+    // New pictures in the wallpaper folders get their picker thumbnail as
+    // soon as they finish copying, not when the picker next opens; the
+    // Island's gallery list reloads too. Ends with the shell.
+    Process {
+        id: libraryWatch
+        running: true
+        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "library-watch"]
+        stdout: SplitParser {
+            onRead: line => { if (line === "LIBRARY=changed") WallpaperService.refresh() }
+        }
+        onExited: code => { if (code !== 0) libraryWatchRetry.restart() }
+    }
+    Timer {
+        id: libraryWatchRetry
+        interval: 60000
+        onTriggered: libraryWatch.running = true
+    }
+
     // Settings → Appearance → "Turn off blur on battery". Hyprland's blur is
     // the largest GPU cost on integrated graphics; the script only restores
     // blur it turned off itself.
