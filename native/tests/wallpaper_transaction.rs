@@ -132,14 +132,16 @@ fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     assert!(log.lines().last().unwrap().ends_with("old.png"));
     assert!(!f.root.join("state/minimal/pending-transaction").exists());
 
-    // A non-file destination fails during preparation, before the daemon is called.
+    // A non-file destination fails while the files are prepared. The new
+    // picture is shown first (that is what makes a change feel instant), so
+    // the old one must be put back on screen and on disk.
     let foot = f.root.join("config/foot/colors.ini");
     let backup = f.root.join("config/foot/saved-colors.ini");
     fs::rename(&foot, &backup).unwrap();
     fs::create_dir(&foot).unwrap();
-    let old_log = fs::read(&f.log).unwrap();
     assert!(!f.set("new.png").status.success());
-    assert_eq!(fs::read(&f.log).unwrap(), old_log);
+    let log = fs::read_to_string(&f.log).unwrap();
+    assert!(log.lines().last().unwrap().ends_with("old.png"));
     assert_eq!(f.read("state/minimal/current_wallpaper"), before[0]);
     assert!(Path::new(&foot).is_dir());
 }

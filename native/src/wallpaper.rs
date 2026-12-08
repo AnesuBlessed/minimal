@@ -634,7 +634,11 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     // Resolve "Varied" here so the rotation advances only on success.
     let varied = (transition == "random" && !reduced).then(next_varied_index);
     let shown = varied.map_or(transition, |index| VARIED[index]);
-    apply_renderer(&wall, shown, duration, monitor, reduced)?;
+    if let Err(err) = apply_renderer(&wall, shown, duration, monitor, reduced) {
+        // The daemon may have started drawing the new picture.
+        restore_previous_screen(&previous, monitor);
+        return Err(err);
+    }
     // The transition is drawn by the daemon; let it have the CPU first.
     lower_priority();
 

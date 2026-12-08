@@ -238,7 +238,8 @@ mod tests {
         fs::create_dir_all(dir.join(".thumbnails")).unwrap();
         let roots = vec![dir.clone(), dir.join("missing")];
         let watched = folders(&roots, MAX_WATCHES);
-        assert_eq!(watched, vec![dir.clone(), dir.join("Anime"), dir.join("Anime/Night")]);
+        let expected = [dir.clone(), dir.join("Anime"), dir.join("Anime/Night")];
+        assert_eq!(watched, expected);
         assert_eq!(folders(&roots, 1), vec![dir.clone()]);
         fs::remove_dir_all(&dir).unwrap();
     }
