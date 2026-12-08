@@ -394,13 +394,19 @@ mod tests {
         tint_lock_background(&mut light);
         let behind_text = u16::from(light.get_pixel(30, 50)[0]);
         let right = u16::from(light.get_pixel(170, 50)[0]);
-        assert!(behind_text + 30 < right, "text {behind_text}, right {right}");
+        assert!(
+            behind_text + 30 < right,
+            "text {behind_text}, right {right}"
+        );
 
         let mut dark = image::RgbaImage::from_pixel(200, 100, image::Rgba([40, 40, 50, 255]));
         tint_lock_background(&mut dark);
         let behind_text = i16::from(dark.get_pixel(30, 50)[0]);
         let right = i16::from(dark.get_pixel(170, 50)[0]);
-        assert!((behind_text - right).abs() <= 8, "dark {behind_text} vs {right}");
+        assert!(
+            (behind_text - right).abs() <= 8,
+            "dark {behind_text} vs {right}"
+        );
     }
 
     #[test]
