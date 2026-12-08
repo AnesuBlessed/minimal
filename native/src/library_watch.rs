@@ -167,7 +167,9 @@ fn refresh() {
     }
     let mut stdout = std::io::stdout();
     // The shell may have gone; PDEATHSIG ends this process soon after.
-    let _ = writeln!(stdout, "LIBRARY=changed").and_then(|()| stdout.flush());
+    if writeln!(stdout, "LIBRARY=changed").is_ok() {
+        let _ = stdout.flush();
+    }
 }
 
 pub fn watch() -> Result {
@@ -198,7 +200,9 @@ pub fn watch() -> Result {
 /// Used by tests: whether `path` is inside a folder this watcher would watch.
 #[cfg(test)]
 fn watched(roots: &[PathBuf], path: &std::path::Path) -> bool {
-    folders(roots, MAX_WATCHES).iter().any(|dir| path.starts_with(dir))
+    folders(roots, MAX_WATCHES)
+        .iter()
+        .any(|dir| path.starts_with(dir))
 }
 
 #[cfg(test)]
