@@ -1,6 +1,7 @@
 mod clipboard;
 mod config;
 mod daemon_watch;
+mod library_watch;
 mod notify;
 mod palette;
 mod theme;
@@ -91,6 +92,8 @@ fn dispatch(args: &[String]) -> Result {
                 "repaint" => wallpaper::repaint(),
                 // Long-running: restarts the wallpaper daemon if it dies.
                 "watch" => daemon_watch::watch(),
+                // Long-running: thumbnails new library files as they land.
+                "library-watch" => library_watch::watch(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
                     wallpaper::thumbnails(force)
@@ -156,6 +159,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper current               Print the active wallpaper path");
             println!("  wallpaper watch                 Restart the wallpaper daemon if it exits");
             println!("  wallpaper thumbs [--force]      Generate picker thumbnails");
+            println!("  wallpaper library-watch         Thumbnail new library files as they land");
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");
             println!("  align                           Regenerate launcher/clipboard crops");
             println!("  notify daemon                   Run the notification presentation engine");

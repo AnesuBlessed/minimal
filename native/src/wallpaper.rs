@@ -608,9 +608,15 @@ pub fn publish_files(tx: &mut FileTransaction) -> Result {
     Ok(())
 }
 
-/// Stage all derivatives first, then publish with a durable undo journal.
-/// The renderer and independent filesystem paths cannot become visible at
-/// exactly the same instant, but failures and interrupted commits are recovered.
+/// Show the new wallpaper first, then build its derivatives (launcher and lock
+/// crops, palette, consumers) and publish them with a durable undo journal.
+///
+/// The renderer used to wait for every derivative: a full-size decode, two
+/// Gaussian blurs, several PNG encodes and the palette, which on a 2-core
+/// laptop kept the old picture on screen for a second or more after a click.
+/// Now the daemon's transition starts at once and the rest runs at a lower CPU
+/// priority while it plays. If building or publishing fails, the previous
+/// wallpaper is put back on screen and its files stay (or are restored).
 pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
     let _lock = MutationLock::acquire()?;
     recover_pending()?;
@@ -625,11 +631,56 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     } else {
         previous
     };
+    // Resolve "Varied" here so the rotation advances only on success.
+    let varied = (transition == "random" && !reduced).then(next_varied_index);
+    let shown = varied.map_or(transition, |index| VARIED[index]);
+    if let Err(err) = apply_renderer(&wall, shown, duration, monitor, reduced) {
+        // The daemon may have started drawing the new picture.
+        restore_previous_screen(&previous, monitor);
+        return Err(err);
+    }
+    // The transition is drawn by the daemon; let it have the CPU first.
+    lower_priority();
+
+    let result = stage_derivatives(&wall, &wall_str, &previous, monitor);
+    if let Err(err) = result {
+        // Not published: the journal (if prepared) restores files and screen.
+        return match recover_pending() {
+            Ok(()) => {
+                restore_previous_screen(&previous, monitor);
+                Err(error(format!(
+                    "Wallpaper update failed; the previous wallpaper was restored: {err}"
+                )))
+            }
+            Err(recovery) => Err(error(format!(
+                "Wallpaper update failed: {err}; recovery is pending: {recovery}"
+            ))),
+        };
+    }
+    if let Some(index) = varied {
+        remember_varied(index);
+    }
+
+    if exists("hyprctl") {
+        let _ = run("hyprctl", &["reload"]);
+    }
+
+    println!("STATE=ready");
+    println!("COMMITTED=true");
+    println!("PALETTE=updated");
+    println!("WALLPAPER={wall_str}");
+    Ok(())
+}
+
+/// Builds and publishes everything derived from `wall`. The undo journal
+/// records `previous`, so an interrupted commit is rolled back (files and
+/// screen) by `recover_pending`.
+fn stage_derivatives(wall: &Path, wall_str: &str, previous: &str, monitor: &str) -> Result {
     let mut tx = FileTransaction::new(&state())?;
     let scratch_still = tx.scratch("video-still.png");
-    let visual = still_for(&wall, &scratch_still)
+    let visual = still_for(wall, &scratch_still)
         .ok_or_else(|| error("Could not extract a still image from the video wallpaper"))?;
-    let published_visual = if is_video(&wall) {
+    let published_visual = if is_video(wall) {
         let target = state().join("video_still.png");
         let staged = tx.stage_path(&target)?;
         std::fs::copy(&visual, staged)?;
@@ -648,45 +699,40 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
         &state().join("current_wallpaper_image"),
         format!("{}\n", published_visual.display()),
     )?;
-    let palette = palette::regenerate_from_seed(&mut tx, &wall, seed)?;
+    let palette = palette::regenerate_from_seed(&mut tx, wall, seed)?;
     tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
     let _ = thumbs::refresh_index();
-    let picker_current = thumbs::link_for(&wall).unwrap_or_else(|| wall.clone());
+    let picker_current = thumbs::link_for(wall).unwrap_or_else(|| wall.to_path_buf());
     tx.stage(
         &cache().join("picker/.current"),
         format!("{}\n", picker_current.display()),
     )?;
     let seed = palette["seed"].as_str().unwrap_or("#a899e6");
     tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
-    tx.prepare(Some((&previous, monitor)))?;
-    // Resolve "Varied" here so the rotation advances only on success.
-    let varied = (transition == "random" && !reduced).then(next_varied_index);
-    let transition = varied.map_or(transition, |index| VARIED[index]);
-    let result =
-        apply_renderer(&wall, transition, duration, monitor, reduced).and_then(|()| tx.commit());
-    if let (Ok(()), Some(index)) = (&result, varied) {
-        remember_varied(index);
-    }
-    if let Err(err) = result {
-        return match recover_pending() {
-            Ok(()) => Err(error(format!(
-                "Wallpaper update failed; previous files were restored: {err}"
-            ))),
-            Err(recovery) => Err(error(format!(
-                "Wallpaper update failed: {err}; recovery is pending: {recovery}"
-            ))),
-        };
-    }
+    tx.prepare(Some((previous, monitor)))?;
+    tx.commit()
+}
 
-    if exists("hyprctl") {
-        let _ = run("hyprctl", &["reload"]);
+/// Puts the previous wallpaper back after a failed update. Best effort: the
+/// files are already consistent, only the screen is behind.
+fn restore_previous_screen(previous: &str, monitor: &str) {
+    let previous = Path::new(previous);
+    if previous.as_os_str().is_empty() || !previous.is_file() {
+        return;
     }
+    if let Err(err) = apply_renderer(previous, "fade", "0", monitor, true) {
+        eprintln!("minimal-native: could not put the previous wallpaper back: {err}");
+    }
+}
 
-    println!("STATE=ready");
-    println!("COMMITTED=true");
-    println!("PALETTE=updated");
-    println!("WALLPAPER={wall_str}");
-    Ok(())
+/// Drops this process to nice 10, so the wallpaper daemon's transition and
+/// the desktop stay smooth while the derivatives are built.
+fn lower_priority() {
+    extern "C" {
+        fn nice(increment: std::os::raw::c_int) -> std::os::raw::c_int;
+    }
+    // SAFETY: nice(2) only changes this process's scheduling priority.
+    unsafe { nice(10) };
 }
 
 pub fn apply_random() -> Result {

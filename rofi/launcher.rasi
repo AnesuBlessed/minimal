@@ -17,9 +17,11 @@ configuration {
     window-format:               "{w}{t}";
     font:                        "JetBrainsMono Nerd Font 10";
     icon-theme:                  "Tela-circle-dracula";
-    /* Rofi does not invalidate this cache when apps are installed or removed.
-       Scan the desktop entries on opening instead of showing stale results. */
-    drun-use-desktop-cache:      false;
+    /* Parsing every .desktop file was the slowest part of opening the
+       launcher. Rofi never invalidates its cache itself, so minimal-ctl
+       passes -drun-reload-desktop-cache whenever an application directory
+       changed since the cache was written: still never stale results. */
+    drun-use-desktop-cache:      true;
 }
 
 @import "theme.rasi"

@@ -671,9 +671,11 @@ printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
-# Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
+# Guard the single Rofi path, desktop cache and rounded thumbnail masks.
 section "rofi and picker"
-grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
+# The desktop cache is on; minimal-ctl forces a rescan when apps change
+# (tests/native-client-tests.sh covers that).
+grep -Fq 'drun-use-desktop-cache:      true;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.
@@ -1782,6 +1784,7 @@ cat > "$blur/bin/hyprctl" <<'MOCK'
 #!/usr/bin/env bash
 echo "$*" >> "$BLUR_LOG"
 if [[ $1 == -j ]]; then cat "$BLUR_STATE"; exit 0; fi
+if [[ $1 == eval && $2 == hl.window_rule* ]]; then exit 0; fi
 if [[ $1 == eval ]]; then
     value=true; [[ $2 == *"enabled = false"* ]] && value=false
     printf '{"option":"decoration:blur:enabled","bool":%s,"set":true}\n' "$value" > "$BLUR_STATE"
@@ -1797,10 +1800,15 @@ chmod +x "$blur/bin/hyprctl"
     bash "$saver" off || fail "blur saver off"
     grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "blur must be off on battery"
     [[ $(cat "$marker") == instance-a ]] || fail "marker must name the instance"
+    # Without blur every window turns opaque, so no text shows through.
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = true })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must turn opaque while blur is off"
     bash "$saver" off || fail "second off"
-    [[ $(grep -c '^eval' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
+    [[ $(grep -c '^eval hl.config' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
     bash "$saver" on || fail "blur saver on"
     grep '"bool":true' "$BLUR_STATE" >/dev/null || fail "AC power must restore blur"
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = false })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must be translucent again with blur back"
     [[ ! -e $marker ]] || fail "marker must go once blur is restored"
     # Blur the user (or hardware.lua) turned off is never switched on.
     echo '{"option":"decoration:blur:enabled","bool":false,"set":true}' > "$BLUR_STATE"
@@ -1821,7 +1829,64 @@ chmod +x "$blur/bin/hyprctl"
 grep -F 'blurSaver.request(blurSaverActive)' "$ROOT/shell.qml" >/dev/null || fail "shell must run the blur saver"
 grep -F '"blurOffOnBattery", false' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
 grep -F 'property: "backdropBlur"' "$ROOT/shell.qml" >/dev/null || fail "glass must know when the blur saver is on"
+grep -F '"decoration:blur:enabled"' "$ROOT/shell.qml" >/dev/null || fail "shell must ask Hyprland whether it blurs"
+grep -F 'minimal-blur-off' "$ROOT/shell.qml" >/dev/null || fail "shell must tell rofi when blur is off"
+sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == false' >/dev/null \
+    || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
+
+section "fast wallpaper and library updates"
+# The new wallpaper is shown before its crops, palette and consumers are
+# built (they used to delay it by a second or more on 2-core laptops).
+python3 - "$ROOT/native/src/wallpaper.rs" <<'PY'
+import sys
+source = open(sys.argv[1]).read()
+body = source[source.index("pub fn set("):source.index("fn stage_derivatives(")]
+shown = body.index("apply_renderer(&wall, shown")
+assert shown < body.index("stage_derivatives("), "wallpaper must show before derivatives"
+assert shown < body.index("lower_priority()"), "derivatives run at lower priority"
+assert "restore_previous_screen" in body, "a failed update must put the old wallpaper back"
+PY
+# New library files are thumbnailed when they land, and the shell reloads.
+grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
+grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
+
+section "self-check"
+# The one-command device check runs end to end against stand-ins.
+sc=$tmp/selfcheck
+mkdir -p "$sc/bin" "$sc/home" "$sc/run" "$sc/state/minimal"
+cat > "$sc/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *getoption* ]] && echo '{"option": "decoration:blur:enabled", "int": 1, "set": true}'
+exit 0
+MOCK
+cat > "$sc/bin/pgrep" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
+    *library-watch*) echo 43 ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$sc/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+echo 'b true'
+MOCK
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
+chmod +x "$sc/bin/"*
+printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
+: > "$sc/home/rofi-drun-desktop.cache"
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    QUICK=1 bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
+[[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"
+if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" >/dev/null 2>&1; then
+    fail "self-check must fail on daemon log noise"
+fi
 
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).

@@ -1,0 +1,246 @@
+//! `minimal-native wallpaper library-watch`: keeps the picker ready for new
+//! wallpapers.
+//!
+//! Without it, a picture copied into the library only appeared once the
+//! picker was opened: 0.7 s later the index was refreshed, and only then was
+//! its thumbnail decoded while the picker was already on screen. This watcher,
+//! started by the shell, sleeps on inotify until a file in a library folder is
+//! finished (written and closed, moved in, moved out or deleted), waits for
+//! the burst to settle, then refreshes the index and makes the missing
+//! thumbnails at once. It prints `LIBRARY=changed` so the shell can reload its
+//! own list. It ends with the shell.
+
+use crate::{config::*, thumbs, wallpaper};
+use std::{
+    ffi::CString,
+    fs,
+    io::Write,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        raw::{c_char, c_int, c_ulong, c_void},
+        unix::ffi::OsStrExt,
+    },
+    path::PathBuf,
+};
+
+const IN_NONBLOCK: c_int = 0o4000;
+const IN_CLOEXEC: c_int = 0o2000000;
+const IN_CLOSE_WRITE: u32 = 0x8;
+const IN_MOVED_FROM: u32 = 0x40;
+const IN_MOVED_TO: u32 = 0x80;
+const IN_CREATE: u32 = 0x100;
+const IN_DELETE: u32 = 0x200;
+const IN_DELETE_SELF: u32 = 0x400;
+const IN_MOVE_SELF: u32 = 0x800;
+const IN_IGNORED: u32 = 0x8000;
+const IN_ISDIR: u32 = 0x4000_0000;
+const IN_Q_OVERFLOW: u32 = 0x4000;
+const MOVES: u32 = IN_MOVED_FROM | IN_MOVED_TO | IN_MOVE_SELF;
+const DELETES: u32 = IN_DELETE | IN_DELETE_SELF;
+/// Events that mean a finished file appeared or went away.
+const FINISHED: u32 = IN_CLOSE_WRITE | MOVES | DELETES;
+const WATCH_MASK: u32 = FINISHED | IN_CREATE;
+/// ~/Pictures is a library root and can hold a deep tree; inotify watches are
+/// a per-user kernel budget shared with every other program.
+const MAX_WATCHES: usize = 512;
+/// A copy of many files arrives as a burst; act once it is quiet this long.
+const SETTLE_MS: c_int = 800;
+const POLLIN: i16 = 1;
+
+extern "C" {
+    fn inotify_init1(flags: c_int) -> c_int;
+    fn inotify_add_watch(fd: c_int, path: *const c_char, mask: u32) -> c_int;
+    fn read(fd: c_int, buf: *mut c_void, count: usize) -> isize;
+    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
+    fn prctl(option: c_int, ...) -> c_int;
+}
+
+#[repr(C)]
+struct PollFd {
+    fd: c_int,
+    events: i16,
+    revents: i16,
+}
+
+/// Whether one inotify event means the set of finished library files may
+/// have changed. A file being created is not finished yet (its close or
+/// move-in follows); a new folder is, because files may already be in it.
+fn relevant(mask: u32) -> bool {
+    if mask & IN_Q_OVERFLOW != 0 {
+        return true;
+    }
+    if mask & IN_CREATE != 0 {
+        return mask & IN_ISDIR != 0;
+    }
+    mask & FINISHED != 0
+}
+
+fn u32_at(buffer: &[u8], at: usize) -> u32 {
+    u32::from_ne_bytes([buffer[at], buffer[at + 1], buffer[at + 2], buffer[at + 3]])
+}
+
+/// Walks a raw inotify buffer: `struct inotify_event` is wd, mask, cookie and
+/// len (four 32-bit fields) followed by `len` name bytes.
+fn any_relevant(buffer: &[u8]) -> bool {
+    let mut offset = 0;
+    while offset + 16 <= buffer.len() {
+        let mask = u32_at(buffer, offset + 4);
+        let len = u32_at(buffer, offset + 12) as usize;
+        if mask & IN_IGNORED == 0 && relevant(mask) {
+            return true;
+        }
+        offset += 16 + len;
+    }
+    false
+}
+
+/// Every library folder to watch: the roots and their sub-folders, skipping
+/// hidden ones, at most `limit`.
+fn folders(roots: &[PathBuf], limit: usize) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut pending: Vec<PathBuf> = roots.iter().rev().cloned().collect();
+    while let Some(dir) = pending.pop() {
+        if found.len() >= limit {
+            break;
+        }
+        let Ok(canonical) = dir.canonicalize() else {
+            continue;
+        };
+        if !canonical.is_dir() || !seen.insert(canonical) {
+            continue;
+        }
+        if let Ok(entries) = fs::read_dir(&dir) {
+            let mut children: Vec<PathBuf> = entries
+                .flatten()
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+                .filter(|entry| !entry.file_name().as_bytes().starts_with(b"."))
+                .map(|entry| entry.path())
+                .collect();
+            children.sort();
+            pending.extend(children.into_iter().rev());
+        }
+        found.push(dir);
+    }
+    found
+}
+
+fn add_watches(fd: c_int, dirs: &[PathBuf]) {
+    for dir in dirs {
+        let Ok(path) = CString::new(dir.as_os_str().as_bytes()) else {
+            continue;
+        };
+        // SAFETY: a valid inotify descriptor and a NUL-terminated path.
+        // Watching a folder twice returns the same watch.
+        unsafe { inotify_add_watch(fd, path.as_ptr(), WATCH_MASK) };
+    }
+}
+
+/// Waits up to `timeout` ms (-1: forever) for events and reports whether any
+/// relevant one arrived. Drains everything that is queued.
+fn wait_for_events(fd: c_int, timeout: c_int) -> bool {
+    let mut poll_fd = PollFd {
+        fd,
+        events: POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd.
+    if unsafe { poll(&mut poll_fd, 1, timeout) } <= 0 {
+        return false;
+    }
+    let mut buffer = [0u8; 8192];
+    let mut found = false;
+    loop {
+        // SAFETY: reading into a buffer of the stated size.
+        let read_bytes = unsafe { read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+        if read_bytes <= 0 {
+            break;
+        }
+        found |= any_relevant(&buffer[..read_bytes as usize]);
+    }
+    found
+}
+
+fn refresh() {
+    if let Err(err) = thumbs::generate_quiet() {
+        eprintln!("minimal-native: library refresh failed: {err}");
+    }
+    let mut stdout = std::io::stdout();
+    // The shell may have gone; PDEATHSIG ends this process soon after.
+    if writeln!(stdout, "LIBRARY=changed").is_ok() {
+        let _ = stdout.flush();
+    }
+}
+
+pub fn watch() -> Result {
+    let sigterm: c_ulong = 15;
+    // SAFETY: prctl(PR_SET_PDEATHSIG, SIGTERM): end with the shell.
+    unsafe { prctl(1, sigterm) };
+    // SAFETY: inotify_init1 returns a new descriptor or -1.
+    let raw = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: `raw` is a fresh descriptor owned only here.
+    let inotify = unsafe { OwnedFd::from_raw_fd(raw) };
+    let fd = inotify.as_raw_fd();
+    let roots = wallpaper::roots();
+    add_watches(fd, &folders(&roots, MAX_WATCHES));
+    loop {
+        if !wait_for_events(fd, -1) {
+            continue;
+        }
+        while wait_for_events(fd, SETTLE_MS) {}
+        // Pick up folders that appeared (or reappeared) meanwhile.
+        add_watches(fd, &folders(&roots, MAX_WATCHES));
+        refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn event(mask: u32, name: &[u8]) -> Vec<u8> {
+        let len = name.len().div_ceil(4) * 4;
+        let mut bytes = Vec::new();
+        for field in [1u32, mask, 0, len as u32] {
+            bytes.extend_from_slice(&field.to_ne_bytes());
+        }
+        bytes.extend_from_slice(name);
+        bytes.resize(16 + len, 0);
+        bytes
+    }
+
+    #[test]
+    fn only_finished_files_and_new_folders_count() {
+        assert!(relevant(IN_CLOSE_WRITE));
+        assert!(relevant(IN_MOVED_TO));
+        assert!(relevant(IN_DELETE));
+        assert!(relevant(IN_CREATE | IN_ISDIR));
+        assert!(!relevant(IN_CREATE), "a file still being written must wait");
+        assert!(relevant(IN_Q_OVERFLOW));
+    }
+
+    #[test]
+    fn parses_a_buffer_of_events() {
+        let mut buffer = event(IN_CREATE, b"half.jpg");
+        assert!(!any_relevant(&buffer));
+        buffer.extend(event(IN_CLOSE_WRITE, b"half.jpg"));
+        assert!(any_relevant(&buffer));
+        assert!(!any_relevant(&event(IN_IGNORED, b"")));
+    }
+
+    #[test]
+    fn watches_sub_folders_but_not_hidden_ones() {
+        let dir = std::env::temp_dir().join(format!("minimal-library-{}", std::process::id()));
+        fs::create_dir_all(dir.join("Anime/Night")).unwrap();
+        fs::create_dir_all(dir.join(".thumbnails")).unwrap();
+        let roots = vec![dir.clone(), dir.join("missing")];
+        let watched = folders(&roots, MAX_WATCHES);
+        let expected = [dir.clone(), dir.join("Anime"), dir.join("Anime/Night")];
+        assert_eq!(watched, expected);
+        assert_eq!(folders(&roots, 1), vec![dir.clone()]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}
