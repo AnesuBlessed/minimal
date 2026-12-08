@@ -142,4 +142,19 @@ grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
     || fail "an already renamed checkout must stay put"
+# A local commit on main is not protected by `git stash`. The updater must
+# refuse instead of deleting it with `git reset --hard`.
+printf 'my own commit\n' > "$mu/home/minimal/local-only.txt"
+git -C "$mu/home/minimal" add local-only.txt
+git -C "$mu/home/minimal" commit -qm 'local work'
+local_commit=$(git -C "$mu/home/minimal" rev-parse HEAD)
+: > "$mu/log"
+if run_update "$mu/home/minimal/scripts/minimal-update.sh" > "$mu/ahead-out" 2>&1; then
+    fail "update accepted a branch with local commits"
+fi
+grep -q 'local commits' "$mu/ahead-out" || fail "no explanation for refusing the update"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$local_commit" ]] \
+    || fail "local commit was reset away"
+[[ -f "$mu/home/minimal/local-only.txt" ]] || fail "local file was deleted"
+
 echo 'Update tool tests passed.'

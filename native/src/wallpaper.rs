@@ -174,9 +174,24 @@ pub fn daemon_name() -> &'static str {
     wallpaper_daemon().1
 }
 
+/// `awww query` talks to the daemon over its own socket. A daemon that is
+/// alive but wedged (awww aborts are logged and restarted here) can leave it
+/// blocked in read() forever. Every wallpaper operation and the crash watcher
+/// call this, so bound it with the existing helper in config.rs.
+const DAEMON_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
+
 fn daemon_running() -> bool {
     let (cli, _) = wallpaper_daemon();
-    run(cli, &["query"]).is_ok_and(|o| o.status.success())
+    let Ok(child) = Command::new(cli)
+        .arg("query")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    wait_with_timeout(child, DAEMON_QUERY_TIMEOUT)
 }
 
 pub fn ensure_daemon() -> Result {
@@ -789,6 +804,57 @@ mod tests {
         assert_eq!(
             url_to_path(Path::new("/tmp/café.png")),
             PathBuf::from("/tmp/café.png")
+        );
+    }
+}
+
+#[cfg(test)]
+mod daemon_query_timeout_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    // PATH is process-global; keep the test serial with other PATH-writers.
+    static PATH_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn a_wedged_daemon_query_is_bounded() {
+        let _guard = PATH_LOCK.lock().expect("path lock");
+        let dir = std::env::temp_dir().join(format!("minimal-awww-query-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let stub = dir.join("awww");
+        std::fs::write(&stub, "#!/bin/sh\nexec sleep 60\n").expect("write stub");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod stub");
+        }
+        let old = std::env::var_os("PATH");
+        let mut path = std::ffi::OsString::from(&dir);
+        path.push(":");
+        if let Some(old) = &old {
+            path.push(old);
+        }
+        std::env::set_var("PATH", &path);
+
+        let started = std::time::Instant::now();
+        let running = daemon_running();
+        let elapsed = started.elapsed();
+
+        match old {
+            Some(old) => std::env::set_var("PATH", old),
+            None => std::env::remove_var("PATH"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(
+            !running,
+            "a hung `awww query` must not count as a live daemon"
+        );
+        assert!(
+            elapsed < DAEMON_QUERY_TIMEOUT + Duration::from_secs(2),
+            "query took {:?}, expected it to be killed",
+            elapsed
         );
     }
 }

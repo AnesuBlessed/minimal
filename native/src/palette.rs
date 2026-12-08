@@ -14,13 +14,19 @@ pub struct Hsl {
 
 pub fn parse_hex(text: &str) -> Option<(u8, u8, u8)> {
     let t = text.trim().trim_start_matches('#');
-    if t.len() != 6 {
+    // Byte length is not UTF-8 safety: "#aécde" is six bytes but slicing at
+    // byte 2 would split a code point and panic (panic=abort in this crate).
+    // `get` returns None instead, and `is_ascii_hexdigit` also rejects the
+    // full-width hex digits `from_str_radix` would never accept anyway.
+    let t = t.as_bytes();
+    if t.len() != 6 || !t.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    let r = u8::from_str_radix(&t[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&t[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&t[4..6], 16).ok()?;
-    Some((r, g, b))
+    let pair = |i: usize| -> Option<u8> {
+        let s = std::str::from_utf8(&t[i..i + 2]).ok()?;
+        u8::from_str_radix(s, 16).ok()
+    };
+    Some((pair(0)?, pair(2)?, pair(4)?))
 }
 
 pub fn to_hex(r: f64, g: f64, b: f64) -> String {
@@ -567,6 +573,21 @@ fn regenerate(
     let mode = preferred_mode();
     write_palette(tx, &seed, &scheme, &mode)
 }
+#[cfg(test)]
+mod parse_hex_tests {
+    use super::parse_hex;
+
+    #[test]
+    fn non_ascii_and_short_input_never_panic() {
+        // Six bytes, but byte 2 splits a multi-byte character. Must not abort.
+        assert_eq!(parse_hex("#aécde"), None);
+        assert_eq!(parse_hex("ééé"), None);
+        assert_eq!(parse_hex("#11223"), None);
+        assert_eq!(parse_hex("#GGHHII"), None);
+        assert_eq!(parse_hex("#aabbcc"), Some((0xaa, 0xbb, 0xcc)));
+    }
+}
+
 #[cfg(test)]
 mod app_dark_tests {
     use super::app_palette_group;
