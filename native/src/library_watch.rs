@@ -197,14 +197,6 @@ pub fn watch() -> Result {
     }
 }
 
-/// Used by tests: whether `path` is inside a folder this watcher would watch.
-#[cfg(test)]
-fn watched(roots: &[PathBuf], path: &std::path::Path) -> bool {
-    folders(roots, MAX_WATCHES)
-        .iter()
-        .any(|dir| path.starts_with(dir))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,8 +237,8 @@ mod tests {
         fs::create_dir_all(dir.join("Anime/Night")).unwrap();
         fs::create_dir_all(dir.join(".thumbnails")).unwrap();
         let roots = vec![dir.clone(), dir.join("missing")];
-        assert!(watched(&roots, &dir.join("Anime/Night/new.jpg")));
-        assert!(!watched(&roots, &dir.join(".thumbnails/x.png")));
+        let watched = folders(&roots, MAX_WATCHES);
+        assert_eq!(watched, vec![dir.clone(), dir.join("Anime"), dir.join("Anime/Night")]);
         assert_eq!(folders(&roots, 1), vec![dir.clone()]);
         fs::remove_dir_all(&dir).unwrap();
     }

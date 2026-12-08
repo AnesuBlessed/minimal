@@ -1851,6 +1851,43 @@ PY
 grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
 grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
 
+section "self-check"
+# The one-command device check runs end to end against stand-ins.
+sc=$tmp/selfcheck
+mkdir -p "$sc/bin" "$sc/home" "$sc/run" "$sc/state/minimal"
+cat > "$sc/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *getoption* ]] && echo '{"option": "decoration:blur:enabled", "int": 1, "set": true}'
+exit 0
+MOCK
+cat > "$sc/bin/pgrep" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
+    *library-watch*) echo 43 ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$sc/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+echo 'b true'
+MOCK
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
+chmod +x "$sc/bin/"*
+printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
+: > "$sc/home/rofi-drun-desktop.cache"
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    QUICK=1 bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
+[[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"
+if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" >/dev/null 2>&1; then
+    fail "self-check must fail on daemon log noise"
+fi
+
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).
 section "blur bench"

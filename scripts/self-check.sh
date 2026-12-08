@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# self-check.sh — check the recent fixes on this machine in one go.
+#
+#   bash ~/minimal/scripts/self-check.sh          # all checks + launch timings
+#   QUICK=1 bash ~/minimal/scripts/self-check.sh  # skip the timings
+#
+# Run it inside your Hyprland session after `minimal-update`. It changes
+# nothing permanently: the test picture it copies into your wallpaper folder
+# and its thumbnail are removed again, and the timing pass opens and closes
+# the launcher, clipboard and wallpaper picker a few times (some flicker).
+set -uo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal"
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
+RUNTIME="${XDG_RUNTIME_DIR:-}"
+passed=0 failed=0 notes=0
+
+pass() { printf '  \033[32mPASS\033[0m  %s\n' "$1"; passed=$((passed + 1)); }
+fail() { printf '  \033[31mFAIL\033[0m  %s\n' "$1"; failed=$((failed + 1)); }
+note() { printf '  \033[33mNOTE\033[0m  %s\n' "$1"; notes=$((notes + 1)); }
+have() { command -v "$1" >/dev/null 2>&1; }
+
+if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || ! have hyprctl; then
+    echo 'self-check: run this inside your Hyprland session' >&2
+    exit 2
+fi
+
+printf 'Minimal self-check: %s\n' "$(git -C "$ROOT_DIR" log -1 --format='%h %s' 2>/dev/null || echo unknown)"
+
+printf '\nWallpaper daemon\n'
+daemon=$(pgrep -ax awww-daemon || pgrep -ax swww-daemon || true)
+if [[ -z $daemon ]]; then
+    fail 'no wallpaper daemon is running'
+elif [[ $daemon == *--quiet* ]]; then
+    pass 'daemon runs in quiet mode'
+else
+    fail "daemon runs without --quiet (started before the update? log out and in): $daemon"
+fi
+log="$STATE/wallpaper-daemon.log"
+if [[ -f $log ]]; then
+    noise=$(awk '/^--- daemon started/ { n = 0; next } /\[(INFO|WARN|DEBUG)\]/ { n++ } END { print n + 0 }' "$log")
+    if [[ $noise == 0 ]]; then
+        pass 'daemon log has no INFO/WARN noise since the last start'
+    else
+        fail "daemon log has $noise INFO/WARN lines since the last start"
+    fi
+else
+    note "no daemon log yet ($log)"
+fi
+if have coredumpctl; then
+    last=$(coredumpctl list awww-daemon --no-pager --no-legend 2>/dev/null | tail -n 1 | awk '{print $2, $3}')
+    boot=$(uptime -s 2>/dev/null || true)
+    if [[ -z $last ]]; then
+        pass 'no awww-daemon crash on record'
+    elif [[ -n $boot ]] && [[ $(date -d "$last" +%s 2>/dev/null || echo 0) -lt $(date -d "$boot" +%s) ]]; then
+        pass "no awww-daemon crash since boot (last one: $last)"
+    else
+        fail "awww-daemon crashed at $last (since this boot)"
+    fi
+fi
+
+printf '\nNotifications\n'
+if have busctl && busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus NameHasOwner s org.freedesktop.Notifications 2>/dev/null \
+        | grep -q 'b true'; then
+    pass 'the shell owns the notification service'
+    if have notify-send; then
+        notify-send -a Minimal 'Self-check' 'This card should also be listed under Alerts' \
+            >/dev/null 2>&1 && note 'sent a test notification: check that it is under Alerts'
+    fi
+else
+    fail 'nobody owns org.freedesktop.Notifications (is the shell running?)'
+fi
+
+printf '\nBlur and see-through surfaces\n'
+blur=$(hyprctl -j getoption decoration:blur:enabled 2>/dev/null \
+    | grep -oE '"(int|bool)": *(true|false|[01])' | grep -oE '(true|false|[01])$' || true)
+marker=false
+[[ -n $RUNTIME && -e $RUNTIME/minimal-blur-off ]] && marker=true
+case $blur in
+    1|true)
+        pass 'Hyprland blur is on (frosted glass)'
+        if [[ $marker == false ]]; then pass 'launcher and clipboard keep their glass'
+        else fail 'blur is on but the "blur off" marker is still set'; fi
+        ;;
+    0|false)
+        note 'Hyprland blur is off (battery saver or weak-GPU profile)'
+        if [[ $marker == true ]]; then pass 'surfaces, launcher and clipboard are near-opaque meanwhile'
+        else fail 'blur is off but the shell has not switched surfaces to opaque'; fi
+        ;;
+    *) fail 'could not read decoration:blur:enabled' ;;
+esac
+
+printf '\nApp launcher\n'
+if grep -q 'drun-use-desktop-cache: *true' "$ROOT_DIR/rofi/launcher.rasi"; then
+    pass 'launcher opens from rofi'"'"'s desktop cache'
+else
+    fail 'launcher desktop cache is off'
+fi
+if [[ -f $CACHE/rofi-drun-desktop.cache ]]; then
+    pass "desktop cache exists ($(date -r "$CACHE/rofi-drun-desktop.cache" '+%H:%M %d %b'))"
+else
+    note 'no desktop cache yet: open the launcher once (Super+A) to build it'
+fi
+
+printf '\nNew wallpapers\n'
+if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
+    pass 'library watcher is running'
+    library=""
+    for dir in "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers" \
+            "${XDG_DATA_HOME:-$HOME/.local/share}/minimal/wallpapers" "$HOME/Pictures"; do
+        [[ -d $dir && -w $dir ]] && { library=$dir; break; }
+    done
+    sample=$(find "$ROOT_DIR/wallpapers" "$library" -maxdepth 2 -type f \
+        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) 2>/dev/null | head -n 1)
+    if [[ -n $library && -n $sample ]]; then
+        ext=${sample##*.}
+        name="minimal-self-check-$$"
+        start=$(date +%s%N)
+        cp -- "$sample" "$library/.$name.$ext.part" && mv -- "$library/.$name.$ext.part" "$library/$name.$ext"
+        thumb=""
+        for _ in $(seq 1 60); do
+            thumb=$(find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" 2>/dev/null | head -n 1)
+            [[ -n $thumb ]] && break
+            sleep 0.1
+        done
+        if [[ -n $thumb ]]; then
+            pass "a new picture was ready for the picker in $(( ($(date +%s%N) - start) / 1000000 )) ms"
+        else
+            fail 'a new picture got no picker thumbnail within 6 s'
+        fi
+        rm -f -- "$library/$name.$ext"
+        sleep 1.2   # let the watcher drop it from the index
+        find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" -delete 2>/dev/null
+    else
+        note 'no writable wallpaper folder with a picture to copy; skipped the live test'
+    fi
+else
+    fail 'library watcher is not running (restart the shell or log out and in)'
+fi
+
+if [[ -z ${QUICK:-} ]]; then
+    printf '\nLaunch timings (opens and closes each surface)\n'
+    RUNS=${RUNS:-3} bash "$ROOT_DIR/scripts/bench.sh" latency || fail 'timing pass failed'
+fi
+
+printf '\n%d passed, %d failed, %d notes\n' "$passed" "$failed" "$notes"
+printf 'By hand: copy something from Super+V: a "Clipboard" card should pop up and stay under Alerts.\n'
+[[ $failed == 0 ]]
