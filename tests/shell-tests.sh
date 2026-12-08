@@ -1835,6 +1835,18 @@ sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == fals
     || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
 
+section "script modes"
+# install.sh runs `chmod +x scripts/*.sh`. A script stored without the bit
+# then looks locally modified, minimal-update stashed that "change" and
+# ~/.local/bin/minimal-update stopped being executable.
+if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    while read -r mode _ _ path; do
+        [[ $mode == 100755 ]] || fail "$path must be stored executable (git update-index --chmod=+x)"
+    done < <(git -C "$ROOT" ls-files -s -- 'scripts/*.sh' 'tools/*.sh' install.sh)
+fi
+grep -F 'git -c core.fileMode=false status --porcelain' "$ROOT/scripts/minimal-update.sh" >/dev/null \
+    || fail "minimal-update must ignore mode-only changes"
+
 section "fast wallpaper and library updates"
 # The new wallpaper is shown before its crops, palette and consumers are
 # built (they used to delay it by a second or more on 2-core laptops).
@@ -1887,6 +1899,16 @@ if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOM
     bash "$ROOT/scripts/self-check.sh" >/dev/null 2>&1; then
     fail "self-check must fail on daemon log noise"
 fi
+printf -- '--- daemon started (unix time 1)\n' > "$sc/state/minimal/wallpaper-daemon.log"
+cat > "$sc/bin/coredumpctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *--since=@* ]] && echo 'Tue 2026-12-08 16:02:11 CAT 1084 1000 1000 SIGABRT present /usr/bin/awww-daemon 38.5K'
+exit 0
+MOCK
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) && fail "self-check must report a crash after the update"
+[[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11)'* ]] || fail "crash report: $out"
 
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).
