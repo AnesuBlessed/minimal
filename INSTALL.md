@@ -115,8 +115,8 @@ separate picture for each account.
 **Wallpapers.** Minimal creates `~/Pictures/Wallpapers` on install and at shell
 startup if it is missing. Add pictures there whenever you like; open the
 Minimal wallpaper picker with `Super + W` to refresh the list. The picker also shows
-the bundled wallpaper plus images and videos from `~/Pictures` and
-`~/.local/share/minimal/wallpapers`. Choosing one regenerates the colour theme
+the bundled wallpaper plus images and videos from
+`~/.local/share/minimal/wallpapers`; nothing else in `~/Pictures` is listed. Choosing one regenerates the colour theme
 everywhere. Video wallpapers need `mpvpaper`.
 
 **Login-screen video.** Put videos in `~/Videos/Minimal Login`, then open

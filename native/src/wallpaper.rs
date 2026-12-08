@@ -48,13 +48,15 @@ pub struct WallpaperItem {
     pub stem: String,
 }
 
+/// Folders that hold wallpapers, and only those. ~/Pictures as a whole is
+/// deliberately not one: it holds screenshots, camera photos and videos, and
+/// none of them belong in the picker.
 pub fn roots() -> Vec<PathBuf> {
     vec![
         root().join("wallpapers"),
         xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
         home().join("Pictures/Wallpapers"),
         home().join("Pictures/wallpapers"),
-        home().join("Pictures"),
     ]
 }
 

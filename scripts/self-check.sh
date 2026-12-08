@@ -133,7 +133,7 @@ if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
     pass 'library watcher is running'
     library=""
     for dir in "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers" \
-            "${XDG_DATA_HOME:-$HOME/.local/share}/minimal/wallpapers" "$HOME/Pictures"; do
+            "${XDG_DATA_HOME:-$HOME/.local/share}/minimal/wallpapers"; do
         [[ -d $dir && -w $dir ]] && { library=$dir; break; }
     done
     sample=$(find "$ROOT_DIR/wallpapers" "$library" -maxdepth 2 -type f \

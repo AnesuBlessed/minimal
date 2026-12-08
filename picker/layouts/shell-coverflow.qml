@@ -23,8 +23,8 @@ PanelWindow {
     // -----------------------------------------------------
     // COVERFLOW TUNABLES
     // -----------------------------------------------------
-    property real cardW: 190 * main.uiScale
-    property real cardH: 340 * main.uiScale
+    property real cardW: 200 * main.uiScale
+    property real cardH: 440 * main.uiScale
     property real centerScale: 1.15
     property real edgeScale: 0.55
     property real gapPx: 20 * main.uiScale  // screen-scaled gap between every pair of cards
@@ -342,117 +342,138 @@ PanelWindow {
             opacity: PathView.itemOpacity
             z: PathView.itemZ
 
-            transform: Matrix4x4 {
-                matrix: Qt.matrix4x4(
-                    1, main.skewFactor, 0, -main.skewFactor * main.cardH / 2,
-                    0, 1, 0, 0,
-                    0, 0, 1, 0,
-                    0, 0, 0, 1
-                )
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                radius: Zn.radiusMedium
-                color: Zn.bg
-                antialiasing: true
-                border.width: delegateItem.isCurrent ? 1 : 0
-                border.color: delegateItem.isCurrent ? Zn.accent : "transparent"
-
-                Text {
-                    id: alt
-                    text: "Loading"
-                    color: Zn.muted
-                    anchors.centerIn: parent
-                    font.family: Zn.fontSoft
-                    font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))
-                    visible: img.status !== Image.Ready
+            // Smooth slanted edges: the card is drawn upright into a
+            // texture with a thin transparent margin, and only that texture
+            // is sheared. The visible edge then lies inside the texture,
+            // where filtering softens it, instead of on the sheared quad's
+            // own hard pixel edge. One small texture per card, no MSAA.
+            Item {
+                id: sheared
+                readonly property real pad: 2
+                x: -pad
+                y: -pad
+                width: parent.width + pad * 2
+                height: parent.height + pad * 2
+                layer.enabled: true
+                layer.smooth: true
+                // Sized for the centre card's scale so it never upscales.
+                layer.textureSize: Qt.size(Math.ceil(width * main.centerScale),
+                    Math.ceil(height * main.centerScale))
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(
+                        1, main.skewFactor, 0, -main.skewFactor * sheared.height / 2,
+                        0, 1, 0, 0,
+                        0, 0, 1, 0,
+                        0, 0, 0, 1
+                    )
                 }
 
                 Rectangle {
-                    id: coverMask
-                    anchors.fill: parent
+                    x: sheared.pad
+                    y: sheared.pad
+                    width: delegateItem.width
+                    height: delegateItem.height
                     radius: Zn.radiusMedium
-                    antialiasing: true
-                    visible: false
-                }
-
-                Image {
-                    id: img
-                    anchors.fill: parent
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                    smooth: true
-                    mipmap: true
-                    layer.enabled: true
-                    layer.smooth: true
-                    layer.effect: OpacityMask { maskSource: coverMask }
-
-                    // getThumbnailSource maps videos to their cached .jpg.
-                    source: main.getThumbnailSource(fileName)
-
-                    sourceSize.width: width
-                    sourceSize.height: height
-
-                    Timer {
-                        id: retryTimer
-                        interval: 1000
-                        repeat: false
-                        property int attempts: 0
-                        onTriggered: {
-                            // Give the native thumbnailer a few seconds to
-                            // catch up, then stop hammering a thumb that is
-                            // genuinely broken (or a video with no ffmpeg).
-                            if (attempts >= 3) return
-                            attempts++
-                            let s = img.source;
-                            img.source = "";
-                            img.source = s;
-                        }
-                    }
-
-                    onStatusChanged: {
-                        if (status === Image.Ready) {
-                            alt.text = "";
-                        } else if (status === Image.Error) {
-                            alt.text = "Caching";
-                            retryTimer.start();
-                        }
-                    }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Zn.radiusMedium
-                    color: "transparent"
+                    color: Zn.bg
                     antialiasing: true
                     border.width: delegateItem.isCurrent ? 1 : 0
                     border.color: delegateItem.isCurrent ? Zn.accent : "transparent"
-                }
-
-                // Badge stays outside the mask, within the rounded safe area.
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.margins: 10
-                    width: 46 * main.uiScale
-                    height: 18 * main.uiScale
-                    radius: 4
-                    color: "#cc000000"
-                    border.width: 1
-                    border.color: Qt.alpha(Zn.text, 0.27)
-                    z: 20
-                    visible: delegateItem.isVideo && img.status === Image.Ready
 
                     Text {
+                        id: alt
+                        text: "Loading"
+                        color: Zn.muted
                         anchors.centerIn: parent
-                        text: "VIDEO"
-                        color: Zn.text
-                        font.family: Zn.fontHeading
-                        font.pixelSize: Math.max(8, Math.round(9 * main.uiScale))
-                        font.weight: Font.DemiBold
-                        font.letterSpacing: 1
+                        font.family: Zn.fontSoft
+                        font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))
+                        visible: img.status !== Image.Ready
+                    }
+
+                    Rectangle {
+                        id: coverMask
+                        anchors.fill: parent
+                        radius: Zn.radiusMedium
+                        antialiasing: true
+                        visible: false
+                    }
+
+                    Image {
+                        id: img
+                        anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        cache: true
+                        smooth: true
+                        mipmap: true
+                        layer.enabled: true
+                        layer.smooth: true
+                        layer.effect: OpacityMask { maskSource: coverMask }
+
+                        // getThumbnailSource maps videos to their cached .jpg.
+                        source: main.getThumbnailSource(fileName)
+
+                        sourceSize.width: width
+                        sourceSize.height: height
+
+                        Timer {
+                            id: retryTimer
+                            interval: 1000
+                            repeat: false
+                            property int attempts: 0
+                            onTriggered: {
+                                // Give the native thumbnailer a few seconds to
+                                // catch up, then stop hammering a thumb that is
+                                // genuinely broken (or a video with no ffmpeg).
+                                if (attempts >= 3) return
+                                attempts++
+                                let s = img.source;
+                                img.source = "";
+                                img.source = s;
+                            }
+                        }
+
+                        onStatusChanged: {
+                            if (status === Image.Ready) {
+                                alt.text = "";
+                            } else if (status === Image.Error) {
+                                alt.text = "Caching";
+                                retryTimer.start();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Zn.radiusMedium
+                        color: "transparent"
+                        antialiasing: true
+                        border.width: delegateItem.isCurrent ? 1 : 0
+                        border.color: delegateItem.isCurrent ? Zn.accent : "transparent"
+                    }
+
+                    // Badge stays outside the mask, within the rounded safe area.
+                    Rectangle {
+                        anchors.top: parent.top
+                        anchors.left: parent.left
+                        anchors.margins: 10
+                        width: 46 * main.uiScale
+                        height: 18 * main.uiScale
+                        radius: 4
+                        color: "#cc000000"
+                        border.width: 1
+                        border.color: Qt.alpha(Zn.text, 0.27)
+                        z: 20
+                        visible: delegateItem.isVideo && img.status === Image.Ready
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: "VIDEO"
+                            color: Zn.text
+                            font.family: Zn.fontHeading
+                            font.pixelSize: Math.max(8, Math.round(9 * main.uiScale))
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 1
+                        }
                     }
                 }
             }

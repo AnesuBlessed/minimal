@@ -92,8 +92,9 @@ Item {
             spacing: root.compact ? Theme.space3 : Theme.space5
             visible: MediaService.available
 
-            // Cover, on a soft two-layer shadow. Square for album art; a
-            // video thumbnail keeps its 16:9 frame (wider, not taller).
+            // Cover, on a soft two-layer shadow. Album art is a circle; a
+            // video thumbnail keeps its 16:9 frame (wider, not taller),
+            // which a circle would crop.
             Item {
                 id: cover
                 objectName: "media-cover"
@@ -118,19 +119,19 @@ Item {
                     anchors.margins: -2
                     anchors.topMargin: 4
                     anchors.bottomMargin: -10
-                    radius: Theme.radiusLarge + 4
+                    radius: root.video ? Theme.radiusLarge + 4 : Math.min(width, height) / 2
                     color: Qt.rgba(0, 0, 0, Theme.dark ? 0.16 : 0.08)
                 }
                 Rectangle {
                     anchors.fill: parent
                     anchors.topMargin: 2
                     anchors.bottomMargin: -4
-                    radius: Theme.radiusLarge + 1
+                    radius: root.video ? Theme.radiusLarge + 1 : Math.min(width, height) / 2
                     color: Qt.rgba(0, 0, 0, Theme.dark ? 0.22 : 0.10)
                 }
                 ClippingRectangle {
                     anchors.fill: parent
-                    radius: Theme.radiusLarge
+                    radius: root.video ? Theme.radiusLarge : width / 2
                     color: Theme.fillHover
                     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
                     border.color: Theme.hairline

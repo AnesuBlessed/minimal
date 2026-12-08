@@ -40,8 +40,8 @@ const DELETES: u32 = IN_DELETE | IN_DELETE_SELF;
 /// Events that mean a finished file appeared or went away.
 const FINISHED: u32 = IN_CLOSE_WRITE | MOVES | DELETES;
 const WATCH_MASK: u32 = FINISHED | IN_CREATE;
-/// ~/Pictures is a library root and can hold a deep tree; inotify watches are
-/// a per-user kernel budget shared with every other program.
+/// A wallpaper folder can hold a deep tree of sub-folders; inotify watches
+/// are a per-user kernel budget shared with every other program.
 const MAX_WATCHES: usize = 512;
 /// A copy of many files arrives as a burst; act once it is quiet this long.
 /// Only finished files count (close-after-write, moves, deletes), so a short

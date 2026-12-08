@@ -6,15 +6,16 @@ import Qt.labs.folderlistmodel
 import Quickshell.Wayland
 import "../theme"
 
-// Floating gallery: the selected wallpaper large in the centre with a
-// mirror reflection beneath it, the next two on each side stepping up and
-// back with their own fainter reflections, the following ones as faded
-// thumbnails along the top edge, all over a blurred copy of the selection.
-// A frosted pill at the top shows the day, date and time.
+// Floating gallery: one straight row of wallpapers standing on a shared
+// floor, each with a mirror reflection beneath it. The selection is always
+// the large card in the centre; the two neighbours on each side get smaller
+// with distance and never overlap. Scrolling from either side slides the
+// whole row sideways, so the new selection glides into the centre instead
+// of circling round. A frosted pill at the top shows the day, date and time.
 //
 // Speed: every wallpaper gets a light delegate (geometry only); the image,
-// rounded mask and reflection are built just for the eleven cards that can
-// be seen. Card and reflection share one decoded texture (same source and
+// rounded mask and reflection are built just for the seven cards nearest
+// the selection. Card and reflection share one decoded texture (same source and
 // sourceSize with caching on), and the backdrop blurs at quarter resolution.
 PanelWindow {
     id: main
@@ -130,21 +131,25 @@ PanelWindow {
         return d
     }
 
-    // Tier geometry, measured from the reference design: [width as a share
-    // of the 16:9 frame, horizontal centre offset, top edge as a share of
-    // the screen height, opacity].
+    // Every card stands on this line; reflections start here.
+    readonly property real floorY: main.height * 0.66
+
+    // Row geometry: [width as a share of the 16:9 frame, horizontal centre
+    // offset, opacity]. Centres are spaced by half of each pair of widths
+    // plus a constant gap, so neighbours never overlap. The third card on
+    // each side waits just off-screen, invisible, ready to slide in.
     function tier(offset) {
         const a = Math.abs(offset)
         const side = offset < 0 ? -1 : 1
         if (a === 0)
-            return { w: 0.333, x: 0, y: 0.45, o: 1 }
+            return { w: 0.30, x: 0, o: 1 }
         if (a === 1)
-            return { w: 0.219, x: side * 0.24, y: 0.35, o: 1 }
+            return { w: 0.185, x: side * 0.2605, o: 0.9 }
         if (a === 2)
-            return { w: 0.146, x: side * 0.385, y: 0.28, o: 0.85 }
-        if (a <= 4)
-            return { w: 0.094, x: side * (a === 3 ? 0.312 : 0.417), y: 0.05, o: 0.32 }
-        return { w: 0.094, x: side * 0.53, y: 0.05, o: 0 }
+            return { w: 0.115, x: side * 0.4285, o: 0.6 }
+        if (a === 3)
+            return { w: 0.07, x: side * 0.539, o: 0 }
+        return { w: 0.07, x: side * 0.62, o: 0 }
     }
 
     Timer {
@@ -235,7 +240,7 @@ PanelWindow {
 
                     readonly property int offset: main.offsetOf(index)
                     readonly property int distance: Math.abs(offset)
-                    readonly property bool near: distance <= 5
+                    readonly property bool near: distance <= 3
                     readonly property bool isVideo: main.isVideoFile(fileName)
                     readonly property string thumb: main.getThumbnailSource(fileName)
                     // Cards wrapping from one end to the other (small
@@ -256,12 +261,11 @@ PanelWindow {
                     width: spec.w * main.unit
                     height: width * 9 / 16
                     x: main.width / 2 + spec.x * main.unit - width / 2
-                    y: spec.y * main.height
+                    y: main.floorY - height
                     z: 100 - distance
                     opacity: spec.o
 
                     Behavior on x { enabled: card.animate; NumberAnimation { duration: main.motion; easing.type: Easing.OutQuart } }
-                    Behavior on y { enabled: card.animate; NumberAnimation { duration: main.motion; easing.type: Easing.OutQuart } }
                     Behavior on width { enabled: card.animate; NumberAnimation { duration: main.motion; easing.type: Easing.OutQuart } }
                     Behavior on opacity { enabled: card.animate; NumberAnimation { duration: main.motion } }
 
@@ -273,7 +277,7 @@ PanelWindow {
                             // Mirror reflection: the same texture flipped
                             // below the card, fading out over its first
                             // two-thirds. Fainter for side cards; none for
-                            // the small thumbnails up top.
+                            // the cards waiting off-screen.
                             Item {
                                 id: reflection
                                 y: parent.height + Math.round(2 * main.uiScale)
