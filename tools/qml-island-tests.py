@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         property color track: "#1fffffff"
     ''')
     singleton("core", "Typefaces", 'property string numeral: "Sans"; property string heading: "Sans"; property string headingSemiBold: "Sans"; property string soft: "Sans"; property string softMedium: "Sans"')
-    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int emphasizedEase: Easing.Linear')
+    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int large: 0; property int emphasizedEase: Easing.Linear')
     singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
     singleton("services", "SessionService", """
         property bool executing: false
