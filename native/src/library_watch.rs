@@ -44,7 +44,10 @@ const WATCH_MASK: u32 = FINISHED | IN_CREATE;
 /// a per-user kernel budget shared with every other program.
 const MAX_WATCHES: usize = 512;
 /// A copy of many files arrives as a burst; act once it is quiet this long.
-const SETTLE_MS: c_int = 800;
+/// Only finished files count (close-after-write, moves, deletes), so a short
+/// pause is safe even for a large file that is still being copied: its
+/// creation is ignored and its final close arrives when it is complete.
+const SETTLE_MS: c_int = 300;
 const POLLIN: i16 = 1;
 
 extern "C" {

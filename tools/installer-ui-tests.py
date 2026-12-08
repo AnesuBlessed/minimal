@@ -154,13 +154,16 @@ def test_preflight_feedback():
     # Run the real post-confirmation fragment with a fake sudo prompt and a
     # slow package resolver. No privileged or package command is invoked.
     fragment = installer.split('sudo -v || die "Administrator authentication is required to back up system configuration."', 1)[1]
-    fragment = 'sudo -v || die "Administrator authentication is required to back up system configuration."' + fragment.split('if (( ${#REPO_MISSING[@]} > 0 )); then', 1)[0]
+    fragment = 'sudo -v || die "Administrator authentication is required to back up system configuration."' + fragment.split('if ! $packages_ready; then', 1)[0]
+    # A fresh install (no --skip-upgrade) always resolves packages next.
+    fragment += "\n$packages_ready || minimal_resolve_repo_packages\n"
     program = r'''
 set -euo pipefail
 sudo() { if [[ $1 == -v ]]; then read -r -p "Password: " answer; [[ $answer == ok ]]; else return 1; fi; }
 die() { echo "$*"; exit 1; }
 log_info() { echo "$*"; }
 pacman() { :; }
+skip_upgrade=false
 minimal_resolve_repo_packages() { sleep 1; echo RESOLVED; }
 eval "$PREFLIGHT"
 '''

@@ -140,7 +140,10 @@ writing new settings.
 `minimal-update` does the whole update: it sets local edits aside with
 `git stash`, moves the checkout to the latest `main`, runs `./install.sh`
 (which backs up first; `minimal-update --yes` skips its prompt) and restarts
-the shell. The installer links it into `~/.local/bin`; it is also
+the shell. It skips the system upgrade when every package is already
+installed (`install.sh --skip-upgrade`); a missing package still gets the
+full `pacman -Syu`, because Arch does not support partial upgrades.
+`minimal-update --full` always upgrades the system too. The installer links it into `~/.local/bin`; it is also
 `scripts/minimal-update.sh` in the checkout.
 
 For a cautious update that only rebuilds the native binaries:
