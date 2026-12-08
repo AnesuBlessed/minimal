@@ -31,6 +31,8 @@ QtObject {
     property string cpuModel: "Processor unavailable"
     property string gpuModel: "Graphics unavailable"
     property string osName: "Linux"
+    property string kernelRelease: ""
+    readonly property string userName: String(Quickshell.env("USER") || "")
     property real previousCpuTotal: 0
     property real previousCpuIdle: 0
 
@@ -410,6 +412,14 @@ QtObject {
         watchChanges: false
         printErrors: false
         onLoaded: root.parseCpuModel(text())
+    }
+
+    property FileView kernelInfo: FileView {
+        path: "/proc/sys/kernel/osrelease"
+        preload: true
+        watchChanges: false
+        printErrors: false
+        onLoaded: root.kernelRelease = text().trim()
     }
 
     property FileView osRelease: FileView {

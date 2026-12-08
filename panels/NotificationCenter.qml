@@ -3,8 +3,21 @@ import QtQuick.Layouts
 import "../core"
 import "../services"
 
+// The notification history, newest first, under "Today", "Yesterday" and
+// "Earlier" headings. Cards from the same app in a row stack (the app name
+// is shown once).
 Item {
     id: root
+
+    // "Today" / "Yesterday" / "Earlier" for a timestamp, against `now`.
+    function dayGroup(timestamp: real, now): string {
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+        if (timestamp >= start)
+            return "Today"
+        if (timestamp >= start - 86400000)
+            return "Yesterday"
+        return "Earlier"
+    }
 
     // Opening the center is the "seen" moment: the bell/chip clear here.
     onVisibleChanged: if (visible) NotificationService.markAllRead()
@@ -118,10 +131,35 @@ Item {
             spacing: Theme.space1
             model: NotificationService.history
 
-            delegate: NotificationCard {
+            delegate: Column {
+                id: historyRow
                 required property var modelData
+                required property int index
+                readonly property var previous: index > 0 ? NotificationService.history[index - 1] : null
+                readonly property string group: root.dayGroup(modelData?.timestamp || 0, ShellState.now)
+                readonly property bool startsGroup: !previous
+                    || root.dayGroup(previous.timestamp || 0, ShellState.now) !== group
                 width: historyList.width
-                entry: modelData
+                spacing: Theme.space1
+
+                Text {
+                    visible: historyRow.startsGroup
+                    topPadding: historyRow.index > 0 ? Theme.space2 : 0
+                    leftPadding: 2
+                    text: historyRow.group
+                    color: Theme.surfaceVariantText
+                    font.family: Typefaces.headingSemiBold
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(8, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 1.2
+                }
+                NotificationCard {
+                    width: historyRow.width
+                    entry: historyRow.modelData
+                    continued: !historyRow.startsGroup && !!historyRow.previous
+                        && (historyRow.previous.appName || "") === (historyRow.modelData?.appName || "")
+                }
             }
 
             Column {

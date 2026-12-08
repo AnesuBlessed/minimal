@@ -66,27 +66,8 @@ Item {
                 : WeatherService.pressure > 0 && WeatherService.pressure <= 1005 ? "Low" : "Steady" }
     ]
 
-    // A one-line outlook for the next hours, read from the hourly forecast.
-    readonly property string outlook: {
-        const ahead = hours.slice(0, 12)
-        if (ahead.length === 0)
-            return WeatherService.feelsLikeLabel
-        const wet = ahead.find(hour => hour.precipitation >= 50)
-        if (wet)
-            return wet === ahead[0] ? "Rain likely now" : "Rain likely around " + wet.time
-        const showers = ahead.find(hour => hour.precipitation >= 25)
-        if (showers)
-            return showers === ahead[0] ? "A chance of rain now"
-                : "A chance of rain around " + showers.time
-        const now = WeatherService.temperatureInt
-        const peak = ahead.reduce((best, hour) => hour.temperature > best.temperature ? hour : best)
-        if (peak.temperature >= now + 2)
-            return "Dry, warming to " + peak.temperature + "° by " + peak.time
-        const dip = ahead.reduce((best, hour) => hour.temperature < best.temperature ? hour : best)
-        if (dip.temperature <= now - 3)
-            return "Dry, cooling to " + dip.temperature + "° by " + dip.time
-        return "Dry for the next " + ahead.length + " hours"
-    }
+    // A one-line outlook for the next hours (shared with the Dashboard).
+    readonly property string outlook: WeatherService.outlookFor(hours, WeatherService.temperatureInt)
 
     // Wall-clock time for the sun's path; ticks only while the page shows.
     property date now: new Date()

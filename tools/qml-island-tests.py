@@ -81,7 +81,8 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     ''')
     singleton("core", "Typefaces", 'property string numeral: "Sans"; property string heading: "Sans"; property string headingSemiBold: "Sans"; property string soft: "Sans"; property string softMedium: "Sans"')
     singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int large: 0; property int emphasizedEase: Easing.Linear')
-    singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
+    singleton("core", "ShellState", 'property date now: new Date(2026, 11, 30, 19, 5); property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
+    singleton("services", "SystemService", 'property string uptimeLabel: "3h 12m"; property string userName: "anesu"')
     singleton("services", "SessionService", """
         property bool executing: false
         property bool available: true
@@ -313,6 +314,9 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     session.setParentItem(window.contentItem())
     QTest.qWait(50)
     assert session.property("currentIndex") == -1, "session page must not arm an action on open"
+    # The greeting follows the clock and the user name; details show the uptime.
+    assert session.property("greeting") == "Good evening, Anesu", session.property("greeting")
+    assert session.property("sessionDetails").startswith("Up 3h 12m"), session.property("sessionDetails")
     session.setAvailable(False)
     session.requestAction(0)
     assert session.scheduled() == "" and session.property("dismissals") == 0

@@ -8,6 +8,9 @@ Rectangle {
     id: root
 
     required property var entry
+    // The same app again, right below its previous card: the app name is
+    // not repeated, so a burst from one app reads as a stack.
+    property bool continued: false
     readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
     readonly property var iconCandidates: NotificationService.iconCandidates(
@@ -20,7 +23,7 @@ Rectangle {
     readonly property bool showsIcon: entry?.critical
         || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
-    implicitHeight: 60
+    implicitHeight: Math.max(60, contentRow.implicitHeight + Theme.space2 * 2)
     radius: Theme.radiusMedium
     color: cardHover.hovered && NotificationService.canActivate(entry)
         ? Theme.fillHover : Theme.fillSubtle
@@ -28,12 +31,14 @@ Rectangle {
     border.color: entry?.critical ? Qt.alpha(Theme.error, 0.4) : Theme.hairline
 
     RowLayout {
+        id: contentRow
         anchors.fill: parent
         anchors.margins: Theme.space2
         spacing: Theme.space2
 
         Rectangle {
             visible: root.showsIcon
+            Layout.alignment: Qt.AlignTop
             Layout.preferredWidth: 34
             Layout.preferredHeight: 34
             radius: width / 2
@@ -68,6 +73,7 @@ Rectangle {
 
         ColumnLayout {
             Layout.fillWidth: true
+            Layout.alignment: Qt.AlignTop
             spacing: 0
 
             RowLayout {
@@ -76,7 +82,7 @@ Rectangle {
 
                 Text {
                     Layout.fillWidth: true
-                    text: root.entry?.appName || "Application"
+                    text: root.continued ? "" : (root.entry?.appName || "Application")
                     textFormat: Text.PlainText
                     color: entry?.critical ? Theme.error : Theme.surfaceVariantText
                     elide: Text.ElideRight
@@ -118,47 +124,55 @@ Rectangle {
                 textFormat: Text.PlainText
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                maximumLineCount: 1
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 font.family: Typefaces.soft
                 font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
-        }
 
-        Row {
-            visible: root.visibleActions.length > 0
-            spacing: Theme.space1
-            Repeater {
-                model: root.visibleActions.slice(0, 3)
-                delegate: Rectangle {
-                    required property var modelData
-                    required property int index
-                    width: Math.min(70, cardAction.implicitWidth + Theme.space3)
-                    height: 24
-                    radius: height / 2
-                    color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
-                    border.width: 1
-                    border.color: Theme.hairline
-                    Text {
-                        id: cardAction
-                        anchors.fill: parent
-                        anchors.margins: Theme.space1
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
-                        elide: Text.ElideRight
-                        text: NotificationService.plainText(parent.modelData.text)
-                        textFormat: Text.PlainText
-                        color: Theme.surfaceText
-                        font.family: Typefaces.softMedium
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        font.weight: Font.Medium
+            // Actions get their own line under the text, sized to their
+            // labels, so "Show in folder" is never cut to "Show in fol…".
+            Flow {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space1 + 2
+                visible: root.visibleActions.length > 0
+                spacing: Theme.space1
+                Repeater {
+                    model: root.visibleActions.slice(0, 3)
+                    delegate: Rectangle {
+                        required property var modelData
+                        required property int index
+                        width: Math.min(200, cardAction.implicitWidth + Theme.space3 * 2)
+                        height: 26
+                        radius: height / 2
+                        color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
+                        border.width: 1
+                        border.color: Theme.hairline
+                        Accessible.role: Accessible.Button
+                        Accessible.name: cardAction.text
+                        Text {
+                            id: cardAction
+                            anchors.centerIn: parent
+                            width: Math.min(implicitWidth, 200 - Theme.space3 * 2)
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: NotificationService.plainText(parent.modelData.text)
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            font.family: Typefaces.softMedium
+                            font.pixelSize: Config.island.expandedPixelSize(11, false)
+                            font.weight: Font.Medium
+                        }
+                        HoverHandler { id: actionHover }
+                        TapHandler { onTapped: NotificationService.invokeAction(root.entry, parent.index) }
                     }
-                    HoverHandler { id: actionHover }
-                    TapHandler { onTapped: NotificationService.invokeAction(root.entry, parent.index) }
                 }
             }
         }
 
         Text {
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: 2
             text: Icons.trash
             color: removeHover.hovered ? Theme.error : Theme.surfaceVariantText
             font.family: Icons.family

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import "../components"
 import "../core"
+import "../services"
 
 Item {
     id: root
@@ -35,6 +36,16 @@ Item {
         if (diff === -1) return "Yesterday"
         return diff > 0 ? "In " + diff + " days" : Math.abs(diff) + " days ago"
     }
+    // "Weekend in 3 days", "Weekend tomorrow", "It's the weekend".
+    function weekendLabel(date): string {
+        const weekday = date.getDay()
+        if (weekday === 0 || weekday === 6)
+            return "It's the weekend"
+        const days = 6 - weekday
+        return days === 1 ? "Weekend tomorrow" : "Weekend in " + days + " days"
+    }
+    readonly property bool selectedIsToday: sameDay(selectedDate, ShellState.now)
+    readonly property real yearProgress: dayOfYear(selectedDate) / daysInYear(selectedDate.getFullYear())
     readonly property var weekdayLabels: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     readonly property var monthCells: buildMonthCells()
 
@@ -174,6 +185,52 @@ Item {
                 }
 
                 Item { Layout.fillHeight: true }
+
+                // A few facts about the day in the space under the poster:
+                // the sun (today, from the weather), the weekend and how far
+                // through the year it is.
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space2
+
+                    DayFact {
+                        objectName: "calendar-sun"
+                        visible: root.selectedIsToday && WeatherService.available
+                            && WeatherService.sunrise.length > 0
+                        icon: Icons.sunrise
+                        text: WeatherService.sunrise + "  ·  " + WeatherService.sunset
+                    }
+                    DayFact {
+                        objectName: "calendar-weekend"
+                        icon: Icons.coffee
+                        text: root.weekendLabel(root.selectedDate)
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Kicker {
+                                Layout.fillWidth: true
+                                text: Qt.formatDate(root.selectedDate, "yyyy")
+                            }
+                            Text {
+                                text: Math.floor(root.yearProgress * 100) + "%"
+                                color: Theme.surfaceVariantText
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                font.features: { "tnum": 1 }
+                            }
+                        }
+                        LevelTrack {
+                            objectName: "calendar-year-progress"
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 3
+                            value: root.yearProgress
+                            accent: Qt.alpha(Theme.primary, 0.8)
+                        }
+                    }
+                }
 
                 Rectangle {
                     Layout.fillWidth: true
@@ -365,6 +422,31 @@ Item {
                     }
                 }
             }
+        }
+    }
+
+    component DayFact: RowLayout {
+        id: fact
+        property string icon: ""
+        property string text: ""
+        Layout.fillWidth: true
+        spacing: Theme.space2
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+        Text {
+            text: fact.icon
+            color: Theme.surfaceVariantText
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall - 2, true)
+        }
+        Text {
+            Layout.fillWidth: true
+            text: fact.text
+            color: Theme.surfaceText
+            elide: Text.ElideRight
+            font.family: Typefaces.soft
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+            font.features: { "tnum": 1 }
         }
     }
 }

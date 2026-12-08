@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Window
 import "../components"
 import "../core"
 import "../services"
@@ -67,6 +68,21 @@ Item {
                     maxValue: 1
                     lineColor: root.cpuHot || SystemService.cpuPercent >= 90
                         ? Theme.error : Theme.surfaceText
+
+                    // The scale, on the guide lines (25, 50, 75%).
+                    Repeater {
+                        model: [75, 50, 25]
+                        Text {
+                            required property int modelData
+                            anchors.right: parent.right
+                            y: Math.round(parent.height * (1 - modelData / 100)) - height - 1
+                            text: modelData + "%"
+                            color: Qt.alpha(Theme.surfaceVariantText, 0.55)
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: root.px(Theme.textCaption - 2)
+                            font.features: { "tnum": 1 }
+                        }
+                    }
                 }
             }
 
@@ -178,7 +194,25 @@ Item {
                 title: "This device"
 
                 SystemInfoRow { Layout.fillWidth: true; label: "GPU"; value: SystemService.gpuModel }
-                SystemInfoRow { Layout.fillWidth: true; label: "OS"; value: SystemService.osName }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    label: "Display"
+                    value: Math.round(Screen.width * Screen.devicePixelRatio) + " × "
+                        + Math.round(Screen.height * Screen.devicePixelRatio)
+                        + (Screen.devicePixelRatio !== 1 ? "  ·  " + Screen.devicePixelRatio + "×" : "")
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    label: "OS"
+                    value: SystemService.osName
+                        + (SystemService.kernelRelease ? "  ·  " + SystemService.kernelRelease : "")
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    visible: BatteryService.healthAvailable
+                    label: "Battery"
+                    value: BatteryService.healthPercentageInt + "% health  ·  " + BatteryService.healthLabel
+                }
                 SystemInfoRow { Layout.fillWidth: true; label: "Uptime"; value: SystemService.uptimeLabel }
                 Item { Layout.fillHeight: true }
             }
