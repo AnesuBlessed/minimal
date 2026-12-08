@@ -315,6 +315,7 @@ PanelWindow {
                     id: dormantContent
                     anchors.fill: parent
                     onCaptureRequested: islandController.openPage("capture")
+                    onMediaRequested: islandController.openPage("media-center")
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }

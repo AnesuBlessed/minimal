@@ -44,6 +44,8 @@ Item {
                     Layout.fillHeight: true
                     value: BatteryService.percentage
                     accent: root.levelColor
+                    // More is better here: no "too full" zone on the track.
+                    showAlertZone: false
                     Layout.maximumHeight: 176
                     Layout.alignment: Qt.AlignHCenter
                     thickness: Math.max(4, Math.round(diameter * 0.045))

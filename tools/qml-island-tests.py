@@ -91,16 +91,17 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         function isAvailable(action) { return available }
         function schedule(action) { scheduled = action; return available }
     """)
-    singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"')
+    singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
     singleton("services", "IdleService", 'property bool inhibited: false')
     singleton("services", "HyprlandService", 'property var occupiedWorkspaces: []; property var urgentWorkspaces: []')
-    singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"')
+    singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"; property int countdownRemaining: 0; property int cancels: 0; function cancelCountdown() { cancels++; countdownRemaining = 0; return true }')
+    singleton("services", "NotificationService", 'property bool doNotDisturb: false')
     singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
-    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true')
+    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     (base / "Quickshell/Widgets").mkdir(parents=True)
     write("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
@@ -119,6 +120,10 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         IslandDormant {
             width: 300; height: 28
             function setState(recording, playing, battery, onBattery, awake, weather) {
+                CaptureService.countdownRemaining = 0
+                BatteryService.charging = false
+                AudioService.muted = false
+                NotificationService.doNotDisturb = false
                 CaptureService.recording = recording
                 MediaService.playing = playing
                 BatteryService.percentageInt = battery
@@ -128,6 +133,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function resetItems() { setState(false, true, 100, true, false, true) }
+            function setTitle(value) { MediaService.title = value }
         }
     ''')
     write("island/HoverHarness.qml", '''
@@ -154,19 +160,44 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
     """)
     # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
-    # Slot priority: recording > media > low battery > keep awake > weather > none.
+    # Slot priority: countdown > recording > critical battery > media >
+    # charging notice > low battery > weather > none. Keep awake, mute and
+    # Do Not Disturb live in the tray, not the slot.
     write("island/Driver.qml", '''
         import QtQuick
+        import "../services"
         DormantHarness {
             function expect(kind, label) { if (slotKind !== kind) throw Error(label + ": got " + slotKind) }
             Component.onCompleted: {
                 setState(true, true, 5, true, true, true); expect("recording", "recording wins")
-                setState(false, true, 5, true, true, true); expect("media", "media before battery")
+                CaptureService.countdownRemaining = 3; expect("countdown", "countdown beats recording")
+                setState(false, true, 5, true, true, true); expect("battery", "critical battery before media")
+                setState(false, true, 15, true, true, true); expect("media", "media before low battery")
                 setState(false, false, 20, true, true, true); expect("battery", "low battery")
-                setState(false, false, 20, false, true, true); expect("awake", "charging is not low")
+                setState(false, false, 20, false, true, true); expect("weather", "charging is not low")
+                function trayKeys() { return trayItems.map(item => item.key).join(",") }
+                if (trayKeys() !== "awake") throw Error("keep awake in tray: " + trayKeys())
+                AudioService.muted = true; NotificationService.doNotDisturb = true
+                if (trayKeys() !== "muted,dnd,awake") throw Error("tray order: " + trayKeys())
                 setState(false, false, 21, true, false, true); expect("weather", "weather fallback")
+                if (trayVisible) throw Error("empty tray visible")
+                chargingNotice = true; BatteryService.charging = true
+                expect("charging", "charging notice")
+                setState(false, true, 50, false, false, true); chargingNotice = true; BatteryService.charging = true
+                expect("media", "media before charging notice")
                 setState(false, false, 100, true, false, false); expect("", "clock only")
                 if (slotVisible) throw Error("idle slot visible")
+                // Rain due within three hours, while it is dry now.
+                const dry = { code: 2, precipitation: 10 }
+                const rain = hour => ({ time: hour, code: 61, precipitation: 70 })
+                let soon = upcomingPrecipitation([dry, dry, rain("16:00")], 2)
+                if (!soon || soon.label !== "Rain" || soon.time !== "16:00") throw Error("rain soon")
+                if (upcomingPrecipitation([dry, dry, rain("16:00")], 61) !== null) throw Error("already raining")
+                if (upcomingPrecipitation([dry, dry, dry, dry, rain("18:00")], 2) !== null) throw Error("too far ahead")
+                soon = upcomingPrecipitation([dry, { time: "15:00", code: 95, precipitation: 80 }], 2)
+                if (!soon || soon.label !== "Storm") throw Error("storm")
+                if (upcomingPrecipitation([dry, { time: "15:00", code: 61, precipitation: 30 }], 2) !== null)
+                    throw Error("unlikely rain")
                 resetItems()
                 passed = true
             }
@@ -219,6 +250,15 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         assert 0 < scale <= 1, scale
         assert rest.property("naturalContentWidth") * scale <= max(0, width - 16) + 0.1
         assert rest.property("naturalContentHeight") * scale <= max(0, height - 4) + 0.1
+    # A long track title elides inside the resting width instead of shrinking
+    # the clock: the Island keeps its normal scale.
+    rest.setScales(1.0)
+    rest.setTitle("An extremely long track title that would never fit in the Island")
+    rest.setProperty("width", 214)
+    rest.setProperty("height", 28)
+    app.processEvents()
+    assert rest.property("slotKind") == "media"
+    assert rest.property("fitScale") > 0.99, rest.property("fitScale")
     def find_visual(item, name):
         if item.objectName() == name:
             return item

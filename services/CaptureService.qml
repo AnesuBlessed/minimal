@@ -19,6 +19,17 @@ QtObject {
     property int elapsedSeconds: 0
     property double recordingStartedAt: 0
     property string lastOutputPath: ""
+    // The newest finished capture, for the Capture page's "Latest" strip.
+    property string lastScreenshotPath: ""
+    property string lastRecordingPath: ""
+    property string lastCaptureKind: ""
+    property bool lastScreenshotCopied: false
+    // A delayed screenshot: seconds still to wait, shown by the resting
+    // Island. delaySeconds applies to the screenshot being scheduled only.
+    property int delaySeconds: 0
+    property double countdownEndsAt: 0
+    property int countdownRemaining: 0
+    readonly property var delayChoices: [0, 3, 5, 10]
     property string statusMessage: "Checking capture tools…"
     property string errorMessage: ""
     property string screenshotOutput: ""
@@ -47,6 +58,10 @@ QtObject {
             + String(seconds).padStart(2, "0")
     }
     readonly property string recordingFileName: fileName(lastOutputPath)
+    readonly property string screenshotsDir: (Quickshell.env("XDG_PICTURES_DIR")
+        || Quickshell.env("HOME") + "/Pictures") + "/Screenshots"
+    readonly property string recordingsDir: (Quickshell.env("XDG_VIDEOS_DIR")
+        || Quickshell.env("HOME") + "/Videos") + "/Recordings"
     readonly property bool busy: screenshotBusy || preparingRecording || stopping
         || screenshotDelay.running || recordingDelay.running
 
@@ -102,6 +117,9 @@ QtObject {
     }
 
     function takePendingScreenshot(): void {
+        delaySeconds = 0
+        countdownRemaining = 0
+        countdownTicker.stop()
         screenshotOutput = ""
         screenshotError = ""
         screenshotBusy = true
@@ -109,6 +127,55 @@ QtObject {
             pendingScreenshotMode, pendingScreenshotMonitor,
             pendingScreenshotOutput]
         screenshotProcess.running = true
+    }
+
+    // Like scheduleScreenshot, after a countdown. Region captures ignore the
+    // delay: the selection itself is the wait.
+    function scheduleDelayedScreenshot(mode: string, monitorName: string,
+            outputMode: string, seconds: int): bool {
+        const delay = mode === "region" ? 0
+            : Math.max(0, Math.min(10, Math.round(Number(seconds) || 0)))
+        if (!probed || delay === 0)
+            return scheduleScreenshot(mode, monitorName, outputMode)
+        delaySeconds = delay
+        if (!scheduleScreenshot(mode, monitorName, outputMode)) {
+            delaySeconds = 0
+            return false
+        }
+        countdownEndsAt = Date.now() + delay * 1000
+        countdownRemaining = delay
+        statusMessage = "Screenshot in " + delay + " s"
+        countdownTicker.restart()
+        return true
+    }
+
+    function cancelCountdown(): bool {
+        if (countdownRemaining <= 0 || !screenshotDelay.running)
+            return false
+        screenshotDelay.stop()
+        countdownTicker.stop()
+        countdownRemaining = 0
+        delaySeconds = 0
+        statusMessage = "Screenshot cancelled"
+        errorMessage = ""
+        return true
+    }
+
+    function openPath(path: string): void {
+        if (path)
+            Quickshell.execDetached(["xdg-open", path])
+    }
+
+    function openFolder(kind: string): void {
+        const path = kind === "recording" ? recordingsDir : screenshotsDir
+        Quickshell.execDetached(["sh", "-c", "mkdir -p -- \"$1\" && exec xdg-open \"$1\"",
+            "sh", path])
+    }
+
+    function copyImage(path: string): void {
+        if (path && clipboardAvailable)
+            Quickshell.execDetached(["sh", "-c", "exec wl-copy --type image/png < \"$1\"",
+                "sh", path])
     }
 
     function scheduleRecording(mode: string, monitorName: string,
@@ -195,6 +262,9 @@ QtObject {
             prepareProcess.signal(15)
         screenshotDelay.stop()
         recordingDelay.stop()
+        countdownTicker.stop()
+        countdownRemaining = 0
+        delaySeconds = 0
         screenshotBusy = false
         preparingRecording = false
         if (stopping && !recordProcess.running) {
@@ -241,8 +311,20 @@ QtObject {
     }
 
     property Timer screenshotDelay: Timer {
-        interval: Config.capture.shellClearDelay
+        interval: Config.capture.shellClearDelay + root.delaySeconds * 1000
         onTriggered: root.takePendingScreenshot()
+    }
+
+    // Ticks once a second, aligned to the start of the countdown.
+    property Timer countdownTicker: Timer {
+        interval: 1000
+        repeat: true
+        onTriggered: {
+            root.countdownRemaining = Math.max(0,
+                Math.ceil((root.countdownEndsAt - Date.now() - 50) / 1000))
+            if (root.countdownRemaining <= 0)
+                stop()
+        }
     }
 
     property Timer recordingDelay: Timer {
@@ -304,6 +386,11 @@ QtObject {
                 const copied = root.field(root.screenshotOutput, "COPIED") === "true"
                 const path = root.field(root.screenshotOutput, "PATH")
                 root.lastOutputPath = path
+                if (path) {
+                    root.lastScreenshotPath = path
+                    root.lastScreenshotCopied = copied
+                    root.lastCaptureKind = "screenshot"
+                }
                 root.statusMessage = saved && copied ? "Screenshot saved and copied"
                     : saved ? "Screenshot saved" : "Screenshot copied"
                 root.errorMessage = ""
@@ -373,6 +460,10 @@ QtObject {
             root.statusMessage = success ? "Recording saved" : "Recording stopped unexpectedly"
             root.errorMessage = success ? ""
                 : (root.recorderError || "Recording backend exited unexpectedly")
+            if (success) {
+                root.lastRecordingPath = root.lastOutputPath
+                root.lastCaptureKind = "recording"
+            }
             root.recordingFinished(success, root.lastOutputPath)
             if (!success)
                 console.warn("Minimal CaptureService recording:", root.errorMessage)
