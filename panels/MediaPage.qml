@@ -5,8 +5,12 @@ import "../components"
 import "../core"
 import "../services"
 
-// Media, Quiet style. The cover's own colours wash the card (MediaBackdrop);
-// the cover itself sits on the left on a soft shadow. On the right, top to
+// Media, Quiet style. The page takes on the look of what is playing: the
+// cover's colours wash the card (MediaBackdrop, tinted by ArtworkPalette)
+// and its most vivid colour becomes the accent of the play button, the
+// scrubber and the volume. A video thumbnail keeps its wide frame instead
+// of being cropped square, and the page says "Now watching". The cover sits
+// on the left on a soft shadow. On the right, top to
 // bottom: the state and player, the title, artist and album, the scrubber
 // with elapsed and remaining time, then one control row: transport on the
 // left, volume on the right. The output device closes the column.
@@ -16,6 +20,9 @@ Item {
     readonly property bool hasArt: MediaService.available
         && MediaService.artwork.toString().length > 0
     readonly property bool compact: width < 520 || height < 320
+    readonly property bool video: artPalette.video
+    // The cover's colours; the theme's when there is no artwork.
+    readonly property color accent: artPalette.ready ? artPalette.accent : Theme.surfaceText
     readonly property string trackKey: MediaService.available
         ? MediaService.identity + "\n" + MediaService.title + "\n"
             + MediaService.artist + "\n" + MediaService.album : ""
@@ -54,6 +61,12 @@ Item {
         return minutes + ":" + (remainder < 10 ? "0" : "") + remainder
     }
 
+    ArtworkPalette {
+        id: artPalette
+        source: root.visible && root.hasArt ? MediaService.artwork : ""
+        fallbackBase: Theme.surface
+    }
+
     Item {
         anchors.fill: parent
 
@@ -68,6 +81,8 @@ Item {
                 anchors.fill: parent
                 artworkSource: MediaService.artwork
                 active: root.visible && root.hasArt
+                tint: artPalette.base
+                glow: artPalette.ready ? artPalette.accent : "transparent"
             }
         }
 
@@ -77,14 +92,26 @@ Item {
             spacing: root.compact ? Theme.space3 : Theme.space5
             visible: MediaService.available
 
-            // Cover, on a soft two-layer shadow.
+            // Cover, on a soft two-layer shadow. Square for album art; a
+            // video thumbnail keeps its 16:9 frame (wider, not taller).
             Item {
                 id: cover
+                objectName: "media-cover"
                 readonly property real side: Math.max(96, Math.min(root.compact ? 150 : 236,
                     root.width * 0.36, root.height - (root.compact ? Theme.space3 : Theme.space5) * 2))
-                Layout.preferredWidth: side
-                Layout.preferredHeight: side
+                readonly property real frameWidth: root.video
+                    ? Math.max(side, Math.min(root.width * (root.compact ? 0.38 : 0.40), side * 16 / 9))
+                    : side
+                Layout.preferredWidth: frameWidth
+                Layout.preferredHeight: root.video ? Math.round(frameWidth * 9 / 16) : side
                 Layout.alignment: Qt.AlignVCenter
+
+                Behavior on Layout.preferredWidth {
+                    NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                }
+                Behavior on Layout.preferredHeight {
+                    NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                }
 
                 Rectangle {
                     anchors.fill: parent
@@ -117,7 +144,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         visible: !coverArtwork.ready
-                        text: Icons.music
+                        text: root.video ? Icons.video : Icons.music
                         color: Theme.surfaceVariantText
                         font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(
@@ -141,11 +168,13 @@ Item {
                         Layout.preferredWidth: 6
                         Layout.preferredHeight: 6
                         radius: 3
-                        color: MediaService.playing ? Theme.success : Theme.surfaceVariantText
+                        color: !MediaService.playing ? Theme.surfaceVariantText
+                            : artPalette.ready ? root.accent : Theme.success
+                        Behavior on color { ColorAnimation { duration: Animations.large } }
                     }
                     Kicker {
                         objectName: "media-state"
-                        text: MediaService.playing ? "Now playing"
+                        text: MediaService.playing ? (root.video ? "Now watching" : "Now playing")
                             : MediaService.paused ? "Paused" : "Stopped"
                         color: Theme.surfaceText
                     }
@@ -302,7 +331,7 @@ Item {
                         SliderTrack {
                             anchors.fill: parent
                             position: MediaService.progress
-                            accent: Theme.surfaceText
+                            accent: root.accent
                             hovered: seekHover.hovered && MediaService.canSeek
                             focused: seekControl.activeFocus
                             showKnob: (seekHover.hovered || seekControl.activeFocus)
@@ -345,6 +374,7 @@ Item {
 
                     MediaTransport {
                         large: !root.compact
+                        accent: root.accent
                     }
                     Item { Layout.fillWidth: true }
 
@@ -393,7 +423,7 @@ Item {
                                 anchors.fill: parent
                                 position: volumeArea.pressed ? mediaVolume.dragLevel
                                     : AudioService.muted ? 0 : AudioService.volume
-                                accent: Theme.surfaceText
+                                accent: root.accent
                                 hovered: volumeArea.containsMouse
                                 pressed: volumeArea.pressed
                                 valueText: Math.round(position * 100) + "%"

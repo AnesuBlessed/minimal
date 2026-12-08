@@ -50,6 +50,14 @@ DashboardCard {
     }
 
 
+    // The cover's colours (see components/ArtworkPalette.qml).
+    readonly property color mediaAccent: artPalette.ready ? artPalette.accent : Theme.surfaceText
+    ArtworkPalette {
+        id: artPalette
+        source: root.visible && root.hasArt ? MediaService.artwork : ""
+        fallbackBase: Theme.surface
+    }
+
     function formatPosition(seconds): string {
         if (!Number.isFinite(seconds) || seconds < 0)
             return "0:00"
@@ -71,6 +79,8 @@ DashboardCard {
                 anchors.fill: parent
                 artworkSource: MediaService.artwork
                 active: root.visible && root.hasArt
+                tint: artPalette.base
+                glow: artPalette.ready ? artPalette.accent : "transparent"
             }
         }
 
@@ -168,7 +178,7 @@ DashboardCard {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 3
                     value: MediaService.progress
-                    accent: Theme.surfaceText
+                    accent: root.mediaAccent
                 }
                 Item {
                     Layout.preferredHeight: MediaService.available ? 56 : 0
@@ -177,6 +187,7 @@ DashboardCard {
         }
 
         MediaTransport {
+            accent: root.mediaAccent
             x: mediaRow.x + infoColumn.x + (infoColumn.width - width) / 2
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.space3 + 10
