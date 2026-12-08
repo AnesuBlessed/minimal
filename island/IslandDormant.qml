@@ -4,34 +4,92 @@ import "../components"
 import "../core"
 import "../services"
 
-// The resting Island: the clock plus one smart slot. The slot shows the single
-// most relevant live thing, in priority order, and is empty when nothing is
-// going on. It is chosen automatically; there is nothing to configure.
+// The resting Island: the clock, one smart slot and a small status tray.
+//
+// The slot shows the single most relevant live thing, in priority order:
+//   countdown   a delayed screenshot is about to be taken (tap cancels)
+//   recording   screen recording, with the elapsed time (tap opens Capture)
+//   battery     10% or less on battery: beats music, it needs action now
+//   media       level bars and the track title (tap opens Media)
+//   charging    for a few seconds after the charger is plugged in
+//   battery     20% or less on battery
+//   weather     temperature, or "Rain 16:00" when rain is due within three
+//               hours and it is not raining yet
+// and is empty when nothing is going on.
+//
+// The tray holds quiet, persistent states that change how the desktop
+// behaves but are easy to forget: muted output, Do Not Disturb and keep
+// awake. They are dim icons, never text, so the slot stays the focus.
+// Everything is chosen automatically; there is nothing to configure.
+//
+// Changes move instead of jumping: the old slot content fades and drifts
+// up, then the new one rises in; the slot and tray widths ease to their
+// new size and the clock glides to stay centred. Sizes and fitScale are
+// computed from the target content straight away; only the drawing
+// follows. Every animation runs on a change, never in a loop.
 Item {
     id: root
     signal captureRequested()
+    signal mediaRequested()
     // True while the pointer is over an interactive slot, so a click there does
     // not also expand the Island.
-    readonly property bool slotHovered: slotHover.hovered && slotKind === "recording"
+    readonly property bool slotHovered: slotHover.hovered && slotInteractive
+    readonly property bool slotInteractive: slotKind === "recording"
+        || slotKind === "countdown" || slotKind === "media"
 
     readonly property bool batteryLow: BatteryService.available
         && BatteryService.onBattery && BatteryService.percentageInt <= 20
-    readonly property string slotKind: CaptureService.recording ? "recording"
+    readonly property bool batteryCritical: batteryLow
+        && BatteryService.percentageInt <= 10
+    // Set for a few seconds when the charger is connected.
+    property bool chargingNotice: false
+    readonly property var rainSoon: upcomingPrecipitation(
+        WeatherService.hourlyForecast, WeatherService.weatherCode)
+
+    readonly property string slotKind: CaptureService.countdownRemaining > 0 ? "countdown"
+        : CaptureService.recording ? "recording"
+        : batteryCritical ? "battery"
         : MediaService.playing ? "media"
+        : chargingNotice && BatteryService.charging ? "charging"
         : batteryLow ? "battery"
-        : IdleService.inhibited ? "awake"
         : Config.weather.enabled && WeatherService.available ? "weather"
         : ""
     readonly property bool slotVisible: slotKind !== ""
 
+    readonly property var trayItems: {
+        const items = []
+        if (AudioService.available && AudioService.muted)
+            items.push({ key: "muted", icon: Icons.volumeMute })
+        if (NotificationService.doNotDisturb)
+            items.push({ key: "dnd", icon: Icons.bellOff })
+        if (IdleService.inhibited)
+            items.push({ key: "awake", icon: Icons.coffee })
+        return items
+    }
+    readonly property bool trayVisible: trayItems.length > 0
+    // Every tray icon sits in a square cell, so the tray's final width is
+    // known before its icons have finished easing in.
+    readonly property real trayCell: Math.round(iconSize * 0.92) + 2
+    readonly property real traySpacing: Math.max(2, Math.round(iconSize * 0.25))
+    readonly property real trayNaturalWidth: trayItems.length * trayCell
+        + Math.max(0, trayItems.length - 1) * traySpacing
+
     readonly property real horizontalPadding: Theme.space2
     readonly property real gap: slotVisible ? Config.island.restItemSpacing + 2 : 0
+    readonly property real trayGap: trayVisible ? Config.island.restItemSpacing + 2 : 0
     readonly property real naturalContentWidth: clock.implicitWidth + gap
         + (slotVisible ? slot.implicitWidth : 0)
+        + trayGap + trayNaturalWidth
     readonly property real naturalContentHeight: Math.max(clock.implicitHeight,
-        slotVisible ? slot.implicitHeight : 0)
+        slotVisible ? slot.implicitHeight : 0, trayVisible ? trayCell : 0)
     readonly property real availableContentWidth: Math.max(0,
         width - horizontalPadding * 2)
+    // Room left for the slot once the clock and tray are placed; the media
+    // title is cut to this so a long title elides instead of shrinking the
+    // whole Island.
+    readonly property real slotBudget: Math.max(Math.round(textSize * 4),
+        availableContentWidth - clock.implicitWidth - gap - trayGap
+            - trayNaturalWidth)
     // Keep tall glyphs inside the rounded body, even at maximum font scale.
     readonly property real availableContentHeight: Math.max(0, height - 4)
     readonly property real fitScale: Math.min(1,
@@ -40,6 +98,68 @@ Item {
 
     readonly property real textSize: Math.round(11 * Config.island.restTextScale)
     readonly property real iconSize: Math.round(12 * Config.island.restIconScale)
+
+    // The two layers the slot cross-fades between: the front one shows
+    // slotKind, the back one fades out whatever was there before.
+    property int frontLayer: 0
+    readonly property Loader frontLoader: frontLayer === 0 ? layerA : layerB
+    readonly property Loader backLoader: frontLayer === 0 ? layerB : layerA
+
+    function slotComponent(kind: string): Component {
+        return kind === "countdown" ? countdownSlot
+            : kind === "recording" ? recordingSlot
+            : kind === "media" ? mediaSlot
+            : kind === "charging" ? chargingSlot
+            : kind === "battery" ? batterySlot
+            : kind === "weather" ? weatherSlot : null
+    }
+
+    onSlotKindChanged: {
+        if (frontLoader.kind === slotKind)
+            return
+        backLoader.kind = slotKind
+        frontLayer = frontLayer === 0 ? 1 : 0
+    }
+
+    // The first wet hour among the next three, if it is dry now. Returns
+    // { label, icon, time } or null. Hour 0 is the current hour.
+    function upcomingPrecipitation(hours: var, currentCode: int): var {
+        const wet = code => code >= 51 && code <= 99
+        if (!hours || hours.length < 2 || wet(currentCode))
+            return null
+        if (Number(hours[0]?.precipitation) >= 60 && wet(Number(hours[0]?.code)))
+            return null
+        for (let index = 1; index <= 3 && index < hours.length; index++) {
+            const hour = hours[index]
+            const code = Number(hour?.code)
+            if (Number(hour?.precipitation) >= 60 && wet(code)) {
+                const snow = (code >= 71 && code <= 77) || code === 85 || code === 86
+                return {
+                    label: code >= 95 ? "Storm" : snow ? "Snow" : "Rain",
+                    icon: code >= 95 ? Icons.cloudLightning
+                        : snow ? Icons.cloudSnow : Icons.cloudRain,
+                    time: String(hour.time || "")
+                }
+            }
+        }
+        return null
+    }
+
+    Connections {
+        target: BatteryService
+        function onChargingChanged(): void {
+            root.chargingNotice = BatteryService.charging
+            if (BatteryService.charging)
+                chargingTimer.restart()
+            else
+                chargingTimer.stop()
+        }
+    }
+    Timer {
+        id: chargingTimer
+        interval: 6000
+        onTriggered: root.chargingNotice = false
+    }
 
     Item {
         id: fittedContent
@@ -50,7 +170,10 @@ Item {
         scale: root.fitScale
 
         Behavior on width {
-            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
+            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+        }
+        Behavior on scale {
+            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
         }
 
         Text {
@@ -73,26 +196,180 @@ Item {
             anchors.left: clock.right
             anchors.leftMargin: root.gap
             anchors.verticalCenter: parent.verticalCenter
-            visible: root.slotVisible
-            implicitWidth: slotLoader.item ? slotLoader.item.implicitWidth : 0
-            implicitHeight: slotLoader.item ? slotLoader.item.implicitHeight : 0
-            width: implicitWidth
+            // Stays drawn while the last content fades out.
+            visible: root.slotVisible || width > 0.5
+            implicitWidth: root.frontLoader.item ? root.frontLoader.item.implicitWidth : 0
+            implicitHeight: Math.max(layerA.item ? layerA.item.implicitHeight : 0,
+                layerB.item ? layerB.item.implicitHeight : 0)
+            width: root.slotVisible ? implicitWidth : 0
             height: implicitHeight
 
-            Loader {
-                id: slotLoader
-                anchors.centerIn: parent
-                sourceComponent: root.slotKind === "recording" ? recordingSlot
-                    : root.slotKind === "media" ? mediaSlot
-                    : root.slotKind === "battery" ? batterySlot
-                    : root.slotKind === "awake" ? awakeSlot
-                    : root.slotKind === "weather" ? weatherSlot : null
+            Behavior on anchors.leftMargin {
+                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+            }
+            Behavior on width {
+                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
             }
 
-            HoverHandler { id: slotHover }
+            // Clips sideways only, so outgoing text never spills onto the
+            // tray while the slot narrows; the extra height leaves room for
+            // the vertical drift.
+            Item {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: parent.height + root.textSize * 2
+                clip: true
+
+                SlotLayer {
+                    id: layerA
+                    objectName: "rest-slot-layer-a"
+                    front: root.frontLayer === 0
+                    Component.onCompleted: kind = root.slotKind
+                }
+                SlotLayer {
+                    id: layerB
+                    objectName: "rest-slot-layer-b"
+                    front: root.frontLayer === 1
+                }
+            }
+
+            HoverHandler {
+                id: slotHover
+                cursorShape: root.slotInteractive ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
             TapHandler {
-                enabled: root.slotKind === "recording"
-                onTapped: root.captureRequested()
+                enabled: root.slotInteractive
+                onTapped: {
+                    if (root.slotKind === "countdown")
+                        CaptureService.cancelCountdown()
+                    else if (root.slotKind === "recording")
+                        root.captureRequested()
+                    else if (root.slotKind === "media")
+                        root.mediaRequested()
+                }
+            }
+        }
+
+        // Fixed cells in a fixed order: an icon that turns on grows its cell
+        // and fades in, so its neighbours slide aside instead of jumping.
+        Row {
+            id: tray
+            objectName: "rest-tray"
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: width > 0.5
+
+            Repeater {
+                model: [
+                    { key: "muted", icon: Icons.volumeMute },
+                    { key: "dnd", icon: Icons.bellOff },
+                    { key: "awake", icon: Icons.coffee }
+                ]
+                Item {
+                    id: trayCell
+                    required property var modelData
+                    readonly property bool on: root.trayItems.some(
+                        item => item.key === modelData.key)
+                    // The spacing before this cell belongs to it, so it grows
+                    // and shrinks together with the icon.
+                    readonly property bool leading: root.trayItems.length > 0
+                        && root.trayItems[0].key !== modelData.key
+                    objectName: "rest-tray-cell-" + modelData.key
+                    width: on ? root.trayCell + (leading ? root.traySpacing : 0) : 0
+                    height: root.trayCell
+                    clip: true
+
+                    Behavior on width {
+                        NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                    }
+
+                    SlotIcon {
+                        objectName: trayCell.on ? "rest-tray-" + trayCell.modelData.key : ""
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: root.trayCell
+                        horizontalAlignment: Text.AlignHCenter
+                        text: trayCell.modelData.icon
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.82)
+                        font.pixelSize: Math.round(root.iconSize * 0.92)
+                        opacity: trayCell.on ? 1 : 0
+                        scale: trayCell.on ? 1 : 0.6
+                        Behavior on opacity {
+                            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
+                        }
+                        Behavior on scale {
+                            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // One slot layer. Dropping to the back lets the old content drift up
+    // and fade quickly, then unloads it so nothing hidden keeps updating.
+    // Becoming the front layer lifts the new content in from just below,
+    // after a short pause so the two never read on top of each other.
+    component SlotLayer: Loader {
+        id: layer
+        property string kind: ""
+        property bool front: false
+        property real drift: 0
+        readonly property real driftDistance: Math.max(3, Math.round(root.textSize * 0.4))
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenterOffset: drift
+        sourceComponent: kind === "" ? null : root.slotComponent(kind)
+        opacity: 0
+        z: front ? 1 : 0
+
+        onFrontChanged: {
+            if (front) {
+                leave.stop()
+                drift = driftDistance
+                enter.restart()
+            } else {
+                enter.stop()
+                leave.restart()
+            }
+        }
+        Component.onCompleted: {
+            if (front)
+                opacity = 1
+        }
+
+        SequentialAnimation {
+            id: enter
+            PauseAnimation { duration: Math.round(Animations.fast * 0.6) }
+            ParallelAnimation {
+                NumberAnimation {
+                    target: layer; property: "opacity"; to: 1
+                    duration: Animations.large; easing.type: Animations.emphasizedEase
+                }
+                NumberAnimation {
+                    target: layer; property: "drift"; to: 0
+                    duration: Animations.large; easing.type: Animations.emphasizedEase
+                }
+            }
+        }
+        SequentialAnimation {
+            id: leave
+            ParallelAnimation {
+                NumberAnimation {
+                    target: layer; property: "opacity"; to: 0
+                    duration: Math.round(Animations.fast * 0.6); easing.type: Easing.InQuad
+                }
+                NumberAnimation {
+                    target: layer; property: "drift"; to: -layer.driftDistance
+                    duration: Math.round(Animations.fast * 0.6); easing.type: Easing.InQuad
+                }
+            }
+            ScriptAction {
+                script: {
+                    if (!layer.front)
+                        layer.kind = ""
+                }
             }
         }
     }
@@ -111,6 +388,22 @@ Item {
     }
 
     Component {
+        id: countdownSlot
+        RowLayout {
+            objectName: "rest-countdown"
+            spacing: 4
+            SlotIcon { text: Icons.timer; color: Theme.surfaceText }
+            Text {
+                text: CaptureService.countdownRemaining
+                color: Theme.surfaceText
+                font.family: Typefaces.numeral
+                font.pixelSize: Math.round(root.textSize * 1.3)
+                font.features: { "tnum": 1 }
+            }
+        }
+    }
+
+    Component {
         id: recordingSlot
         RowLayout {
             spacing: 5
@@ -126,33 +419,63 @@ Item {
 
     Component {
         id: mediaSlot
-        // Three quiet level bars: motion says "music is playing" without text.
+        // Level bars say "music is playing"; the title says what. The title
+        // takes whatever room is left and elides, so the Island never grows.
         Row {
-            id: bars
-            objectName: "rest-media-bars"
-            readonly property bool animate: !Config.appearance.reducedMotion
-            spacing: 2
-            height: root.iconSize
-            Repeater {
-                model: [0.55, 1, 0.7]
-                Rectangle {
-                    id: bar
-                    required property real modelData
-                    required property int index
-                    property real level: modelData
-                    width: 2.5
-                    height: Math.max(3, bars.height * level)
-                    anchors.bottom: parent.bottom
-                    radius: width / 2
-                    color: Theme.surfaceText
-                    SequentialAnimation on level {
-                        running: bars.animate
-                        loops: Animation.Infinite
-                        NumberAnimation { to: 0.3; duration: 380 + bar.index * 90; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 1; duration: 420 + bar.index * 70; easing.type: Easing.InOutSine }
+            id: media
+            objectName: "rest-media"
+            spacing: 6
+            // The bars step to new heights on each position update (once a
+            // second) instead of looping forever, so a resting Island with
+            // music on stays still for most of every second.
+            Row {
+                id: bars
+                objectName: "rest-media-bars"
+                readonly property bool animate: !Config.appearance.reducedMotion
+                readonly property int tick: animate ? Math.floor(MediaService.position) : 0
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                height: root.iconSize
+                Repeater {
+                    model: [0.55, 1, 0.7]
+                    Rectangle {
+                        id: bar
+                        required property real modelData
+                        required property int index
+                        // A fixed pseudo-random height per second and bar.
+                        readonly property real level: bars.tick === 0 ? modelData
+                            : 0.35 + 0.65 * ((((bars.tick * 7 + index * 13) * 2654435761) >>> 0) % 997) / 996
+                        width: 2.5
+                        height: Math.max(3, bars.height * level)
+                        anchors.bottom: parent.bottom
+                        radius: width / 2
+                        color: Theme.surfaceText
+                        Behavior on height {
+                            NumberAnimation { duration: 520; easing.type: Easing.InOutSine }
+                        }
                     }
                 }
             }
+            SlotLabel {
+                objectName: "rest-media-title"
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property real room: root.slotBudget - bars.width - media.spacing
+                visible: room >= root.textSize * 3
+                width: Math.min(implicitWidth, Math.max(0, room))
+                text: MediaService.title
+                elide: Text.ElideRight
+                maximumLineCount: 1
+            }
+        }
+    }
+
+    Component {
+        id: chargingSlot
+        RowLayout {
+            objectName: "rest-charging"
+            spacing: 4
+            SlotIcon { text: Icons.batteryCharging; color: Theme.success }
+            SlotLabel { text: BatteryService.percentageInt + "%"; color: Theme.surfaceText }
         }
     }
 
@@ -168,16 +491,15 @@ Item {
     }
 
     Component {
-        id: awakeSlot
-        SlotIcon { text: Icons.coffee }
-    }
-
-    Component {
         id: weatherSlot
         RowLayout {
+            objectName: "rest-weather"
             spacing: 4
-            SlotIcon { text: WeatherService.icon }
-            SlotLabel { text: WeatherService.temperatureLabel }
+            SlotIcon { text: root.rainSoon ? root.rainSoon.icon : WeatherService.icon }
+            SlotLabel {
+                text: root.rainSoon ? root.rainSoon.label + " " + root.rainSoon.time
+                    : WeatherService.temperatureLabel
+            }
         }
     }
 }

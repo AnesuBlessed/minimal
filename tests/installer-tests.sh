@@ -12,6 +12,9 @@ trap 'rm -rf "$tmp"' EXIT
 helpers=$(sed -n '/^# BEGIN INSTALLER PACKAGE HELPERS$/,/^# END INSTALLER PACKAGE HELPERS$/p' "$ROOT/install.sh")
 [[ -n $helpers ]] || fail "installer helper block not found"
 grep -q 'sudo pacman -Syu --needed' "$ROOT/install.sh" || fail "installer must sync and upgrade before installing"
+# The upgrade may only be skipped when nothing has to be installed.
+grep -q 'if \$skip_upgrade && minimal_packages_installed' "$ROOT/install.sh" \
+    || fail "--skip-upgrade must depend on every package being installed"
 ! grep -q 'pacman -S --needed --noconfirm --ask 4 "${PACKAGES\[@\]}"' "$ROOT/install.sh" \
     || fail "installer must not auto-remove conflicts without listing them"
 
@@ -30,6 +33,13 @@ case "$1" in
     echo "error: target not found: $name" >&2; exit 1 ;;
   -Qq)
     [[ $installed == *" ${*: -1} "* ]] ;;
+  -T)
+    # Prints and fails on the first target that is not installed.
+    shift; [[ $1 == -- ]] && shift
+    for name in "$@"; do
+      [[ $name == rofi && $installed == *" rofi-wayland-old "* ]] && continue
+      [[ $installed == *" $name "* ]] || { echo "$name"; exit 127; }
+    done ;;
   -Si)
     shift; [[ $1 == -- ]] && shift
     for name in "$@"; do
@@ -58,6 +68,22 @@ PACKAGES=(hyprland 'rofi-wayland|rofi' awww foot)
 minimal_resolve_repo_packages
 [[ "${REPO_TARGETS[*]}" == "hyprland rofi-wayland foot" ]] || fail "unexpected targets: ${REPO_TARGETS[*]}"
 [[ "${REPO_MISSING[*]}" == "awww" ]] || fail "unexpected missing: ${REPO_MISSING[*]}"
+
+section "installed packages (minimal-update skips the upgrade)"
+# shellcheck disable=SC2034 # read by minimal_packages_installed
+PACKAGES=(jq 'nope|rofi')
+# shellcheck disable=SC2034
+AUR_PACKAGES=(pulseaudio)
+minimal_packages_installed || fail "installed names and provisions must count"
+PACKAGES=(jq 'nope|missing')
+! minimal_packages_installed || fail "a spec with no installed alternative must count as missing"
+PACKAGES=(jq hyprland)
+! minimal_packages_installed || fail "a missing package must count as missing"
+# shellcheck disable=SC2034
+AUR_PACKAGES=(quickshell-git)
+# shellcheck disable=SC2034
+PACKAGES=(jq)
+! minimal_packages_installed || fail "a missing AUR package must count as missing"
 
 section "conflict detection"
 mapfile -t found < <(minimal_detect_conflicts pipewire-pulse foot jq)

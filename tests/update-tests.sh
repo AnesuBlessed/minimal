@@ -118,7 +118,7 @@ printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
 printf 'my notes\n' > "$mu/home/zenith/notes.txt"
 run_update() {
     ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
-        MU_LOG="$mu/log" bash "$1" --yes --plain )
+        MU_LOG="$mu/log" bash "$1" --yes --plain "${@:2}" )
 }
 # Fail before deploying: the checkout returns to ~/zenith, untouched otherwise.
 if MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 run_update "$mu/home/zenith/scripts/minimal-update.sh" >/dev/null 2>&1; then
@@ -136,12 +136,17 @@ update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fai
 [[ -f $mu/home/minimal/feature && ! -e $mu/home/minimal/notes.txt ]] || fail "worktree not updated"
 [[ $(cat "$mu/home/minimal/picker/config.json") == '{"active_layout":"chosen"}' ]] || fail "picker choice lost"
 git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
-[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "install.sh arguments not passed through"
+# The system upgrade is skipped by default (install.sh decides whether it is
+# safe); the user's arguments follow.
+[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain' ]] || fail "install.sh arguments not passed through"
 grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
 # Already renamed: runs in place from the new root file.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
     || fail "an already renamed checkout must stay put"
+# --full asks for the whole system upgrade and is not passed on itself.
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
+[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
 # Inside Hyprland the shell is restarted, and the update waits until the new
 # shell owns the notification service again (fish's `done` plugin notifies
 # the moment the command ends). Mocks: the bus reports no owner twice.

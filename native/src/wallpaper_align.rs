@@ -129,11 +129,13 @@ fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
     across * down
 }
 
-/// Finish the already-blurred lock image like the glass behind the terminal:
-/// the same vibrancy, contrast, brightness and noise as Hyprland's blur
-/// (hypr/looknfeel.lua), a dark glass tint like foot's translucent
-/// background, and a soft vignette. The lock and greeter share these pixels;
-/// no compositor blur is needed on each frame.
+/// Finish the lock image like looking at the wallpaper through the
+/// terminal: a dark glass tint in foot's background colour, a little less
+/// opaque than foot's 0.70 so the wallpaper keeps its detail, with the same
+/// vibrancy, brightness and noise as Hyprland's glass (hypr/looknfeel.lua)
+/// and a soft vignette. The wallpaper is not blurred: a blur here made the
+/// lock look misty and hid the picture. The lock and greeter share these
+/// pixels; no compositor effect is needed on each frame.
 ///
 /// Bright areas behind the left text column are also shaded (up to
 /// `TEXT_SHADE`), so the white and grey lines stay readable on a light
@@ -141,12 +143,15 @@ fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
 /// nothing at lock time, unlike Hyprlock label shadows (each one is a
 /// full-screen framebuffer drawn on every frame).
 fn tint_lock_background(image: &mut image::RgbaImage) {
-    const TEXT_SHADE: f32 = 0.38;
+    const TEXT_SHADE: f32 = 0.42;
     const VIBRANCY: f32 = 0.18;
-    const CONTRAST: f32 = 0.95;
+    // Full contrast: lowering it lifts the blacks towards grey, which read
+    // as fog over a sharp picture.
+    const CONTRAST: f32 = 1.0;
     const BRIGHTNESS: f32 = 0.92;
-    const NOISE: f32 = 0.012;
-    const GLASS: f32 = 0.25;
+    const NOISE: f32 = 0.008;
+    // foot's background is alpha 0.70; the lock sits a step lighter.
+    const GLASS: f32 = 0.55;
     const GLASS_TINT: [f32; 3] = [10.0 / 255.0, 10.0 / 255.0, 16.0 / 255.0];
     let (w, h) = image.dimensions();
     let cx = w as f32 / 2.0;
@@ -174,7 +179,7 @@ fn tint_lock_background(image: &mut image::RgbaImage) {
         }
         let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
         let weight = text_column_weight(x as f32, y as f32, w as f32, h as f32);
-        let shade = 1.0 - TEXT_SHADE * weight * smoothstep(0.40, 0.80, out_luma);
+        let shade = 1.0 - TEXT_SHADE * weight * smoothstep(0.25, 0.55, out_luma);
         for (i, value) in out.iter().enumerate() {
             p[i] = ((value * shade + noise).clamp(0.0, 1.0) * 255.0).round() as u8;
         }
@@ -301,20 +306,18 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
     )?;
 
     // -------------------------------------------------------------------------
-    // 5. Lock screen background: the full monitor, blurred, dimmed and
-    //    vignetted. Hyprlock needs a real image file — pointing it at a state
-    //    text file renders as a black screen. The whole treatment is baked in
-    //    here so the lock screen and the SDDM greeter (which reads the same
-    //    bytes) cannot drift apart, and so hyprlock only has to draw one
-    //    texture: blur_passes = 0 in hyprlock.conf.
-    let lock_bg = blur_sharpness_respecting_size(
-        &screen.crop_imm(
-            0,
-            0,
-            mon.width.min(screen.width()),
-            mon.height.min(screen.height()),
-        ),
-        20.0 * mon.scale as f32,
+    // 5. Lock screen background: the full monitor, sharp, tinted like the
+    //    terminal's glass and vignetted. Hyprlock needs a real image file —
+    //    pointing it at a state text file renders as a black screen. The
+    //    whole treatment is baked in here so the lock screen and the SDDM
+    //    greeter (which reads the same bytes) cannot drift apart, and so
+    //    hyprlock only has to draw one texture: blur_passes = 0 in
+    //    hyprlock.conf.
+    let lock_bg = screen.crop_imm(
+        0,
+        0,
+        mon.width.min(screen.width()),
+        mon.height.min(screen.height()),
     );
     let mut lock_tinted = lock_bg.to_rgba8();
     tint_lock_background(&mut lock_tinted);
@@ -381,9 +384,10 @@ mod tests {
         tint_lock_background(&mut pixels);
         let centre = pixels.get_pixel(50, 50);
         let corner = pixels.get_pixel(0, 0);
-        // Glass like the terminal's: about 0.69 of the light, grain of ±3.
-        assert!((134..=141).contains(&centre[0]), "centre {}", centre[0]);
-        assert!((111..=121).contains(&corner[0]), "corner {}", corner[0]);
+        // Glass a step lighter than the terminal's: about 0.44 of the light,
+        // grain of ±2.
+        assert!((84..=93).contains(&centre[0]), "centre {}", centre[0]);
+        assert!((69..=79).contains(&corner[0]), "corner {}", corner[0]);
         assert!(corner[0] < centre[0]);
         assert_eq!(corner[3], 255);
     }
@@ -395,7 +399,7 @@ mod tests {
         let behind_text = u16::from(light.get_pixel(30, 50)[0]);
         let right = u16::from(light.get_pixel(170, 50)[0]);
         assert!(
-            behind_text + 30 < right,
+            behind_text + 18 < right,
             "text {behind_text}, right {right}"
         );
 

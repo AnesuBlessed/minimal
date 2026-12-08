@@ -3,8 +3,14 @@
 #
 #   minimal-update           fetch main, redeploy with install.sh, restart the shell
 #   minimal-update --yes     the same without install.sh's confirmation prompt
+#   minimal-update --full    also upgrade the whole system (pacman -Syu)
 #
-# Other install.sh options (such as --plain) are passed through. Local edits
+# By default the system upgrade is skipped when every package Minimal needs
+# is already installed (install.sh --skip-upgrade), so an update takes
+# seconds; a missing package still gets the full upgrade, since Arch does
+# not support partial upgrades. Upgrade the system yourself with
+# `sudo pacman -Syu`, or pass --full. Other install.sh options (such as
+# --plain) are passed through. Local edits
 # are set aside with `git stash` (listed by `git stash list`), never lost; the
 # wallpaper picker's layout choice is kept when the update leaves that file
 # alone. install.sh backs up configuration before it changes anything.
@@ -109,8 +115,19 @@ main() {
         rm -f -- "$picker_copy"
     fi
 
+    local -a install_args=(--skip-upgrade)
+    local arg
+    for arg in "$@"; do
+        if [[ $arg == --full ]]; then
+            install_args=()
+        fi
+    done
+    for arg in "$@"; do
+        [[ $arg == --full ]] || install_args+=("$arg")
+    done
+
     note "redeploying with install.sh (it backs up first)..."
-    if ! ./install.sh "$@"; then
+    if ! ./install.sh "${install_args[@]}"; then
         # Undo the folder move unless install.sh already pointed the desktop
         # at the new location.
         if [[ -n $moved_from && $(head -n1 -- "$config/minimal/root" 2>/dev/null) != "$root" \

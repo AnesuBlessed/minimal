@@ -57,6 +57,9 @@ Here is what it does, step by step:
 3. Moves the checkout to the latest `main`.
 4. Runs the installer, which backs up first, adds any new packages and fonts
    and relinks the configuration. Pass `--yes` to skip its confirmation.
+   When every package is already installed it skips the system upgrade, so
+   the update takes seconds; upgrade the system with `sudo pacman -Syu`, or
+   run `minimal-update --full` to do both.
 5. Restarts the shell, so the changes show up straight away without logging
    out.
 

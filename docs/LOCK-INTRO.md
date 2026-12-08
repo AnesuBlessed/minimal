@@ -166,13 +166,13 @@ The unlock problem from section 2.3 is solved by design instead of by
 patching:
 
 - The intro's **last frame is the lock screen's background.** It ends by
-  cross-fading into `~/.cache/minimal/wall.lock.png`, the same blurred,
-  tinted wallpaper hyprlock shows.
+  cross-fading into `~/.cache/minimal/wall.lock.png`, the same tinted
+  wallpaper hyprlock shows.
 - Hyprlock's fade-in screenshot is therefore the lock background, so the lock
   screen appears without any jump.
 - When you unlock, stock hyprlock fades out that same screenshot, which is
-  the blurred wallpaper and **not** a frozen animation frame. The unlock looks
-  like the blur melting away, which is natural.
+  the tinted wallpaper and **not** a frozen animation frame. The unlock looks
+  like the glass lifting off the desktop, which is natural.
 - After hyprlock reports the session as locked, Quickshell removes the
   overlay, so the desktop is clean underneath when you unlock. A
   `clear` call from `lock.sh` after unlocking is a second safety net.

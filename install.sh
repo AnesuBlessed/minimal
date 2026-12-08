@@ -348,6 +348,30 @@ minimal_resolve_repo_packages() {
     done
 }
 
+# True when every package Minimal needs is already installed (a name or a
+# provision; for `a|b` specs, either alternative). Read from the local
+# database only: no sync, no network.
+minimal_packages_installed() {
+    local spec alternative found
+    local -a names=() alternatives
+    for spec in "${PACKAGES[@]}" "${AUR_PACKAGES[@]}"; do
+        if [[ $spec == *'|'* ]]; then
+            IFS='|' read -r -a alternatives <<< "$spec"
+            found=false
+            for alternative in "${alternatives[@]}"; do
+                if pacman -T -- "$alternative" >/dev/null 2>&1; then
+                    found=true
+                    break
+                fi
+            done
+            $found || return 1
+        else
+            names+=("$spec")
+        fi
+    done
+    (( ${#names[@]} == 0 )) || pacman -T -- "${names[@]}" >/dev/null 2>&1
+}
+
 # Installed packages that pacman would have to remove to install the given
 # targets. Only exact package names are detected; an undetected (virtual)
 # conflict makes pacman stop rather than remove anything, because conflict
@@ -426,10 +450,16 @@ log_ok "Host: ${NAME:-Arch Linux}"
 assume_yes=false
 plain=false
 replace_dm=false
-usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager]"
+# --skip-upgrade (minimal-update passes it): when every package is already
+# installed, leave the system upgrade to the user's own `sudo pacman -Syu`
+# and skip the package stage. Anything missing still gets the full
+# sync-upgrade-install, because Arch does not support partial upgrades.
+skip_upgrade=false
+usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade]"
 for arg in "$@"; do
     case "$arg" in
         --yes) assume_yes=true ;;
+        --skip-upgrade) skip_upgrade=true ;;
         --plain) plain=true ;;
         --replace-display-manager) replace_dm=true ;;
         -h|--help) printf '%s\n' "$usage"; exit 0 ;;
@@ -437,7 +467,11 @@ for arg in "$@"; do
     esac
 done
 if ! $assume_yes; then
-    printf '%s\n' "This will upgrade the system (pacman -Syu), install packages, enable services/SDDM, and replace desktop configuration."
+    if $skip_upgrade; then
+        printf '%s\n' "This will install any missing packages, enable services/SDDM, and replace desktop configuration."
+    else
+        printf '%s\n' "This will upgrade the system (pacman -Syu), install packages, enable services/SDDM, and replace desktop configuration."
+    fi
     [[ -t 0 ]] || die "Confirmation required; run interactively or pass --yes."
     read -r -p "Back up existing configuration and continue? [y/N] " answer
     [[ "$answer" == [yY] || "$answer" == [yY][eE][sS] ]] || die "Installation cancelled."
@@ -463,12 +497,31 @@ fi
 # and before anything is changed.
 # -----------------------------------------------------------------------------
 command -v pacman >/dev/null 2>&1 || die "pacman is required."
-minimal_resolve_repo_packages
-if (( ${#REPO_MISSING[@]} > 0 )); then
-    log_warn "Not found in the configured repositories (retried after sync, then the AUR): ${REPO_MISSING[*]}"
+# Optional extras the package stage installs on its own count too, so an
+# update that adds one (the Intel video driver, say) still installs it.
+intel_gpu=false
+if command -v lspci >/dev/null 2>&1 \
+        && lspci -nn 2>/dev/null | grep -Eiq '(VGA|3D|Display)[^:]*:.*\[8086:'; then
+    intel_gpu=true
+fi
+packages_ready=false
+if $skip_upgrade && minimal_packages_installed \
+        && { ! minimal_repo_has mpvpaper || pacman -T -- mpvpaper >/dev/null 2>&1; } \
+        && { ! $intel_gpu || ! minimal_repo_has intel-media-driver \
+            || pacman -T -- intel-media-driver >/dev/null 2>&1; }; then
+    packages_ready=true
+fi
+REPO_TARGETS=()
+REPO_MISSING=()
+conflicts=()
+if ! $packages_ready; then
+    minimal_resolve_repo_packages
+    if (( ${#REPO_MISSING[@]} > 0 )); then
+        log_warn "Not found in the configured repositories (retried after sync, then the AUR): ${REPO_MISSING[*]}"
+    fi
+    mapfile -t conflicts < <(minimal_detect_conflicts "${REPO_TARGETS[@]}")
 fi
 PACMAN_CONFLICT_ARGS=()
-mapfile -t conflicts < <(minimal_detect_conflicts "${REPO_TARGETS[@]}")
 if (( ${#conflicts[@]} > 0 )); then
     log_warn "These installed packages conflict with Minimal's packages and would be removed: ${conflicts[*]}"
     if ! $assume_yes; then
@@ -611,62 +664,67 @@ esac
 # 3. Packages
 # -----------------------------------------------------------------------------
 install_stage 3
-# Arch does not support partial upgrades: sync, upgrade and install together.
-log_info "Upgrading the system and installing repository packages..."
-if ! sudo pacman -Syu --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "${REPO_TARGETS[@]}"; then
-    # One bad package should not cost the whole desktop: upgrade on its own,
-    # then install one package at a time. The repair pass and verification
-    # below report anything that is still missing.
-    log_warn "The batch install failed; upgrading first, then installing packages individually."
-    sudo pacman -Syu --noconfirm || die "System upgrade failed; fix pacman (see the log above) and rerun the installer."
-    failed_packages=()
-    for pkg in "${REPO_TARGETS[@]}"; do
-        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" || failed_packages+=("$pkg")
-    done
-    (( ${#failed_packages[@]} == 0 )) || log_warn "Could not install: ${failed_packages[*]}"
-fi
-
-# Packages the stale database could not resolve: retry against the freshly
-# synced repositories, then fall back to the AUR.
-aur_fallback=()
-for spec in "${REPO_MISSING[@]}"; do
-    if pkg=$(minimal_pick_alternative "$spec"); then
-        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" \
-            || log_warn "$pkg could not be installed."
-    else
-        aur_fallback+=("${spec%%|*}")
-    fi
-done
-
-log_info "Installing AUR packages..."
-"$AUR_HELPER" -S "${AUR_FLAGS[@]}" "${AUR_PACKAGES[@]}" "${aur_fallback[@]}"
-
-log_info "Installing optional desktop extras..."
-for pkg in "${AUR_OPTIONAL[@]}"; do
-    "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
-        || log_warn "$pkg unavailable; its integration stays optional."
-done
-
-log_info "Installing optional video-wallpaper backend (mpvpaper)..."
-# mpvpaper ships in the CachyOS repos; elsewhere it is optional.
-if minimal_repo_has mpvpaper; then
-    sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
-        || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
+if $packages_ready; then
+    # Everything is installed already: no database sync, no upgrade and no
+    # AUR round trips, which made every update take minutes.
+    log_ok "Every package is installed; skipping the system upgrade (run sudo pacman -Syu for that)."
 else
-    log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
-fi
+    # Arch does not support partial upgrades: sync, upgrade and install together.
+    log_info "Upgrading the system and installing repository packages..."
+    if ! sudo pacman -Syu --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "${REPO_TARGETS[@]}"; then
+        # One bad package should not cost the whole desktop: upgrade on its own,
+        # then install one package at a time. The repair pass and verification
+        # below report anything that is still missing.
+        log_warn "The batch install failed; upgrading first, then installing packages individually."
+        sudo pacman -Syu --noconfirm || die "System upgrade failed; fix pacman (see the log above) and rerun the installer."
+        failed_packages=()
+        for pkg in "${REPO_TARGETS[@]}"; do
+            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" || failed_packages+=("$pkg")
+        done
+        (( ${#failed_packages[@]} == 0 )) || log_warn "Could not install: ${failed_packages[*]}"
+    fi
 
-# The login screen plays a video through Qt Multimedia, which decodes on the
-# GPU when a VA-API driver is present and otherwise on the CPU (the stutter
-# on a dual-core Celeron). Mesa covers AMD; Intel needs its media driver.
-if command -v lspci >/dev/null 2>&1 \
-        && lspci -nn 2>/dev/null | grep -Eiq '(VGA|3D|Display)[^:]*:.*\[8086:'; then
-    log_info "Installing hardware video decoding for Intel graphics (smooth login video)..."
-    if minimal_repo_has intel-media-driver; then
-        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" intel-media-driver \
-            || log_warn "intel-media-driver could not be installed; the login video is decoded on the CPU."
+    # Packages the stale database could not resolve: retry against the freshly
+    # synced repositories, then fall back to the AUR.
+    aur_fallback=()
+    for spec in "${REPO_MISSING[@]}"; do
+        if pkg=$(minimal_pick_alternative "$spec"); then
+            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$pkg" \
+                || log_warn "$pkg could not be installed."
+        else
+            aur_fallback+=("${spec%%|*}")
+        fi
+    done
+
+    log_info "Installing AUR packages..."
+    "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "${AUR_PACKAGES[@]}" "${aur_fallback[@]}"
+
+    log_info "Installing optional desktop extras..."
+    for pkg in "${AUR_OPTIONAL[@]}"; do
+        "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
+            || log_warn "$pkg unavailable; its integration stays optional."
+    done
+
+    log_info "Installing optional video-wallpaper backend (mpvpaper)..."
+    # mpvpaper ships in the CachyOS repos; elsewhere it is optional.
+    if minimal_repo_has mpvpaper; then
+        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
+            || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
     else
-        log_warn "intel-media-driver unavailable; the login video is decoded on the CPU."
+        log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
+    fi
+
+    # The login screen plays a video through Qt Multimedia, which decodes on the
+    # GPU when a VA-API driver is present and otherwise on the CPU (the stutter
+    # on a dual-core Celeron). Mesa covers AMD; Intel needs its media driver.
+    if $intel_gpu; then
+        log_info "Installing hardware video decoding for Intel graphics (smooth login video)..."
+        if minimal_repo_has intel-media-driver; then
+            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" intel-media-driver \
+                || log_warn "intel-media-driver could not be installed; the login video is decoded on the CPU."
+        else
+            log_warn "intel-media-driver unavailable; the login video is decoded on the CPU."
+        fi
     fi
 fi
 

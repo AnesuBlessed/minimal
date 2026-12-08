@@ -6,8 +6,8 @@ import "../services"
 
 // System detail, Quiet style. Left: live graphs for the processor and the
 // network (the last two minutes, recorded in the background by
-// SystemService). Right: memory, storage and graphics as thin rings, then
-// the machine's identity. Only a reading at or above 90 turns red.
+// SystemService). Right: memory, storage and graphics as usage rings, then
+// the machine's identity. Rings warn from 75% and turn red at 90%.
 Item {
     id: root
 
@@ -131,33 +131,42 @@ Item {
                     Layout.fillHeight: true
                     spacing: Theme.space3
 
-                    Dial {
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
                         label: "Memory"
+                        icon: Icons.memory
+                        figureSize: 24
                         available: SystemService.memoryAvailable
-                        valueText: SystemService.memoryPercent + "%"
-                        detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
                         level: SystemService.memoryUsage
-                        high: SystemService.memoryPercent >= 90
+                        detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
                     }
-                    Dial {
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
                         label: "Storage"
+                        icon: Icons.hardDrive
+                        figureSize: 24
                         available: SystemService.storageAvailable
-                        valueText: SystemService.diskPercent + "%"
-                        detail: SystemService.diskLabel
                         level: SystemService.diskUsage
-                        high: SystemService.diskPercent >= 90
+                        detail: SystemService.diskLabel
                     }
-                    Dial {
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
                         label: "Graphics"
+                        icon: Icons.gpu
+                        figureSize: 24
                         available: SystemService.gpuUsageAvailable
-                        valueText: SystemService.gpuPercent + "%"
+                        level: SystemService.gpuUsage
+                        alert: SystemService.gpuTemperatureAvailable
+                            && SystemService.gpuTemperatureInt >= 90
                         detail: SystemService.gpuTemperatureAvailable
                             ? SystemService.gpuTemperatureInt + "°C"
                             : SystemService.gpuUsageAvailable ? "Current load" : "No readable sensor"
-                        level: SystemService.gpuUsage
-                        high: SystemService.gpuPercent >= 90
-                            || (SystemService.gpuTemperatureAvailable
-                                && SystemService.gpuTemperatureInt >= 90)
                     }
                 }
             }
@@ -252,62 +261,6 @@ Item {
             anchors.topMargin: Theme.space2
             anchors.bottomMargin: Theme.space3
             spacing: Theme.space2
-        }
-    }
-
-    // A usage reading: ring with the percentage inside, label and detail below.
-    component Dial: ColumnLayout {
-        id: dial
-        property string label: ""
-        property string valueText: ""
-        property string detail: ""
-        property bool available: true
-        property real level: 0
-        property bool high: false
-        readonly property bool alert: available && high
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: 1
-        spacing: 2
-        Accessible.role: Accessible.StaticText
-        Accessible.name: label + ": " + (available ? valueText : "Unavailable")
-            + (detail ? ", " + detail : "")
-
-        RingGauge {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.maximumHeight: 76
-            Layout.minimumHeight: 40
-            Layout.bottomMargin: Theme.space1
-            value: dial.available ? dial.level : 0
-            accent: dial.alert ? Theme.error : Theme.surfaceText
-
-            Text {
-                anchors.centerIn: parent
-                text: dial.available ? dial.valueText : "—"
-                color: dial.alert ? Theme.error : Theme.surfaceText
-                font.family: Typefaces.numeral
-                font.pixelSize: root.px(22)
-                font.letterSpacing: 0.5
-            }
-        }
-        Kicker {
-            Layout.fillWidth: true
-            text: dial.label
-            color: Theme.surfaceText
-            horizontalAlignment: Text.AlignHCenter
-        }
-        Text {
-            Layout.fillWidth: true
-            visible: dial.detail.length > 0
-            text: dial.detail
-            color: Qt.alpha(Theme.surfaceVariantText, 0.8)
-            horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideRight
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: root.px(Theme.textCaption)
-            font.features: { "tnum": 1 }
         }
     }
 }

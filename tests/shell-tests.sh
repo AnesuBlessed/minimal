@@ -1255,6 +1255,34 @@ seekUi.seekBy(5); seekUi.seekBy(-5);
 assert.deepStrictEqual(seekCalls, [0.55, 0.45]);
 seekUi.MediaService.canSeek=false; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
 seekUi.MediaService.canSeek=true; seekUi.MediaService.duration=0; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
+// Delayed screenshots: the delay is clamped, region shots are not delayed,
+// a refused request leaves no countdown, and cancel stops the pending shot.
+const shotCalls = [];
+const shot = {probed:true, delaySeconds:0, countdownEndsAt:0, countdownRemaining:0,
+  statusMessage:'', errorMessage:'', accept:true,
+  countdownTicker:{restarts:0, stops:0, restart(){this.restarts++}, stop(){this.stops++}},
+  screenshotDelay:{running:false, stop(){this.running=false}},
+  // Called unbound from the context, so refer to the object by name.
+  scheduleScreenshot(mode, monitor, output) {
+    shotCalls.push([mode, shot.delaySeconds]);
+    if (shot.accept) shot.screenshotDelay.running = true;
+    return shot.accept;
+  }};
+vm.createContext(shot);
+vm.runInContext(methods('/services/CaptureService.qml', 'function scheduleDelayedScreenshot(',
+  'function openPath('), shot);
+assert.equal(shot.scheduleDelayedScreenshot('full', 'eDP-1', 'both', 30), true);
+assert.deepStrictEqual(shotCalls.pop(), ['full', 10]);
+assert.equal(shot.countdownRemaining, 10); assert.equal(shot.countdownTicker.restarts, 1);
+assert.equal(shot.cancelCountdown(), true);
+assert.equal(shot.countdownRemaining, 0); assert.equal(shot.delaySeconds, 0);
+assert.equal(shot.screenshotDelay.running, false);
+assert.equal(shot.cancelCountdown(), false);
+shot.scheduleDelayedScreenshot('region', 'eDP-1', 'copy', 5);
+assert.deepStrictEqual(shotCalls.pop(), ['region', 0]); assert.equal(shot.countdownRemaining, 0);
+shot.screenshotDelay.running = false; shot.accept = false;
+assert.equal(shot.scheduleDelayedScreenshot('monitor', 'eDP-1', 'save', 3), false);
+assert.equal(shot.delaySeconds, 0); assert.equal(shot.countdownRemaining, 0);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
