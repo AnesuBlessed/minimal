@@ -63,6 +63,30 @@ QtObject {
         : loading ? "Updating forecast…"
         : errorMessage.length > 0 ? errorMessage : condition
 
+    // A one-line outlook for the next hours, read from the hourly forecast:
+    // "Rain likely around 20:00", "Dry, warming to 29° by 14:00".
+    readonly property string outlook: outlookFor(hourlyForecast, temperatureInt)
+
+    function outlookFor(hours: var, now: int): string {
+        const ahead = (hours || []).slice(0, 12)
+        if (ahead.length === 0)
+            return feelsLikeLabel
+        const wet = ahead.find(hour => hour.precipitation >= 50)
+        if (wet)
+            return wet === ahead[0] ? "Rain likely now" : "Rain likely around " + wet.time
+        const showers = ahead.find(hour => hour.precipitation >= 25)
+        if (showers)
+            return showers === ahead[0] ? "A chance of rain now"
+                : "A chance of rain around " + showers.time
+        const peak = ahead.reduce((best, hour) => hour.temperature > best.temperature ? hour : best)
+        if (peak.temperature >= now + 2)
+            return "Dry, warming to " + peak.temperature + "° by " + peak.time
+        const dip = ahead.reduce((best, hour) => hour.temperature < best.temperature ? hour : best)
+        if (dip.temperature <= now - 3)
+            return "Dry, cooling to " + dip.temperature + "° by " + dip.time
+        return "Dry for the next " + ahead.length + " hours"
+    }
+
     onLocationKeyChanged: {
         available = false
         loading = false

@@ -1305,6 +1305,27 @@ assert.equal(JSON.stringify(chargeLog.map(e => [e.t, e.p, e.charging])),
   JSON.stringify([[600, 0.9, false], [1200, 0.8, false], [1800, 0.7, true]]));
 assert.equal(JSON.stringify(charge.resampleHistory(chargeLog, 2400, 3000, 5)), '[0.9,0.8,0.7,0.7]');
 assert.equal(JSON.stringify(charge.resampleHistory([], 2400, 2400, 4)), '[]');
+// Weather outlook (Dashboard and Weather page share it).
+const wx = {feelsLikeLabel: 'Feels like 20°'}; vm.createContext(wx);
+vm.runInContext(methods('/services/WeatherService.qml', 'function outlookFor(', 'onLocationKeyChanged:'), wx);
+assert.equal(wx.outlookFor([], 20), 'Feels like 20°');
+assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
+  {time: '18:00', temperature: 19, precipitation: 60}], 20), 'Rain likely around 18:00');
+assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
+  {time: '14:00', temperature: 24, precipitation: 0}], 20), 'Dry, warming to 24° by 14:00');
+// Notification history headings.
+const nc = {}; vm.createContext(nc);
+vm.runInContext(methods('/panels/NotificationCenter.qml', 'function dayGroup(', '// Opening the center'), nc);
+const ncNow = new Date(2026, 11, 5, 16, 0);
+assert.equal(nc.dayGroup(new Date(2026, 11, 5, 9, 0).getTime(), ncNow), 'Today');
+assert.equal(nc.dayGroup(new Date(2026, 11, 4, 23, 0).getTime(), ncNow), 'Yesterday');
+assert.equal(nc.dayGroup(new Date(2026, 11, 1, 12, 0).getTime(), ncNow), 'Earlier');
+// Disk captions stay short enough for the Dashboard ring column.
+const sysCard = {}; vm.createContext(sysCard);
+vm.runInContext(methods('/panels/DashboardSystemCard.qml', 'function compactBytes(', 'ColumnLayout {'), sysCard);
+assert.equal(sysCard.compactBytes(27 * 1073741824), '27 GB');
+assert.equal(sysCard.compactBytes(4.2 * 1073741824), '4.2 GB');
+assert.equal(sysCard.compactBytes(1.5 * 1024 * 1073741824), '1.5 TB');
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};

@@ -3,7 +3,8 @@ import QtQuick.Layouts
 import "../core"
 import "../services"
 
-// The power menu's content: one row of glass keys over the blurred desktop.
+// The power menu's content: a greeting with the uptime and battery, then
+// one row of glass keys over the blurred desktop.
 //
 //        ┌────┐   ┌────┐   ┌────┐   ┌────┐   ┌────┐
 //        │lock│   │moon│   │exit│   │ ↻  │   │ ⏻  │
@@ -65,6 +66,24 @@ FocusScope {
     }
 
     signal dismissRequested()
+
+    // "Good evening, Anesu", from the clock and $USER.
+    readonly property string greeting: {
+        const hour = ShellState.now.getHours()
+        const part = hour < 5 ? "Still up" : hour < 12 ? "Good morning"
+            : hour < 18 ? "Good afternoon" : "Good evening"
+        const user = SystemService.userName
+        return user.length > 0 ? part + ", " + user.charAt(0).toUpperCase() + user.slice(1) : part
+    }
+    readonly property string sessionDetails: {
+        const parts = []
+        if (SystemService.uptimeLabel.length > 0)
+            parts.push("Up " + SystemService.uptimeLabel)
+        if (BatteryService.available)
+            parts.push(BatteryService.percentageInt + "% battery"
+                + (BatteryService.charging ? ", charging" : ""))
+        return parts.join("  ·  ")
+    }
 
     function available(index: int): bool {
         const entry = actions[index]
@@ -214,6 +233,32 @@ FocusScope {
         anchors.centerIn: parent
         spacing: Theme.space5
 
+        ColumnLayout {
+            Layout.alignment: Qt.AlignHCenter
+            spacing: 4
+            opacity: root.reveal
+            transform: Translate { y: (1 - root.reveal) * 10 }
+
+            Text {
+                objectName: "session-greeting"
+                Layout.alignment: Qt.AlignHCenter
+                text: root.greeting
+                color: Qt.alpha("#ffffff", 0.96)
+                font.family: Typefaces.softMedium
+                font.weight: Font.Medium
+                font.pixelSize: Theme.textBody + 8
+            }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                visible: text.length > 0
+                text: root.sessionDetails
+                color: Qt.alpha("#ffffff", 0.55)
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Theme.textCaption + 1
+                font.features: { "tnum": 1 }
+            }
+        }
+
         Row {
             id: keys
             Layout.alignment: Qt.AlignHCenter
@@ -260,10 +305,10 @@ FocusScope {
                         // Glass key: a faint fill, a hairline rim that brightens
                         // when lit, and a soft sheen across the top half.
                         color: Qt.alpha(cell.armed ? cell.tone : "#ffffff",
-                            cell.armed ? 0.16 : cell.lit ? 0.14 : 0.06)
-                        border.width: 1
+                            cell.armed ? 0.16 : cell.lit ? 0.18 : 0.06)
+                        border.width: cell.lit ? 1.5 : 1
                         border.color: Qt.alpha(cell.armed ? cell.tone : "#ffffff",
-                            cell.lit ? 0.42 : 0.14)
+                            cell.lit ? 0.6 : 0.14)
 
                         Rectangle {
                             anchors.left: parent.left

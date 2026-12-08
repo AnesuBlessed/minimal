@@ -145,14 +145,30 @@ RowLayout {
                     font.pixelSize: Config.island.expandedPixelSize(44, false)
                     font.letterSpacing: 0.5
                 }
-                Text {
+                // The condition, then what the next hours bring.
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    text: WeatherService.statusLabel
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    font.family: Typefaces.soft
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: WeatherService.statusLabel
+                        color: WeatherService.available ? Theme.surfaceText : Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.softMedium
+                        font.weight: Font.Medium
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        objectName: "dashboard-weather-outlook"
+                        visible: WeatherService.available && text.length > 0
+                        text: WeatherService.outlook
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
+                    }
                 }
             }
         }

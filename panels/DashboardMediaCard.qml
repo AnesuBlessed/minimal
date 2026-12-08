@@ -95,9 +95,18 @@ DashboardCard {
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
+            // The cover keeps its shape: square for album art, 16:9 for a
+            // video thumbnail; never stretched to the card's height.
             ClippingRectangle {
-                Layout.preferredWidth: Math.min(118, Math.max(76, root.width * 0.26))
-                Layout.fillHeight: true
+                id: coverFrame
+                objectName: "dashboard-media-cover"
+                readonly property real side: Math.max(64, Math.min(mediaRow.height,
+                    root.width * 0.34, 156))
+                readonly property real frameWidth: artPalette.video
+                    ? Math.max(side, Math.min(root.width * 0.42, side * 16 / 9)) : side
+                Layout.preferredWidth: frameWidth
+                Layout.preferredHeight: artPalette.video ? Math.round(frameWidth * 9 / 16) : side
+                Layout.alignment: Qt.AlignVCenter
                 radius: Theme.radiusMedium
                 color: Theme.fillSubtle
 
@@ -126,7 +135,8 @@ DashboardCard {
                 DashboardLabel {
                     Layout.fillWidth: true
                     text: !MediaService.available ? "Media"
-                        : MediaService.playing ? "Now playing" : "Paused"
+                        : MediaService.playing ? (artPalette.video ? "Now watching" : "Now playing")
+                        : "Paused"
                     trailing: MediaService.available ? MediaService.identity : ""
                 }
                 Item { Layout.fillHeight: true }
