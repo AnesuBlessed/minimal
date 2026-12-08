@@ -66,6 +66,19 @@ assert "currentImagePath = fullPath" in text, "apply path lost its full-quality 
 print("grid previews decode thumbnails, not 4K originals")
 PY
 
+section "notification countdown accessibility cadence"
+python3 - "$ROOT" <<'PY'
+import sys
+from pathlib import Path
+text = (Path(sys.argv[1]) / "island" / "NotifyCard.qml").read_text()
+assert "readonly property int announcedSeconds" in text, "no quantized a11y seconds"
+assert "Accessible.name: announcedSeconds" in text, "a11y name still uses raw fraction"
+assert "Math.ceil(fraction\n                    * root.timeoutMs / 1000)" in text or (
+    "Math.ceil(fraction" in text and "root.timeoutMs / 1000" in text
+), "a11y seconds are not derived from the ring fraction"
+print("notification a11y name updates once per second, not per ring tick")
+PY
+
 section "QML syntax"
 qmlformat=""
 for candidate in qmlformat /usr/lib/qt6/bin/qmlformat pyside6-qmlformat; do

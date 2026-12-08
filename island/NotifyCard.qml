@@ -387,7 +387,12 @@ Item {
                 property color ringColor: root.accent
                 property bool paused: NotificationBridge.frozen
                 Accessible.role: Accessible.StaticText
-                Accessible.name: Math.round(fraction * 100) + "% notification time remaining"
+                // The ring itself steps at 4 Hz; accessibility clients do not
+                // need every step. Announce whole seconds only, so a settled
+                // card does not push four D-Bus property changes per second.
+                readonly property int announcedSeconds: Math.ceil(fraction
+                    * root.timeoutMs / 1000)
+                Accessible.name: announcedSeconds + "s notification time remaining"
                     + (NotificationBridge.frozen ? ", paused" : "")
                 onFractionChanged: requestPaint()
                 onRingColorChanged: requestPaint()
