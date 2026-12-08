@@ -671,9 +671,11 @@ printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
-# Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
+# Guard the single Rofi path, desktop cache and rounded thumbnail masks.
 section "rofi and picker"
-grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
+# The desktop cache is on; minimal-ctl forces a rescan when apps change
+# (tests/native-client-tests.sh covers that).
+grep -Fq 'drun-use-desktop-cache:      true;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.

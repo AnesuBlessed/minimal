@@ -19,6 +19,7 @@
 #include <errno.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <dirent.h>
 
 /* While Hyprland is not blurring (battery saver, weak GPU), the shell keeps
  * this marker in $XDG_RUNTIME_DIR. Rofi's window is then drawn nearly opaque
@@ -33,6 +34,67 @@ static int blur_is_off(void) {
         >= (int)sizeof(marker))
         return 0;
     return access(marker, F_OK) == 0;
+}
+
+/* Rofi's drun mode parses every .desktop file on each start unless it may use
+ * its desktop cache (launcher.rasi enables it). Rofi never invalidates that
+ * cache itself, so compare it with the application directories here: any
+ * entry or directory newer than the cache (an app installed, removed or
+ * edited) makes rofi rescan once and rewrite the cache. Reading a few hundred
+ * mtimes costs well under a millisecond; parsing the files costs far more. */
+static int newer_than(const char *dir, const struct timespec *since, int depth) {
+    DIR *handle = opendir(dir);
+    if (!handle) return 0;
+    struct stat st;
+    int newer = fstat(dirfd(handle), &st) == 0
+        && (st.st_mtim.tv_sec > since->tv_sec
+            || (st.st_mtim.tv_sec == since->tv_sec && st.st_mtim.tv_nsec > since->tv_nsec));
+    struct dirent *entry;
+    while (!newer && (entry = readdir(handle)) != NULL) {
+        if (entry->d_name[0] == '.') continue;
+        if (fstatat(dirfd(handle), entry->d_name, &st, 0) != 0) continue;
+        if (st.st_mtim.tv_sec > since->tv_sec
+                || (st.st_mtim.tv_sec == since->tv_sec
+                    && st.st_mtim.tv_nsec > since->tv_nsec)) {
+            newer = 1;
+        } else if (S_ISDIR(st.st_mode) && depth > 0) {
+            char sub[PATH_MAX];
+            if (snprintf(sub, sizeof(sub), "%s/%s", dir, entry->d_name) < (int)sizeof(sub))
+                newer = newer_than(sub, since, depth - 1);
+        }
+    }
+    closedir(handle);
+    return newer;
+}
+
+static int desktop_cache_stale(void) {
+    const char *home = getenv("HOME");
+    const char *cache_home = getenv("XDG_CACHE_HOME");
+    char path[PATH_MAX];
+    int n = cache_home && *cache_home
+        ? snprintf(path, sizeof(path), "%s/rofi-drun-desktop.cache", cache_home)
+        : snprintf(path, sizeof(path), "%s/.cache/rofi-drun-desktop.cache", home ? home : "");
+    struct stat cache;
+    if (n >= (int)sizeof(path) || stat(path, &cache) != 0) return 1;
+
+    const char *data_home = getenv("XDG_DATA_HOME");
+    n = data_home && *data_home
+        ? snprintf(path, sizeof(path), "%s/applications", data_home)
+        : snprintf(path, sizeof(path), "%s/.local/share/applications", home ? home : "");
+    if (n < (int)sizeof(path) && newer_than(path, &cache.st_mtim, 3)) return 1;
+
+    const char *dirs = getenv("XDG_DATA_DIRS");
+    if (!dirs || !*dirs) dirs = "/usr/local/share:/usr/share";
+    while (*dirs) {
+        size_t len = strcspn(dirs, ":");
+        if (len > 0 && snprintf(path, sizeof(path), "%.*s/applications", (int)len, dirs)
+                < (int)sizeof(path)
+                && newer_than(path, &cache.st_mtim, 3))
+            return 1;
+        dirs += len;
+        if (*dirs == ':') dirs++;
+    }
+    return 0;
 }
 
 /* Starts rofi with `args` (NULL-terminated, at most 24 entries), adding the
@@ -311,7 +373,8 @@ int main(int argc, char **argv) {
         if (strcmp(target, "launcher") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            char *args[] = {"rofi", "-no-config", "-show", "drun", "-theme", theme_path, NULL};
+            char *args[] = {"rofi", "-no-config", "-show", "drun", "-theme", theme_path,
+                desktop_cache_stale() ? "-drun-reload-desktop-cache" : NULL, NULL};
             exec_rofi(args);
         } else if (strcmp(target, "clipboard") == 0) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
@@ -339,7 +402,9 @@ int main(int argc, char **argv) {
         } else if (strcmp(target, "window") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path, NULL};
+            /* launcher.rasi also starts drun (every listed mode starts). */
+            char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path,
+                desktop_cache_stale() ? "-drun-reload-desktop-cache" : NULL, NULL};
             exec_rofi(args);
         } else if (strcmp(target, "picker") == 0) {
             /* Standalone wallpaper picker: the fallback when the desktop

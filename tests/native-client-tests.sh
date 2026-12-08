@@ -39,6 +39,8 @@ int main(int argc, char **argv) {
 C
 gcc "${CFLAGS[@]}" "$tmp/fake-rofi.c" -o "$tmp/bin/rofi"
 export PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/runtime" MOCK_LOG="$tmp/rofi.log"
+mkdir -p "$tmp/cache" "$tmp/data/applications" "$tmp/sysdata/applications/sub"
+export XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data" XDG_DATA_DIRS="$tmp/sysdata"
 unset MINIMAL_ROOT
 
 wait_for() {
@@ -93,15 +95,50 @@ wait_for "! kill -0 $clipboard_pid 2>/dev/null" || fail "clipboard did not close
 rm -f "$tmp/runtime/minimal-blur-off"
 grep -F 'main-bg-unblurred:' "$ROOT/rofi/theme.rasi" >/dev/null || fail "rofi fallback theme lacks main-bg-unblurred"
 
+section "launcher desktop cache"
+# Rofi's desktop cache makes the launcher open without parsing every
+# .desktop file; minimal-ctl forces a rescan whenever an app directory
+# changed after the cache was written, and only then.
+launch_launcher() {
+    local before
+    before=$(wc -l < "$tmp/rofi.log")
+    "$ctl" toggle launcher
+    wait_for "[[ \$(wc -l < \"$tmp/rofi.log\") -gt $before ]]" || fail "launcher did not start"
+    launcher_args=$(tail -n 1 "$tmp/rofi.log")
+    local launcher_pid
+    launcher_pid=$(cut -d' ' -f1 "$tmp/runtime/minimal/launcher.pid")
+    wait_for "[[ \$(cat /proc/$launcher_pid/comm 2>/dev/null) == rofi ]]" || fail "launcher not running"
+    "$ctl" toggle launcher
+    wait_for "! kill -0 $launcher_pid 2>/dev/null" || fail "launcher did not close"
+}
+launch_launcher
+[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a missing cache must be built"
+touch -d '2001-01-01' "$tmp/data/applications" "$tmp/sysdata/applications" \
+    "$tmp/sysdata/applications/sub"
+: > "$tmp/cache/rofi-drun-desktop.cache"
+launch_launcher
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "a fresh cache must be used"
+touch "$tmp/sysdata/applications/sub/new.desktop"
+launch_launcher
+[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a new app must rescan"
+touch -d '2001-01-01' "$tmp/sysdata/applications/sub/new.desktop" "$tmp/sysdata/applications/sub"
+: > "$tmp/cache/rofi-drun-desktop.cache"
+launch_launcher
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "the rewritten cache must be used"
+touch "$tmp/data/applications"
+launch_launcher
+[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a removed user app must rescan"
+
 section "minimal-ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.
+launches=$(wc -l < "$tmp/rofi.log")
 sleep 30 &
 unrelated=$!
 printf '%s 1\n' "$unrelated" > "$pid_file"
 "$ctl" toggle launcher
 kill -0 "$unrelated" || fail "unrelated process was signalled"
 kill "$unrelated"
-wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 4 ]]' || fail "launcher did not start after stale pid"
+wait_for "[[ \$(wc -l < \"$tmp/rofi.log\") -gt $launches ]]" || fail "launcher did not start after stale pid"
 "$ctl" toggle launcher
 
 section "minimal-ctl unsafe runtime directory"
