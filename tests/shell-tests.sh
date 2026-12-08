@@ -1835,6 +1835,18 @@ sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == fals
     || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
 
+section "script modes"
+# install.sh runs `chmod +x scripts/*.sh`. A script stored without the bit
+# then looks locally modified, minimal-update stashed that "change" and
+# ~/.local/bin/minimal-update stopped being executable.
+if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    while read -r mode _ _ path; do
+        [[ $mode == 100755 ]] || fail "$path must be stored executable (git update-index --chmod=+x)"
+    done < <(git -C "$ROOT" ls-files -s -- 'scripts/*.sh' 'tools/*.sh' install.sh)
+fi
+grep -F 'git -c core.fileMode=false status --porcelain' "$ROOT/scripts/minimal-update.sh" >/dev/null \
+    || fail "minimal-update must ignore mode-only changes"
+
 section "fast wallpaper and library updates"
 # The new wallpaper is shown before its crops, palette and consumers are
 # built (they used to delay it by a second or more on 2-core laptops).

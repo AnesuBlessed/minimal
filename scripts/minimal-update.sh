@@ -82,8 +82,10 @@ main() {
         picker_copy=$(mktemp)
         cp -- "$picker" "$picker_copy"
     fi
-    if [[ -n $(git status --porcelain -- . ":(exclude)$picker") ]]; then
-        git stash push -q -u -m "minimal-update $(date +%F-%H%M) from $before" -- . ":(exclude)$picker"
+    # Mode-only differences (install.sh marks scripts executable) are not
+    # local changes; stashing them would strip the executable bit again.
+    if [[ -n $(git -c core.fileMode=false status --porcelain -- . ":(exclude)$picker") ]]; then
+        git -c core.fileMode=false stash push -q -u -m "minimal-update $(date +%F-%H%M) from $before" -- . ":(exclude)$picker"
         note "set your local changes aside: git stash list (newest first)"
     fi
 
