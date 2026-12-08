@@ -187,6 +187,19 @@ JSON
 # The lock screen's faded day number: one image per day and accent, and
 # the plain fallback label steps aside only while today's image exists.
 section "lock day image"
+# While today's image is missing, the image widget gets a transparent pixel
+# (Hyprlock keeps the previous image when reload_cmd names a missing file).
+day_home=$tmp/dayhome
+mkdir -p "$day_home"
+blank=$(HOME="$day_home" MINIMAL_LOCK_ACCENT='#123456' sh "$ROOT/scripts/lock-day.sh" path)
+[[ $blank == "$day_home/.cache/minimal/lock-blank.png" ]] || fail "missing day image must name the blank: $blank"
+[[ $(head -c 8 "$blank" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a && $(wc -c < "$blank") == 68 ]] \
+    || fail "blank pixel must be a PNG"
+printf 'stale' > "$day_home/.cache/minimal/lock-day.png"
+HOME="$day_home" MINIMAL_LOCK_ACCENT='#123456' sh "$ROOT/scripts/lock-day.sh" link
+[[ $(readlink "$day_home/.cache/minimal/lock-day.png") == lock-blank.png ]] \
+    || fail "a stale lock-day.png must point at the blank"
+grep -F '"$SCRIPT_DIR/lock-day.sh" link 9>&-' "$ROOT/scripts/lock.sh" >/dev/null || fail "lock.sh must link the day image"
 if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
     im=magick; command -v magick >/dev/null 2>&1 || im=convert
     mkdir -p "$tmp/daybin"
@@ -196,22 +209,26 @@ if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
     day_png=$(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh")
     [[ $day_png == "$HOME/.cache/minimal/lock-day-1-07-a5d8c8.png" && -s $day_png ]]
     cmp -s "$day_png" "$HOME/.cache/minimal/lock-day.png"
+    [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "${day_png##*/}" ]]  # a link, never a stale copy
     # Visible digits: strong alpha at the top, none at the very bottom.
     top_alpha=$("$im" "$day_png" -alpha extract -crop 100%x20%+0+0 +repage -format '%[fx:maxima]' info:)
     bottom_alpha=$("$im" "$day_png" -alpha extract -gravity south -crop 100%x2%+0+0 +repage -format '%[fx:maxima]' info:)
     awk -v t="$top_alpha" -v b="$bottom_alpha" 'BEGIN { exit !(t > 0.8 && b < 0.05) }'
     PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh
     [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == "$day_png" ]]
-    [[ -z $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) ]]
+    # Never empty: Hyprlock keeps a label's old texture when its text is empty.
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == $'\302\240' ]]
     [[ -z $(find "$HOME/.cache/minimal" -name 'lock-day.??????') ]]  # work dir cleaned up
     printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/minimal/palette.json"
     if PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh; then
         echo 'image for another accent reported fresh' >&2; exit 1
     fi
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'lock-day-1-07-336699.png' ]]
+    # Not built yet: the image widget shows nothing, the label the number.
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'/lock-blank.png' ]]
     [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == *'#336699'* ]]
     PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" >/dev/null
     sleep 1  # let the fallback's background build finish before counting files
+    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'lock-day-1-07-336699.png' ]]
     [[ -s "$HOME/.cache/minimal/lock-day-1-07-336699.png" && ! -e $day_png ]]  # old day image pruned
     rm -f "$XDG_STATE_HOME/minimal/palette.json"
 else

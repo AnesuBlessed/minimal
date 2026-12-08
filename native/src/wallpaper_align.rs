@@ -114,12 +114,34 @@ fn grain(x: u32, y: u32) -> f32 {
     (h & 0xFFFF) as f32 / 65535.0
 }
 
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much of the text shade applies at (x, y): 1 behind the lock screen's
+/// left column (date, time, weather), easing to 0 by the middle of the
+/// screen and towards the top and bottom edges.
+fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
+    let across = 1.0 - smoothstep(0.30, 0.50, x / w);
+    let fy = y / h;
+    let down = smoothstep(0.05, 0.18, fy) * (1.0 - smoothstep(0.78, 0.92, fy));
+    across * down
+}
+
 /// Finish the already-blurred lock image like the glass behind the terminal:
 /// the same vibrancy, contrast, brightness and noise as Hyprland's blur
 /// (hypr/looknfeel.lua), a dark glass tint like foot's translucent
 /// background, and a soft vignette. The lock and greeter share these pixels;
 /// no compositor blur is needed on each frame.
+///
+/// Bright areas behind the left text column are also shaded (up to
+/// `TEXT_SHADE`), so the white and grey lines stay readable on a light
+/// wallpaper. Dark wallpapers are left as they are. Baking this in costs
+/// nothing at lock time, unlike Hyprlock label shadows (each one is a
+/// full-screen framebuffer drawn on every frame).
 fn tint_lock_background(image: &mut image::RgbaImage) {
+    const TEXT_SHADE: f32 = 0.38;
     const VIBRANCY: f32 = 0.18;
     const CONTRAST: f32 = 0.95;
     const BRIGHTNESS: f32 = 0.92;
@@ -141,12 +163,20 @@ fn tint_lock_background(image: &mut image::RgbaImage) {
         let dy = y as f32 - cy;
         let vignette = 1.0 - 0.16 * ((dx * dx + dy * dy) / max_r2).min(1.0);
         let noise = (grain(x, y) - 0.5) * 2.0 * NOISE;
-        for (i, channel) in rgb.iter().enumerate() {
+        let finished = rgb.map(|channel| {
             let vivid = luma + (channel - luma) * boost;
             let shaped = ((vivid - 0.5) * CONTRAST + 0.5) * BRIGHTNESS;
-            let glass = shaped * (1.0 - GLASS) + GLASS_TINT[i] * GLASS;
-            let value = (glass * vignette + noise).clamp(0.0, 1.0);
-            p[i] = (value * 255.0).round() as u8;
+            shaped * (1.0 - GLASS)
+        });
+        let mut out = [0.0; 3];
+        for (i, value) in finished.iter().enumerate() {
+            out[i] = (value + GLASS_TINT[i] * GLASS) * vignette;
+        }
+        let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+        let weight = text_column_weight(x as f32, y as f32, w as f32, h as f32);
+        let shade = 1.0 - TEXT_SHADE * weight * smoothstep(0.40, 0.80, out_luma);
+        for (i, value) in out.iter().enumerate() {
+            p[i] = ((value * shade + noise).clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
 }
@@ -356,6 +386,21 @@ mod tests {
         assert!((111..=121).contains(&corner[0]), "corner {}", corner[0]);
         assert!(corner[0] < centre[0]);
         assert_eq!(corner[3], 255);
+    }
+
+    #[test]
+    fn light_wallpapers_are_shaded_behind_the_text_column() {
+        let mut light = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
+        tint_lock_background(&mut light);
+        let behind_text = u16::from(light.get_pixel(30, 50)[0]);
+        let right = u16::from(light.get_pixel(170, 50)[0]);
+        assert!(behind_text + 30 < right, "text {behind_text}, right {right}");
+
+        let mut dark = image::RgbaImage::from_pixel(200, 100, image::Rgba([40, 40, 50, 255]));
+        tint_lock_background(&mut dark);
+        let behind_text = i16::from(dark.get_pixel(30, 50)[0]);
+        let right = i16::from(dark.get_pixel(170, 50)[0]);
+        assert!((behind_text - right).abs() <= 8, "dark {behind_text} vs {right}");
     }
 
     #[test]

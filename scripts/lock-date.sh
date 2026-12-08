@@ -3,7 +3,8 @@
 #   (no argument)  "Saturday, 5 December", medium weight (older layouts)
 #   day            the large day number: wallpaper accent, translucent
 #                  (set in Bebas Neue by hyprlock.conf, so a normal weight);
-#                  empty while lock-day.sh's faded image is current
+#                  a blank (no-break space) while lock-day.sh's faded image
+#                  is current
 #   month          the month in bold, slightly tracked capitals
 #   weekday        the weekday as stacked capitals, one letter per line
 # Colours come from the wallpaper palette; defaults apply when it is missing.
@@ -25,9 +26,13 @@ case "${1:-}" in
         # The faded poster image from lock-day.sh normally draws the number;
         # this plain one fills in while that image is missing or stale (no
         # ImageMagick, a new day, a new wallpaper) and asks for a rebuild.
+        # Never print nothing: Hyprlock 0.9 treats empty text as a failed
+        # render and keeps the old texture, so a fallback number shown at
+        # lock time would stay on top of the image once that is built. A
+        # no-break space survives text_trim and renders as nothing.
         here=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
         if [ -x "$here/lock-day.sh" ]; then
-            "$here/lock-day.sh" fresh && exit 0
+            "$here/lock-day.sh" fresh && { printf '\302\240'; exit 0; }
             "$here/lock-day.sh" >/dev/null 2>&1 &
         fi
         if valid_color "${MINIMAL_LOCK_ACCENT:-}"; then
