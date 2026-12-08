@@ -7,7 +7,7 @@ use crate::{
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::Duration,
 };
@@ -180,8 +180,9 @@ pub fn daemon_name() -> &'static str {
 /// call this, so bound it with the existing helper in config.rs.
 const DAEMON_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
 
-fn daemon_running() -> bool {
-    let (cli, _) = wallpaper_daemon();
+/// Asks the daemon over its socket whether it is up. `cli` is the client
+/// binary: a name looked up on `PATH`, or a path (the tests use stubs).
+fn query_daemon(cli: &str) -> bool {
     let Ok(child) = Command::new(cli)
         .arg("query")
         .stdin(Stdio::null())
@@ -192,6 +193,10 @@ fn daemon_running() -> bool {
         return false;
     };
     wait_with_timeout(child, DAEMON_QUERY_TIMEOUT)
+}
+
+fn daemon_running() -> bool {
+    query_daemon(wallpaper_daemon().0)
 }
 
 pub fn ensure_daemon() -> Result {
@@ -205,21 +210,73 @@ pub fn ensure_daemon() -> Result {
             cli
         )));
     }
-    if exists(daemon) {
-        // stderr is logged: awww reports its panics there before aborting.
-        let _ = Command::new(daemon)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(crate::daemon_watch::daemon_stderr())
-            .spawn();
+    start_daemon(
+        cli,
+        daemon,
+        &state().join("wallpaper-start.lock"),
+        crate::daemon_watch::daemon_stderr,
+    )
+}
+
+/// Starts the daemon unless one is running or already on its way up.
+///
+/// At login the shell's `wallpaper probe` and Hyprland's `wallpaper ensure`
+/// both get here while no daemon answers yet (the crash watcher can too).
+/// Each used to start one; the second found the socket taken, panicked with
+/// "There is an awww-daemon instance already running on this socket!" and
+/// dumped core. Now only the holder of `lock` starts a daemon, and whoever
+/// waited for it finds that daemon running or still starting.
+///
+/// The daemon runs with `--quiet` (errors only): its info and warning lines
+/// (buffer pool sizes, "failed to find wayland buffer") are routine here, so
+/// only real errors and panics reach the log. A daemon that does not know the
+/// flag exits at once and is started again without it.
+fn start_daemon(cli: &str, daemon: &str, lock: &Path, stderr: fn() -> Stdio) -> Result {
+    // Best effort: without the lock this is no worse than before.
+    let _start = crate::daemon_watch::lock_exclusive(lock).ok();
+    if query_daemon(cli) {
+        return Ok(());
     }
+    let name = Path::new(daemon)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(daemon);
+    // A daemon that is still coming up has a process but no socket yet.
+    let mut child = None;
+    if crate::daemon_watch::daemon_pid(name).is_none() && exists(daemon) {
+        child = spawn_daemon(daemon, true, stderr);
+    }
+    let mut quiet = child.is_some();
     for _ in 0..30 {
         thread::sleep(Duration::from_millis(100));
-        if daemon_running() {
+        if query_daemon(cli) {
             return Ok(());
         }
+        if !quiet {
+            continue;
+        }
+        if let Some(Ok(Some(status))) = child.as_mut().map(|child| child.try_wait()) {
+            if !status.success() {
+                quiet = false;
+                child = spawn_daemon(daemon, false, stderr);
+            }
+        }
     }
-    Err(error(format!("{} did not become ready", daemon)))
+    Err(error(format!("{name} did not become ready")))
+}
+
+fn spawn_daemon(daemon: &str, quiet: bool, stderr: fn() -> Stdio) -> Option<Child> {
+    let mut command = Command::new(daemon);
+    if quiet {
+        command.arg("--quiet");
+    }
+    // stderr is logged: awww reports its errors and panics there.
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr())
+        .spawn()
+        .ok()
 }
 
 /// One curated transition: the daemon's type plus the parameters that give
@@ -809,43 +866,80 @@ mod tests {
 }
 
 #[cfg(test)]
-mod daemon_query_timeout_tests {
+mod daemon_start_tests {
     use super::*;
-    use std::sync::Mutex;
+    use std::os::unix::fs::PermissionsExt;
 
-    // PATH is process-global; keep the test serial with other PATH-writers.
-    static PATH_LOCK: Mutex<()> = Mutex::new(());
+    /// A scratch directory with executable stub scripts; removed on drop,
+    /// which also ends the stub daemons (they run while it exists).
+    struct Stubs(PathBuf);
+
+    impl Stubs {
+        fn new(tag: &str) -> Self {
+            let name = format!("minimal-awww-{tag}-{}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("stub dir");
+            Self(dir)
+        }
+
+        fn script(&self, name: &str, body: &str) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write stub");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod stub");
+            path.to_string_lossy().into_owned()
+        }
+
+        fn starts(&self) -> Vec<String> {
+            std::fs::read_to_string(self.0.join("starts"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+
+        fn start(&self, cli: &str, daemon: &str) -> bool {
+            start_daemon(cli, daemon, &self.0.join("start.lock"), no_log).is_ok()
+        }
+    }
+
+    impl Drop for Stubs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Like awww: a second daemon finds the socket taken and fails; the
+    /// first answers queries after a short start-up.
+    const DAEMON: &str = r#"d=$(dirname "$0")
+echo "start $*" >> "$d/starts"
+mkdir "$d/socket" 2>/dev/null || exit 1
+sleep 0.3
+: > "$d/ready"
+while [ -d "$d" ]; do sleep 0.1; done
+"#;
+    const QUERY: &str = r#"[ -f "$(dirname "$0")/ready" ]
+"#;
+    /// An older daemon that does not know `--quiet`.
+    const REFUSE_QUIET: &str = r#"if [ "$1" = --quiet ]; then
+    echo refused >> "$(dirname "$0")/starts"
+    exit 2
+fi
+"#;
+
+    fn no_log() -> Stdio {
+        Stdio::null()
+    }
 
     #[test]
     fn a_wedged_daemon_query_is_bounded() {
-        let _guard = PATH_LOCK.lock().expect("path lock");
-        let dir = std::env::temp_dir().join(format!("minimal-awww-query-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let stub = dir.join("awww");
-        std::fs::write(&stub, "#!/bin/sh\nexec sleep 60\n").expect("write stub");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o755))
-                .expect("chmod stub");
-        }
-        let old = std::env::var_os("PATH");
-        let mut path = std::ffi::OsString::from(&dir);
-        path.push(":");
-        if let Some(old) = &old {
-            path.push(old);
-        }
-        std::env::set_var("PATH", &path);
+        let stubs = Stubs::new("wedged");
+        let cli = stubs.script("awww", "exec sleep 60\n");
 
         let started = std::time::Instant::now();
-        let running = daemon_running();
+        let running = query_daemon(&cli);
         let elapsed = started.elapsed();
-
-        match old {
-            Some(old) => std::env::set_var("PATH", old),
-            None => std::env::remove_var("PATH"),
-        }
-        let _ = std::fs::remove_dir_all(&dir);
 
         assert!(
             !running,
@@ -856,5 +950,42 @@ mod daemon_query_timeout_tests {
             "query took {:?}, expected it to be killed",
             elapsed
         );
+    }
+
+    #[test]
+    fn simultaneous_starts_launch_one_quiet_daemon() {
+        let stubs = std::sync::Arc::new(Stubs::new("race"));
+        let cli = stubs.script("q-stub", QUERY);
+        let daemon = stubs.script("d-stub-race", DAEMON);
+
+        let mut callers = Vec::new();
+        for _ in 0..4 {
+            let (stubs, cli, daemon) = (stubs.clone(), cli.clone(), daemon.clone());
+            callers.push(thread::spawn(move || stubs.start(&cli, &daemon)));
+        }
+        for caller in callers {
+            assert!(caller.join().expect("caller thread"));
+        }
+        assert_eq!(stubs.starts(), ["start --quiet"]);
+    }
+
+    #[test]
+    fn a_daemon_without_quiet_is_started_again_without_it() {
+        let stubs = Stubs::new("noquiet");
+        let cli = stubs.script("q-stub", QUERY);
+        let daemon = stubs.script("d-stub-old", &format!("{REFUSE_QUIET}{DAEMON}"));
+
+        assert!(stubs.start(&cli, &daemon));
+        assert_eq!(stubs.starts(), ["refused", "start "]);
+    }
+
+    #[test]
+    fn a_running_daemon_is_left_alone() {
+        let stubs = Stubs::new("running");
+        let cli = stubs.script("q-stub", "exit 0\n");
+        let daemon = stubs.script("d-stub-idle", DAEMON);
+
+        assert!(stubs.start(&cli, &daemon));
+        assert!(stubs.starts().is_empty());
     }
 }

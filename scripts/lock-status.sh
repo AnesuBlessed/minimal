@@ -296,13 +296,14 @@ case "$1" in
       printf '<span> %s </span>' "$GLYPH"
     fi
     ;;
-  powericon|powerhint)
-    # Cells, left to right: Sleep, Log out | Restart, Shut down. The order
-    # matches the onclick hitboxes in hypr/hyprlock.conf and lock-hover.sh's
-    # indices. lock-hover.sh publishes the cell under the pointer (hyprlock
-    # has no onhover colour) and lock-confirm.sh arms Restart/Shut down on a
-    # first click; these labels poll both files about five times a second,
-    # so the resting path is builtins only, with no forks.
+  powerhint)
+    # The caption above the power row, its one live part. Cells, left to
+    # right: Sleep, Log out | Restart, Shut down, matching the onclick
+    # hitboxes in hypr/hyprlock.conf and lock-hover.sh's indices.
+    # lock-hover.sh publishes the cell under the pointer (hyprlock has no
+    # onhover colour) and lock-confirm.sh arms Restart/Shut down on a first
+    # click; this label polls both files four times a second, so the resting
+    # path is builtins only, with no forks.
     RUN="${XDG_RUNTIME_DIR:-/tmp}"
     CUR=
     [ -r "$RUN/minimal-lock-hover" ] && read -r CUR < "$RUN/minimal-lock-hover" 2>/dev/null
@@ -313,54 +314,43 @@ case "$1" in
     if [ -e "$ARM" ]; then
       ARMED=$("$(dirname -- "$0")/lock-confirm.sh" state 2>/dev/null)
     fi
-    if [ "$1" = powerhint ]; then
-      # A small caption above the row, in the poster's wide capitals: the
-      # hovered action, or the confirmation prompt while a button is armed.
-      SPACING=1843
-      case "$ARMED" in
-        reboot) WORD="CLICK AGAIN TO RESTART" ;;
-        poweroff) WORD="CLICK AGAIN TO SHUT DOWN" ;;
-      esac
-      if [ -n "$ARMED" ]; then
-        accent
-        printf '<span foreground="%s" weight="semibold" letter_spacing="%s">%s</span>' \
-          "$ACCENT" "$SPACING" "$WORD"
-        exit 0
-      fi
-      case "$CUR" in
-        1) WORD="SLEEP" ;; 2) WORD="LOG OUT" ;;
-        3) WORD="RESTART" ;; 4) WORD="SHUT DOWN" ;;
-        *) exit 0 ;;
-      esac
-      printf '<span alpha="72%%" weight="semibold" letter_spacing="%s">%s</span>' "$SPACING" "$WORD"
+    # In the poster's wide capitals: the hovered action, or the
+    # confirmation prompt while a button is armed.
+    SPACING=1843
+    case "$ARMED" in
+      reboot) WORD="CLICK AGAIN TO RESTART" ;;
+      poweroff) WORD="CLICK AGAIN TO SHUT DOWN" ;;
+    esac
+    if [ -n "$ARMED" ]; then
+      accent
+      printf '<span foreground="%s" weight="semibold" letter_spacing="%s">%s</span>' \
+        "$ACCENT" "$SPACING" "$WORD"
       exit 0
     fi
-    # Lucide outlines (the shell's session icons) when install.sh has
-    # installed the font; Nerd Font glyphs otherwise. A file test, not
-    # fc-list, keeps the polling path fork-free.
-    LUCIDE=false
-    lucide_installed && LUCIDE=true
-    case "$2" in
-      1) L='' N='󰖔' ACTION=suspend ;;
-      2) L='' N='󰗽' ACTION=logout ;;
-      3) L='' N='󰜉' ACTION=reboot ;;
-      4) L='' N='󰐥' ACTION=poweroff ;;
+    case "$CUR" in
+      1) WORD="SLEEP" ;; 2) WORD="LOG OUT" ;;
+      3) WORD="RESTART" ;; 4) WORD="SHUT DOWN" ;;
       *) exit 0 ;;
     esac
-    if [ "$LUCIDE" = true ]; then
-      OPEN='<span font_family="lucide"' G=$L
+    printf '<span alpha="72%%" weight="semibold" letter_spacing="%s">%s</span>' "$SPACING" "$WORD"
+    ;;
+  powericon)
+    # The four power icons, drawn once per lock (cmd[update:0]): hyprlock
+    # re-runs a label only on its timer, so the icons stay at rest and the
+    # caption above (powerhint) shows hover and the armed prompt. Lucide
+    # outlines (the shell's session icons) when install.sh has installed the
+    # font; Nerd Font glyphs otherwise.
+    case "$2" in
+      1) L='' N='󰖔' ;;
+      2) L='' N='󰗽' ;;
+      3) L='' N='󰜉' ;;
+      4) L='' N='󰐥' ;;
+      *) exit 0 ;;
+    esac
+    if lucide_installed; then
+      printf '<span font_family="lucide" alpha="72%%">%s</span>' "$L"
     else
-      OPEN='<span font_family="JetBrainsMono Nerd Font"' G=" $N "
-    fi
-    # Hover and armed use the wallpaper accent at full strength with a small
-    # lift (none with reduced motion); at rest the icons sit back at 72%.
-    if [ "$ARMED" = "$ACTION" ] || [ "$CUR" = "$2" ]; then
-      accent
-      RISE=3072
-      [ "${MINIMAL_LOCK_REDUCED_MOTION:-false}" = true ] && RISE=0
-      printf '%s foreground="%s" rise="%s">%s</span>' "$OPEN" "$ACCENT" "$RISE" "$G"
-    else
-      printf '%s alpha="72%%">%s</span>' "$OPEN" "$G"
+      printf '<span font_family="JetBrainsMono Nerd Font" alpha="72%%"> %s </span>' "$N"
     fi
     ;;
   lockglyph)

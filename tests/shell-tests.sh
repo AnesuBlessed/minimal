@@ -237,7 +237,9 @@ reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_REDUCED_MOTION
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
 # Hover names the action in the caption; nothing is shown at rest.
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
-[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2) == *'rise="3072"'* ]]
+# The icons render once per lock and stay at rest; hover lives in the caption.
+icon=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2)
+[[ $icon == *'alpha="72%"'* && $icon != *rise=* && $icon != *foreground=* ]]
 rm -f "$tmp/hover-runtime/minimal-lock-hover"
 [[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
@@ -345,7 +347,8 @@ calls() { cat "$tmp/power-calls" 2>/dev/null; }
 power poweroff
 [[ -z $(calls) && $(power state) == poweroff ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
-[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'foreground="#'* ]]
+# The armed prompt is the caption's job; the icon itself does not change.
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
 # Timing is driven by explicit timestamps (and a wide gap via the test hook)
 # so slow CI runners cannot turn a "too quick" click into a confirmation.
 export MINIMAL_LOCK_CONFIRM_GAP_MS=2000
@@ -891,7 +894,7 @@ assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
 // adjustments follow the active compact state, and auto-hide releases space.
 const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
-const zoneEnd = islandSource.indexOf('\n\n    // A separate namespace', zoneStart);
+const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
 const zoneExpr = islandSource.slice(zoneStart + '    exclusiveZone: '.length, zoneEnd);
 const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:30,

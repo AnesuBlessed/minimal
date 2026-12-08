@@ -1,9 +1,10 @@
 //! Keeps the wallpaper on screen when the wallpaper daemon dies.
 //!
-//! awww-daemon occasionally aborts (a panic inside awww itself: the core
-//! dumps show it calling abort() from its own main loop). Nothing noticed:
-//! the desktop stayed bare until the next wallpaper change, and the panic
-//! message was lost because the daemon's output went to /dev/null.
+//! awww-daemon can abort (a Rust panic turned into abort()). Nothing
+//! noticed: the desktop stayed bare until the next wallpaper change, and the
+//! panic message was lost because the daemon's output went to /dev/null.
+//! The aborts seen so far came from two daemons started at the same moment
+//! at login; `wallpaper::start_daemon` now lets only one start.
 //!
 //! The daemon's stderr now goes to `wallpaper-daemon.log` in the state
 //! directory, and `minimal-native wallpaper watch`, started by the shell,
@@ -110,7 +111,7 @@ fn process_state(stat: &str) -> Option<char> {
 /// The newest running process of ours with this command name. Zombies are
 /// skipped: a daemon this watcher restarted is its child, and stays listed
 /// under the same name after it dies until it is reaped.
-fn daemon_pid(name: &str) -> Option<i32> {
+pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
     // SAFETY: geteuid has no preconditions and cannot fail.
     let uid = unsafe { geteuid() };
     let mut found: Option<i32> = None;
@@ -202,11 +203,13 @@ fn wait_for_exit(pid: i32, parent: u32) -> Wait {
     }
 }
 
-/// One watcher per user. A new shell's watcher waits here until the previous
-/// one has exited (it follows its shell, see `watch`).
-fn watch_lock() -> Result<fs::File> {
-    let dir = state();
-    fs::create_dir_all(&dir)?;
+/// Opens `path` (created private, never through a symlink) and waits for an
+/// exclusive flock on it. The lock lasts as long as the returned file. std
+/// opens files close-on-exec, so a daemon started meanwhile does not keep it.
+pub(crate) fn lock_exclusive(path: &Path) -> Result<fs::File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let file = fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -214,7 +217,7 @@ fn watch_lock() -> Result<fs::File> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(O_NOFOLLOW)
-        .open(dir.join("wallpaper-watch.lock"))?;
+        .open(path)?;
     // SAFETY: a valid descriptor; LOCK_EX, blocking.
     while unsafe { flock(file.as_raw_fd(), 2) } != 0 {
         let err = std::io::Error::last_os_error();
@@ -223,6 +226,12 @@ fn watch_lock() -> Result<fs::File> {
         }
     }
     Ok(file)
+}
+
+/// One watcher per user. A new shell's watcher waits here until the previous
+/// one has exited (it follows its shell, see `watch`).
+fn watch_lock() -> Result<fs::File> {
+    lock_exclusive(&state().join("wallpaper-watch.lock"))
 }
 
 fn restore() {

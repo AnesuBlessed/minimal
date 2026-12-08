@@ -217,8 +217,10 @@ PanelWindow {
                     ? Config.island.hoverHeightIncrease : 0)
         : 0
 
-    // A separate namespace lets Hyprland blur Glass without changing the
-    // intentionally translucent parts of Minimal's original Solid material.
+    // One namespace per material, so a Hyprland layer rule can treat Glass
+    // and Solid differently. hypr/rules.lua currently frosts both: Solid's
+    // translucent parts stay blurred, so nothing behind the Island is
+    // readable.
     WlrLayershell.namespace: window.glassLayer
         ? "minimal:island:glass" : "minimal:island"
     WlrLayershell.layer: WlrLayer.Top
