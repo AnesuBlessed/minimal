@@ -74,6 +74,13 @@ main() {
     note "fetching the latest version..."
     git fetch -q origin || fail "could not reach origin; check the network and try again."
     git checkout -q main 2>/dev/null || git checkout -q -B main origin/main
+    # `git stash` only protects the worktree. A local commit on main is not
+    # stashed, and reset --hard would delete it without a trace. Refuse to
+    # update in that case; the user can rebase or make a backup branch.
+    if ! git merge-base --is-ancestor HEAD origin/main 2>/dev/null; then
+        fail "main has local commits that origin/main does not contain; they would be lost. " \
+             "Back them up (git branch backup/\$(date +%F)) or rebase before updating."
+    fi
     git reset -q --hard origin/main
     if [[ -n $picker_copy ]]; then
         if git diff --quiet "$before" HEAD -- "$picker" 2>/dev/null; then
