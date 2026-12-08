@@ -54,12 +54,13 @@ if have coredumpctl; then
     # every update (reset to origin/main).
     since=$(stat -c %Y "$ROOT_DIR/.git/logs/HEAD" 2>/dev/null || date -d "$(uptime -s)" +%s)
     since_text=$(date -d "@$since" '+%H:%M %d %b')
-    recent=$(coredumpctl list awww-daemon --since="@$since" --no-pager --no-legend 2>/dev/null \
-        | awk 'NF { n++; last = $2 " " $3 } END { if (n) print n " (last " last ")" }')
+    recent=$(coredumpctl list awww-daemon hypridle --since="@$since" --no-pager --no-legend 2>/dev/null \
+        | awk 'NF { n++; k = split($(NF - 1), exe, "/"); last = $2 " " $3 " " exe[k] }
+               END { if (n) print n " (last " last ")" }')
     if [[ -n $recent ]]; then
-        fail "awww-daemon crashed since the last update ($since_text): $recent"
+        fail "a session daemon crashed since the last update ($since_text): $recent"
     else
-        pass "no awww-daemon crash since the last update ($since_text)"
+        pass "no awww-daemon or hypridle crash since the last update ($since_text)"
     fi
 fi
 
@@ -105,6 +106,26 @@ if [[ -f $CACHE/rofi-drun-desktop.cache ]]; then
     pass "desktop cache exists ($(date -r "$CACHE/rofi-drun-desktop.cache" '+%H:%M %d %b'))"
 else
     note 'no desktop cache yet: open the launcher once (Super+A) to build it'
+fi
+
+printf '\nLogin screen\n'
+video=/var/lib/minimal/login-background.mp4
+if [[ ! -s $video ]]; then
+    note 'no login video published (the greeter shows its still image)'
+elif have ffprobe; then
+    info=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:format_tags=comment \
+        -of default=nw=1 -- "$video" 2>/dev/null | tr '\n' ' ')
+    if [[ $info == *minimal-fit=* ]]; then
+        pass "login video is sized for this screen (${info% })"
+    else
+        fail "login video is not fitted yet (${info% }); run minimal-update"
+    fi
+fi
+vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f ' 2>/dev/null || true)
+if [[ -n $vaapi ]]; then
+    pass "hardware video decoding available (${vaapi% })"
+else
+    note 'no VA-API driver: the login video is decoded on the CPU (Intel: sudo pacman -S intel-media-driver)'
 fi
 
 printf '\nNew wallpapers\n'

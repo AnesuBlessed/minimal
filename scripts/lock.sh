@@ -22,7 +22,6 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 LOW=
 command -v nice >/dev/null 2>&1 && LOW="nice -n 15"
 $LOW "$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
-$LOW "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
 $LOW "$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
 
 # On smaller logical screens, render a private temporary copy of Minimal's
@@ -99,6 +98,17 @@ EOF
     fi
 fi
 export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
+# The day number's image: point Hyprlock's first path at today's image (or a
+# transparent pixel while it is missing; no stale number from another day or
+# accent), then build it in the background if needed. Both use the accent
+# exported above, so neither starts jq. The link is a stat and an ln; the
+# timeout only guards the lock against a broken helper.
+if command -v timeout >/dev/null 2>&1; then
+    timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+else
+    "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+fi
+$LOW "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
 runtime_ok=false
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
         && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then

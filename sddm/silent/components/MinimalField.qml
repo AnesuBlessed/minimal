@@ -124,13 +124,10 @@ Item {
             opacity: 0.5
             font.family: Minimal.soft
             font.pixelSize: 18 * field.u
-            SequentialAnimation on opacity {
-                running: textInput.activeFocus && textInput.text.length === 0 && Config.enableAnimations
-                loops: Animation.Infinite
-                alwaysRunToEnd: true
-                NumberAnimation { to: 0.28; duration: 1100; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 0.5; duration: 1100; easing.type: Easing.InOutSine }
-            }
+            // No breathing animation: an endless animation makes Qt Quick
+            // redraw the whole scene, login video included, at 60 fps for as
+            // long as the field waits, which is what made the greeter stutter
+            // on integrated graphics. The video alone redraws at its own rate.
         }
 
         // Return keycap; also a button, for mouse users.

@@ -656,6 +656,20 @@ else
     log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
 fi
 
+# The login screen plays a video through Qt Multimedia, which decodes on the
+# GPU when a VA-API driver is present and otherwise on the CPU (the stutter
+# on a dual-core Celeron). Mesa covers AMD; Intel needs its media driver.
+if command -v lspci >/dev/null 2>&1 \
+        && lspci -nn 2>/dev/null | grep -Eiq '(VGA|3D|Display)[^:]*:.*\[8086:'; then
+    log_info "Installing hardware video decoding for Intel graphics (smooth login video)..."
+    if minimal_repo_has intel-media-driver; then
+        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" intel-media-driver \
+            || log_warn "intel-media-driver could not be installed; the login video is decoded on the CPU."
+    else
+        log_warn "intel-media-driver unavailable; the login video is decoded on the CPU."
+    fi
+fi
+
 # -----------------------------------------------------------------------------
 # 4. Services
 # -----------------------------------------------------------------------------
@@ -930,6 +944,9 @@ CONF
     # Preserve a previously selected login video on reinstall.
     bash "$ROOT_DIR/scripts/login-videoctl.sh" seed \
         || log_warn "Could not seed the login video; SDDM will show its fallback image."
+    # Sized for this screen and cheap to decode; a no-op once it is.
+    bash "$ROOT_DIR/scripts/login-videoctl.sh" fit \
+        || log_warn "Could not fit the login video to this screen; the previous one was kept."
 
     if [[ -f "$CACHE_HOME/minimal/wall.lock.png" ]]; then
         sudo cp -f "$CACHE_HOME/minimal/wall.lock.png" /var/lib/minimal/lock-bg.png

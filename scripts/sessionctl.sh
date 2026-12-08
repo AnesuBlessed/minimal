@@ -28,7 +28,9 @@ play_sound() {
 
 # awww-daemon panics (BrokenPipe, then abort() and a core dump) when Hyprland
 # closes the Wayland socket under it. On SIGTERM it exits cleanly and removes
-# its own socket, so stop it before the session ends. The marker tells the
+# its own socket, so stop it before the session ends. hypridle aborts the
+# same way (core dumps right after awww's at logout), so it is stopped with
+# it; a new login starts both again. The marker tells the
 # shell's wallpaper watcher (native/src/daemon_watch.rs) that this Hyprland
 # instance is ending, so it does not start the daemon again; a new login has a
 # new instance signature and ignores a leftover marker.
@@ -40,9 +42,9 @@ stop_wallpaper_daemon() {
             > "$XDG_RUNTIME_DIR/minimal-session-ending" 2>/dev/null || true
     fi
     have pkill || return 0
-    pkill -TERM -u "$uid" -x 'awww-daemon|swww-daemon' >/dev/null 2>&1 || return 0
+    pkill -TERM -u "$uid" -x 'awww-daemon|swww-daemon|hypridle' >/dev/null 2>&1 || return 0
     for ((i = 0; i < 20; i++)); do
-        pgrep -u "$uid" -x 'awww-daemon|swww-daemon' >/dev/null 2>&1 || return 0
+        pgrep -u "$uid" -x 'awww-daemon|swww-daemon|hypridle' >/dev/null 2>&1 || return 0
         sleep 0.05
     done
 }
