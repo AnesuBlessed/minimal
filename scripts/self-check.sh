@@ -49,14 +49,17 @@ else
     note "no daemon log yet ($log)"
 fi
 if have coredumpctl; then
-    last=$(coredumpctl list awww-daemon --no-pager --no-legend 2>/dev/null | tail -n 1 | awk '{print $2, $3}')
-    boot=$(uptime -s 2>/dev/null || true)
-    if [[ -z $last ]]; then
-        pass 'no awww-daemon crash on record'
-    elif [[ -n $boot ]] && [[ $(date -d "$last" +%s 2>/dev/null || echo 0) -lt $(date -d "$boot" +%s) ]]; then
-        pass "no awww-daemon crash since boot (last one: $last)"
+    # Only crashes after the last update count: older ones predate the fix
+    # that stops the daemon before logout. .git/logs/HEAD is touched by
+    # every update (reset to origin/main).
+    since=$(stat -c %Y "$ROOT_DIR/.git/logs/HEAD" 2>/dev/null || date -d "$(uptime -s)" +%s)
+    since_text=$(date -d "@$since" '+%H:%M %d %b')
+    recent=$(coredumpctl list awww-daemon --since="@$since" --no-pager --no-legend 2>/dev/null \
+        | awk 'NF { n++; last = $2 " " $3 } END { if (n) print n " (last " last ")" }')
+    if [[ -n $recent ]]; then
+        fail "awww-daemon crashed since the last update ($since_text): $recent"
     else
-        fail "awww-daemon crashed at $last (since this boot)"
+        pass "no awww-daemon crash since the last update ($since_text)"
     fi
 fi
 
