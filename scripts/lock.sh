@@ -32,28 +32,67 @@ LOCK_CONFIG=
 LOCK_TEMP=
 LOCK_UPGRADE=
 LOCK_SCALE=1
-# Settings, palette and monitor scale come from ONE jq pass (lock-layout.sh
-# env) and are exported to the label commands. Everything here runs before
-# hyprlock starts, and every jq start costs tens of milliseconds on a slow
-# CPU; three separate passes were most of this script's own time.
+# Settings, palette and monitor scale are exported to the label commands.
+# One jq pass (lock-layout.sh env) costs tens of milliseconds on a Celeron and
+# sits on the lock's critical path. Cache it in the runtime dir, keyed by the
+# mtimes of its three inputs plus a stamp that hyprland.lua touches on
+# monitor changes and config reload. A warm lock then needs four `stat`
+# calls instead of a `hyprctl` + `jq` pair.
 reduced=false
 MINIMAL_LOCK_CLOCK=24
 MINIMAL_LOCK_ACCENT=
 scale=1
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
 palette="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
-if [ -x "$SCRIPT_DIR/lock-layout.sh" ] \
-        && lock_env=$("$SCRIPT_DIR/lock-layout.sh" env "$settings" "$palette" 2>/dev/null); then
-    read -r env_reduced env_clock env_scale env_accent <<EOF
+monitors_conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/monitors.lua"
+cache_dir=${XDG_RUNTIME_DIR:-/tmp}
+if [ ! -d "$cache_dir" ] || [ -L "$cache_dir" ]; then cache_dir=/tmp; fi
+cache="$cache_dir/minimal-lock-env-cache"
+stamp="$cache_dir/minimal-lock-env-stamp"
+env_key() {
+    # One token (no spaces) so `read` can compare it as a single field.
+    for f in "$settings" "$palette" "$monitors_conf" "$stamp"; do
+        v=$(stat -c %y -- "$f" 2>/dev/null | tr -cd 0-9) || v=0
+        printf '%s:' "$v"
+    done
+}
+env_cache_ok=false
+# The layout tests vary monitors through a mock without a compositor to touch
+# the stamp, so never reuse a cached scale in that harness.
+if [ -z "${MOCK_MONITORS:-}" ] && [ -r "$cache" ]; then
+    read -r ck cr cc cs ca < "$cache" || true
+    if [ "$ck" = "$(env_key)" ]; then
+        case $cr in true|false) reduced=$cr ;; esac
+        case $cc in 12|24) MINIMAL_LOCK_CLOCK=$cc ;; esac
+        case $cs in 1|0.[0-9]|0.[0-9][0-9]|0.[0-9][0-9][0-9]) scale=$cs ;; esac
+        case $ca in
+            \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+                MINIMAL_LOCK_ACCENT=$ca ;;
+        esac
+        env_cache_ok=true
+    fi
+fi
+if [ "$env_cache_ok" != true ]; then
+    if [ -x "$SCRIPT_DIR/lock-layout.sh" ] \
+            && lock_env=$("$SCRIPT_DIR/lock-layout.sh" env "$settings" "$palette" 2>/dev/null); then
+        read -r env_reduced env_clock env_scale env_accent <<EOF
 $lock_env
 EOF
-    case $env_reduced in true|false) reduced=$env_reduced ;; esac
-    case $env_clock in 12|24) MINIMAL_LOCK_CLOCK=$env_clock ;; esac
-    case $env_scale in 1|0.[0-9]|0.[0-9][0-9]|0.[0-9][0-9][0-9]) scale=$env_scale ;; esac
-    case $env_accent in
-        \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
-            MINIMAL_LOCK_ACCENT=$env_accent ;;
-    esac
+        case $env_reduced in true|false) reduced=$env_reduced ;; esac
+        case $env_clock in 12|24) MINIMAL_LOCK_CLOCK=$env_clock ;; esac
+        case $env_scale in 1|0.[0-9]|0.[0-9][0-9]|0.[0-9][0-9][0-9]) scale=$env_scale ;; esac
+        case $env_accent in
+            \#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])
+                MINIMAL_LOCK_ACCENT=$env_accent ;;
+        esac
+    fi
+    # Atomic: a concurrent first lock must never read a half-written cache.
+    env_tmp=$(umask 077; mktemp "$cache.XXXXXX") || env_tmp=
+    if [ -n "$env_tmp" ]; then
+        printf '%s %s %s %s %s\n' "$(env_key)" "$reduced" "$MINIMAL_LOCK_CLOCK" \
+            "$scale" "$MINIMAL_LOCK_ACCENT" > "$env_tmp" \
+            && mv -f -- "$env_tmp" "$cache" || rm -f -- "$env_tmp"
+    fi
 fi
 export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
 runtime_ok=false
@@ -150,7 +189,10 @@ rm -f -- "$MINIMAL_LOCK_ARM"
 
 # Publish the power-tab hover index; hyprlock has no onhover colour, so the
 # caption polls this file. The watcher exits by itself when hyprlock goes away.
-"$SCRIPT_DIR/lock-hover.sh" watch >/dev/null 2>&1 &
+# 9>&- keeps the single-instance guard out of the watcher too: if lock.sh is
+# killed before the cleanup below, an orphan watcher must not block the next
+# Super+L for its whole polling interval.
+"$SCRIPT_DIR/lock-hover.sh" watch 9>&- >/dev/null 2>&1 &
 HOVER_PID=$!
 
 # Not exec: the shell must survive so it can release the stack on unlock.

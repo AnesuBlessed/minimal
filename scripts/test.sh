@@ -14,7 +14,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$ROOT" || exit 1
 
 suites=(lint rust native-clients qml installer app-theme avatar backup bench display
-    lock-layout terminal update idle wallpaper-library shell)
+    lock-layout lock-runtime terminal update idle wallpaper-library shell)
 slow=(display)
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -89,6 +89,7 @@ suite_backup() { bash tests/backup-tests.sh; }
 suite_bench() { bash tests/bench-tests.sh; }
 suite_display() { bash tests/display-tests.sh; }
 suite_lock-layout() { bash tests/lock-layout-tests.sh; }
+suite_lock-runtime() { bash tests/lock-runtime-tests.sh; }
 suite_terminal() {
     bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py && python3 tools/fish-prompt-tests.py
 }

@@ -475,6 +475,59 @@ env PATH="$tmp/lockbin:$PATH" XDG_RUNTIME_DIR="$tmp/lockruntime" LOCK_MOCK_LOG="
 grep -q '^hold ' "$tmp/lock-log"
 grep -q '^release ' "$tmp/lock-log"
 
+# The jq-derived layout env is cached on the lock path: a warm Super+L must
+# not fork hyprctl + jq again. Monitor/reload changes invalidate it via the
+# stamp touched by hyprland.lua.
+section "lock layout env cache"
+mkdir -p "$tmp/cachelock/scripts" "$tmp/cachelock/build" "$tmp/cachelock/bin" \
+    "$tmp/cachelock/config/minimal" "$tmp/cachelock/config/hypr" \
+    "$tmp/cachelock/state/minimal" "$tmp/cachelock/run"
+cp "$ROOT/scripts/lock.sh" "$tmp/cachelock/scripts/lock.sh"
+cat > "$tmp/cachelock/scripts/lock-layout.sh" <<'MOCK'
+#!/bin/sh
+printf 'env\n' >> "$ENV_CALLS"
+printf 'false 24 1 #bbc9e7\n'
+MOCK
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
+    printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/scripts/$script"
+done
+cat > "$tmp/cachelock/scripts/lock-hover.sh" <<'MOCK'
+#!/bin/sh
+if flock -n 9 2>/dev/null; then printf 'hover-fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'hover-fd9-free\n' >> "$ENV_LOCK_LOG"; fi
+exit 0
+MOCK
+printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/build/minimal-notifyctl"
+cat > "$tmp/cachelock/bin/hyprlock" <<'MOCK'
+#!/bin/sh
+printf 'CLOCK=%s ACCENT=%s\n' "${MINIMAL_LOCK_CLOCK:-}" "${MINIMAL_LOCK_ACCENT:-}" >> "$ENV_LOCK_LOG"
+if flock -n 9 2>/dev/null; then printf 'fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'fd9-free\n' >> "$ENV_LOCK_LOG"; fi
+MOCK
+chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-notifyctl" "$tmp/cachelock/bin/hyprlock"
+printf '{}\n' > "$tmp/cachelock/config/minimal/settings.json"
+printf '{}\n' > "$tmp/cachelock/config/hypr/monitors.lua"
+printf '{}\n' > "$tmp/cachelock/state/minimal/palette.json"
+: > "$tmp/cachelock/env-calls"; : > "$tmp/cachelock/env-lock-log"
+env_cache_run() {
+    env -u MOCK_MONITORS PATH="$tmp/cachelock/bin:$PATH" XDG_RUNTIME_DIR="$tmp/cachelock/run" \
+        XDG_CONFIG_HOME="$tmp/cachelock/config" XDG_STATE_HOME="$tmp/cachelock/state" \
+        ENV_CALLS="$tmp/cachelock/env-calls" ENV_LOCK_LOG="$tmp/cachelock/env-lock-log" \
+        timeout 4 sh "$tmp/cachelock/scripts/lock.sh"
+}
+env_cache_run
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 1 ]] || fail 'lock layout env cache missed a warm lock'
+[[ -f "$tmp/cachelock/run/minimal-lock-env-cache" ]] || fail 'no lock env cache file'
+touch "$tmp/cachelock/config/minimal/settings.json"
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 2 ]] || fail 'settings change did not invalidate lock env cache'
+touch "$tmp/cachelock/run/minimal-lock-env-stamp"
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 3 ]] || fail 'monitor stamp did not invalidate lock env cache'
+[[ $(grep -c '^CLOCK=24 ACCENT=#bbc9e7$' "$tmp/cachelock/env-lock-log") == 4 ]] \
+    || fail 'cached lock env was not exported to hyprlock'
+grep -qx 'fd9-free' "$tmp/cachelock/env-lock-log" || fail 'flock leaked into the locker'
+grep -qx 'hover-fd9-free' "$tmp/cachelock/env-lock-log" || fail 'flock leaked into the hover watcher'
+
 # Guard the shared, modest corner values and non-pill lock input.
 section "corner values"
 grep -q '6 \* Config.appearance.cornerScale' "$ROOT/core/Theme.qml"
