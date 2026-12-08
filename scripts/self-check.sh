@@ -108,6 +108,26 @@ else
     note 'no desktop cache yet: open the launcher once (Super+A) to build it'
 fi
 
+printf '\nLogin screen\n'
+video=/var/lib/minimal/login-background.mp4
+if [[ ! -s $video ]]; then
+    note 'no login video published (the greeter shows its still image)'
+elif have ffprobe; then
+    info=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:format_tags=comment \
+        -of default=nw=1 -- "$video" 2>/dev/null | tr '\n' ' ')
+    if [[ $info == *minimal-fit=* ]]; then
+        pass "login video is sized for this screen (${info% })"
+    else
+        fail "login video is not fitted yet (${info% }); run minimal-update"
+    fi
+fi
+vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f ' 2>/dev/null || true)
+if [[ -n $vaapi ]]; then
+    pass "hardware video decoding available (${vaapi% })"
+else
+    note 'no VA-API driver: the login video is decoded on the CPU (Intel: sudo pacman -S intel-media-driver)'
+fi
+
 printf '\nNew wallpapers\n'
 if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
     pass 'library watcher is running'

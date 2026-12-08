@@ -114,9 +114,14 @@ Item {
             }
             property bool displayColor: root.state === "lockState" && Config.lockScreenUseBackgroundColor || root.state === "loginState" && Config.loginScreenUseBackgroundColor
             property string placeholder: Config.animatedBackgroundPlaceholder // Idea stolen from astronaut-theme. Not a fan of it, but works...
+            // The placeholder is only needed until the video draws its first
+            // frames; afterwards it would be a second full-screen texture
+            // under every video frame.
+            property bool videoShowing: false
 
             anchors.fill: parent
-            source: !isVideo ? "backgrounds/" + tsource : ""
+            source: !isVideo ? "backgrounds/" + tsource
+                : (videoShowing || placeholder.length === 0 ? "" : "backgrounds/" + placeholder)
             cache: true
             mipmap: true
             fillMode: {
@@ -133,11 +138,10 @@ Item {
                 if (isVideo && tsource.toString().length > 0) {
                     // Minimal's selected video is a greeter-readable shared copy;
                     // bundled themes continue to use paths under backgrounds/.
-                    backgroundVideo.source = tsource.startsWith("/")
+                    const url = tsource.startsWith("/")
                         ? "file://" + tsource : Qt.resolvedUrl("backgrounds/" + tsource);
-
-                    if (placeholder.length > 0)
-                        source = "backgrounds/" + placeholder;
+                    if (backgroundVideo.source.toString() !== url.toString())
+                        backgroundVideo.source = url;
                 }
             }
 
@@ -190,11 +194,25 @@ Item {
                         Qt.callLater(backgroundVideo.play);
                     }
                 }
+                onPlaybackStateChanged: {
+                    if (playbackState === MediaPlayer.PlayingState)
+                        placeholderRelease.restart();
+                }
                 onErrorOccurred: function (error) {
+                    placeholderRelease.stop();
+                    backgroundImage.videoShowing = false;
                     if (error !== MediaPlayer.NoError && (!backgroundImage.placeholder || backgroundImage.placeholder.length === 0)) {
                         backgroundImage.displayColor = true;
                     }
                 }
+            }
+
+            // PlayingState arrives before the first frame is on screen; give
+            // the decoder a moment so the switch never flashes black.
+            Timer {
+                id: placeholderRelease
+                interval: 700
+                onTriggered: backgroundImage.videoShowing = backgroundVideo.playbackState === MediaPlayer.PlayingState
             }
 
             // Overkill, but fine...
@@ -205,14 +223,30 @@ Item {
                 }
             }
         }
-        MultiEffect {
-            // Background effects
+        // Background effects. The values live here (the states animate them)
+        // and the MultiEffect only exists while one of them is in use:
+        // otherwise it would copy the whole background, video frames
+        // included, into an offscreen layer and run a shader over it on every
+        // frame for no visible change. Minimal's config uses none of them.
+        QtObject {
             id: backgroundEffect
-            source: backgroundImage
+            property real blurMax: 0
+            property real brightness: 0
+            property real saturation: 0
+            readonly property bool needed: blurMax > 0 || brightness !== 0 || saturation !== 0
+        }
+        Loader {
             anchors.fill: parent
-            blurEnabled: backgroundImage.visible && blurMax > 0
-            blur: blurMax > 0 ? 1.0 : 0.0
-            autoPaddingEnabled: false
+            active: backgroundEffect.needed
+            sourceComponent: MultiEffect {
+                source: backgroundImage
+                blurEnabled: backgroundImage.visible && backgroundEffect.blurMax > 0
+                blurMax: Math.max(0, Math.round(backgroundEffect.blurMax))
+                blur: backgroundEffect.blurMax > 0 ? 1.0 : 0.0
+                brightness: backgroundEffect.brightness
+                saturation: backgroundEffect.saturation
+                autoPaddingEnabled: false
+            }
         }
 
         Item {
