@@ -24,10 +24,18 @@ runtime=${XDG_RUNTIME_DIR:-}
 command -v hyprctl >/dev/null 2>&1 || exit 0
 marker="$runtime/minimal-blur-saver"
 
+# Without blur, translucent windows would show the text of the windows behind
+# them; hypr/rules.lua's `minimal_unblurred_opaque` rule makes every window
+# opaque while the blur is off. (The shell's own surfaces follow by
+# themselves.)
 set_blur() {
-    local out
+    local out opaque=true
+    [[ $1 == true ]] && opaque=false
     out=$(timeout 4 hyprctl eval "hl.config({ decoration = { blur = { enabled = $1 } } })" 2>/dev/null) || return 1
-    [[ $(printf '%s' "$out" | tr -d '\r\n') == ok ]]
+    [[ $(printf '%s' "$out" | tr -d '\r\n') == ok ]] || return 1
+    timeout 4 hyprctl eval \
+        "hl.window_rule({ name = \"minimal_unblurred_opaque\", enabled = $opaque })" \
+        >/dev/null 2>&1 || true
 }
 
 if [[ $mode == off ]]; then

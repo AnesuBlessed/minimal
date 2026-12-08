@@ -71,6 +71,27 @@ wait_for "[[ \$(cat /proc/$clipboard_pid/comm 2>/dev/null) == rofi ]]" || fail "
 "$ctl" toggle clipboard
 wait_for "! kill -0 $clipboard_pid 2>/dev/null" || fail "second clipboard toggle did not close it"
 [[ ! -e $tmp/runtime/minimal/clipboard.pid ]] || fail "clipboard pid file left behind"
+if grep -F -- "-theme-str" "$tmp/rofi.log" >/dev/null; then
+    fail "rofi must keep its translucent theme while the blur is on"
+fi
+
+section "rofi without compositor blur"
+# The shell keeps this marker while Hyprland does not blur; rofi's window is
+# then nearly opaque so text behind it cannot be read.
+touch "$tmp/runtime/minimal-blur-off"
+"$ctl" toggle clipboard
+wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 3 ]]' || fail "clipboard did not start without blur"
+unblurred=$(tail -n 1 "$tmp/rofi.log")
+[[ $unblurred == *"-theme-str window { background-color: @main-bg-unblurred; }" ]] \
+    || fail "rofi must turn opaque while the blur is off"
+[[ $unblurred == *"-kb-custom-2 Control+Shift+Delete -theme-str"* ]] \
+    || fail "the opaque theme must come after the clipboard's own arguments"
+clipboard_pid=$(cut -d' ' -f1 "$tmp/runtime/minimal/clipboard.pid")
+wait_for "[[ \$(cat /proc/$clipboard_pid/comm 2>/dev/null) == rofi ]]" || fail "clipboard process not running"
+"$ctl" toggle clipboard
+wait_for "! kill -0 $clipboard_pid 2>/dev/null" || fail "clipboard did not close without blur"
+rm -f "$tmp/runtime/minimal-blur-off"
+grep -F 'main-bg-unblurred:' "$ROOT/rofi/theme.rasi" >/dev/null || fail "rofi fallback theme lacks main-bg-unblurred"
 
 section "minimal-ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.
@@ -80,7 +101,7 @@ printf '%s 1\n' "$unrelated" > "$pid_file"
 "$ctl" toggle launcher
 kill -0 "$unrelated" || fail "unrelated process was signalled"
 kill "$unrelated"
-wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 3 ]]' || fail "launcher did not start after stale pid"
+wait_for '[[ $(wc -l < "$tmp/rofi.log") -ge 4 ]]' || fail "launcher did not start after stale pid"
 "$ctl" toggle launcher
 
 section "minimal-ctl unsafe runtime directory"

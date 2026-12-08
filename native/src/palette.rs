@@ -398,6 +398,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
         "/** Minimal generated palette tokens **/\n\
          * {{\n\
              main-bg:   {}e6;\n\
+             main-bg-unblurred: {}f7;\n\
              main-fg:   {};\n\
              main-br:   {}cc;\n\
              main-ex:   {}b3;\n\
@@ -406,6 +407,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              launcher-bg:   linear-gradient(135deg, {}, {});\n\
              launcher-rail: linear-gradient(180deg, {}, {});\n\
          }}\n",
+        app_bg,
         app_bg,
         app_fg,
         app_accent,

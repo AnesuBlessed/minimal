@@ -6,6 +6,20 @@
 -- 1. Window Rules
 -- =====================================================
 
+-- No blur, no see-through windows. Without blur, a translucent window (foot's
+-- 70 % background) would show the text of the windows behind it, so every
+-- window is drawn opaque instead. On when hardware.lua turns blur off;
+-- scripts/blur-saver.sh switches it on and off with the battery saver.
+local hardware = require("hardware")
+hl.window_rule({
+    name    = "minimal_unblurred_opaque",
+    match   = {
+        class = ".*",
+    },
+    opaque  = true,
+    enabled = hardware.blur == false,
+})
+
 -- Mobile Phone File Sharing & Volume Mount Dialogs
 hl.window_rule({
     name  = "mobile_transfer_dialogs",

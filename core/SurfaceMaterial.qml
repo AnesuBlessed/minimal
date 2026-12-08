@@ -8,12 +8,17 @@ QtObject {
     id: root
 
     readonly property bool glass: Config.appearance.material === "glass"
-    // False while scripts/blur-saver.sh has the compositor blur off (battery
-    // saver, set from shell.qml). Unblurred translucent glass would let the
-    // text of the windows behind it be read, so glass turns nearly opaque
-    // until the blur is back.
+    // False while Hyprland is not blurring behind Minimal's surfaces: the
+    // battery saver (scripts/blur-saver.sh), hardware.lua on weak GPUs or a
+    // user's config. shell.qml asks Hyprland and sets it. Unblurred
+    // translucent surfaces would let the text of the windows behind them be
+    // read, so every material turns nearly opaque until the blur is back.
     property bool backdropBlur: true
-    readonly property real glassOpacity: !backdropBlur ? 0.97
+    readonly property real unblurredOpacity: 0.97
+    // hypr/rules.lua blurs Minimal's layers with ignore_alpha 0.5: pixels at
+    // or below half opacity get no blur at all. Glass never goes that clear.
+    readonly property real minimumBlurredOpacity: 0.56
+    readonly property real glassOpacity: !backdropBlur ? unblurredOpacity
         : Math.max(0.54, Math.min(0.70, 0.30 + Config.appearance.surfaceOpacity * 0.40))
     readonly property color tint: Qt.alpha(Theme.primary,
         Theme.dark ? 0.11 : 0.075)
@@ -45,13 +50,16 @@ QtObject {
 
     function fill(solidColor: color, compactness): color {
         if (!glass)
-            return solidColor
+            return backdropBlur ? solidColor
+                : Qt.alpha(solidColor, Math.max(solidColor.a, unblurredOpacity))
         const compact = Number.isFinite(Number(compactness))
             ? Math.max(0, Math.min(1, Number(compactness))) : 0
         const compactTint = Qt.alpha(Theme.primary,
             compact * (Theme.dark ? 0.09 : 0.055))
         const base = Qt.tint(glassBase, compactTint)
-        const opacity = glassOpacity - (backdropBlur ? compact * 0.09 : 0)
+        const opacity = backdropBlur
+            ? Math.max(minimumBlurredOpacity, glassOpacity - compact * 0.09)
+            : unblurredOpacity
         // Preserve state/accent tints from callers without letting an opaque
         // source color defeat the material translucency.
         return Qt.alpha(Qt.tint(base, Qt.alpha(solidColor, 0.16)), opacity)

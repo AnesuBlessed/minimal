@@ -20,6 +20,38 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 
+/* While Hyprland is not blurring (battery saver, weak GPU), the shell keeps
+ * this marker in $XDG_RUNTIME_DIR. Rofi's window is then drawn nearly opaque
+ * so the text of the windows behind it cannot be read through it. */
+#define UNBLURRED_THEME "window { background-color: @main-bg-unblurred; }"
+
+static int blur_is_off(void) {
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    char marker[PATH_MAX];
+    if (!runtime || !*runtime) return 0;
+    if (snprintf(marker, sizeof(marker), "%s/minimal-blur-off", runtime)
+        >= (int)sizeof(marker))
+        return 0;
+    return access(marker, F_OK) == 0;
+}
+
+/* Starts rofi with `args` (NULL-terminated, at most 24 entries), adding the
+ * opaque window theme while the blur is off. */
+static void exec_rofi(char **args) {
+    char *argv[32];
+    int n = 0;
+    while (args[n] && n < 24) {
+        argv[n] = args[n];
+        n++;
+    }
+    if (blur_is_off()) {
+        argv[n++] = "-theme-str";
+        argv[n++] = UNBLURRED_THEME;
+    }
+    argv[n] = NULL;
+    execvp("rofi", argv);
+}
+
 /* Create (if needed) and verify a private runtime directory. A directory in
  * a shared location such as /tmp could be pre-created or replaced with a
  * symlink by another user, so require a real directory owned by us. */
@@ -280,7 +312,7 @@ int main(int argc, char **argv) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
             char *args[] = {"rofi", "-no-config", "-show", "drun", "-theme", theme_path, NULL};
-            execvp("rofi", args);
+            exec_rofi(args);
         } else if (strcmp(target, "clipboard") == 0) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/clipboard.rasi", root);
@@ -303,12 +335,12 @@ int main(int argc, char **argv) {
                 "-kb-custom-2", "Control+Shift+Delete",
                 NULL
             };
-            execvp("rofi", args);
+            exec_rofi(args);
         } else if (strcmp(target, "window") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
             char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path, NULL};
-            execvp("rofi", args);
+            exec_rofi(args);
         } else if (strcmp(target, "picker") == 0) {
             /* Standalone wallpaper picker: the fallback when the desktop
              * shell is not running. Same layouts and native backend. */

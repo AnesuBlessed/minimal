@@ -72,19 +72,22 @@ PanelWindow {
         }
     }
 
-    // Tint over the compositor blur. Without blur (solid material, or the
-    // hardware profile turned it off) the tint carries the whole effect.
+    // Tint over the compositor blur. Without blur (battery saver, or the
+    // hardware profile turned it off) the tint must hide the windows behind
+    // completely, or their text would be readable through it.
     Rectangle {
         anchors.fill: parent
         opacity: overlay.reveal
         gradient: Gradient {
             GradientStop {
                 position: 0
-                color: Qt.alpha("#06060a", SurfaceMaterial.glass ? 0.34 : 0.80)
+                color: Qt.alpha("#06060a", !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
+                    : SurfaceMaterial.glass ? 0.34 : 0.80)
             }
             GradientStop {
                 position: 1
-                color: Qt.alpha("#06060a", SurfaceMaterial.glass ? 0.52 : 0.90)
+                color: Qt.alpha("#06060a", !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
+                    : SurfaceMaterial.glass ? 0.52 : 0.90)
             }
         }
     }

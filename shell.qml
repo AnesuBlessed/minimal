@@ -35,6 +35,7 @@ ShellRoot {
         appDarkTheme.running = true
         wallpaperLibrary.running = true
         blurSaver.request(shellRoot.blurSaverActive)
+        blurMarker.update()
     }
 
     // Restarts awww-daemon (and repaints) if it aborts; its panic message is
@@ -58,10 +59,50 @@ ShellRoot {
     readonly property bool blurSaverActive: Config.appearance.blurOffOnBattery
         && BatteryService.onBattery
     onBlurSaverActiveChanged: blurSaver.request(blurSaverActive)
+    // Glass is only see-through while Hyprland really blurs behind it. The
+    // blur can be off for reasons the shell does not choose (hardware.lua on
+    // weak GPUs, a user's own config), so ask Hyprland: at start, after each
+    // config reload and after the blur saver ran. The saver's own state
+    // counts at once, before its script finishes.
+    property bool compositorBlur: true
+    readonly property bool surfacesBlurred: compositorBlur && !blurSaverActive
     Binding {
         target: SurfaceMaterial
         property: "backdropBlur"
-        value: !shellRoot.blurSaverActive
+        value: shellRoot.surfacesBlurred
+    }
+    // Rofi is not part of the shell: native/minimal-ctl.c reads this marker
+    // and gives the launcher and clipboard an opaque window meanwhile.
+    onSurfacesBlurredChanged: blurMarker.update()
+    Process {
+        id: blurMarker
+        function update(): void {
+            command = ["sh", "-c", shellRoot.surfacesBlurred
+                ? 'rm -f "$XDG_RUNTIME_DIR/minimal-blur-off"'
+                : 'touch "$XDG_RUNTIME_DIR/minimal-blur-off"']
+            running = false
+            running = true
+        }
+    }
+    Process {
+        id: blurProbe
+        running: true
+        command: ["hyprctl", "-j", "getoption", "decoration:blur:enabled"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const option = JSON.parse(text)
+                    const value = option.int !== undefined ? option.int : option.bool
+                    shellRoot.compositorBlur = value === true || Number(value) === 1
+                } catch (error) {
+                    // Unknown answer: keep the last known state.
+                }
+            }
+        }
+    }
+    Connections {
+        target: HyprlandService
+        function onTopologyChanged(): void { blurProbe.running = true }
     }
     Process {
         id: blurSaver
@@ -81,6 +122,8 @@ ShellRoot {
                 console.warn("Minimal: could not change compositor blur for the power source")
             if (pending !== "")
                 launch()
+            else
+                blurProbe.running = true
         }
     }
 

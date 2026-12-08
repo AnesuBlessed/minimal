@@ -1782,6 +1782,7 @@ cat > "$blur/bin/hyprctl" <<'MOCK'
 #!/usr/bin/env bash
 echo "$*" >> "$BLUR_LOG"
 if [[ $1 == -j ]]; then cat "$BLUR_STATE"; exit 0; fi
+if [[ $1 == eval && $2 == hl.window_rule* ]]; then exit 0; fi
 if [[ $1 == eval ]]; then
     value=true; [[ $2 == *"enabled = false"* ]] && value=false
     printf '{"option":"decoration:blur:enabled","bool":%s,"set":true}\n' "$value" > "$BLUR_STATE"
@@ -1797,10 +1798,15 @@ chmod +x "$blur/bin/hyprctl"
     bash "$saver" off || fail "blur saver off"
     grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "blur must be off on battery"
     [[ $(cat "$marker") == instance-a ]] || fail "marker must name the instance"
+    # Without blur every window turns opaque, so no text shows through.
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = true })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must turn opaque while blur is off"
     bash "$saver" off || fail "second off"
-    [[ $(grep -c '^eval' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
+    [[ $(grep -c '^eval hl.config' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
     bash "$saver" on || fail "blur saver on"
     grep '"bool":true' "$BLUR_STATE" >/dev/null || fail "AC power must restore blur"
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = false })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must be translucent again with blur back"
     [[ ! -e $marker ]] || fail "marker must go once blur is restored"
     # Blur the user (or hardware.lua) turned off is never switched on.
     echo '{"option":"decoration:blur:enabled","bool":false,"set":true}' > "$BLUR_STATE"
@@ -1821,6 +1827,10 @@ chmod +x "$blur/bin/hyprctl"
 grep -F 'blurSaver.request(blurSaverActive)' "$ROOT/shell.qml" >/dev/null || fail "shell must run the blur saver"
 grep -F '"blurOffOnBattery", false' "$ROOT/core/Config.qml" >/dev/null || fail "blur saver default"
 grep -F 'property: "backdropBlur"' "$ROOT/shell.qml" >/dev/null || fail "glass must know when the blur saver is on"
+grep -F '"decoration:blur:enabled"' "$ROOT/shell.qml" >/dev/null || fail "shell must ask Hyprland whether it blurs"
+grep -F 'minimal-blur-off' "$ROOT/shell.qml" >/dev/null || fail "shell must tell rofi when blur is off"
+sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == false' >/dev/null \
+    || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
 
 # blur-bench.sh: applies each candidate live and always restores the

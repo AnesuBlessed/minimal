@@ -1,5 +1,7 @@
 * {
     main-bg:            #23162DB3;
+    /* Rofi's window while the compositor blur is off (minimal-ctl). */
+    main-bg-unblurred:  #23162DF7;
     main-fg:            #E9CCFFE6;
     main-br:            #7C2F5DE6;
     main-ex:            #442456E6;
