@@ -4,7 +4,9 @@
 //! noticed: the desktop stayed bare until the next wallpaper change, and the
 //! panic message was lost because the daemon's output went to /dev/null.
 //! The aborts seen so far came from two daemons started at the same moment
-//! at login; `wallpaper::start_daemon` now lets only one start.
+//! at login (`wallpaper::start_daemon` now lets only one start) and from
+//! Hyprland closing the Wayland socket under the daemon at logout
+//! (`scripts/sessionctl.sh` now stops it first).
 //!
 //! The daemon's stderr now goes to `wallpaper-daemon.log` in the state
 //! directory, and `minimal-native wallpaper watch`, started by the shell,
@@ -155,11 +157,26 @@ fn session_gone(parent: u32) -> bool {
         return true;
     }
     let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default();
-    let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-    if dir.is_empty() || display.is_empty() {
+    if dir.is_empty() {
         return false;
     }
-    !PathBuf::from(dir).join(display).exists()
+    let dir = PathBuf::from(dir);
+    let signature = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
+    if session_ending(&dir, &signature) {
+        return true;
+    }
+    let display = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+    !display.is_empty() && !dir.join(display).exists()
+}
+
+/// `scripts/sessionctl.sh` writes the Hyprland instance signature here just
+/// before it stops the daemon and ends the session, so the daemon's exit is
+/// not mistaken for a crash. A marker from an earlier login names another
+/// instance and is ignored.
+fn session_ending(runtime_dir: &Path, signature: &str) -> bool {
+    !signature.is_empty()
+        && fs::read_to_string(runtime_dir.join("minimal-session-ending"))
+            .is_ok_and(|marker| marker.trim() == signature)
 }
 
 #[derive(Debug, PartialEq)]
@@ -312,6 +329,18 @@ mod tests {
         let pid = daemon_pid(comm.trim_end()).unwrap();
         assert!(pid >= std::process::id() as i32);
         assert_eq!(daemon_pid("no-such-command-x"), None);
+    }
+
+    #[test]
+    fn only_this_sessions_marker_means_it_is_ending() {
+        let dir = std::env::temp_dir().join(format!("minimal-ending-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert!(!session_ending(&dir, "abc"));
+        fs::write(dir.join("minimal-session-ending"), "abc\n").unwrap();
+        assert!(session_ending(&dir, "abc"));
+        assert!(!session_ending(&dir, "next-login"));
+        assert!(!session_ending(&dir, ""));
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

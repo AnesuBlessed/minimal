@@ -48,12 +48,27 @@ cat > "$MINIMAL_ROOT/scripts/lock.sh" <<'MOCK'
 printf 'lock-helper\n' >> "$SESSION_LOG"
 MOCK
 chmod +x "$MINIMAL_ROOT/scripts/lock.sh"
+# Ending the session stops the wallpaper daemon first (it aborts with a core
+# dump when Hyprland closes its socket) and marks this Hyprland instance as
+# ending so the watcher does not restart it. pkill finding nothing ends it.
+cat > "$tmp/bin/pkill" <<'MOCK'
+#!/usr/bin/env bash
+printf 'pkill %s\n' "$*" >> "$SESSION_LOG"
+exit 1
+MOCK
+chmod +x "$tmp/bin/pkill"
+mkdir -p "$tmp/runtime"
 for action in lock logout suspend hibernate reboot shutdown; do
-    bash "$ROOT/scripts/sessionctl.sh" "$action"
+    XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
+        bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-printf '%s\n' 'lock-helper' 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
-    'systemctl hibernate' 'systemctl reboot' 'systemctl poweroff' > "$tmp/expected-session"
+stop="pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon"
+printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
+    'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
+    > "$tmp/expected-session"
 cmp "$SESSION_LOG" "$tmp/expected-session"
+[[ $(cat "$tmp/runtime/minimal-session-ending") == test-instance ]] \
+    || fail "session end marker"
 # Hyprland before 0.57 only knows the legacy dispatcher name; logout must
 # still work there when the Lua form is rejected.
 cat > "$tmp/bin/hyprctl" <<'MOCK'
@@ -64,7 +79,8 @@ MOCK
 chmod +x "$tmp/bin/hyprctl"
 : > "$SESSION_LOG"
 bash "$ROOT/scripts/sessionctl.sh" logout
-printf '%s\n' 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' > "$tmp/expected-legacy"
+printf '%s\n' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' \
+    > "$tmp/expected-legacy"
 cmp "$SESSION_LOG" "$tmp/expected-legacy"
 if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
     echo 'failed reboot incorrectly reported success' >&2; exit 1
@@ -73,7 +89,8 @@ if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
     echo 'unknown session action accepted' >&2; exit 1
 fi
 unset MINIMAL_ROOT SESSION_LOG
-rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl"
+rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl" \
+    "$tmp/bin/pkill"
 
 shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
 shot2=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
