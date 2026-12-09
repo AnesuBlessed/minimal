@@ -151,14 +151,16 @@ hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid open"), { lock
 -- by the Island. Print still works even if the Quickshell process is down.
 local capture = paths.script("capturectl.sh")
 hl.bind("Print",               hl.dsp.exec_cmd(capture .. " screenshot region '' copy"))
-hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && grim -g \"$geometry\" - | swappy -f -")))
+-- Annotate: region-png falls back to a cropped full capture when grim -g
+-- cannot get the area from the compositor.
+hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("shot=\"${XDG_RUNTIME_DIR:-/tmp}/minimal-annotate.png\"; " .. capture .. " region-png > \"$shot\" && swappy -f \"$shot\"")))
 hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
 hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot full '' both"))
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture screenshot region copy")))
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture record region")))
 -- OCR: copy only when a region was chosen and text was found, so pressing
 -- Escape at the selection never replaces the clipboard with nothing.
-hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && text=$(grim -g \"$geometry\" - | tesseract - - 2>/dev/null) && [ -n \"$text\" ] && printf '%s' \"$text\" | wl-copy")))
+hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("set -o pipefail; text=$(" .. capture .. " region-png | tesseract - - 2>/dev/null) && [ -n \"$text\" ] && printf '%s' \"$text\" | wl-copy")))
 
 -- Audio Hardware Controls
 -- `-l 1.0` caps raising at 100%: past that PipeWire amplifies in software and

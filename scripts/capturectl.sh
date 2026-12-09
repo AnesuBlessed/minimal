@@ -9,8 +9,15 @@
 #      output: save | copy | both
 #      -> PATH= SAVED=true|false COPIED=true|false  (exit 2 when cancelled)
 #    prepare-recording <monitor|region> <monitor>
-#      -> PATH= TARGET= REGION= AUDIO=              (exit 2 when cancelled)
+#      -> PATH= TARGET= REGION= FILTER= AUDIO=      (exit 2 when cancelled)
 #      AUDIO is the system-audio source: the default output's monitor.
+#      FILTER (region only) is an ffmpeg crop for recording the whole TARGET
+#      display: wf-recorder's own region capture (-g) asks the compositor
+#      for a part of the screen, which failed on Hyprland (late start, then
+#      an error). REGION is the -g fallback when no crop could be worked out.
+#    region-png [geometry]
+#      -> a PNG of the selection on stdout (asks with slurp without a
+#         geometry; exit 2 when cancelled), for the annotate and OCR binds
 #    check-recording <path>
 #      -> SIZE=<bytes>; exit 1 (and the empty file removed) when nothing
 #      was recorded, so an empty file is never reported as saved
@@ -79,9 +86,13 @@ parse_geometry() {
 # and crop the region out of it with ImageMagick, so a region works wherever
 # a full screenshot does. Coordinates come from hyprctl in the same logical
 # space slurp uses, scaled like grim's full capture (highest output scale).
+# grim -g gets a time limit: when the compositor never answers a region
+# request, grim waits forever and the selection seemed to do nothing.
 grim_region() {
     local file=$1 geometry=$2 err gx gy gw gh layout ox oy scale
-    if err=$(grim -g "$geometry" "$file" 2>&1 >/dev/null) && [[ -s $file ]]; then return 0; fi
+    if err=$(timeout "${MINIMAL_GRIM_REGION_TIMEOUT:-2}" grim -g "$geometry" "$file" 2>&1 >/dev/null) \
+            && [[ -s $file ]]; then return 0; fi
+    [[ -n $err ]] || err="grim -g did not answer"
     rm -f -- "$file"
     if have magick && read -r gx gy gw gh < <(parse_geometry "$geometry") \
             && layout=$(hyprctl monitors -j 2>/dev/null | jq -r '
@@ -100,6 +111,36 @@ grim_region() {
     rm -f -- "$file" "$file.full.png"
     printf 'capturectl: region screenshot failed: %s\n' "$(last_line "${err:-grim wrote no image}")" >&2
     return 1
+}
+
+# The display holding the selection's top-left corner and the ffmpeg crop
+# that cuts the selection out of that display's frames, as
+# "<monitor> crop=W:H:X:Y". The selection is in Hyprland's logical layout;
+# frames are physical pixels, so it is scaled and clipped to the display,
+# with an even width and height (libx264/yuv420p). Nothing for a rotated
+# display, whose frames wf-recorder turns after the filter.
+region_crop() {
+    local gx=$1 gy=$2 gw=$3 gh=$4
+    have hyprctl && have jq || return 1
+    hyprctl monitors -j 2>/dev/null | jq -r --argjson x "$gx" --argjson y "$gy" \
+        --argjson w "$gw" --argjson h "$gh" '
+        [.[] | select(.disabled != true)
+             | . as $m
+             | ($m.scale // 1) as $s
+             | select($s > 0)
+             | select($x >= $m.x and $y >= $m.y
+                      and $x < $m.x + ($m.width / $s) and $y < $m.y + ($m.height / $s))]
+        | first // empty
+        | select((.transform // 0) == 0)
+        | (.scale // 1) as $s
+        | ((($x - .x) * $s) | round) as $px
+        | ((($y - .y) * $s) | round) as $py
+        | ([(($w * $s) | round), (.width - $px)] | min) as $pw
+        | ([(($h * $s) | round), (.height - $py)] | min) as $ph
+        | ($pw - ($pw % 2)) as $ew
+        | ($ph - ($ph % 2)) as $eh
+        | select($ew >= 2 and $eh >= 2)
+        | "\(.name) crop=\($ew):\($eh):\($px):\($py)"' 2>/dev/null | grep .
 }
 
 focused_monitor() {
@@ -191,6 +232,7 @@ case "$cmd" in
         mkdir -p "$recs_dir"
         target="$monitor"
         region=""
+        filter=""
         if [[ "$mode" == "region" ]]; then
             region="$(select_region)" || exit $?
             # libx264 encodes yuv420p, which needs an even width and height;
@@ -199,6 +241,11 @@ case "$cmd" in
                 gw=$(( gw - gw % 2 )); gh=$(( gh - gh % 2 ))
                 if (( gw < 2 || gh < 2 )); then exit 2; fi
                 region="$gx,$gy ${gw}x${gh}"
+                # Record the display the selection is on and crop it.
+                if crop=$(region_crop "$gx" "$gy" "$gw" "$gh"); then
+                    target=${crop%% *}
+                    filter=${crop#* }
+                fi
             fi
             if [[ -z "$target" ]]; then
                 target="$(focused_monitor)"
@@ -210,7 +257,7 @@ case "$cmd" in
         fi
         # Reserve a unique pathname before returning it to wf-recorder.
         file="$(mktemp --suffix=.mp4 "$recs_dir/Recording_${stamp}_XXXXXXXX")"
-        printf 'PATH=%s\nTARGET=%s\nREGION=%s\nAUDIO=%s\n' "$file" "$target" "$region" "$(audio_source)"
+        printf 'PATH=%s\nTARGET=%s\nREGION=%s\nFILTER=%s\nAUDIO=%s\n' "$file" "$target" "$region" "$filter" "$(audio_source)"
         ;;
 
     check-recording)
@@ -272,10 +319,22 @@ case "$cmd" in
                 fi
             }
             record_test video
+            # A region recording: the whole display, cropped (as the Capture
+            # page records a selected area).
+            record_test region -F crop=64:64:0:0
             source=$(audio_source)
             echo "INFO system audio source: $source"
             record_test audio "--audio=$source"
         fi
+        ;;
+
+    region-png)
+        geometry=${2:-}
+        [[ -n $geometry ]] || geometry="$(select_region)" || exit $?
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        grim_region "$work/region.png" "$geometry" || exit 1
+        cat -- "$work/region.png"
         ;;
 
     open-screenshots)
@@ -284,7 +343,7 @@ case "$cmd" in
         ;;
 
     *)
-        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|check-recording|open-screenshots|doctor}" >&2
+        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|region-png|check-recording|open-screenshots|doctor}" >&2
         exit 1
         ;;
 esac

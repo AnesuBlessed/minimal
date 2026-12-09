@@ -266,4 +266,56 @@ grep -q 'Fastfetch config is missing, customized' "$tmp/audit-old"
 grep -q 'Installed scripts do not point' "$tmp/audit-old"
 grep -qx 'custom fastfetch' "$config/fastfetch/config.jsonc" || fail 'audit must not change config'
 
+# A fresh install must reach the desktop without anyone typing
+# start-hyprland: SDDM on X11 with its X server, and a tty1 login as the
+# safety net (scripts/tty-session.sh hooked into the login shell).
+grep -qE '^    sddm xorg-server ' "$ROOT/install.sh" || fail "the X11 greeter needs xorg-server"
+grep -qx 'DisplayServer=x11' "$ROOT/install.sh" || fail "SDDM must run its greeter on X11"
+grep -q 'log_ok "Login screen ready' "$ROOT/install.sh" || fail "the installer must verify the login path"
+sed -n '/^# BEGIN TTY SESSION DEPLOYMENT$/,/^# END TTY SESSION DEPLOYMENT$/p' "$ROOT/install.sh" > "$tmp/tty-block.sh"
+[[ -s $tmp/tty-block.sh ]] || fail "TTY SESSION DEPLOYMENT block missing"
+run_tty_block() {
+    HOME=$1 CONFIG_HOME=$1/.config ROOT_DIR=/opt/my\ minimal MINIMAL_LOGIN_SHELL=$2 \
+        bash -c 'log_info() { :; }; set -euo pipefail; source "$1"' _ "$tmp/tty-block.sh"
+}
+mkdir -p "$tmp/tty-fish" "$tmp/tty-bash" "$tmp/tty-profile" "$tmp/tty-zsh"
+run_tty_block "$tmp/tty-fish" /usr/bin/fish
+grep -qF 'if status is-login; and bash /opt/my\ minimal/scripts/tty-session.sh check' \
+    "$tmp/tty-fish/.config/fish/conf.d/minimal-tty-session.fish" || fail "fish hook"
+printf '[[ -f ~/.bashrc ]] && . ~/.bashrc\nexport EDITOR=nano\n' > "$tmp/tty-bash/.bash_profile"
+run_tty_block "$tmp/tty-bash" /bin/bash
+run_tty_block "$tmp/tty-bash" /bin/bash
+[[ $(grep -c '>>> minimal tty session >>>' "$tmp/tty-bash/.bash_profile") == 1 ]] || fail "bash hook must not repeat"
+grep -qx 'export EDITOR=nano' "$tmp/tty-bash/.bash_profile" || fail "bash profile content lost"
+grep -qF 'if bash /opt/my\ minimal/scripts/tty-session.sh check; then exec bash /opt/my\ minimal/scripts/tty-session.sh start; fi' \
+    "$tmp/tty-bash/.bash_profile" || fail "bash hook: $(cat "$tmp/tty-bash/.bash_profile")"
+# An existing ~/.profile is extended, never hidden by a new ~/.bash_profile.
+printf 'export PATH=$HOME/bin:$PATH\n' > "$tmp/tty-profile/.profile"
+run_tty_block "$tmp/tty-profile" /bin/bash
+[[ ! -e $tmp/tty-profile/.bash_profile ]] && grep -q 'minimal tty session' "$tmp/tty-profile/.profile" \
+    || fail "an existing .profile must be extended"
+run_tty_block "$tmp/tty-zsh" /usr/bin/zsh
+grep -q 'tty-session.sh start' "$tmp/tty-zsh/.zprofile" || fail "zsh hook"
+# tty-session.sh: only a console login on tty1, outside any graphical
+# session, without a running Hyprland, once per login, unless opted out.
+mkdir -p "$tmp/ttybin" "$tmp/ttyhome"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/ttybin/pgrep"
+printf '#!/bin/sh\necho "hyprland started" >> "$TTY_LOG"\nexit 0\n' > "$tmp/ttybin/start-hyprland"
+chmod +x "$tmp/ttybin/"*
+tty_check() {
+    env -u WAYLAND_DISPLAY -u DISPLAY -u MINIMAL_TTY_SESSION HOME="$tmp/ttyhome" XDG_CONFIG_HOME="$tmp/ttyhome/.config" \
+        PATH="$tmp/ttybin:$PATH" "$@" bash "$ROOT/scripts/tty-session.sh" check
+}
+tty_check MINIMAL_TTY=/dev/tty1 || fail "tty1 login must start Hyprland"
+! tty_check MINIMAL_TTY=/dev/tty2 || fail "only tty1 starts Hyprland"
+! tty_check MINIMAL_TTY=/dev/tty1 WAYLAND_DISPLAY=wayland-1 || fail "never inside a graphical session"
+! tty_check MINIMAL_TTY=/dev/tty1 MINIMAL_TTY_SESSION=1 || fail "never twice in one login"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/ttybin/pgrep"
+! tty_check MINIMAL_TTY=/dev/tty1 || fail "never while Hyprland runs"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/ttybin/pgrep"
+mkdir -p "$tmp/ttyhome/.config/minimal"; : > "$tmp/ttyhome/.config/minimal/no-tty-autostart"
+! tty_check MINIMAL_TTY=/dev/tty1 || fail "the opt-out file must be honoured"
+TTY_LOG=$tmp/tty-log PATH="$tmp/ttybin:$PATH" bash "$ROOT/scripts/tty-session.sh" start \
+    && [[ $(cat "$tmp/tty-log") == 'hyprland started' ]] || fail "start must run start-hyprland and end the login"
+
 echo "Installer helper tests passed."

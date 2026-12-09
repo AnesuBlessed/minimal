@@ -339,6 +339,8 @@ QtObject {
         readonly property int height: 440
         readonly property int shellClearDelay: root.animations.fast
             + root.animations.surfaceMorph + 120
+        // Before a region selection: only the Island's focus grab has to go.
+        readonly property int selectionDelay: 90
         readonly property int completionTimeout: 3200
         // Longest a screenshot or recording-preparation helper may run,
         // including an unanswered region selection.

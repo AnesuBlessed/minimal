@@ -58,6 +58,15 @@ failed install does not reboot, so its error stays on the screen; inside a
 chroot (archinstall's custom commands) the reboot happens when the live
 installer finishes.
 
+Before the reboot the installer checks the way in: SDDM enabled, the
+graphical boot target, Hyprland's session entry, the X server the greeter
+runs on (`DisplayServer=x11`; a Wayland greeter would need KWin or Weston) and
+the Minimal login theme. It repairs what it can and names anything left. As a
+safety net, a login on the first console (tty1) starts Hyprland by itself
+(`scripts/tty-session.sh`, hooked into your login shell: fish, bash or zsh), so
+you never have to type `start-hyprland`. Create
+`~/.config/minimal/no-tty-autostart` to turn that off.
+
 ### What the installer changes
 
 1. **Packages.** It runs `pacman -Syu` together with Minimal's packages (Arch

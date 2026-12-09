@@ -128,7 +128,7 @@ cat > "$tmp/bin/slurp" <<'MOCK'
 #!/usr/bin/env bash
 printf 'selected\n' >> "$SLURP_LOG"
 [[ ${CANCEL_SELECTION:-0} == 1 ]] && exit 1
-printf '12,34 500x300\n'
+printf '%s\n' "${SLURP_GEOMETRY:-12,34 500x300}"
 MOCK
 cat > "$tmp/bin/wl-copy" <<'MOCK'
 #!/usr/bin/env bash
@@ -165,6 +165,52 @@ bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy >/dev/null 2>&1 || fa
 rec1=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 rec2=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 [[ "$rec1" != "$rec2" && -f "$rec1" && -f "$rec2" ]]
+
+# A region recording records the display the selection is on and crops it
+# (wf-recorder -o <display> -F crop=...): wf-recorder's own -g region
+# capture started late and then failed on Hyprland. Logical selections are
+# scaled to the display's pixels and clipped to it; a rotated display keeps
+# the -g fallback.
+section "region recording"
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+cat <<JSON
+[{"name":"eDP-1","x":0,"y":0,"width":1366,"height":768,"scale":1.0,"transform":${MOCK_TRANSFORM:-0},"focused":true,"disabled":false},
+ {"name":"HDMI-A-1","x":1366,"y":0,"width":3840,"height":2160,"scale":2.0,"transform":0,"focused":false,"disabled":false}]
+JSON
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+region_rec=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'TARGET=eDP-1' <<< "$region_rec" && grep -qx 'FILTER=crop=500:300:12:34' <<< "$region_rec" \
+    && grep -qx 'REGION=12,34 500x300' <<< "$region_rec" || fail "region crop: $region_rec"
+region_rec=$(SLURP_GEOMETRY='1400,10 101x51' bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'TARGET=HDMI-A-1' <<< "$region_rec" && grep -qx 'FILTER=crop=200:100:68:20' <<< "$region_rec" \
+    || fail "scaled region on the second display: $region_rec"
+region_rec=$(SLURP_GEOMETRY='1300,700 300x200' bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'FILTER=crop=66:68:1300:700' <<< "$region_rec" || fail "selection past the edge must be clipped: $region_rec"
+region_rec=$(MOCK_TRANSFORM=1 bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'FILTER=' <<< "$region_rec" && grep -qx 'REGION=12,34 500x300' <<< "$region_rec" \
+    || fail "rotated display must fall back to -g: $region_rec"
+rm -f -- "$XDG_VIDEOS_DIR"/Recordings/*.mp4
+# A grim -g the compositor never answers gives up quickly, and the area is
+# cut from a full capture instead (region-png feeds the annotate and OCR keys).
+cat > "$tmp/bin/grim" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == -g ]] && exec sleep 30
+printf 'full' > "${@: -1}"
+MOCK
+cat > "$tmp/bin/magick" <<'MOCK'
+#!/usr/bin/env bash
+out=${*: -1}; printf 'cropped %s' "$3" > "${out#png:}"
+MOCK
+chmod +x "$tmp/bin/grim" "$tmp/bin/magick"
+started=$SECONDS
+png=$(MINIMAL_GRIM_REGION_TIMEOUT=1 bash "$ROOT/scripts/capturectl.sh" region-png) || fail "region-png failed"
+(( SECONDS - started < 5 )) || fail "a stalled grim -g must not hold the selection"
+# grim's full capture uses the highest display scale (2 here).
+[[ $png == 'cropped 1000x600+24+68' ]] || fail "region-png: $png"
+rm -f "$tmp/bin/magick" "$tmp/bin/hyprctl"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/grim"
 if bash "$ROOT/scripts/capturectl.sh" screenshot full '' invalid >/dev/null 2>&1; then
     echo 'invalid screenshot output accepted' >&2; exit 1
 fi
@@ -707,9 +753,10 @@ grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 if grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"; then fail 'keybinds.lua still binds minimal:launcher or SUPER + SHIFT + A'; fi
 # OCR must not wipe the clipboard when the selection is cancelled or no text
-# is found: wl-copy only runs after both checks.
+# is found: wl-copy only runs after both checks (a cancelled region-png exits
+# 2, which pipefail carries through tesseract).
 ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
-[[ $ocr_bind == *'geometry=$(slurp) && [ -n'* && $ocr_bind == *'[ -n \"$text\" ] && printf'* ]] \
+[[ $ocr_bind == *'set -o pipefail; text=$('*'region-png | tesseract'* && $ocr_bind == *'[ -n \"$text\" ] && printf'* ]] \
     || fail 'OCR binding can replace the clipboard with nothing'
 
 for layout in grid-view coverflow; do

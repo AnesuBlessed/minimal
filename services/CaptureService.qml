@@ -211,6 +211,7 @@ QtObject {
         const outputPath = field(prepareOutput, "PATH")
         const target = field(prepareOutput, "TARGET")
         const region = field(prepareOutput, "REGION")
+        const filter = field(prepareOutput, "FILTER")
         const audioSource = field(prepareOutput, "AUDIO")
         if (!outputPath || !target)
             return false
@@ -223,7 +224,13 @@ QtObject {
         // helper); "default" is not a source name and recorded nothing.
         if (pendingRecordingAudio)
             command.push(audioSource ? "--audio=" + audioSource : "--audio")
-        if (region)
+        // A selected area records its whole display and crops it with
+        // ffmpeg: wf-recorder's -g asks the compositor for part of the
+        // screen, which started late and then failed on Hyprland. -g stays
+        // as the fallback when the helper could not work out a crop.
+        if (filter)
+            command.push("-o", target, "-F", filter)
+        else if (region)
             command.push("-g", region)
         else
             command.push("-o", target)
@@ -310,7 +317,9 @@ QtObject {
     }
 
     property Timer screenshotDelay: Timer {
-        interval: Config.capture.shellClearDelay + root.delaySeconds * 1000
+        interval: (root.pendingScreenshotMode === "region"
+            ? Config.capture.selectionDelay : Config.capture.shellClearDelay)
+            + root.delaySeconds * 1000
         onTriggered: root.takePendingScreenshot()
     }
 
@@ -326,8 +335,12 @@ QtObject {
         }
     }
 
+    // A region selection starts almost at once: slurp's overlay sits above
+    // the Island, which finishes closing behind it while you draw, and the
+    // capture itself only happens after the selection.
     property Timer recordingDelay: Timer {
-        interval: Config.capture.shellClearDelay
+        interval: root.pendingRecordingMode === "region"
+            ? Config.capture.selectionDelay : Config.capture.shellClearDelay
         onTriggered: root.preparePendingRecording()
     }
 
