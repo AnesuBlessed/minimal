@@ -10,8 +10,9 @@ hl.on("hyprland.start", function()
     -- 1. Sub-millisecond Terminal Client-Server Daemon
     hl.exec_cmd("foot --server")
 
-    -- 2. Quickshell Dynamic Island (using repo path for clean relative imports)
-    hl.exec_cmd("quickshell -p " .. paths.quote(paths.root))
+    -- 2. Quickshell Dynamic Island (using repo path for clean relative imports).
+    --    shell-run.sh brings it back if it ever stops on its own.
+    hl.exec_cmd("bash " .. paths.script("shell-run.sh"))
 
     -- 3. Wallpaper + palette transaction (swww, Hyprland colors, foot, rofi)
     --    `ensure` re-applies the last wallpaper or picks the first one, and
@@ -37,4 +38,9 @@ hl.on("hyprland.start", function()
 done
 exec systemctl --user start hyprpolkitagent.service]]
     hl.exec_cmd("bash -c " .. paths.quote(polkit))
+
+    -- 7. Removable drives: USB sticks and SD cards mount when plugged in,
+    --    with a notification whose Browse button opens them in Thunar.
+    local drives = "command -v udiskie >/dev/null && exec udiskie --automount --notify --no-tray --file-manager thunar"
+    hl.exec_cmd("bash -c " .. paths.quote(drives))
 end)

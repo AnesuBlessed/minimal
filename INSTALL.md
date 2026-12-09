@@ -167,6 +167,27 @@ losing Bluetooth earbuds pauses playback instead of moving it to the
 speakers, an orange dot before the clock means an app is using the
 microphone, and the installer keeps the laptop awake until it finishes.
 
+**Everyday care.** Battery warnings arrive as notifications, also over a
+fullscreen video: at 10%, at 5%, and at 3% the laptop suspends after a
+one-minute warning (plugging in cancels it) so your work stays in memory
+instead of the battery cutting out. A nearly full disk and Wi-Fi that needs
+a sign-in page (with a **Sign in** button) are announced too. If the shell
+ever stops on its own it comes back within a second (`scripts/shell-run.sh`;
+restarts are logged in `~/.local/state/minimal/shell-restarts.log`). USB
+sticks and SD cards mount when plugged in, with a notification to open them.
+The installer adds a picture viewer (Ristretto), a video player (mpv) and an
+archive tool (Xarchiver, so Thunar's **Extract here** works) as defaults for
+file types you have not chosen an app for; `gnome-keyring` keeps app logins;
+old packages are cleaned from pacman's cache every week; network time sync
+is turned on; and `earlyoom` closes the biggest browser tab before a full
+memory freezes the desktop (an existing chronyd, systemd-oomd or nohang
+setup is left alone). `scripts/self-check.sh` checks all of it under
+**Everyday care**.
+
+**Night light.** The **Night light** chip at the top of Controls cycles Off →
+On → Auto; Auto warms the screen from sunset to sunrise at your weather
+location (19:00 to 07:00 without one). Settings → Displays sets how warm.
+
 **Settings** (`Super + ,`) covers appearance (light/dark, glass, accent
 colour, corner style, motion), the Island's layout, displays, notifications,
 media, the wallpaper transition and keyboard shortcuts. Settings are stored in
@@ -260,7 +281,7 @@ installed.
   replaces it, and only a missing *required* command fails `check.sh` — a
   program you removed on purpose (Firefox, Thunar) is reported as optional.
 - **The Island does not appear or looks broken:** restart the shell with
-  `pkill -x quickshell; setsid quickshell -p ~/minimal >/dev/null 2>&1 &`.
+  `pkill -x quickshell; setsid -f bash ~/minimal/scripts/shell-run.sh`.
   Quickshell does not reload edited QML by itself.
 - **No Wi-Fi panel:** NetworkManager is not running, often because
   systemd-networkd or iwd manages the network. The installer prints the

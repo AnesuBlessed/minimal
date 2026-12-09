@@ -1581,6 +1581,74 @@ assert.deepStrictEqual(profileActions, ['profile-save','profile-save','profile-d
 console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
+// AlertService: battery warnings once per stage, suspend at 3% after a
+// countdown, cancelled by plugging in; disk warning once, re-armed with room.
+const sent = [], spawned = [];
+const alertTimer = () => ({running: false, restart() { this.running = true; }, stop() { this.running = false; }});
+const alerts = {lowPercent: 10, criticalPercent: 5, suspendPercent: 3, gib: 1073741824,
+  started: true, batteryStage: 0, diskWarned: false, portalWarned: false, portalProbe: 'http://neverssl.com',
+  BatteryService: {available: true, percentageInt: 50, onBattery: true, timeToEmpty: 0, formatDuration: () => ''},
+  NetworkService: {captivePortal: false, ssid: 'Campus'},
+  Quickshell: {shellDir: '/m', execDetached(args) { spawned.push(args); }},
+  suspendCountdown: alertTimer(), resumeRearm: alertTimer()};
+alerts.root = alerts; vm.createContext(alerts);
+vm.runInContext(methods('/services/AlertService.qml', 'function stageFor(', 'property Connections batteryWatch'), alerts);
+alerts.notify = (app, urgency, icon, title) => sent.push(urgency + ':' + title);
+const level = (percent, onBattery = true) => {
+  alerts.BatteryService.percentageInt = percent; alerts.BatteryService.onBattery = onBattery; alerts.evaluateBattery();
+};
+level(40); level(11); assert.deepStrictEqual(sent, []);
+level(10); level(9); level(10); assert.deepStrictEqual(sent, ['normal:Battery low']);
+level(5); assert.equal(sent[1], 'critical:Battery very low');
+level(3); assert.equal(sent[2], 'critical:Battery almost empty'); assert(alerts.suspendCountdown.running);
+level(3); assert.equal(sent.length, 3, 'one warning per stage');
+level(3, false); assert(!alerts.suspendCountdown.running, 'plugging in cancels the suspend');
+assert.equal(sent[3], 'normal:Suspend cancelled'); assert.equal(alerts.batteryStage, 0);
+// Starting already at 4% skips the low notice; a countdown that ends on an
+// empty battery suspends, one that ends after plugging in does not.
+sent.length = 0; level(4); assert.deepStrictEqual(sent, ['critical:Battery very low']);
+level(2); alerts.suspendNow(); assert.equal(JSON.stringify(spawned.pop()), '["systemctl","suspend"]');
+assert(alerts.resumeRearm.running, 'waking on an empty battery warns again later');
+alerts.BatteryService.onBattery = false; alerts.suspendNow(); assert.equal(spawned.length, 0);
+// Noise around the threshold does not re-warn; charging back past 13% re-arms.
+level(12, false); sent.length = 0; level(10); level(11); level(10); assert.equal(sent.length, 1);
+level(13); level(10); assert.equal(sent.length, 2);
+// Disk: 10% of the disk within 2..10 GiB.
+const G = alerts.gib;
+assert.equal(alerts.diskThreshold(16 * G), 2 * G); assert.equal(alerts.diskThreshold(32 * G), 3.2 * G);
+assert.equal(alerts.diskThreshold(1000 * G), 10 * G);
+sent.length = 0; alerts.evaluateDisk('Avail 1B-blocks\n' + 2.5 * G + ' ' + 32 * G + '\n');
+alerts.evaluateDisk(2.5 * G + ' ' + 32 * G); assert.deepStrictEqual(sent, ['normal:Disk almost full']);
+alerts.evaluateDisk(3.5 * G + ' ' + 32 * G); assert(alerts.diskWarned, 'a little room does not re-arm');
+alerts.evaluateDisk(8 * G + ' ' + 32 * G); assert(!alerts.diskWarned);
+alerts.evaluateDisk('garbage'); assert.equal(sent.length, 1);
+// Captive portal: one card with a Sign in button, again after it clears.
+alerts.evaluatePortal(); assert.equal(spawned.length, 0);
+alerts.NetworkService.captivePortal = true; alerts.evaluatePortal(); alerts.evaluatePortal();
+assert.equal(spawned.length, 1); assert.equal(spawned[0][2], 'http://neverssl.com');
+assert.equal(spawned[0][7], 'Sign in'); assert(spawned[0][6].startsWith('Campus asks you'));
+alerts.NetworkService.captivePortal = false; alerts.evaluatePortal();
+alerts.NetworkService.captivePortal = true; alerts.evaluatePortal(); assert.equal(spawned.length, 2);
+console.log('Battery, disk and captive portal alert tests passed.');
+
+// NightLightService: the night window crosses midnight; weather sunrise and
+// sunset replace 19:00..07:00; the chip cycles Off -> On -> Auto.
+const modes = [];
+const night = {defaultStart: 1140, defaultEnd: 420, mode: 'off', available: true, failures: 0,
+  SettingsStore: {setNightLightMode(m) { modes.push(m); return true; }}};
+night.root = night; vm.createContext(night);
+vm.runInContext(methods('/services/NightLightService.qml', 'function minutesOf(', 'function sync()'), night);
+const at = (h, m) => new Date(2026, 11, 9, h, m);
+assert.equal(night.minutesOf('18:42', 0), 1122); assert.equal(night.minutesOf('Unavailable', 1140), 1140);
+assert.equal(night.minutesOf('25:00', 7), 7); assert.equal(night.clockLabel(425), '07:05');
+assert(night.isNight(at(23, 0), 1140, 420)); assert(night.isNight(at(3, 0), 1140, 420));
+assert(!night.isNight(at(12, 0), 1140, 420)); assert(!night.isNight(at(7, 0), 1140, 420));
+assert(night.isNight(at(19, 0), 1140, 420)); assert(!night.isNight(at(10, 0), 600, 600));
+assert(night.isNight(at(2, 0), 60, 300), 'a window after midnight');
+night.cycleMode(); night.mode = 'on'; night.cycleMode(); night.mode = 'auto'; night.cycleMode();
+assert.deepStrictEqual(modes, ['on', 'auto', 'off']);
+console.log('Night light schedule tests passed.');
+
 JS
 else
     skip 'Node not installed: notification, Wi-Fi, display-model and metrics JavaScript tests'
@@ -2070,6 +2138,9 @@ case "$*" in
     *library-watch*) echo 43 ;;
     *-x\ pipewire*) echo 44 ;;
     *-x\ hypridle*) echo 45 ;;
+    *-x\ udiskie*) echo 46 ;;
+    *-x\ gnome-keyring-d*) echo 47 ;;
+    *shell-run*) echo 48 ;;
     *) exit 1 ;;
 esac
 MOCK
@@ -2085,6 +2156,28 @@ MOCK
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/playerctl"
+# Everyday care stand-ins: cache timer on, clock synced, earlyoom running,
+# plenty of disk, keyring, udiskie and hyprsunset installed, apps for files.
+cat > "$sc/bin/systemctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    "cat paccache.timer"|*is-enabled*paccache.timer*|*is-active*earlyoom.service*) exit 0 ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$sc/bin/timedatectl" <<'MOCK'
+#!/bin/sh
+echo yes
+MOCK
+cat > "$sc/bin/df" <<'MOCK'
+#!/bin/sh
+echo '     Avail      1B-blocks'
+echo '64424509440 128849018880'
+MOCK
+printf '#!/bin/sh\necho org.xfce.ristretto.desktop\n' > "$sc/bin/xdg-mime"
+for tool in xdg-open gnome-keyring-daemon udiskie hyprsunset; do
+    printf '#!/bin/sh\nexit 0\n' > "$sc/bin/$tool"
+done
 chmod +x "$sc/bin/"*
 printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
 : > "$sc/home/rofi-drun-desktop.cache"
@@ -2097,6 +2190,12 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     || fail "self-check sound: $out"
 [[ $out == *'Lock and sleep'* && $out == *'locking pauses media players'* ]] \
     || fail "self-check lock and sleep: $out"
+[[ $out == *'Everyday care'* && $out == *'old packages are cleaned from the cache every week'* \
+    && $out == *'low-memory guard: earlyoom'* && $out == *'the clock is synced over the network'* \
+    && $out == *'60 GiB free on /'* && $out == *'pictures open with org.xfce.ristretto.desktop'* \
+    && $out == *'the shell comes back by itself'* && $out == *'USB drives mount on plug-in, with'* \
+    && $out == *'night light available'* && $out == *'the keyring keeps app logins'* ]] \
+    || fail "self-check everyday care: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
 # Right after a restart the shell takes a moment to own the notification

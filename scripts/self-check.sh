@@ -95,7 +95,7 @@ else
     if pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1; then
         fail 'the shell is running but has not taken the notification service after 20 s'
     else
-        fail 'the shell is not running: start it with  setsid -f quickshell -p ~/minimal'
+        fail 'the shell is not running: start it with  setsid -f bash ~/minimal/scripts/shell-run.sh'
     fi
 fi
 
@@ -239,6 +239,34 @@ while IFS= read -r line; do
         NOTE\ *) note "${line#NOTE }" ;;
     esac
 done < <(bash "$ROOT_DIR/scripts/awayctl.sh" check 2>&1)
+
+# Disk, package cache, clock, memory guard, keyring, the apps behind every
+# "Open" button, and the session helpers that keep things running.
+printf '\nEveryday care\n'
+while IFS= read -r line; do
+    case $line in
+        OK\ *) pass "${line#OK }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+        NOTE\ *) note "${line#NOTE }" ;;
+    esac
+done < <(bash "$ROOT_DIR/scripts/system-care.sh" check 2>&1; bash "$ROOT_DIR/scripts/default-apps.sh" check 2>&1)
+if pgrep -f 'scripts/shell-run\.sh' >/dev/null 2>&1; then
+    pass 'the shell comes back by itself if it stops'
+else
+    note 'the shell restarts itself after a crash from the next login (or minimal-update)'
+fi
+if ! command -v udiskie >/dev/null 2>&1; then
+    fail 'USB drives do not mount on plug-in: udiskie is missing (run minimal-update)'
+elif pgrep -x udiskie >/dev/null 2>&1 || pgrep -f 'bin/udiskie' >/dev/null 2>&1; then
+    pass 'USB drives mount on plug-in, with a notification'
+else
+    note 'USB drives mount on plug-in from the next login'
+fi
+if command -v hyprsunset >/dev/null 2>&1; then
+    pass 'night light available (Control Center chip, Settings > Displays)'
+else
+    fail 'night light unavailable: hyprsunset is missing (run minimal-update)'
+fi
 
 printf '\nScreen capture (real screenshots and a 3 s recording, then deleted)\n'
 while IFS= read -r line; do

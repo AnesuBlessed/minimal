@@ -244,14 +244,10 @@ QtObject {
             : Math.round(300 * root.appearance.motionScale)
         readonly property int surfaceMorph: root.appearance.reducedMotion ? 1
             : Math.round(340 * root.appearance.motionScale)
-        readonly property int profileMorph: root.appearance.reducedMotion ? 1
-            : Math.round(340 * root.appearance.motionScale)
         readonly property int profileFeedbackRise: root.appearance.reducedMotion ? 1
             : Math.round(220 * root.appearance.motionScale)
         readonly property int profileFeedbackHold: root.appearance.reducedMotion ? 1
             : Math.round(300 * root.appearance.motionScale)
-        readonly property int profileFeedbackSettle: root.appearance.reducedMotion ? 1
-            : Math.round(260 * root.appearance.motionScale)
         readonly property int profileFeedbackFade: root.appearance.reducedMotion ? 1
             : Math.round(480 * root.appearance.motionScale)
     }
@@ -341,7 +337,6 @@ QtObject {
     readonly property QtObject capture: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
-        readonly property int frameRate: 60
         readonly property int shellClearDelay: root.animations.fast
             + root.animations.surfaceMorph + 120
         readonly property int completionTimeout: 3200
@@ -384,7 +379,6 @@ QtObject {
     }
 
     readonly property QtObject wallpaper: QtObject {
-        readonly property string backend: "swww"
         readonly property string target: {
             const candidate = SettingsStore.value("wallpaper", "target", "current")
             return SettingsStore.validWallpaperTargets.indexOf(candidate) >= 0
@@ -404,26 +398,31 @@ QtObject {
                 ? candidate : "random"
         }
         readonly property int cardHeight: 126
-        readonly property string fitMode: "cover"
         readonly property real transitionDuration: SettingsStore.numberValue(
             "wallpaper", "transitionDuration", 0.9, 0.3, 2.5)
     }
 
     readonly property QtObject externalThemes: QtObject {
-        // Hyprlock is the first approved active export; the remaining integrations
-        // stay settings-owned and inactive until reversible controls exist.
+        // Hyprlock is the one opt-in theme export.
         readonly property bool exportEnabled: true
-        readonly property bool hyprlandEnabled: false
         readonly property bool hyprlockEnabled: SettingsStore.boolValue(
             "externalThemes", "hyprlock", false)
-        readonly property bool gtkEnabled: false
-        readonly property bool qtEnabled: false
-        readonly property bool kittyEnabled: false
+    }
+
+    // Night light: warmer screen colours through hyprsunset. "auto" follows
+    // sunset and sunrise (from the weather location, else 19:00 to 07:00).
+    readonly property QtObject nightLight: QtObject {
+        readonly property string mode: {
+            const candidate = SettingsStore.value("nightLight", "mode", "off")
+            return SettingsStore.validNightLightModes.indexOf(candidate) >= 0
+                ? candidate : "off"
+        }
+        readonly property int temperature: Math.round(SettingsStore.numberValue(
+            "nightLight", "temperature", 4000, 2500, 5500))
     }
 
     readonly property QtObject weather: QtObject {
         readonly property bool enabled: true
-        readonly property string provider: "open-meteo"
         readonly property string locationName: {
             const candidate = SettingsStore.value("weather", "locationName", "")
             return typeof candidate === "string" ? candidate.trim() : ""
@@ -433,7 +432,6 @@ QtObject {
         readonly property string temperatureUnit: "celsius"
         readonly property int refreshInterval: 1200000
         readonly property int requestTimeout: 8
-        readonly property int headerSlotWidth: 56
 
         function coordinate(key: string, minimum: real, maximum: real): real {
             const stored = SettingsStore.value("weather", key, "")

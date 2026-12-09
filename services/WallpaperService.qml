@@ -7,7 +7,7 @@ import "../core"
 // Sole owner of the wallpaper + palette transaction.
 //
 // Every mutation goes through `build/minimal-native`, which applies the
-// wallpaper with swww, regenerates the Material palette, rewrites the
+// wallpaper with awww (formerly swww), regenerates the Material palette, rewrites the
 // Hyprland / foot / rofi consumers, refreshes the launcher crops and records
 // the current selection. The QML side never shells out to ad-hoc helpers, so
 // there is exactly one implementation of "apply a wallpaper".
@@ -26,7 +26,7 @@ QtObject {
     property bool applying: false
     property bool backendAvailable: false
     property string backendState: "starting"
-    property string backendDetail: "Checking the swww renderer…"
+    property string backendDetail: "Checking the awww renderer…"
     property string operationState: "idle"
     property string operationKind: ""
     property string operationOutput: ""
@@ -141,13 +141,13 @@ QtObject {
             backendState = line.substring(6).trim()
             backendAvailable = backendState === "ready"
             if (backendState === "ready")
-                backendDetail = "swww renderer ready"
+                backendDetail = "awww renderer ready"
             else if (backendState === "starting")
-                backendDetail = "Starting the swww renderer…"
+                backendDetail = "Starting the awww renderer…"
             else if (backendState === "missing")
-                backendDetail = "swww is required for Minimal wallpapers (sudo pacman -S swww)"
+                backendDetail = "awww is missing; run minimal-update to install it"
             else
-                backendDetail = "swww is unavailable; Retry to check again"
+                backendDetail = "awww is unavailable; Retry to check again"
         }
     }
 
@@ -177,8 +177,8 @@ QtObject {
         if (busy || applying)
             return
         backendState = manual ? "starting" : "starting"
-        backendDetail = manual ? "Re-checking the swww renderer…"
-            : "Starting the swww renderer…"
+        backendDetail = manual ? "Re-checking the awww renderer…"
+            : "Starting the awww renderer…"
         errorMessage = ""
         beginOperation("probe", [helperPath, "wallpaper", "probe"])
     }

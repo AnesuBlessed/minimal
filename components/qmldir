@@ -2,6 +2,7 @@ module Minimal.Components
 EdgeAttachedSurface 1.0 EdgeAttachedSurface.qml
 CompactStatus 1.0 CompactStatus.qml
 ControlTile 1.0 ControlTile.qml
+HeaderChip 1.0 HeaderChip.qml
 ConnectivityRow 1.0 ConnectivityRow.qml
 DeviceOption 1.0 DeviceOption.qml
 InfoTile 1.0 InfoTile.qml

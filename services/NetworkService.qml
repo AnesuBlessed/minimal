@@ -46,6 +46,8 @@ QtObject {
         || Networking.connectivity === NetworkConnectivity.Portal
     readonly property bool limited: Networking.connectivity === NetworkConnectivity.Limited
         || Networking.connectivity === NetworkConnectivity.Portal
+    // The network wants a sign-in page first (AlertService offers to open it).
+    readonly property bool captivePortal: Networking.connectivity === NetworkConnectivity.Portal
 
     readonly property string connectionType: ethernetConnected ? "ethernet"
         : (wifiConnected ? "wifi" : "none")
