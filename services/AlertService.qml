@@ -30,6 +30,14 @@ QtObject {
     // 2 critical, 3 suspending. Plugging in, or charging back to low + 3,
     // starts over.
     property int batteryStage: 0
+    // Highest charge seen in this discharge (-1: not discharging). Without a
+    // measured power draw, a warning needs the charge to have fallen below
+    // it: a phantom battery stuck at a low value never warns.
+    property int highestSeen: -1
+    // A new warning waits for its reading to hold (batteryConfirm), so a
+    // value UPower corrects a moment later (at boot, after resume) is not
+    // announced.
+    property bool confirming: false
     property bool diskWarned: false
     property bool portalWarned: false
 
@@ -75,19 +83,31 @@ QtObject {
         if (!started || !BatteryService.available)
             return
         const percent = BatteryService.percentageInt
-        const onBattery = BatteryService.onBattery
+        const onBattery = BatteryService.readingValid && BatteryService.discharging
+        if (onBattery)
+            highestSeen = Math.max(highestSeen, percent)
         if (!onBattery || percent >= lowPercent + 3) {
             if (suspendCountdown.running && !onBattery)
                 notify("Battery", "normal", "battery-good-charging",
                     "Suspend cancelled", "The laptop is charging.")
             suspendCountdown.stop()
             resumeRearm.stop()
+            batteryConfirm.stop()
             batteryStage = 0
+            if (!onBattery)
+                highestSeen = -1
             return
         }
+        if (!BatteryService.dischargeMeasured && percent >= highestSeen)
+            return
         const stage = stageFor(percent, onBattery)
         if (stage <= batteryStage)
             return
+        if (!confirming) {
+            if (!batteryConfirm.running)
+                batteryConfirm.restart()
+            return
+        }
         batteryStage = stage
         const left = BatteryService.timeToEmpty > 0
             ? " (about " + BatteryService.formatDuration(BatteryService.timeToEmpty) + ")" : ""
@@ -155,6 +175,15 @@ QtObject {
         function onPercentageIntChanged(): void { root.evaluateBattery() }
         function onOnBatteryChanged(): void { root.evaluateBattery() }
         function onAvailableChanged(): void { root.evaluateBattery() }
+    }
+
+    property Timer batteryConfirm: Timer {
+        interval: 20000
+        onTriggered: {
+            root.confirming = true
+            root.evaluateBattery()
+            root.confirming = false
+        }
     }
 
     property Timer suspendCountdown: Timer {

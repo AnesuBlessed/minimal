@@ -1675,15 +1675,25 @@ const sent = [], spawned = [];
 const alertTimer = () => ({running: false, restart() { this.running = true; }, stop() { this.running = false; }});
 const alerts = {lowPercent: 10, criticalPercent: 5, suspendPercent: 3, gib: 1073741824,
   started: true, batteryStage: 0, diskWarned: false, portalWarned: false, portalProbe: 'http://neverssl.com',
-  BatteryService: {available: true, percentageInt: 50, onBattery: true, timeToEmpty: 0, formatDuration: () => ''},
+  highestSeen: -1, confirming: false,
+  BatteryService: {available: true, percentageInt: 50, onBattery: true, discharging: true, readingValid: true,
+    dischargeMeasured: true, timeToEmpty: 0, formatDuration: () => ''},
   NetworkService: {captivePortal: false, ssid: 'Campus'},
   Quickshell: {shellDir: '/m', execDetached(args) { spawned.push(args); }},
-  suspendCountdown: alertTimer(), resumeRearm: alertTimer()};
+  suspendCountdown: alertTimer(), resumeRearm: alertTimer(), batteryConfirm: alertTimer()};
 alerts.root = alerts; vm.createContext(alerts);
 vm.runInContext(methods('/services/AlertService.qml', 'function stageFor(', 'property Connections batteryWatch'), alerts);
 alerts.notify = (app, urgency, icon, title) => sent.push(urgency + ':' + title);
-const level = (percent, onBattery = true) => {
-  alerts.BatteryService.percentageInt = percent; alerts.BatteryService.onBattery = onBattery; alerts.evaluateBattery();
+// A new warning waits for batteryConfirm; `hold` lets it fire (the reading
+// held), as the timer would 20 s later.
+const confirmNow = () => {
+  if (!alerts.batteryConfirm.running) return;
+  alerts.batteryConfirm.running = false; alerts.confirming = true; alerts.evaluateBattery(); alerts.confirming = false;
+};
+const level = (percent, onBattery = true, hold = true) => {
+  alerts.BatteryService.percentageInt = percent; alerts.BatteryService.onBattery = onBattery;
+  alerts.BatteryService.discharging = onBattery; alerts.evaluateBattery();
+  if (hold) confirmNow();
 };
 level(40); level(11); assert.deepStrictEqual(sent, []);
 level(10); level(9); level(10); assert.deepStrictEqual(sent, ['normal:Battery low']);
@@ -1701,6 +1711,20 @@ alerts.BatteryService.onBattery = false; alerts.suspendNow(); assert.equal(spawn
 // Noise around the threshold does not re-warn; charging back past 13% re-arms.
 level(12, false); sent.length = 0; level(10); level(11); level(10); assert.equal(sent.length, 1);
 level(13); level(10); assert.equal(sent.length, 2);
+// Boot: UPower lists the battery before its charge is known (0%, no
+// capacity), then corrects it. Neither that nor a low reading corrected
+// before the confirmation delay ends is announced.
+level(80, false); sent.length = 0;
+alerts.BatteryService.readingValid = false; level(0); assert.deepStrictEqual(sent, [], 'unknown charge is not empty');
+alerts.BatteryService.readingValid = true; level(0, true, false);
+assert(alerts.batteryConfirm.running, 'a new warning waits'); level(76, true, false);
+assert(!alerts.batteryConfirm.running); confirmNow(); assert.deepStrictEqual(sent, [], 'corrected reading');
+// A phantom battery (desktop boards) stuck at 4% without any measured draw
+// never warns; a real one without a draw reading warns once it falls.
+level(80, false); alerts.BatteryService.dischargeMeasured = false;
+level(4); level(4); assert.deepStrictEqual(sent, [], 'phantom battery');
+level(3); assert.deepStrictEqual(sent, ['critical:Battery almost empty']);
+alerts.suspendCountdown.stop(); alerts.BatteryService.dischargeMeasured = true; level(80, false); sent.length = 0;
 // Disk: 10% of the disk within 2..10 GiB.
 const G = alerts.gib;
 assert.equal(alerts.diskThreshold(16 * G), 2 * G); assert.equal(alerts.diskThreshold(32 * G), 3.2 * G);

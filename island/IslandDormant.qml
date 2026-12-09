@@ -38,8 +38,11 @@ Item {
     readonly property bool slotInteractive: slotKind === "recording"
         || slotKind === "countdown" || slotKind === "media"
 
+    // Only a battery that really drains: not the 0% UPower lists before the
+    // charge is known, nor a phantom battery some desktop boards report.
     readonly property bool batteryLow: BatteryService.available
         && BatteryService.onBattery && BatteryService.percentageInt <= 20
+        && BatteryService.readingValid && BatteryService.dischargeMeasured
     readonly property bool batteryCritical: batteryLow
         && BatteryService.percentageInt <= 10
     // Set for a few seconds when the charger is connected.
