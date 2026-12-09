@@ -130,10 +130,11 @@ out=$(MOCK_PROFILES='' MOCK_INSTALLED=power-profiles-daemon \
 # Switching to TLP: whatever served the modes before stops first, then TLP
 # and tlp-pd start.
 : > "$tmp/log"
-MOCK_PROFILES=$three MOCK_INSTALLED='tlp tlp-pd' MOCK_ACTIVE='tuned.service power-profiles-daemon.service' \
+MOCK_PROFILES=$three MOCK_INSTALLED='tlp tlp-pd' MOCK_UNITS='cpupower.service=enabled' \
+    MOCK_ACTIVE='tuned.service power-profiles-daemon.service' \
     bash "$ROOT/scripts/power-profiles.sh" enable || fail "tlp-pd enable failed"
 grep -qx 'systemctl enable --now tlp.service tlp-pd.service' "$tmp/log" || fail "tlp + tlp-pd not enabled: $(cat "$tmp/log")"
-for unit in power-profiles-daemon tuned; do
+for unit in power-profiles-daemon tuned cpupower; do
     [[ $(grep -n "disable --now $unit.service" "$tmp/log" | cut -d: -f1) -lt \
        $(grep -n 'enable --now tlp.service' "$tmp/log" | cut -d: -f1) ]] \
         || fail "$unit must stop before TLP starts: $(cat "$tmp/log")"
