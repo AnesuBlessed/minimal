@@ -100,14 +100,20 @@ PanelWindow {
         id: folderModel
         folder: Zn.wallpaperFolder
         showDirs: false
-        nameFilters: {
-            const base = ["png", "jpg", "jpeg"].concat(main.videoExtensions)
-            return base.map(function(ext) { return "*." + ext })
-        }
+        // Pictures or videos, never both (Zn.shownKind).
+        nameFilters: Zn.shownFilters
         sortField: FolderListModel.Name
         onCountChanged: {
             if (count > 0 && selectedIndex >= count) selectedIndex = 0
             initTimer.restart()
+        }
+    }
+
+    // Switching between pictures and videos starts at the first item.
+    Connections {
+        target: Zn
+        function onShownKindChanged(): void {
+            main.selectedIndex = 0
         }
     }
 
@@ -420,6 +426,11 @@ PanelWindow {
             }
 
             Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                    Zn.toggleKind()
+                    event.accepted = true
+                    return
+                }
                 let nextIndex = main.selectedIndex;
                 
                 if (event.key === Qt.Key_Right || event.key === Qt.Key_L) {
@@ -446,6 +457,17 @@ PanelWindow {
                 }
                 event.accepted = true;
             }
+        }
+
+        // Pictures | Videos (Tab switches).
+        KindSwitch {
+            objectName: "picker-kind-switch"
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: Math.round(32 * main.uiScale)
+            anchors.rightMargin: Math.round(32 * main.uiScale)
+            uiScale: main.uiScale
+            z: 300
         }
 
         // -----------------------------------------------------

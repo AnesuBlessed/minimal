@@ -126,11 +126,13 @@ wallpaper changes. The SDDM picture is a shared Minimal greeter asset, not a
 separate picture for each account.
 
 **Wallpapers.** Minimal creates `~/Pictures/Wallpapers` on install and at shell
-startup if it is missing. Add pictures there whenever you like; open the
-Minimal wallpaper picker with `Super + W` to refresh the list. The picker also shows
-the bundled wallpaper plus images and videos from
-`~/.local/share/minimal/wallpapers`; nothing else in `~/Pictures` is listed. Choosing one regenerates the colour theme
-everywhere. Video wallpapers need `mpvpaper`.
+startup if it is missing, and copies the bundled wallpaper into it once. That
+folder is the only one the pickers read: add pictures or videos there whenever
+you like (subfolders work), and nothing anywhere else is listed. Open the
+picker with `Super + W`; pictures and videos are shown separately, and `Tab`
+or the Pictures | Videos switch at the top right changes between them.
+Choosing one regenerates the colour theme everywhere. Video wallpapers need
+`mpvpaper`.
 
 **Login-screen video.** Put videos in `~/Videos/Minimal Login`, then open
 Settings → Wallpaper → Login screen video and choose one. Minimal converts the

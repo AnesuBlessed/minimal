@@ -7,10 +7,14 @@ import "../core"
 QtObject {
     id: root
 
-    property bool screenshotAvailable: false
-    property bool clipboardAvailable: false
-    property bool recordingAvailable: false
-    property bool regionAvailable: false
+    // Assumed present (every install ships them) until the probe says
+    // otherwise: waiting for the probe left every control disabled for as
+    // long as a busy login took to run it. A tool that is really missing
+    // makes the helper fail with its name, so nothing is hidden.
+    property bool screenshotAvailable: true
+    property bool clipboardAvailable: true
+    property bool recordingAvailable: true
+    property bool regionAvailable: true
     property bool screenshotBusy: false
     property bool preparingRecording: false
     property bool recording: false
@@ -30,24 +34,22 @@ QtObject {
     property double countdownEndsAt: 0
     property int countdownRemaining: 0
     readonly property var delayChoices: [0, 3, 5, 10]
-    property string statusMessage: "Checking capture tools…"
+    property string statusMessage: ""
     property string errorMessage: ""
     property string screenshotOutput: ""
     property string screenshotError: ""
     property string prepareOutput: ""
     property string prepareError: ""
     property string recorderError: ""
+    // wf-recorder's last few lines, for a useful message when it stops.
+    property var recorderLines: []
     property string pendingScreenshotMode: ""
     property string pendingScreenshotMonitor: ""
     property string pendingScreenshotOutput: "both"
     property string pendingRecordingMode: ""
     property string pendingRecordingMonitor: ""
     property bool pendingRecordingAudio: true
-    // The tool check runs as soon as the shell starts. A shortcut pressed
-    // before it finishes is held and replayed, so the very first
-    // Super+Shift+S after login opens the selection instead of doing nothing.
     property bool probed: false
-    property var queuedRequests: []
 
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/capturectl.sh"
@@ -92,22 +94,19 @@ QtObject {
 
     function scheduleScreenshot(mode: string, monitorName: string,
             outputMode: string): bool {
-        if (!probed) {
-            queuedRequests = queuedRequests.concat([{ kind: "screenshot", mode: mode,
-                monitor: monitorName || "", output: outputMode }])
-            refreshAvailability()
-            return true
-        }
+        // Without the page's own display, use the focused one rather than
+        // refusing the request silently.
+        const monitor = monitorName || HyprlandService.focusedMonitor?.name || ""
         if (!screenshotAvailable || screenshotBusy || screenshotDelay.running
                 || recording
                 || !validScreenshotMode(mode) || !validOutputMode(outputMode))
             return false
         if (mode === "region" && !regionAvailable)
             return false
-        if (mode === "monitor" && !monitorName)
+        if (mode === "monitor" && !monitor)
             return false
         pendingScreenshotMode = mode
-        pendingScreenshotMonitor = monitorName || ""
+        pendingScreenshotMonitor = monitor
         pendingScreenshotOutput = outputMode
         statusMessage = mode === "region" ? "Select a region"
             : "Preparing screenshot…"
@@ -135,7 +134,7 @@ QtObject {
             outputMode: string, seconds: int): bool {
         const delay = mode === "region" ? 0
             : Math.max(0, Math.min(10, Math.round(Number(seconds) || 0)))
-        if (!probed || delay === 0)
+        if (delay === 0)
             return scheduleScreenshot(mode, monitorName, outputMode)
         delaySeconds = delay
         if (!scheduleScreenshot(mode, monitorName, outputMode)) {
@@ -180,22 +179,17 @@ QtObject {
 
     function scheduleRecording(mode: string, monitorName: string,
             includeSystemAudio: bool): bool {
-        if (!probed) {
-            queuedRequests = queuedRequests.concat([{ kind: "recording", mode: mode,
-                monitor: monitorName || "", audio: includeSystemAudio }])
-            refreshAvailability()
-            return true
-        }
+        const monitor = monitorName || HyprlandService.focusedMonitor?.name || ""
         if (!recordingAvailable || recording || preparingRecording
                 || recordingDelay.running
                 || screenshotBusy || (mode !== "monitor" && mode !== "region"))
             return false
         if (mode === "region" && !regionAvailable)
             return false
-        if (mode === "monitor" && !monitorName)
+        if (mode === "monitor" && !monitor)
             return false
         pendingRecordingMode = mode
-        pendingRecordingMonitor = monitorName || ""
+        pendingRecordingMonitor = monitor
         pendingRecordingAudio = includeSystemAudio
         statusMessage = mode === "region" ? "Select a recording region"
             : "Preparing recording…"
@@ -217,6 +211,7 @@ QtObject {
         const outputPath = field(prepareOutput, "PATH")
         const target = field(prepareOutput, "TARGET")
         const region = field(prepareOutput, "REGION")
+        const audioSource = field(prepareOutput, "AUDIO")
         if (!outputPath || !target)
             return false
 
@@ -224,8 +219,10 @@ QtObject {
         // overwrite prompt for that empty placeholder.
         const command = ["wf-recorder", "-y", "-f", outputPath, "-c", "libx264",
             "-p", "preset=veryfast", "-p", "crf=20"]
+        // System audio is the default output's monitor source (from the
+        // helper); "default" is not a source name and recorded nothing.
         if (pendingRecordingAudio)
-            command.push("--audio=default")
+            command.push(audioSource ? "--audio=" + audioSource : "--audio")
         if (region)
             command.push("-g", region)
         else
@@ -233,6 +230,7 @@ QtObject {
 
         lastOutputPath = outputPath
         recorderError = ""
+        recorderLines = []
         recordProcess.command = command
         recordProcess.running = true
         return true
@@ -298,7 +296,8 @@ QtObject {
         onTriggered: {
             const stale = (root.screenshotBusy && !root.screenshotProcess.running)
                 || (root.preparingRecording && !root.prepareProcess.running)
-                || (root.stopping && !root.recordProcess.running)
+                || (root.stopping && !root.recordProcess.running
+                    && !root.checkProcess.running)
             root.staleChecks = stale ? root.staleChecks + 1 : 0
             if (root.staleChecks >= 2) {
                 root.recover("")
@@ -351,23 +350,9 @@ QtObject {
             }
         }
         onExited: exitCode => {
-            // A re-check when the page opens must not hide the last result.
-            if (exitCode !== 0)
-                root.statusMessage = "Capture tools unavailable"
-            else if (root.statusMessage === "Checking capture tools…"
-                    || root.statusMessage === "Capture tools unavailable")
-                root.statusMessage = "Capture tools ready"
+            // A failed probe keeps the optimistic defaults: the helper
+            // reports a missing tool by name when it is used.
             root.probed = true
-            // Replay in order. A capture already in progress makes a later
-            // request return false, exactly as a second key press would.
-            const requests = root.queuedRequests
-            root.queuedRequests = []
-            for (const request of requests) {
-                if (request.kind === "screenshot")
-                    root.scheduleScreenshot(request.mode, request.monitor, request.output)
-                else
-                    root.scheduleRecording(request.mode, request.monitor, request.audio)
-            }
         }
     }
 
@@ -436,8 +421,13 @@ QtObject {
         stdout: SplitParser { onRead: line => {} }
         stderr: SplitParser {
             onRead: line => {
-                if (/\b(error|failed|fatal)\b/i.test(line))
-                    root.recorderError = line.trim()
+                const text = line.trim()
+                // Progress lines carry no diagnosis.
+                if (!text || /^frame=|^\s*\d+:\d+/.test(text))
+                    return
+                if (/\b(error|failed|fatal|cannot|unable|not support)/i.test(text))
+                    root.recorderError = text
+                root.recorderLines = root.recorderLines.concat([text]).slice(-4)
             }
         }
         onStarted: {
@@ -456,18 +446,40 @@ QtObject {
             root.elapsedSeconds = 0
             if (!wasRecording)
                 return
-            const success = exitCode === 0
-            root.statusMessage = success ? "Recording saved" : "Recording stopped unexpectedly"
-            root.errorMessage = success ? ""
-                : (root.recorderError || "Recording backend exited unexpectedly")
-            if (success) {
-                root.lastRecordingPath = root.lastOutputPath
-                root.lastCaptureKind = "recording"
+            if (exitCode !== 0) {
+                root.finishRecording(false, "wf-recorder exited with code " + exitCode)
+                return
             }
-            root.recordingFinished(success, root.lastOutputPath)
-            if (!success)
-                console.warn("Minimal CaptureService recording:", root.errorMessage)
+            // wf-recorder can exit 0 without writing a frame (an unsupported
+            // screen format, or nothing ever captured): check the file before
+            // calling it saved.
+            root.stopping = true
+            root.statusMessage = "Saving recording…"
+            root.checkProcess.command = [root.helperPath, "check-recording", root.lastOutputPath]
+            root.checkProcess.running = true
         }
+    }
+
+    function finishRecording(success: bool, fallback: string): void {
+        stopping = false
+        const lastLine = recorderLines.length > 0 ? recorderLines[recorderLines.length - 1] : ""
+        statusMessage = success ? "Recording saved" : "Recording failed"
+        errorMessage = success ? ""
+            : "Recording failed: " + (recorderError || lastLine || fallback)
+        if (success) {
+            lastRecordingPath = lastOutputPath
+            lastCaptureKind = "recording"
+        }
+        recordingFinished(success, lastOutputPath)
+        if (!success)
+            console.warn("Minimal CaptureService recording:", errorMessage)
+    }
+
+    property Process checkProcess: Process {
+        running: false
+        stderr: StdioCollector { id: checkError }
+        onExited: exitCode => root.finishRecording(exitCode === 0,
+            checkError.text.trim().replace(/^capturectl: /, "") || "the recording is empty")
     }
 
     property IpcHandler ipc: IpcHandler {

@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Qt.labs.folderlistmodel
 
 // Minimal picker theme + backend bridge.
 //
@@ -63,6 +64,39 @@ QtObject {
     readonly property string wallpaperDir: cacheHome + "/minimal/picker"
     readonly property string wallpaperFolder: "file://" + wallpaperDir
     readonly property string wallpaperBase: "file://" + wallpaperDir + "/"
+    // Pictures and videos are shown apart. The layouts filter their folder
+    // model with shownFilters; these two models only count each kind.
+    readonly property var imageExtensions: ["png", "jpg", "jpeg", "webp"]
+    readonly property var videoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif",
+        "m4v", "flv", "wmv", "mpeg", "3gp"]
+    property string mediaKind: "pictures"
+    // FolderListModel filters are case-sensitive; native also lists IMG.JPG.
+    function globs(extensions: var): var {
+        const patterns = []
+        for (const ext of extensions)
+            patterns.push("*." + ext, "*." + ext.toUpperCase())
+        return patterns
+    }
+    property FolderListModel pictureCounter: FolderListModel {
+        folder: root.wallpaperFolder
+        showDirs: false
+        nameFilters: root.globs(root.imageExtensions)
+    }
+    property FolderListModel videoCounter: FolderListModel {
+        folder: root.wallpaperFolder
+        showDirs: false
+        nameFilters: root.globs(root.videoExtensions)
+    }
+    readonly property int pictureCount: pictureCounter.count
+    readonly property int videoCount: videoCounter.count
+    // The chosen kind, unless it is empty and the other is not.
+    readonly property string shownKind: mediaKind === "videos"
+        ? (videoCount > 0 || pictureCount === 0 ? "videos" : "pictures")
+        : (pictureCount > 0 || videoCount === 0 ? "pictures" : "videos")
+    readonly property var shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)
+    function toggleKind(): void {
+        mediaKind = shownKind === "videos" ? "pictures" : "videos"
+    }
     readonly property string thumbDir: cacheHome + "/minimal/thumbs"
     readonly property string thumbBase: "file://" + thumbDir + "/"
 

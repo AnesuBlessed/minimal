@@ -139,13 +139,17 @@ PanelWindow {
         id: folderModel
         folder: Zn.wallpaperFolder
         showDirs: false
-        // Build the filter list once: images + configured video extensions.
-        // When a search query is active, prefix each pattern with it.
-        nameFilters: {
-            const base = ["png", "jpg", "jpeg"].concat(main.videoExtensions)
-            return base.map(function(ext) { return "*." + ext })
-        }
+        // Pictures or videos, never both (Zn.shownKind).
+        nameFilters: Zn.shownFilters
         sortField: FolderListModel.Name
+    }
+
+    // Switching between pictures and videos starts at the first item.
+    Connections {
+        target: Zn
+        function onShownKindChanged(): void {
+            pathView.currentIndex = 0
+        }
     }
 
     function updateBackground() {
@@ -492,6 +496,11 @@ PanelWindow {
         }
 
         Keys.onPressed: function (event) {
+            if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                Zn.toggleKind()
+                event.accepted = true
+                return
+            }
             const step = 1;
             const big = configs.number_of_pictures > 0 ? configs.number_of_pictures : 5;
 
@@ -512,6 +521,17 @@ PanelWindow {
             }
             event.accepted = true;
         }
+    }
+
+    // Pictures | Videos (Tab switches).
+    KindSwitch {
+        objectName: "picker-kind-switch"
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.topMargin: Math.round(32 * main.uiScale)
+        anchors.rightMargin: Math.round(32 * main.uiScale)
+        uiScale: main.uiScale
+        z: 300
     }
 
     // -----------------------------------------------------
