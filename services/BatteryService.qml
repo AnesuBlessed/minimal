@@ -38,6 +38,15 @@ QtObject {
         (device.state === UPowerDeviceState.Discharging
             || device.state === UPowerDeviceState.PendingDischarge)
         && (UPower.onBattery || Math.abs(device.changeRate) > 0.01))
+    // Real readings: right after boot UPower can list a battery before its
+    // charge is known (0% with no capacity), which is not an empty battery.
+    readonly property bool readingValid: available && batteries.some(battery =>
+        battery.energyCapacity > 0 || battery.percentage > 0)
+    // A discharge the battery itself measures (power draw or a time left),
+    // not just a "discharging" flag: some desktop boards report a phantom
+    // battery that never changes.
+    readonly property bool dischargeMeasured: discharging && batteries.some(battery =>
+        Math.abs(battery.changeRate) > 0.01 || battery.timeToEmpty > 0)
     // Some firmware exposes an always-online USB-C source to UPower. Prefer
     // the battery's actual discharge state so source and runtime remain
     // correct on those systems, while retaining UPower as a fallback.

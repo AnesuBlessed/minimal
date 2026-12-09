@@ -102,7 +102,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"; property int countdownRemaining: 0; property int cancels: 0; function cancelCountdown() { cancels++; countdownRemaining = 0; return true }')
     singleton("services", "NotificationService", 'property bool doNotDisturb: false')
     singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
-    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false')
+    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false; property bool readingValid: true; property bool dischargeMeasured: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     (base / "Quickshell/Widgets").mkdir(parents=True)
     write("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
@@ -185,6 +185,12 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                 setState(false, true, 15, true, true, true); expect("media", "media before low battery")
                 setState(false, false, 20, true, true, true); expect("battery", "low battery")
                 setState(false, false, 20, false, true, true); expect("weather", "charging is not low")
+                // Desktop boards can report a phantom battery stuck low, and
+                // UPower lists 0% before the charge is known: neither is low.
+                setState(false, false, 5, true, true, true); BatteryService.dischargeMeasured = false
+                expect("weather", "phantom battery"); BatteryService.dischargeMeasured = true
+                BatteryService.readingValid = false; expect("weather", "unknown charge")
+                BatteryService.readingValid = true; setState(false, false, 20, false, true, true)
                 function trayKeys() { return trayItems.map(item => item.key).join(",") }
                 if (trayKeys() !== "awake") throw Error("keep awake in tray: " + trayKeys())
                 AudioService.muted = true; NotificationService.doNotDisturb = true
