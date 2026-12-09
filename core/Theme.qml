@@ -128,6 +128,14 @@ QtObject {
         }
     }
 
+    // Read the palette before the first frame, like SettingsStore: a
+    // background read showed the fallback colours first, then switched.
+    Component.onCompleted: {
+        activePaletteFile.text()
+        if (!generatedAvailable)
+            loadPalette(fallbackPaletteFile.text())
+    }
+
     property FileView activePaletteFile: FileView {
         path: Config.appearance.activePalettePath
         preload: true
