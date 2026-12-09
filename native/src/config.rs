@@ -63,43 +63,6 @@ pub fn shared() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/var/lib/minimal"))
 }
 
-/// Repository root used for bundled assets such as `wallpapers/`.
-///
-/// `MINIMAL_ROOT` wins when set and non-empty. Otherwise the root is derived
-/// from the running binary (`<root>/build/minimal-native` or
-/// `<root>/native/target/*/minimal-native`). The compile-time manifest path is
-/// only a last resort: `scripts/update.sh` builds in a temporary directory
-/// that no longer exists once the binary is installed.
-pub fn root() -> PathBuf {
-    if let Some(dir) = env::var_os("MINIMAL_ROOT").filter(|v| !v.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    env::current_exe()
-        .ok()
-        .and_then(|exe| exe.canonicalize().ok())
-        .and_then(|exe| root_from_exe(&exe))
-        .unwrap_or_else(compiled_root)
-}
-
-fn is_checkout(dir: &Path) -> bool {
-    dir.join("native/Cargo.toml").is_file() && dir.join("shell.qml").is_file()
-}
-
-/// Nearest ancestor of `exe` that looks like a Minimal checkout.
-pub fn root_from_exe(exe: &Path) -> Option<PathBuf> {
-    exe.ancestors()
-        .skip(1)
-        .find(|dir| is_checkout(dir))
-        .map(Path::to_path_buf)
-}
-
-fn compiled_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default()
-}
-
 /// Atomically replace `path`: write a unique sibling temporary file, flush it
 /// to disk, then rename it over the target. The temporary name keeps the full
 /// file name, so `a.json` and `a.conf` in one directory never collide.
@@ -343,28 +306,6 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn root_is_found_from_installed_and_cargo_binaries() {
-        let dir = scratch("root");
-        fs::create_dir_all(dir.join("native/target/release")).unwrap();
-        fs::create_dir_all(dir.join("build")).unwrap();
-        fs::write(dir.join("native/Cargo.toml"), b"[package]").unwrap();
-        fs::write(dir.join("shell.qml"), b"").unwrap();
-        assert_eq!(
-            root_from_exe(&dir.join("build/minimal-native")),
-            Some(dir.clone())
-        );
-        assert_eq!(
-            root_from_exe(&dir.join("native/target/release/minimal-native")),
-            Some(dir.clone())
-        );
-        assert_eq!(
-            root_from_exe(Path::new("/nonexistent/build/minimal-native")),
-            None
-        );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

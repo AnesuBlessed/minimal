@@ -742,9 +742,7 @@ fn lower_priority() {
 pub fn apply_random() -> Result {
     let all = discover();
     if all.is_empty() {
-        return Err(error(
-            "No wallpapers found in ~/Pictures/Wallpapers",
-        ));
+        return Err(error("No wallpapers found in ~/Pictures/Wallpapers"));
     }
     // A fresh install may not have mpvpaper; never pick a video that cannot
     // be shown in that case.
