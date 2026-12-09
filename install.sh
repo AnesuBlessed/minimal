@@ -107,6 +107,9 @@ minimal_ui_busy() {
 }
 
 minimal_ui_render() {
+    # Best effort: a command that fails to start (pacman replacing glibc)
+    # skips one refresh instead of ending the view.
+    set +e +o pipefail
     local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
     local done_mark pending_mark bar_width filled elapsed started=$SECONDS
     local now_line='' busy='' log_size=-1 size_now quiet changed=$SECONDS hint
@@ -256,7 +259,9 @@ SHIM
     exec > "$MINIMAL_UI_LOG" 2>&1 < /dev/null
     exec {MINIMAL_UI_LOG_FD}>&1
     printf 'Minimal installation log\n'
-    minimal_ui_render &
+    # The view never writes into the log: during a glibc upgrade even sed or
+    # tail can fail to start for a moment, and that must stay invisible.
+    minimal_ui_render 2>/dev/null &
     MINIMAL_UI_RENDER_PID=$!
     return 0
 }
@@ -419,18 +424,27 @@ minimal_pick_alternative() {
 
 # Split PACKAGES into REPO_TARGETS (resolvable now) and REPO_MISSING (specs
 # no repository provides; retried after the database sync, then the AUR).
-# A name another installed package already provides is left alone: tuned-ppd
-# provides power-profiles-daemon and rustup provides rust, and installing the
-# named package would ask to remove the one the user chose.
+# Anything already installed is left out: `pacman -Syu` upgrades it anyway,
+# and listing it only fills the log with "is up to date -- skipping". That
+# includes a name another installed package provides (tuned-ppd provides
+# power-profiles-daemon, rustup provides rust): installing the named package
+# would ask to remove the one the user chose. For `a|b`, either counts.
+minimal_spec_installed() {
+    local alternative
+    local -a alternatives
+    IFS='|' read -r -a alternatives <<< "$1"
+    for alternative in "${alternatives[@]}"; do
+        pacman -T -- "$alternative" >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
 minimal_resolve_repo_packages() {
     local spec chosen
     REPO_TARGETS=()
     REPO_MISSING=()
     for spec in "${PACKAGES[@]}"; do
-        if [[ $spec != *'|'* ]] && ! pacman -Qq -- "$spec" >/dev/null 2>&1 \
-            && pacman -T -- "$spec" >/dev/null 2>&1; then
-            continue
-        fi
+        minimal_spec_installed "$spec" && continue
         if chosen=$(minimal_pick_alternative "$spec"); then
             REPO_TARGETS+=("$chosen")
         else

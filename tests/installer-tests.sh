@@ -93,8 +93,16 @@ section "alternatives and missing packages"
 # shellcheck disable=SC2034 # read by minimal_resolve_repo_packages
 PACKAGES=(hyprland 'rofi-wayland|rofi' awww foot)
 minimal_resolve_repo_packages
-[[ "${REPO_TARGETS[*]}" == "hyprland rofi-wayland foot" ]] || fail "unexpected targets: ${REPO_TARGETS[*]}"
+[[ "${REPO_TARGETS[*]}" == "hyprland foot" ]] || fail "unexpected targets: ${REPO_TARGETS[*]}"
 [[ "${REPO_MISSING[*]}" == "awww" ]] || fail "unexpected missing: ${REPO_MISSING[*]}"
+PACKAGES=(hyprland 'nope|foot')
+minimal_resolve_repo_packages
+[[ "${REPO_TARGETS[*]}" == "hyprland foot" ]] || fail "an uninstalled alternative spec must resolve: ${REPO_TARGETS[*]}"
+# Installed packages are not listed again (pacman -Syu upgrades them; listing
+# them only logs "is up to date -- skipping" for each).
+PACKAGES=(jq hyprland)
+minimal_resolve_repo_packages
+[[ "${REPO_TARGETS[*]}" == "hyprland" ]] || fail "an installed package must not be a target: ${REPO_TARGETS[*]}"
 # An installed package that provides a name (rofi-wayland-old provides rofi;
 # tuned-ppd provides power-profiles-daemon) keeps it: no conflict prompt.
 PACKAGES=(rofi hyprland)
