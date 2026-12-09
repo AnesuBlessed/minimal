@@ -138,7 +138,7 @@ update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fai
 git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
 # The system upgrade is skipped by default (install.sh decides whether it is
 # safe); the user's arguments follow.
-[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain' ]] || fail "install.sh arguments not passed through"
+[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --no-reboot --yes --plain' ]] || fail "install.sh arguments not passed through"
 grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
 # Already renamed: runs in place from the new root file.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
@@ -146,7 +146,7 @@ update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fa
     || fail "an already renamed checkout must stay put"
 # --full asks for the whole system upgrade and is not passed on itself.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
-[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
+[[ $(sed -n 2p "$mu/log") == '--no-reboot --yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
 # Inside Hyprland the shell is restarted, and the update waits until the new
 # shell owns the notification service again (fish's `done` plugin notifies
 # the moment the command ends). Mocks: the old shell takes two polls to exit,

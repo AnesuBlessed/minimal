@@ -60,6 +60,10 @@ case "$1" in
     echo "error: target not found: $name" >&2; exit 1 ;;
   -Qq)
     [[ $installed == *" ${*: -1} "* ]] ;;
+  -Qlq)
+    # Only the non-default SessionDir fallback asks for this.
+    [[ ${*: -1} == hyprland && -n ${MOCK_HYPR_SESSION:-} ]] \
+        && echo "$MOCK_HYPR_SESSION" ;;
   -T)
     # Prints and fails on the first target that is not installed.
     shift; [[ $1 == -- ]] && shift
@@ -85,6 +89,39 @@ chmod +x "$tmp/bin/pacman"
 export PATH="$tmp/bin:$PATH" MINIMAL_SYSTEMD_DIR="$tmp/systemd"
 
 eval "$helpers"
+
+section "install finishes in SDDM with Hyprland preselected"
+expected_state=$'[Last]\nSession=/usr/share/wayland-sessions/hyprland.desktop\nUser=anesu'
+[[ $(minimal_sddm_state /usr/share/wayland-sessions/hyprland.desktop anesu) == "$expected_state" ]] \
+    || fail "SDDM state renderer changed its keys"
+# The state file lives in the sddm user's home (SDDM's documented location).
+getent() { printf 'sddm:x:958:958::%s:/usr/bin/nologin\n' "$tmp/sddm-home"; }
+export -f getent
+[[ $(minimal_sddm_state_path) == "$tmp/sddm-home/state.conf" ]] \
+    || fail "state.conf must be written to the sddm home: $(minimal_sddm_state_path)"
+unset -f getent
+# Session discovery follows SDDM's Wayland SessionDir order.
+mkdir -p "$tmp/sessions"
+: > "$tmp/sessions/hyprland.desktop"
+[[ $(MINIMAL_WAYLAND_SESSION_DIRS="$tmp/sessions" minimal_hyprland_session) == "$tmp/sessions/hyprland.desktop" ]] \
+    || fail "hyprland.desktop in SessionDir must be found"
+# A non-default SessionDir still resolves through the package file list.
+mkdir -p "$tmp/custom/wayland-sessions"
+: > "$tmp/custom/wayland-sessions/hyprland.desktop"
+[[ $(MOCK_HYPR_SESSION="$tmp/custom/wayland-sessions/hyprland.desktop" \
+    MINIMAL_WAYLAND_SESSION_DIRS="$tmp/empty" minimal_hyprland_session) == "$tmp/custom/wayland-sessions/hyprland.desktop" ]] \
+    || fail "pacman -Qlq fallback must find a custom SessionDir"
+! MINIMAL_WAYLAND_SESSION_DIRS="$tmp/empty" minimal_hyprland_session >/dev/null \
+    || fail "missing Hyprland session must be reported"
+# The installer acts on that choice and reboots; scripts can opt out.
+grep -q 'preselect_sddm_session' "$ROOT/install.sh" \
+    || fail "installer must preselect the Hyprland session"
+grep -q 'systemctl reboot' "$ROOT/install.sh" \
+    || fail "installer must reboot when it finishes"
+grep -q -- '--no-reboot' "$ROOT/install.sh" \
+    || fail "installer must offer --no-reboot"
+grep -q -- '--no-reboot' "$ROOT/scripts/minimal-update.sh" \
+    || fail "minimal-update must not reboot the desktop it is updating"
 
 section "alternatives and missing packages"
 [[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"

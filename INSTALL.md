@@ -46,9 +46,14 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 | `--plain` | Plain log output instead of the full-screen progress view |
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
 | `--skip-upgrade` | Install only what is missing instead of running the full `pacman -Syu` (`minimal-update` passes this) |
+| `--no-reboot` | Do not reboot when the install finishes; stay on the console |
 
-When the installer finishes, log out and choose **Hyprland** in SDDM, or run
-`Hyprland` from a text console.
+When the installer finishes it reboots after a short, cancelable countdown.
+The machine comes back on the SDDM login screen with **Hyprland** and your user
+already selected, so even a console-only install ends in the desktop after one
+login. Pass `--no-reboot` to skip the reboot and start Hyprland yourself. A
+scripted run without a terminal (stdin is not a TTY) never reboots on its own;
+run `sudo systemctl reboot` when it finishes.
 
 ### What the installer changes
 
@@ -59,7 +64,8 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 2. **Services.** It enables NetworkManager, unless systemd-networkd or iwd
    already manages the network; in that case it leaves networking alone and
    tells you how to switch. It also enables Bluetooth, the power mode service
-   and SDDM. The power mode service is power-profiles-daemon, or tuned with
+   and SDDM, and records Hyprland as the session SDDM preselects on the next
+   login. The power mode service is power-profiles-daemon, or tuned with
    tuned-ppd where tuned is already installed. On processors where
    power-profiles-daemon cannot offer Performance (for example Intel chips
    without HWP, whose CPU driver shows as `intel_cpufreq`), the installer

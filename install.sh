@@ -295,7 +295,11 @@ minimal_ui_finish() {
         minimal_ui_brand 80 24 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         printf '\033[1;38;5;151m  Minimal is installed.\033[0m\n' >&"$MINIMAL_UI_TTY"
-        printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$MINIMAL_UI_TTY"
+        if ${reboot_now:-true}; then
+            printf '  Rebooting to the SDDM login screen (Hyprland is preselected).\n' >&"$MINIMAL_UI_TTY"
+        else
+            printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$MINIMAL_UI_TTY"
+        fi
         printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$MINIMAL_UI_TTY"
         printf '  Settings: Super+,   Power: Super+Esc\n' >&"$MINIMAL_UI_TTY"
         printf '  Preview the login screen: minimal-login-preview\n' >&"$MINIMAL_UI_TTY"
@@ -556,6 +560,42 @@ minimal_other_display_manager() {
     [[ -n $name && $name != sddm ]] || return 0
     printf '%s\n' "$name"
 }
+
+# SDDM preselects the session and user recorded in its state file. Render the
+# first-install state deterministically so the greeter opens on Minimal's
+# session instead of whichever entry happens to be listed first.
+minimal_sddm_state() {
+    printf '[Last]\nSession=%s\nUser=%s\n' "$1" "$2"
+}
+
+# SDDM reads state.conf from the sddm user's home directory.
+minimal_sddm_state_path() {
+    local home
+    home=$(getent passwd sddm 2>/dev/null | cut -d: -f6) || true
+    printf '%s/state.conf' "${home:-/var/lib/sddm}"
+}
+
+# Match SDDM's own order: the first Wayland session directory that contains
+# the entry wins. The pacman fallback covers a non-default SessionDir.
+minimal_hyprland_session() {
+    local dir path
+    local -a dirs
+    read -r -a dirs <<< "${MINIMAL_WAYLAND_SESSION_DIRS:-/usr/local/share/wayland-sessions /usr/share/wayland-sessions}" || true
+    for dir in "${dirs[@]}"; do
+        path=$dir/hyprland.desktop
+        if [[ -f $path ]]; then
+            printf '%s\n' "$path"
+            return 0
+        fi
+    done
+    path=$(pacman -Qlq hyprland 2>/dev/null \
+        | awk '/\/wayland-sessions\/hyprland\.desktop$/ { print; exit }' || true)
+    if [[ -n $path && -f $path ]]; then
+        printf '%s\n' "$path"
+        return 0
+    fi
+    return 1
+}
 # END INSTALLER PACKAGE HELPERS
 brand_cols=0
 if [[ -t 0 && -t 1 ]]; then
@@ -588,13 +628,19 @@ replace_dm=false
 # and skip the package stage. Anything missing still gets the full
 # sync-upgrade-install, because Arch does not support partial upgrades.
 skip_upgrade=false
-usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade]"
+# A console install finishes by rebooting into SDDM: that is the point where
+# the machine stops being a TTY and starts being the desktop. --no-reboot is
+# for scripted installs and for minimal-update, which restarts the shell in
+# place instead of taking the machine down.
+reboot_now=true
+usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--no-reboot]"
 for arg in "$@"; do
     case "$arg" in
         --yes) assume_yes=true ;;
         --skip-upgrade) skip_upgrade=true ;;
         --plain) plain=true ;;
         --replace-display-manager) replace_dm=true ;;
+        --no-reboot) reboot_now=false ;;
         -h|--help) printf '%s\n' "$usage"; exit 0 ;;
         *) die "$usage" ;;
     esac
@@ -900,6 +946,48 @@ if bash "$ROOT_DIR/scripts/power-profiles.sh" enable; then
 else
     log_warn "Power modes stay unavailable: $(bash "$ROOT_DIR/scripts/power-profiles.sh" status | sed -n 's/^reason=//p')"
 fi
+# Record Hyprland as SDDM's preselected session before the first reboot.
+# A console install always points the greeter at Minimal; an install run from
+# inside a desktop session keeps an existing valid choice (updates must not
+# undo a deliberate switch to another session).
+preselect_sddm_session() {
+    local state session current user tmp
+    state=$(minimal_sddm_state_path)
+    session=$(minimal_hyprland_session) || {
+        log_warn "Hyprland's SDDM session file was not found; the greeter may not list Minimal."
+        return 0
+    }
+    current=""
+    user=""
+    if sudo test -f "$state" 2>/dev/null; then
+        current=$(sudo awk -F= '
+            /^\[Last\]/ { last = 1; next }
+            /^\[/       { last = 0 }
+            last && $1 == "Session" { sub(/^Session=/, ""); print; exit }
+        ' "$state" 2>/dev/null || true)
+        user=$(sudo awk -F= '
+            /^\[Last\]/ { last = 1; next }
+            /^\[/       { last = 0 }
+            last && $1 == "User" { sub(/^User=/, ""); print; exit }
+        ' "$state" 2>/dev/null || true)
+    fi
+    if [[ -n ${WAYLAND_DISPLAY:-} && -n $current ]] \
+            && sudo test -f "$current" 2>/dev/null; then
+        log_info "SDDM preselects ${current##*/}."
+        return 0
+    fi
+    [[ -n $user ]] || user=$(id -un)
+    tmp=$(mktemp)
+    minimal_sddm_state "$session" "$user" > "$tmp"
+    if sudo install -d -o sddm -g sddm -m 0750 "$(dirname -- "$state")" \
+            && sudo install -o sddm -g sddm -m 0640 "$tmp" "$state"; then
+        log_info "SDDM will preselect Hyprland for $user on the next boot."
+    else
+        log_warn "Could not preselect Hyprland in $state."
+    fi
+    rm -f -- "$tmp"
+}
+
 # SDDM must be enabled on BIOS/MBR systems too, otherwise the machine boots
 # straight to a black console with no greeter. Another enabled display
 # manager owns display-manager.service; replace it only with consent.
@@ -913,6 +1001,7 @@ if systemctl list-unit-files sddm.service >/dev/null 2>&1; then
     if [[ -z $other_dm ]]; then
         sudo systemctl enable sddm.service
         sudo systemctl set-default graphical.target
+        preselect_sddm_session
     else
         log_warn "SDDM not enabled because $other_dm is active. To switch later: sudo systemctl disable $other_dm.service && sudo systemctl enable sddm.service"
     fi
@@ -1388,20 +1477,62 @@ install_stage 7
 log_info "Verifying installation..."
 bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
 
-minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
-minimal_ui_rule "$brand_unicode"
-printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
-printf "  • Start:      %bHyprland%b (or log out and pick Hyprland in SDDM)\n" "$bold$blue" "$reset"
-printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
-printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
-printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
-printf "  • Settings:   %bSUPER + ,%b\n" "$bold$green" "$reset"
-printf "  • Power menu: %bSUPER + Esc%b\n" "$bold$green" "$reset"
-printf "  • Login preview: %bminimal-login-preview%b\n\n" "$bold$green" "$reset"
-printf "  Your previous configuration was saved to:\n    %s\n" "$backup"
-printf "  Put back an item (e.g. your old Hyprland config):\n"
-printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"
+# In full-screen mode stdout points at the installer log. Close the view here
+# and restore the terminal, so the reboot notice below is visible instead of
+# being written to the log and flushed only when the EXIT trap runs.
+if [[ -n ${MINIMAL_UI_RENDER_PID:-} ]]; then
+    minimal_ui_finish 0
+    trap - EXIT
+    exec <&"$MINIMAL_UI_TTY" >&"$MINIMAL_UI_TTY" 2>&1
+else
+    minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+    minimal_ui_rule "$brand_unicode"
+    printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
+    if $reboot_now; then
+        printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots)\n" "$bold$blue" "$reset"
+    else
+        printf "  • Start:      %bHyprland%b (or log out and pick it in SDDM)\n" "$bold$blue" "$reset"
+    fi
+    printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
+    printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
+    printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
+    printf "  • Settings:   %bSUPER + ,%b\n" "$bold$green" "$reset"
+    printf "  • Power menu: %bSUPER + Esc%b\n" "$bold$green" "$reset"
+    printf "  • Login preview: %bminimal-login-preview%b\n\n" "$bold$green" "$reset"
+    printf "  Your previous configuration was saved to:\n    %s\n" "$backup"
+    printf "  Put back an item (e.g. your old Hyprland config):\n"
+    printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"
+fi
 
-if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
-    log_info "Run 'Hyprland' (or log in through SDDM) to start Minimal."
+if $reboot_now; then
+    if [[ ! -d /run/systemd/system ]]; then
+        log_warn "systemd is not running here; reboot manually to start SDDM."
+    elif [[ -t 0 ]]; then
+        printf '%b  Rebooting in 10 seconds to start the SDDM login screen.%b\n' "$bold" "$reset"
+        printf '  Hyprland and your user are preselected. Press Ctrl+C to cancel.\n'
+        reboot_cancelled=false
+        trap 'reboot_cancelled=true' INT
+        for ((reboot_left = 10; reboot_left > 0; reboot_left--)); do
+            if $reboot_cancelled; then
+                break
+            fi
+            printf '\r  Rebooting in %2d s ' "$reboot_left"
+            sleep 1 || true
+        done
+        trap - INT
+        printf '\n'
+        if $reboot_cancelled; then
+            log_info "Reboot cancelled; run 'systemctl reboot' when you are ready."
+        else
+            printf '  Rebooting...\n'
+            sudo systemctl reboot --no-block \
+                || log_warn "Could not reboot; run 'sudo systemctl reboot'."
+        fi
+    else
+        # No terminal to show a countdown in: never reboot a machine from a
+        # scripted, non-interactive install. Tell the user what to do instead.
+        log_info "Reboot when convenient to reach the SDDM login screen (Hyprland is preselected)."
+    fi
+else
+    log_info "Skipped the reboot (--no-reboot); log out and pick Hyprland in SDDM when ready."
 fi
