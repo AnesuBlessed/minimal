@@ -77,12 +77,19 @@ you never have to type `start-hyprland`. Create
    already manages the network; in that case it leaves networking alone and
    tells you how to switch. It also enables Bluetooth, the power mode service
    and SDDM, and records Hyprland as the session SDDM preselects on the next
-   login. The power mode service is power-profiles-daemon, or tuned with
-   tuned-ppd where tuned is already installed. On processors where
-   power-profiles-daemon cannot offer Performance (for example Intel chips
-   without HWP, whose CPU driver shows as `intel_cpufreq`), the installer
-   replaces it with tuned + tuned-ppd, whose Performance runs the CPU at full
-   speed. If TLP manages power, it is left alone and the power modes stay off. If another
+   login. Power management is TLP with tlp-pd: tlp-pd serves the power
+   modes (Power saver, Balanced, Performance) on any processor, and TLP keeps
+   the battery charge limit you choose in Settings, Power & Idle. Because
+   tlp-pd replaces power-profiles-daemon and tuned-ppd (and TLP replaces
+   tuned), pacman lists those for removal and the installer asks first. On
+   processors without an energy setting of their own (for example Intel chips
+   without HWP, whose CPU driver shows as `intel_cpufreq`), it adds
+   `/etc/tlp.d/50-minimal-cpu.conf` so Performance runs the CPU at full
+   speed. It also installs a small helper,
+   `/usr/local/libexec/minimal-battery-care`, with a polkit rule that lets
+   the logged-in user change the charge limit without a password. Where the
+   repositories have no tlp-pd, the old choice stays: power-profiles-daemon,
+   or tuned + tuned-ppd. If another
    display manager is active, it asks before replacing it. If you decline,
    SDDM is not enabled.
 3. **Configuration.** It backs up `~/.config/hypr`, `~/.config/foot`,

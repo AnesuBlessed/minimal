@@ -96,8 +96,8 @@ Item {
             subtitle: "Monitors and Island routing",
             keywords: "monitor scale resolution refresh rate orientation rotate arrange position coordinates mirror disable restore profile layout island placement night light warm blue light sunset hyprsunset" },
         { id: "idle", icon: Icons.coffee, label: "Power & Idle", group: "System",
-            subtitle: "Screen and sleep behavior",
-            keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power sound chime" },
+            subtitle: "Power modes, battery, and sleep",
+            keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power sound chime power mode profile performance balanced saver battery charge limit threshold conservation care tlp" },
         { id: "notifications", icon: Icons.bell, label: "Notifications", group: "System",
             subtitle: "Alerts and history",
             keywords: "do not disturb dnd banners critical alerts timeout time history" },
@@ -697,6 +697,10 @@ Item {
                             sourceComponent: Component {
                                 ColumnLayout {
                                     spacing: Theme.space2
+                                    Component.onCompleted: {
+                                        PowerProfileService.refreshStatus()
+                                        BatteryCareService.refreshStatus(false)
+                                    }
 
                                     SettingsGroup {
                                         ToggleRow {
@@ -708,6 +712,45 @@ Item {
                                                 if (enabled !== IdleService.inhibited)
                                                     IdleService.toggleInhibition()
                                             }
+                                        }
+                                    }
+
+                                    GroupLabel { text: "Power" }
+                                    SettingsGroup {
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Power mode"
+                                            detail: PowerProfileService.hint.length > 0 ? PowerProfileService.hint
+                                                : PowerProfileService.backend.length > 0
+                                                    ? "Served by " + PowerProfileService.backend
+                                                    : "How hard the processor works"
+                                            options: PowerProfileService.options.map(option =>
+                                                ({ id: option.id, label: option.name, available: option.available }))
+                                            current: PowerProfileService.available ? PowerProfileService.profileId : ""
+                                            choicesAvailable: PowerProfileService.available
+                                            onChosen: id => PowerProfileService.setProfileId(id)
+                                        }
+                                        ChoiceRow {
+                                            visible: BatteryService.available
+                                            title: "Charge limit"
+                                            detail: BatteryCareService.summary
+                                            detailColor: BatteryCareService.error.length > 0
+                                                ? Theme.error : Theme.surfaceVariantText
+                                            options: BatteryCareService.options
+                                            current: BatteryCareService.busy && BatteryCareService.pendingLimit.length > 0
+                                                && BatteryCareService.pendingLimit !== "full"
+                                                ? BatteryCareService.pendingLimit : BatteryCareService.limit
+                                            choicesAvailable: BatteryCareService.supported && !BatteryCareService.busy
+                                            onChosen: id => BatteryCareService.setLimit(id)
+                                        }
+                                        SettingsLinkRow {
+                                            visible: BatteryService.available && BatteryCareService.limitActive
+                                            title: "Charge to 100% once"
+                                            detail: BatteryService.onBattery ? "Connect the charger first"
+                                                : "For a long day away from power; the limit returns when you unplug"
+                                            actionText: "Charge"
+                                            available: !BatteryService.onBattery && !BatteryCareService.busy
+                                            onActivated: BatteryCareService.fullChargeOnce()
                                         }
                                     }
 
@@ -1992,7 +2035,7 @@ Item {
                 compact: true
                 label: modelData.label
                 selected: choiceRow.current === modelData.id
-                available: choiceRow.choicesAvailable
+                available: choiceRow.choicesAvailable && modelData.available !== false
                 onActivated: choiceRow.chosen(modelData.id)
             }
         }

@@ -556,19 +556,27 @@ minimal_intel_video_driver() {
     fi
 }
 
-# The power mode service to install, as package names. power-profiles-daemon
-# offers Performance only through a CPU energy setting (Intel HWP/EPP or EPB,
-# AMD P-State) or firmware profiles. CPUs without them (Intel without HWP run
-# intel_pstate passive, shown as intel_cpufreq) get just Power saver and
-# Balanced. tuned + tuned-ppd serve the same API with all three modes, and
-# its Performance raises the CPU governor and minimum speed, which works on
-# any cpufreq driver. So: keep tuned-ppd where it is installed; switch to it
-# when power-profiles-daemon reports no Performance mode, the CPU offers the
-# performance governor and the repositories have tuned-ppd; otherwise
-# power-profiles-daemon. $1: `scripts/power-profiles.sh status` output,
-# $2: the CPU's available governors.
+# The power mode service to install, as package names. TLP with tlp-pd is
+# the default: tlp-pd serves the same D-Bus API as power-profiles-daemon with
+# all three modes on any CPU (scripts/battery-care.sh gives CPUs without an
+# energy setting a performance governor for Performance), and TLP also keeps
+# the battery charge limit in Settings across boots and suspends. tlp-pd
+# conflicts with power-profiles-daemon and tuned-ppd (and tlp with tuned), so
+# pacman lists them for removal and the installer asks first.
+# Without tlp-pd in the repositories (TLP older than 1.9), the old choice:
+# power-profiles-daemon offers Performance only through a CPU energy setting
+# (Intel HWP/EPP or EPB, AMD P-State) or firmware profiles, so keep tuned-ppd
+# where it is installed and switch to it when power-profiles-daemon reports
+# no Performance mode, the CPU offers the performance governor and the
+# repositories have tuned-ppd; otherwise power-profiles-daemon.
+# $1: `scripts/power-profiles.sh status` output, $2: the CPU's governors.
 minimal_power_packages() {
     local status=$1 governors=$2 backend profiles
+    if pacman -Qq -- tlp-pd >/dev/null 2>&1 \
+            || { minimal_repo_has tlp && minimal_repo_has tlp-pd; }; then
+        printf 'tlp\ntlp-pd\n'
+        return 0
+    fi
     if pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
         printf 'tuned\ntuned-ppd\n'
         return 0
@@ -744,7 +752,9 @@ fi
 mapfile -t power_packages < <(minimal_power_packages \
     "$(bash "$ROOT_DIR/scripts/power-profiles.sh" status 2>/dev/null)" \
     "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors 2>/dev/null)")
-if [[ ${power_packages[*]} == "tuned tuned-ppd" ]] && ! pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
+if [[ ${power_packages[*]} == "tlp tlp-pd" ]] && ! pacman -Qq -- tlp-pd >/dev/null 2>&1; then
+    log_info "Power management moves to TLP: tlp-pd serves the power modes (all three on any CPU) and TLP keeps the battery charge limit."
+elif [[ ${power_packages[*]} == "tuned tuned-ppd" ]] && ! pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
     log_info "power-profiles-daemon has no Performance mode on this CPU; switching to tuned + tuned-ppd, which has all three."
 fi
 for index in "${!PACKAGES[@]}"; do
@@ -844,7 +854,7 @@ for path in /etc/sddm.conf.d/minimal-theme.conf /usr/share/sddm/themes/minimal /
     fi
 done
 systemctl get-default > "$backup/system/default-target.txt" 2>/dev/null || true
-for service in sddm NetworkManager bluetooth power-profiles-daemon tuned tuned-ppd; do
+for service in sddm NetworkManager bluetooth power-profiles-daemon tuned tuned-ppd tlp tlp-pd; do
     systemctl is-enabled "$service.service" > "$backup/system/$service-enabled.txt" 2>/dev/null || true
     systemctl is-active "$service.service" > "$backup/system/$service-active.txt" 2>/dev/null || true
 done
@@ -992,9 +1002,21 @@ fi
 sudo systemctl enable --now bluetooth.service \
     || log_warn "bluetooth could not be enabled (no adapter?); the Bluetooth panel stays inactive."
 # Power modes (Power saver / Balanced / Performance) need a profile service:
-# power-profiles-daemon, or tuned + tuned-ppd where tuned is in use. Without
-# one every mode is greyed out. Start whichever is installed (unmasking
-# power-profiles-daemon unless TLP owns power management).
+# tlp-pd (with TLP), or power-profiles-daemon / tuned + tuned-ppd where TLP
+# is not available. Without one every mode is greyed out. With TLP, first
+# install the battery charge limit helper (and its polkit rule) and TLP's
+# CPU settings for the modes, so TLP starts with them.
+if command -v tlp >/dev/null 2>&1; then
+    if care_output=$(bash "$ROOT_DIR/scripts/battery-care.sh" install 2>&1); then
+        while IFS= read -r care_line; do
+            [[ -z $care_line ]] || log_info "TLP: $care_line"
+        done <<< "$care_output"
+    else
+        log_warn "The battery charge limit could not be set up: ${care_output##*$'\n'}"
+    fi
+fi
+# Start whichever is installed (unmasking power-profiles-daemon unless TLP
+# owns power management without tlp-pd).
 if bash "$ROOT_DIR/scripts/power-profiles.sh" enable; then
     profile_reason=$(bash "$ROOT_DIR/scripts/power-profiles.sh" status | sed -n 's/^reason=//p')
     [[ -z $profile_reason ]] || log_warn "Power modes: $profile_reason"

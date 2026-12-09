@@ -185,6 +185,13 @@ if grep -qsx Battery /sys/class/power_supply/*/type; then
     else
         fail 'UPower returns no battery history (is upower running?)'
     fi
+    care=$(bash "$ROOT_DIR/scripts/battery-care.sh" status 2>/dev/null)
+    care_field() { sed -n "s/^$1=//p" <<< "$care"; }
+    if [[ $(care_field supported) == yes && -z $(care_field reason) ]]; then
+        pass "battery charge limit: $(care_field limit) (TLP plugin $(care_field plugin); choices $(care_field options))"
+    else
+        note "battery charge limit: $(care_field reason)"
+    fi
 else
     note 'no battery: the Battery tab is the Power page'
 fi

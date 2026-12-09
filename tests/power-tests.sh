@@ -119,6 +119,160 @@ if MOCK_INSTALLED='' bash "$ROOT/scripts/power-profiles.sh" enable 2>/dev/null; 
     fail "enable without a service must fail"
 fi
 
+section "power modes from tlp-pd"
+out=$(MOCK_PROFILES=$three MOCK_COMM=tlp-pd status)
+[[ $(field backend "$out") == tlp-pd && -z $(field reason "$out") ]] || fail "tlp-pd not recognised: $out"
+out=$(MOCK_PROFILES='' MOCK_INSTALLED='tlp tlp-pd' status)
+[[ $(field reason "$out") == *"enable --now tlp tlp-pd"* ]] || fail "tlp-pd idle: $out"
+out=$(MOCK_PROFILES='' MOCK_INSTALLED=power-profiles-daemon \
+    MOCK_UNITS='power-profiles-daemon.service=masked tlp.service=enabled' status)
+[[ $(field reason "$out") == *"tlp-pd"*"minimal-update"* ]] || fail "TLP without tlp-pd: $out"
+# Switching to TLP: whatever served the modes before stops first, then TLP
+# and tlp-pd start.
+: > "$tmp/log"
+MOCK_PROFILES=$three MOCK_INSTALLED='tlp tlp-pd' MOCK_ACTIVE='tuned.service power-profiles-daemon.service' \
+    bash "$ROOT/scripts/power-profiles.sh" enable || fail "tlp-pd enable failed"
+grep -qx 'systemctl enable --now tlp.service tlp-pd.service' "$tmp/log" || fail "tlp + tlp-pd not enabled: $(cat "$tmp/log")"
+for unit in power-profiles-daemon tuned; do
+    [[ $(grep -n "disable --now $unit.service" "$tmp/log" | cut -d: -f1) -lt \
+       $(grep -n 'enable --now tlp.service' "$tmp/log" | cut -d: -f1) ]] \
+        || fail "$unit must stop before TLP starts: $(cat "$tmp/log")"
+done
+if grep -q 'disable.*tuned-ppd' "$tmp/log"; then fail "touched a tuned-ppd that is not running"; fi
+
+section "battery charge limit"
+care="$tmp/care"
+mkdir -p "$care/sys/class/power_supply/BAT0" "$care/sys/class/power_supply/hidpp_battery_0" \
+    "$care/sys/class/power_supply/AC" "$care/tlp.d" "$care/polkit" "$care/sys/devices/system/cpu/cpu0/cpufreq"
+printf 'Battery\n' > "$care/sys/class/power_supply/BAT0/type"
+printf '1\n' > "$care/sys/class/power_supply/BAT0/present"
+printf 'Battery\n' > "$care/sys/class/power_supply/hidpp_battery_0/type"
+printf 'Device\n' > "$care/sys/class/power_supply/hidpp_battery_0/scope"
+printf 'Mains\n' > "$care/sys/class/power_supply/AC/type"
+cat > "$tmp/bin/tlp" <<'MOCK'
+#!/usr/bin/env bash
+echo "tlp $*" >> "$MOCK_LOG"
+exit "${MOCK_TLP_RC:-0}"
+MOCK
+cat > "$tmp/bin/tlp-stat" <<'MOCK'
+#!/usr/bin/env bash
+printf '%b\n' "$MOCK_TLP_STAT"
+MOCK
+cat > "$tmp/bin/pkexec" <<'MOCK'
+#!/usr/bin/env bash
+echo "pkexec $*" >> "$MOCK_LOG"
+MINIMAL_BATTERY_FAKE_ROOT=1 "$@"
+MOCK
+chmod +x "$tmp/bin/tlp" "$tmp/bin/tlp-stat" "$tmp/bin/pkexec"
+# Only the mocks' own directory: no tlp on PATH unless the mock is there.
+mkdir -p "$tmp/notlp"
+for tool in "$tmp/bin/"*; do
+    [[ ${tool##*/} == tlp* ]] || ln -s "$tool" "$tmp/notlp/"
+done
+export MINIMAL_SYSFS="$care/sys" MINIMAL_TLP_DIR="$care/tlp.d" MINIMAL_TLP_CONF="$care/tlp.conf" \
+    MINIMAL_BATTERY_CACHE="$care/state/battery-care" MINIMAL_BATTERY_HELPER="$care/libexec/minimal-battery-care" \
+    MINIMAL_POLKIT_DIR="$care/polkit"
+care_sh() { bash "$ROOT/scripts/battery-care.sh" "$@"; }
+as_root() { MINIMAL_BATTERY_FAKE_ROOT=1 bash "$ROOT/scripts/battery-care.sh" "$@"; }
+thinkpad='\e[1mPlugin: thinkpad\e[0m\n\e[32mSupported features: charge thresholds, recalibration\e[0m'
+
+out=$(PATH="$tmp/notlp:/usr/bin:/bin" care_sh status)
+[[ $(field tool "$out") == none && $(field reason "$out") == *"minimal-update"* ]] || fail "no TLP: $out"
+out=$(care_sh status)
+[[ $(field supported "$out") == unknown && $(field helper "$out") == no ]] || fail "not probed yet: $out"
+
+# The installer: helper, polkit rule (no password in the active session,
+# only for the helper's path), CPU settings for intel_cpufreq and a probe.
+printf 'intel_cpufreq\n' > "$care/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver"
+printf 'conservative ondemand userspace powersave performance schedutil\n' \
+    > "$care/sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors"
+MOCK_TLP_STAT=$thinkpad as_root install >/dev/null || fail "install failed"
+[[ -x $MINIMAL_BATTERY_HELPER ]] && cmp -s "$MINIMAL_BATTERY_HELPER" "$ROOT/scripts/battery-care.sh" \
+    || fail "helper not installed"
+policy="$care/polkit/io.github.anesublessed.minimal.battery-care.policy"
+grep -q "<allow_active>yes</allow_active>" "$policy" && grep -q "exec.path\">$MINIMAL_BATTERY_HELPER<" "$policy" \
+    && grep -q '<allow_any>auth_admin</allow_any>' "$policy" || fail "polkit rule: $(cat "$policy")"
+grep -qx 'CPU_SCALING_GOVERNOR_ON_PRF=performance' "$care/tlp.d/50-minimal-cpu.conf" \
+    && grep -qx 'CPU_SCALING_GOVERNOR_ON_BAL=schedutil' "$care/tlp.d/50-minimal-cpu.conf" \
+    || fail "CPU settings for intel_cpufreq: $(cat "$care/tlp.d/50-minimal-cpu.conf")"
+grep -qx 'plugin=thinkpad' "$MINIMAL_BATTERY_CACHE" && grep -qx 'features=charge thresholds, recalibration' "$MINIMAL_BATTERY_CACHE" \
+    || fail "probe cache (colour codes must go): $(cat "$MINIMAL_BATTERY_CACHE")"
+# CPUs with an energy setting keep TLP's defaults; a stale file goes.
+printf 'intel_pstate\n' > "$care/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver"
+MOCK_TLP_STAT=$thinkpad as_root install >/dev/null || fail "second install failed"
+[[ ! -e $care/tlp.d/50-minimal-cpu.conf ]] || fail "intel_pstate must keep TLP's CPU defaults"
+[[ -z $(care_sh cpu-conf acpi-cpufreq 'powersave userspace') ]] || fail "no performance governor: no CPU settings"
+[[ $(care_sh cpu-conf acpi-cpufreq 'ondemand performance') == *'ON_SAV=ondemand'* ]] || fail "ondemand fallback"
+
+out=$(care_sh status)
+[[ $(field supported "$out") == yes && $(field kind "$out") == percent && $(field options "$out") == off,90,80,60 \
+    && $(field limit "$out") == off && $(field helper "$out") == yes ]] || fail "ThinkPad status: $out"
+# A limit from the shell goes through pkexec and the installed helper.
+: > "$tmp/log"
+MOCK_TLP_STAT=$thinkpad care_sh set 80 >/dev/null || fail "set 80 failed"
+grep -qx "pkexec $MINIMAL_BATTERY_HELPER apply 80" "$tmp/log" || fail "not through pkexec: $(cat "$tmp/log")"
+grep -qx 'START_CHARGE_THRESH_BAT0=75' "$care/tlp.d/60-minimal-battery.conf" \
+    && grep -qx 'STOP_CHARGE_THRESH_BAT0=80' "$care/tlp.d/60-minimal-battery.conf" \
+    || fail "ThinkPad thresholds: $(cat "$care/tlp.d/60-minimal-battery.conf")"
+grep -qx 'tlp setcharge BAT0' "$tmp/log" || fail "thresholds not applied: $(cat "$tmp/log")"
+if grep -q hidpp "$tmp/log"; then fail "a mouse battery is not the laptop's"; fi
+[[ $(field limit "$(care_sh status)") == 80 ]] || fail "limit not read back"
+# Only listed values, nothing else reaches TLP.
+for bad in 85 on '80; rm -rf /' '' 1000; do
+    if MOCK_TLP_STAT=$thinkpad as_root apply "$bad" 2>/dev/null; then fail "accepted limit '$bad'"; fi
+done
+# /etc/tlp.conf is read last; its own thresholds become comments.
+printf 'TLP_ENABLE=1\nSTOP_CHARGE_THRESH_BAT0=95\n' > "$care/tlp.conf"
+MOCK_TLP_STAT=$thinkpad as_root apply 60 >/dev/null || fail "apply 60 failed"
+grep -q '^# Set in Minimal.*STOP_CHARGE_THRESH_BAT0=95' "$care/tlp.conf" && grep -qx 'TLP_ENABLE=1' "$care/tlp.conf" \
+    || fail "tlp.conf override: $(cat "$care/tlp.conf")"
+grep -qx 'START_CHARGE_THRESH_BAT0=55' "$care/tlp.d/60-minimal-battery.conf" || fail "60% start threshold"
+# Off: Minimal's file goes and the firmware defaults return (no charger needed).
+: > "$tmp/log"
+MOCK_TLP_STAT=$thinkpad as_root apply off >/dev/null || fail "off failed"
+[[ ! -e $care/tlp.d/60-minimal-battery.conf ]] || fail "drop-in left behind"
+grep -qx 'tlp setcharge DEF DEF BAT0' "$tmp/log" || fail "defaults not restored: $(cat "$tmp/log")"
+if MOCK_TLP_STAT=$thinkpad MOCK_TLP_RC=1 as_root apply 80 2>/dev/null; then fail "a TLP failure must fail"; fi
+# Charge to 100% once.
+: > "$tmp/log"
+MOCK_TLP_STAT=$thinkpad care_sh fullcharge >/dev/null || fail "fullcharge failed"
+grep -qx 'tlp fullcharge BAT0' "$tmp/log" || fail "fullcharge: $(cat "$tmp/log")"
+# Through pkexec only the root actions run.
+if PKEXEC_UID=1000 MINIMAL_BATTERY_FAKE_ROOT=1 care_sh install 2>/dev/null; then fail "install through pkexec"; fi
+
+# IdeaPad conservation mode: a switch.
+rm -f "$care/tlp.d/60-minimal-battery.conf"
+lenovo='Plugin: lenovo\nSupported features: charge type'
+MOCK_TLP_STAT=$lenovo as_root probe >/dev/null
+out=$(care_sh status)
+[[ $(field kind "$out") == switch && $(field options "$out") == off,on && -z $(field fixed "$out") ]] || fail "IdeaPad: $out"
+MOCK_TLP_STAT=$lenovo as_root apply on >/dev/null || fail "conservation on failed"
+grep -qx 'STOP_CHARGE_THRESH_BAT0=1' "$care/tlp.d/60-minimal-battery.conf" \
+    && grep -qx 'START_CHARGE_THRESH_BAT0=0' "$care/tlp.d/60-minimal-battery.conf" || fail "conservation mode values"
+[[ $(field limit "$(care_sh status)") == on ]] || fail "conservation not read back"
+if MOCK_TLP_STAT=$lenovo as_root apply 80 2>/dev/null; then fail "IdeaPad takes no level"; fi
+# Samsung: a switch with a known level; LG: 80 or nothing.
+MOCK_TLP_STAT='Plugin: samsung\nSupported features: charge threshold' as_root probe >/dev/null
+[[ $(field fixed "$(care_sh status)") == 80 ]] || fail "Samsung level"
+MOCK_TLP_STAT='Plugin: lg\nSupported features: charge threshold' as_root probe >/dev/null
+[[ $(field options "$(care_sh status)") == off,80 ]] || fail "LG levels"
+MOCK_TLP_STAT='Plugin: asus\nSupported features: charge threshold' as_root probe >/dev/null
+[[ $(field options "$(care_sh status)") == off,80,60 ]] || fail "ASUS levels"
+# Unsupported firmware says so, and nothing is written.
+rm -f "$care/tlp.d/60-minimal-battery.conf"
+generic='Plugin: generic\nSupported features: none available'
+MOCK_TLP_STAT=$generic as_root probe >/dev/null
+out=$(care_sh status)
+[[ $(field supported "$out") == no && $(field reason "$out") == *"no charge limit"* ]] || fail "unsupported: $out"
+if MOCK_TLP_STAT=$generic as_root apply 80 2>/dev/null; then fail "unsupported firmware accepted a limit"; fi
+[[ ! -e $care/tlp.d/60-minimal-battery.conf ]] || fail "wrote a limit for unsupported firmware"
+# Desktops: no battery, nothing to choose.
+mv "$care/sys/class/power_supply/BAT0" "$care/BAT0.away"
+[[ $(field supported "$(care_sh status)") == no ]] || fail "desktop must be unsupported"
+mv "$care/BAT0.away" "$care/sys/class/power_supply/BAT0"
+unset MINIMAL_TLP_DIR MINIMAL_TLP_CONF MINIMAL_BATTERY_CACHE MINIMAL_BATTERY_HELPER MINIMAL_POLKIT_DIR
+export MINIMAL_SYSFS="$tmp/sys"
+
 section "battery history"
 export MINIMAL_UPOWER_HISTORY_DIR="$tmp/upower"
 printf '1000\t95.0000\tdischarging\n2000\t90.0000\tfully-charged\n' > "$tmp/upower/history-charge-A.dat"

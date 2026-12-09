@@ -20,9 +20,17 @@ QtObject {
         : ups.state === UPowerDeviceState.Discharging ? "On battery"
         : ups.state === UPowerDeviceState.Charging ? "Charging"
         : ups.state === UPowerDeviceState.FullyCharged ? "Full" : ""
+    // Held at the charge limit (BatteryCareService): plugged in, near the
+    // limit and not charging. Firmware reports that as "not charging"
+    // (UPower: pending charge), which otherwise counts as charging.
+    readonly property bool heldAtLimit: available && BatteryCareService.limitActive
+        && !UPower.onBattery
+        && percentageInt >= (BatteryCareService.limitPercent > 0
+            ? BatteryCareService.limitPercent - 3 : 55)
+        && !batteries.some(device => device.state === UPowerDeviceState.Charging)
     readonly property bool charging: available && batteries.some(device =>
         device.state === UPowerDeviceState.Charging
-            || device.state === UPowerDeviceState.PendingCharge)
+            || (device.state === UPowerDeviceState.PendingCharge && !heldAtLimit))
     // Some firmware keeps reporting a full battery as discharging on AC, with
     // no energy flowing. Against UPower's AC verdict, only believe a
     // discharge that actually draws power (blur saver, power events).
@@ -92,6 +100,9 @@ QtObject {
     readonly property string statusLabel: {
         if (!available)
             return "Unavailable"
+        if (heldAtLimit)
+            return BatteryCareService.limitPercent > 0
+                ? "Held at " + BatteryCareService.limitPercent + "%" : "Held at the charge limit"
         if (fullyCharged)
             return "Fully charged"
         if (charging)
