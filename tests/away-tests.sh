@@ -99,6 +99,10 @@ away before-sleep
 logged "playerctl --all-players pause" || fail "sleep did not pause media"
 logged "loginctl lock-session" || fail "sleep did not lock"
 [[ ! -e $XDG_RUNTIME_DIR/minimal/idle-lock ]] || fail "before-sleep left the idle mark"
+# The lock on the way to sleep makes no sound (lock.sh reads this mark).
+[[ $(cat "$XDG_RUNTIME_DIR/minimal/quiet-lock" 2>/dev/null) =~ ^[0-9]+$ ]] \
+    || fail "before-sleep must mark its lock as quiet"
+grep -q 'minimal/quiet-lock' "$ROOT/scripts/lock.sh" || fail "lock.sh must read the quiet-lock mark"
 
 section "locking stops and saves a recording"
 reset
@@ -223,7 +227,7 @@ for want in "before_sleep_cmd = \$HOME/.config/minimal/scripts/awayctl.sh before
 done
 grep -q 'awayctl.sh" lock-prep' "$ROOT/scripts/lock.sh" || fail "lock.sh does not run lock-prep"
 grep -q 'mpvpaper' "$ROOT/native/src/wallpaper.rs" \
-    && grep -q '"no-audio loop hwdec=auto-safe"' "$ROOT/native/src/wallpaper.rs" \
+    && grep -q '"no-audio loop hwdec=auto-safe load-scripts=no"' "$ROOT/native/src/wallpaper.rs" \
     && grep -q '\.arg("-p")' "$ROOT/native/src/wallpaper.rs" \
     || fail "the video wallpaper must auto-pause and use hardware decoding"
 grep -q 'IdleService.inhibited || CaptureService.recording' "$ROOT/island/Island.qml" \

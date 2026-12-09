@@ -145,7 +145,12 @@ Singleton {
     property Connections captureEvents: Connections {
         target: CaptureService
 
-        function onRecordingStarted(): void { root.play("record-start") }
+        // A recording of the system sound would begin with its own start
+        // tone, so that one starts silently.
+        function onRecordingStarted(): void {
+            if (!CaptureService.pendingRecordingAudio)
+                root.play("record-start")
+        }
         function onRecordingFinished(success: bool): void {
             root.play(success ? "record-stop" : "error")
         }

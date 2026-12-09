@@ -236,7 +236,7 @@ while IFS= read -r line; do
         FAIL\ *) fail "${line#FAIL }" ;;
         NOTE\ *) note "${line#NOTE }" ;;
     esac
-done < <(bash "$ROOT_DIR/scripts/audio-setup.sh" check 2>&1)
+done < <(bash "$ROOT_DIR/scripts/audio-setup.sh" check 2>&1; sh "$ROOT_DIR/scripts/sound.sh" --check 2>&1)
 
 printf '\nLock and sleep\n'
 while IFS= read -r line; do

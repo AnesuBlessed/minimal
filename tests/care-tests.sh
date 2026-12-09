@@ -156,6 +156,70 @@ out=$(bash "$ROOT/scripts/default-apps.sh" check)
 [[ $out == *'OK xdg-open is installed'* && $out == *'OK pictures open with org.xfce.ristretto.desktop'* \
     && $out == *'OK zip files open with xarchiver.desktop'* ]] || fail "default apps check: $out"
 
+section "default apps: every everyday type, and scripts run"
+rm -f "$list"
+for app in org.xfce.mousepad.desktop firefox.desktop; do
+    : > "$tmp/data/applications/$app"
+done
+mkdir -p "$XDG_CONFIG_HOME/minimal/scripts"
+ln -sf "$ROOT/scripts/run-file.sh" "$XDG_CONFIG_HOME/minimal/scripts/run-file.sh"
+printf '[Default Applications]\napplication/x-shellscript=org.xfce.mousepad.desktop;\n' > "$list"
+# As on an account from before scripts ran: nothing taken over yet.
+rm -f "$XDG_STATE_HOME/minimal/default-apps-claimed"
+bash "$ROOT/scripts/default-apps.sh" apply
+for want in audio/flac=mpv.desktop application/pdf=firefox.desktop \
+        text/plain=org.xfce.mousepad.desktop x-scheme-handler/https=firefox.desktop \
+        application/x-shellscript=minimal-run.desktop application/vnd.appimage=minimal-run.desktop; do
+    grep -qx "$want;" "$list" || fail "missing default $want"
+done
+[[ $(grep -c '^application/x-shellscript=' "$list") == 1 ]] || fail "scripts must have one default"
+runner=${XDG_DATA_HOME:-$HOME/.local/share}/applications/minimal-run.desktop
+grep -qx "Exec=bash \"$XDG_CONFIG_HOME/minimal/scripts/run-file.sh\" %f" "$runner" \
+    || fail "the Run entry must call run-file.sh: $(cat "$runner" 2>/dev/null)"
+grep -qx 'NoDisplay=true' "$runner" || fail "the Run entry must stay out of the launcher"
+# Taken over once: an editor chosen afterwards stays the default.
+sed -i 's|^application/x-shellscript=.*|application/x-shellscript=org.xfce.mousepad.desktop;|' "$list"
+bash "$ROOT/scripts/default-apps.sh" apply
+grep -qx 'application/x-shellscript=org.xfce.mousepad.desktop;' "$list" \
+    || fail "a script default chosen after the takeover must be kept"
+before=$(cat "$list")
+bash "$ROOT/scripts/default-apps.sh" apply
+[[ $(cat "$list") == "$before" ]] || fail "default-apps must stay idempotent"
+
+section "default apps: Thunar opens a terminal here with foot"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/thunar"; chmod +x "$tmp/bin/thunar"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/foot"; chmod +x "$tmp/bin/foot"
+uca=$XDG_CONFIG_HOME/Thunar/uca.xml
+bash "$ROOT/scripts/default-apps.sh" apply
+grep -q '<command>foot --working-directory=%f</command>' "$uca" || fail "a missing uca.xml needs the terminal action"
+printf '<actions>\n<action>\n\t<name>Mine</name>\n\t<command>gimp %%f</command>\n</action>\n<action>\n\t<command>exo-open --working-directory %%f --launch TerminalEmulator</command>\n</action>\n</actions>\n' > "$uca"
+bash "$ROOT/scripts/default-apps.sh" apply
+grep -q '<command>foot --working-directory=%f</command>' "$uca" || fail "the stock terminal action must open foot"
+grep -q '<command>gimp %f</command>' "$uca" || fail "the user's own actions must stay"
+grep -q TerminalEmulator "$uca" && fail "the broken exo-open action must be gone"
+true
+
+section "run-file: scripts run in a terminal that stays open, AppImages start"
+script_dir="$tmp/run dir"
+mkdir -p "$script_dir"
+printf 'echo "ran in $(pwd)"\nexit 4\n' > "$script_dir/no exec.sh"
+status=0
+out=$(printf '\n' | bash "$ROOT/scripts/run-file.sh" --inside "$script_dir/no exec.sh" 2>&1) || status=$?
+[[ $status == 4 && $out == *"ran in $script_dir"* && $out == *'Exited with status 4'* ]] \
+    || fail "run-file --inside: status $status, $out"
+printf '#!/bin/sh\necho "$@" > "%s/foot-args"\n' "$tmp" > "$tmp/bin/foot"
+chmod +x "$tmp/bin/foot"
+bash "$ROOT/scripts/run-file.sh" "file://${script_dir// /%20}/no%20exec.sh" \
+    || fail "run-file must hand a script to the terminal"
+[[ $(cat "$tmp/foot-args") == "--app-id=minimal-run --title=no exec.sh -- bash "*"/run-file.sh --inside $script_dir/no exec.sh" ]] \
+    || fail "run-file terminal arguments: $(cat "$tmp/foot-args")"
+printf '#!/bin/sh\ntouch "%s/appimage-ran"\n' "$tmp" > "$script_dir/Tool.AppImage"
+bash "$ROOT/scripts/run-file.sh" "$script_dir/Tool.AppImage" || fail "run-file must start an AppImage"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -e $tmp/appimage-ran ]] && break; sleep 0.1; done
+[[ -e $tmp/appimage-ran && -x $script_dir/Tool.AppImage ]] || fail "the AppImage did not start"
+bash "$ROOT/scripts/run-file.sh" "$tmp/missing.sh" >/dev/null 2>&1 && fail "a missing file must fail"
+true
+
 section "default apps: VSCodium keeps logins in the keyring"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/codium"; chmod +x "$tmp/bin/codium"
 argv=$HOME/.vscode-oss/argv.json

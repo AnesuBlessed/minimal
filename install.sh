@@ -384,9 +384,11 @@ PACKAGES=(
     foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
     thunar-archive-plugin android-udev
     # Opening things: xdg-open behind every "Open" button, a picture viewer,
-    # a video player, and the archive tool Thunar's "Extract here" needs
-    # (scripts/default-apps.sh makes them the defaults where none is set).
-    xdg-utils ristretto mpv xarchiver unzip '7zip|p7zip'
+    # a video and music player (mpv-mpris puts it in the Island's media
+    # controls), a text editor, and the archive tool Thunar's "Extract here"
+    # needs (scripts/default-apps.sh makes them the defaults where none is
+    # set; scripts and AppImages run through scripts/run-file.sh).
+    xdg-utils ristretto mpv mpv-mpris mousepad xarchiver unzip '7zip|p7zip'
     # USB sticks and SD cards mount on plug-in, with a notification.
     udiskie
     # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
@@ -1509,10 +1511,10 @@ fi
 
 touch "$CACHE_HOME/minimal/theme-override.rasi"
 
-# Pictures, videos, archives and folders get an app to open with where the
-# user has not chosen one (a choice already made is never changed).
+# Every everyday file type gets an app to open with where the user has not
+# chosen one (a choice already made is never changed); scripts run.
 bash "$ROOT_DIR/scripts/default-apps.sh" apply \
-    || log_warn "Could not set default apps for pictures, videos and archives."
+    || log_warn "Could not set the default apps for opening files."
 
 if [[ -n "${WAYLAND_DISPLAY:-}" && -x "$ROOT_DIR/build/minimal-native" ]]; then
     log_info "Applying the initial wallpaper and palette..."

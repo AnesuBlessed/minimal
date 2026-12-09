@@ -2,12 +2,22 @@
 # =============================================================================
 #  MINIMAL — default applications
 # =============================================================================
-# Gives pictures, videos, archives and folders an app to open with, so the
-# "Open" button on a screenshot or recording notification, and a double
-# click in Thunar, always do something. Only file types with no default in
-# ~/.config/mimeapps.list are filled in: a choice you made is never changed.
+# Gives every everyday file type an app to open with, so the "Open" button
+# on a screenshot or recording notification, and a double click in Thunar,
+# always do the right thing:
 #
-# It also tells VSCodium to keep logins in the keyring: under Hyprland,
+#   pictures → Ristretto      videos, music → mpv      PDFs → a PDF viewer
+#   text and code → Mousepad  web pages, links → Firefox
+#   archives → Xarchiver      folders → Thunar
+#   shell scripts, AppImages → run (scripts/run-file.sh: scripts in a
+#                              terminal that stays open, AppImages directly)
+#
+# Only file types with no default in ~/.config/mimeapps.list are filled in:
+# a choice you made is never changed. Running scripts is the one exception:
+# it replaces an older default (usually an editor) once, the first time, and
+# a choice made after that is kept too.
+#
+# It also points Thunar's "Open Terminal Here" at foot, and tells VSCodium to keep logins in the keyring: under Hyprland,
 # Electron does not recognise the desktop and would otherwise fall back to
 # weakly protected storage.
 #
@@ -18,10 +28,20 @@ set -uo pipefail
 config_home=${XDG_CONFIG_HOME:-$HOME/.config}
 mimeapps=$config_home/mimeapps.list
 
-IMAGE_TYPES="image/png image/jpeg image/gif image/webp image/bmp image/tiff image/svg+xml image/avif image/heic image/x-icon"
-VIDEO_TYPES="video/mp4 video/webm video/x-matroska video/quicktime video/x-msvideo video/mpeg video/ogg"
-ARCHIVE_TYPES="application/zip application/x-7z-compressed application/x-tar application/x-compressed-tar application/x-xz-compressed-tar application/x-bzip2-compressed-tar application/zstd application/x-zstd-compressed-tar application/gzip application/vnd.rar application/x-rar"
+state_home=${XDG_STATE_HOME:-$HOME/.local/state}
+claimed_list=$state_home/minimal/default-apps-claimed
+apps_dir=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+RUN_APP=minimal-run.desktop
+
+IMAGE_TYPES="image/png image/jpeg image/gif image/webp image/bmp image/tiff image/svg+xml image/avif image/heic image/jxl image/x-icon"
+VIDEO_TYPES="video/mp4 video/webm video/x-matroska video/quicktime video/x-msvideo video/mpeg video/ogg video/x-flv video/3gpp video/x-ms-wmv video/mp2t"
+AUDIO_TYPES="audio/mpeg audio/mp4 audio/x-m4a audio/flac audio/x-flac audio/ogg audio/x-vorbis+ogg audio/opus audio/x-opus+ogg audio/wav audio/x-wav audio/aac audio/webm audio/x-matroska audio/x-mpegurl audio/x-scpls"
+PDF_TYPES="application/pdf"
+TEXT_TYPES="text/plain text/markdown text/x-log text/csv application/json application/xml application/x-yaml application/toml text/x-python text/x-python3 text/x-csrc text/x-chdr text/x-c++src text/x-rust text/x-lua text/css text/javascript application/javascript"
+WEB_TYPES="text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https"
+ARCHIVE_TYPES="application/zip application/x-7z-compressed application/x-tar application/x-compressed-tar application/x-xz-compressed-tar application/x-bzip2-compressed-tar application/zstd application/x-zstd-compressed-tar application/gzip application/vnd.rar application/x-rar application/x-xz application/x-bzip2 application/x-lz4"
 FOLDER_TYPES="inode/directory"
+RUN_TYPES="application/x-shellscript text/x-shellscript application/x-sh application/vnd.appimage application/x-iso9660-appimage"
 
 # Prints the first installed desktop file of the candidates.
 installed_app() {
@@ -60,11 +80,43 @@ add_defaults() {
     for type in "$@"; do
         current_default "$type" || lines+="$type=$app;"$'\n'
     done
+    write_defaults "$lines" ""
+}
+
+# Makes app the default for the types even when another app is, once per
+# type: the types are remembered, and later runs only fill gaps, so a
+# default chosen afterwards (Open With → "Use as default") is kept.
+claim_defaults() {
+    local app=$1 type lines="" replace=""
+    shift
+    for type in "$@"; do
+        if [[ -f $claimed_list ]] && grep -qxF -- "$type" "$claimed_list"; then
+            current_default "$type" || lines+="$type=$app;"$'\n'
+        else
+            lines+="$type=$app;"$'\n'
+            replace+="$type"$'\n'
+        fi
+    done
+    write_defaults "$lines" "$replace" || return 1
+    [[ -n $replace ]] || return 0
+    mkdir -p -- "${claimed_list%/*}" && printf '%s' "$replace" >> "$claimed_list"
+}
+
+# Writes the lines into [Default Applications], first dropping the
+# section's existing lines for the types in $2 (newline separated).
+write_defaults() {
+    local lines=$1 replace=$2 tmp
     [[ -n $lines ]] || return 0
     mkdir -p -- "$config_home" || return 1
     tmp=$(mktemp "$mimeapps.XXXXXXXX") || return 1
     if [[ -f $mimeapps ]] && grep -q '^\[Default Applications\]' "$mimeapps"; then
-        MINIMAL_ADD=$lines awk '
+        MINIMAL_ADD=$lines MINIMAL_REPLACE=$replace awk '
+            BEGIN { n = split(ENVIRON["MINIMAL_REPLACE"], list, "\n"); for (i = 1; i <= n; i++) if (list[i] != "") drop[list[i]] = 1 }
+            /^\[/ { section = $0 }
+            section == "[Default Applications]" && index($0, "=") > 0 {
+                type = substr($0, 1, index($0, "=") - 1)
+                if (type in drop) next
+            }
             { print }
             $0 == "[Default Applications]" && !done { printf "%s", ENVIRON["MINIMAL_ADD"]; done = 1 }
         ' "$mimeapps" > "$tmp"
@@ -72,6 +124,45 @@ add_defaults() {
         { [[ -f $mimeapps ]] && cat -- "$mimeapps" && echo; printf '[Default Applications]\n%s' "$lines"; } > "$tmp"
     fi
     mv -f -- "$tmp" "$mimeapps"
+}
+
+# The "Run" app for scripts and AppImages: a hidden desktop entry (it shows
+# under Open With, not in the launcher) calling scripts/run-file.sh through
+# the ~/.config/minimal/scripts link, so it follows the checkout.
+write_run_app() {
+    local runner entry tmp mimes
+    runner=$config_home/minimal/scripts/run-file.sh
+    [[ -f $runner ]] || runner=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/run-file.sh
+    # Quoted for the Exec key (spaces are fine); the few characters that
+    # would need escaping inside the quotes are not worth it.
+    case "$runner" in *[\"\`\$\\]*) return 1 ;; esac
+    runner=${runner//%/%%}
+    # shellcheck disable=SC2086  # the type list is deliberately word-split
+    mimes=$(printf '%s;' $RUN_TYPES)
+    entry=$apps_dir/$RUN_APP
+    mkdir -p -- "$apps_dir" || return 1
+    tmp=$(mktemp "$entry.XXXXXXXX") || return 1
+    cat > "$tmp" <<ENTRY
+[Desktop Entry]
+Type=Application
+Name=Run
+GenericName=Run in a terminal
+Comment=Runs scripts in a terminal window and starts AppImages (Minimal)
+Icon=utilities-terminal
+Exec=bash "$runner" %f
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+MimeType=$mimes
+ENTRY
+    if [[ -f $entry ]] && cmp -s -- "$tmp" "$entry"; then
+        rm -f -- "$tmp"
+    else
+        mv -f -- "$tmp" "$entry" || return 1
+        if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database -q -- "$apps_dir" 2>/dev/null || true
+        fi
+    fi
 }
 
 # shellcheck disable=SC2086  # the type lists are deliberately word-split
@@ -82,6 +173,19 @@ apply_mime() {
     fi
     if app=$(installed_app mpv.desktop io.github.celluloid_player.Celluloid.desktop vlc.desktop); then
         add_defaults "$app" $VIDEO_TYPES
+        add_defaults "$app" $AUDIO_TYPES
+    fi
+    if app=$(installed_app org.pwmt.zathura-pdf-mupdf.desktop org.pwmt.zathura.desktop \
+            org.gnome.Papers.desktop org.gnome.Evince.desktop okularApplication_pdf.desktop \
+            firefox.desktop); then
+        add_defaults "$app" $PDF_TYPES
+    fi
+    if app=$(installed_app org.xfce.mousepad.desktop codium.desktop code.desktop \
+            org.gnome.TextEditor.desktop org.kde.kate.desktop); then
+        add_defaults "$app" $TEXT_TYPES
+    fi
+    if app=$(installed_app firefox.desktop chromium.desktop); then
+        add_defaults "$app" $WEB_TYPES
     fi
     if app=$(installed_app xarchiver.desktop org.gnome.FileRoller.desktop); then
         add_defaults "$app" $ARCHIVE_TYPES
@@ -89,6 +193,49 @@ apply_mime() {
     if app=$(installed_app thunar.desktop org.gnome.Nautilus.desktop); then
         add_defaults "$app" $FOLDER_TYPES
     fi
+    if write_run_app; then
+        claim_defaults "$RUN_APP" $RUN_TYPES
+    fi
+}
+
+# Thunar's stock "Open Terminal Here" runs `exo-open --launch
+# TerminalEmulator`, which needs xfce4-mime-helper from xfce4-settings (not
+# part of Minimal), so it failed with "Failed to launch preferred
+# application". The action opens foot instead: a missing actions file gets
+# Minimal's, and an existing one only has that stock command replaced.
+apply_thunar_actions() {
+    local uca=$config_home/Thunar/uca.xml tmp
+    command -v thunar >/dev/null 2>&1 || return 0
+    command -v foot >/dev/null 2>&1 || return 0
+    command -v xfce4-mime-helper >/dev/null 2>&1 && return 0
+    if [[ ! -f $uca ]]; then
+        mkdir -p -- "${uca%/*}" || return 0
+        tmp=$(mktemp "$uca.XXXXXXXX") || return 0
+        cat > "$tmp" <<'UCA'
+<?xml version="1.0" encoding="UTF-8"?>
+<actions>
+<action>
+	<icon>utilities-terminal</icon>
+	<name>Open Terminal Here</name>
+	<submenu></submenu>
+	<unique-id>1733400000000000-1</unique-id>
+	<command>foot --working-directory=%f</command>
+	<description>Opens a terminal in this folder</description>
+	<range></range>
+	<patterns>*</patterns>
+	<startup-notify/>
+	<directories/>
+</action>
+</actions>
+UCA
+        mv -f -- "$tmp" "$uca"
+        return 0
+    fi
+    grep -Eq '<command>(exo|xfce)-open --working-directory %f --launch TerminalEmulator</command>' "$uca" \
+        || return 0
+    tmp=$(mktemp "$uca.XXXXXXXX") || return 0
+    sed -E 's#<command>(exo|xfce)-open --working-directory %f --launch TerminalEmulator</command>#<command>foot --working-directory=%f</command>#' \
+        "$uca" > "$tmp" && mv -f -- "$tmp" "$uca"
 }
 
 # VSCodium reads ~/.vscode-oss/argv.json (JSON with comments). A missing
@@ -127,6 +274,7 @@ check_type() {
 case "${1:-}" in
     apply)
         apply_mime
+        apply_thunar_actions
         apply_vscodium
         ;;
     check)
@@ -137,8 +285,12 @@ case "${1:-}" in
         fi
         check_type "pictures" image/png
         check_type "videos" video/mp4
+        check_type "music" audio/mpeg
+        check_type "PDFs" application/pdf
+        check_type "text files" text/plain
         check_type "zip files" application/zip
         check_type "folders" inode/directory
+        check_type "shell scripts" application/x-shellscript
         ;;
     *)
         echo "usage: default-apps.sh apply|check" >&2
