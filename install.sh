@@ -341,11 +341,18 @@ minimal_pick_alternative() {
 
 # Split PACKAGES into REPO_TARGETS (resolvable now) and REPO_MISSING (specs
 # no repository provides; retried after the database sync, then the AUR).
+# A name another installed package already provides is left alone: tuned-ppd
+# provides power-profiles-daemon and rustup provides rust, and installing the
+# named package would ask to remove the one the user chose.
 minimal_resolve_repo_packages() {
     local spec chosen
     REPO_TARGETS=()
     REPO_MISSING=()
     for spec in "${PACKAGES[@]}"; do
+        if [[ $spec != *'|'* ]] && ! pacman -Qq -- "$spec" >/dev/null 2>&1 \
+            && pacman -T -- "$spec" >/dev/null 2>&1; then
+            continue
+        fi
         if chosen=$(minimal_pick_alternative "$spec"); then
             REPO_TARGETS+=("$chosen")
         else
@@ -752,10 +759,16 @@ else
 fi
 sudo systemctl enable --now bluetooth.service \
     || log_warn "bluetooth could not be enabled (no adapter?); the Bluetooth panel stays inactive."
-# Quickshell's PowerProfiles API needs the daemon; without it the island's
-# Performance profile choice is greyed out and cycling does nothing.
-sudo systemctl enable --now power-profiles-daemon.service 2>/dev/null \
-    || log_warn "power-profiles-daemon could not be enabled (tuned may own the profile API)"
+# Power modes (Power saver / Balanced / Performance) need a profile service:
+# power-profiles-daemon, or tuned + tuned-ppd where tuned is in use. Without
+# one every mode is greyed out. Start whichever is installed (unmasking
+# power-profiles-daemon unless TLP owns power management).
+if bash "$ROOT_DIR/scripts/power-profiles.sh" enable; then
+    profile_reason=$(bash "$ROOT_DIR/scripts/power-profiles.sh" status | sed -n 's/^reason=//p')
+    [[ -z $profile_reason ]] || log_warn "Power modes: $profile_reason"
+else
+    log_warn "Power modes stay unavailable: $(bash "$ROOT_DIR/scripts/power-profiles.sh" status | sed -n 's/^reason=//p')"
+fi
 # SDDM must be enabled on BIOS/MBR systems too, otherwise the machine boots
 # straight to a black console with no greeter. Another enabled display
 # manager owns display-manager.service; replace it only with consent.

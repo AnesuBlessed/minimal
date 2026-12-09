@@ -21,6 +21,7 @@ NotificationCard 1.0 NotificationCard.qml
 NotificationCenter 1.0 NotificationCenter.qml
 SessionPage 1.0 SessionPage.qml
 PowerOverlay 1.0 PowerOverlay.qml
+PowerPage 1.0 PowerPage.qml
 SettingsPage 1.0 SettingsPage.qml
 IslandOrderEditor 1.0 IslandOrderEditor.qml
 SystemPage 1.0 SystemPage.qml

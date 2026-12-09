@@ -11,6 +11,11 @@ Rectangle {
 
     signal profileChosen(string profileId)
 
+    // Re-read the service status when the chooser comes on screen, so a
+    // service installed or started meanwhile is noticed (throttled there).
+    onVisibleChanged: if (visible) PowerProfileService.refreshStatus()
+    Component.onCompleted: if (visible) PowerProfileService.refreshStatus()
+
     radius: Theme.radiusMedium
     color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
@@ -28,8 +33,10 @@ Rectangle {
                 id: option
                 required property var modelData
 
-                readonly property bool active:
-                    PowerProfileService.profileId === modelData.id
+                // Nothing is "on" without a profile service (Quickshell would
+                // still report Balanced).
+                readonly property bool active: PowerProfileService.available
+                    && PowerProfileService.profileId === modelData.id
                 readonly property bool selectable: modelData.available
 
                 Layout.fillWidth: true

@@ -95,6 +95,11 @@ PACKAGES=(hyprland 'rofi-wayland|rofi' awww foot)
 minimal_resolve_repo_packages
 [[ "${REPO_TARGETS[*]}" == "hyprland rofi-wayland foot" ]] || fail "unexpected targets: ${REPO_TARGETS[*]}"
 [[ "${REPO_MISSING[*]}" == "awww" ]] || fail "unexpected missing: ${REPO_MISSING[*]}"
+# An installed package that provides a name (rofi-wayland-old provides rofi;
+# tuned-ppd provides power-profiles-daemon) keeps it: no conflict prompt.
+PACKAGES=(rofi hyprland)
+minimal_resolve_repo_packages
+[[ "${REPO_TARGETS[*]}" == "hyprland" ]] || fail "a provided package must not be installed again: ${REPO_TARGETS[*]}"
 
 section "installed packages (minimal-update skips the upgrade)"
 # shellcheck disable=SC2034 # read by minimal_packages_installed
