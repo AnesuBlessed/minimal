@@ -21,6 +21,11 @@ Item {
     // "Empty around 21:40" / "Full by 19:10", from the estimate and the clock.
     readonly property string etaLabel: {
         const seconds = BatteryService.timeRemaining
+        if (BatteryService.heldAtLimit)
+            return "Paused at the limit to protect the battery"
+        // UPower times a charge to 100%; with a limit it stops earlier.
+        if (BatteryService.charging && BatteryCareService.limitPercent > 0)
+            return "Charging to " + BatteryCareService.limitPercent + "%"
         if (BatteryService.fullyCharged)
             return "Fully charged"
         if (!Number.isFinite(seconds) || seconds <= 0)
@@ -134,10 +139,22 @@ Item {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.max(34, Math.min(46, nowCard.height * 0.13))
                     level: BatteryService.percentage
+                    limit: BatteryCareService.limitPercent / 100
                     accent: root.levelColor
                     charging: BatteryService.charging
                 }
 
+                Text {
+                    Layout.fillWidth: true
+                    objectName: "battery-limit"
+                    visible: BatteryCareService.limitActive
+                    text: "Charge limit " + BatteryCareService.limitLabel
+                        + " · Settings, Power & Idle"
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: root.px(Theme.textCaption)
+                }
                 Text {
                     Layout.fillWidth: true
                     text: BatteryService.modelLabel
@@ -292,6 +309,8 @@ Item {
     component BatteryGauge: Item {
         id: gauge
         property real level: 0
+        // The charge limit (0..1; 0 = none): a mark where charging stops.
+        property real limit: 0
         property color accent: Theme.surfaceText
         property bool charging: false
         readonly property real nubWidth: Math.max(4, Math.round(height * 0.12))
@@ -332,6 +351,17 @@ Item {
                     color: x < fill.x + fill.width ? Qt.alpha(Theme.foregroundFor(gauge.accent), 0.25)
                         : Theme.hairline
                 }
+            }
+
+            Rectangle {
+                objectName: "battery-limit-mark"
+                visible: gauge.limit > 0 && gauge.limit < 1
+                x: Math.round(3 + (body.width - 6) * gauge.limit) - 1
+                y: 1
+                width: 2
+                height: body.height - 2
+                radius: 1
+                color: Qt.alpha(Theme.surfaceText, 0.55)
             }
 
             Text {

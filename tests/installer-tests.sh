@@ -191,6 +191,23 @@ power_choice() { minimal_power_packages "$@" | tr '\n' ' '; }
     || fail "an installed tuned-ppd must be kept"
 [[ $(power_choice $'service=yes\nbackend=tuned-ppd\nprofiles=power-saver,balanced' 'performance') == 'power-profiles-daemon ' ]] \
     || fail "only a power-profiles-daemon without Performance is replaced"
+# TLP with tlp-pd wherever the repositories have it: all three modes on any
+# CPU and the battery charge limit, replacing ppd and tuned-ppd.
+[[ $(MOCK_REPO_EXTRA='tlp tlp-pd' power_choice "$ppd_three" 'powersave performance') == 'tlp tlp-pd ' ]] \
+    || fail "TLP + tlp-pd must be the default"
+[[ $(MOCK_REPO_EXTRA='tlp tlp-pd' MOCK_INSTALLED_EXTRA=tuned-ppd power_choice "$ppd_three" '') == 'tlp tlp-pd ' ]] \
+    || fail "tuned-ppd must move to TLP"
+[[ $(MOCK_INSTALLED_EXTRA=tlp-pd power_choice $'service=no' '') == 'tlp tlp-pd ' ]] \
+    || fail "an installed tlp-pd must be kept"
+[[ $(MOCK_REPO_EXTRA='tlp' power_choice "$ppd_three" '') == 'power-profiles-daemon ' ]] \
+    || fail "TLP without tlp-pd cannot serve the power modes"
+# The charge limit helper and TLP's CPU settings go in before TLP starts.
+care_line=$(grep -n 'scripts/battery-care.sh" install' "$ROOT/install.sh" | cut -d: -f1)
+enable_line=$(grep -n 'scripts/power-profiles.sh" enable' "$ROOT/install.sh" | cut -d: -f1)
+[[ -n $care_line && -n $enable_line ]] && (( care_line < enable_line )) \
+    || fail "battery-care.sh install must run before the power mode service starts"
+grep -q 'power-profiles-daemon tuned tuned-ppd tlp tlp-pd; do' "$ROOT/install.sh" \
+    || fail "the backup must record the TLP services"
 
 section "installed packages (minimal-update skips the upgrade)"
 # shellcheck disable=SC2034 # read by minimal_packages_installed

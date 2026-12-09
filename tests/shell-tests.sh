@@ -1408,6 +1408,47 @@ assert.equal(JSON.stringify(steady.map(e => e.t)), '[200]');
 assert.equal(JSON.stringify(charge.resampleHistory(steady, 8000, 3000, 3)), '[1,1,1]');
 assert.equal(JSON.stringify(charge.windowEntries(chargeLog, 1000).map(e => e.t)), '[600,1200,1800]');
 assert.equal(charge.windowEntries([], 1000).length, 0);
+// Battery charge limit: the status lines become choices; a change runs the
+// script (pkexec behind it) and shows the outcome or why it failed.
+const careCtx = () => ({ statusQuery: {running: false}, statusCheckedAt: 0,
+  action: {command: [], running: false}, Quickshell: {shellDir: '/shell'}, checked: false,
+  supported: false, kind: 'none', optionIds: [], limit: 'off', fixedLevel: 0, plugin: '',
+  reason: '', busy: false, pendingLimit: '', message: '', error: '', probeTried: false,
+  limitActive: true });
+const careCode = methods('/services/BatteryCareService.qml', 'function labelFor(', 'property Process statusQuery');
+const care = careCtx(); vm.createContext(care); vm.runInContext(careCode, care);
+care.applyStatus('tool=tlp\nhelper=yes\nplugin=thinkpad\nsupported=yes\nkind=percent\noptions=off,90,80,60\nfixed=\nlimit=80\nreason=');
+assert(care.checked && care.supported);
+assert.equal(JSON.stringify(care.optionIds), '["off","90","80","60"]');
+assert.equal(care.limit, '80');
+assert.equal(care.labelFor('off') + care.labelFor('60'), 'Off60%');
+care.setLimit('85'); care.setLimit('80');
+assert.equal(care.busy, false, 'only listed, changed values run');
+care.setLimit('60');
+assert(care.busy && care.action.running);
+assert.equal(JSON.stringify(care.action.command), '["/shell/scripts/battery-care.sh","set","60"]');
+care.finish(0, 'Charge limit 60%: charging stops there.\n', '');
+assert.equal(care.limit, '60'); assert.equal(care.busy, false); assert.equal(care.error, '');
+assert(care.statusQuery.running, 'a change re-reads the status');
+care.statusQuery.running = false;
+care.setLimit('90');
+care.finish(1, '', 'TLP could not set the charge limit (see: sudo tlp-stat -b).\n');
+assert.equal(care.limit, '60'); assert.equal(care.error, 'TLP could not set the charge limit (see: sudo tlp-stat -b).');
+care.setLimit('off'); care.finish(126, '', '');
+assert.equal(care.error, 'Not authorised to change the charge limit');
+care.fullChargeOnce();
+assert.equal(care.pendingLimit, 'full'); care.finish(0, 'Charging to 100% once\n', '');
+assert.equal(care.limit, '60', 'charging to full once keeps the limit');
+// Installed but never asked: probe once (no password), then report.
+const fresh = careCtx(); vm.createContext(fresh); vm.runInContext(careCode, fresh);
+fresh.applyStatus('tool=tlp\nhelper=yes\nplugin=\nsupported=unknown\nkind=none\noptions=\nlimit=off\nreason=Not checked');
+assert.equal(fresh.checked, false);
+assert.equal(JSON.stringify(fresh.action.command), '["/shell/scripts/battery-care.sh","probe"]');
+fresh.busy = false; fresh.action.command = [];
+fresh.applyStatus('tool=tlp\nhelper=yes\nplugin=\nsupported=unknown\nkind=none\noptions=\nlimit=off\nreason=Not checked');
+assert(fresh.checked && !fresh.supported); assert.equal(fresh.action.command.length, 0, 'probe only once');
+fresh.applyStatus('supported=yes\nkind=switch\noptions=off,on\nfixed=80\nlimit=on');
+assert.equal(fresh.labelFor('on'), '80%');
 // Weather outlook (Dashboard and Weather page share it).
 const wx = {feelsLikeLabel: 'Feels like 20°'}; vm.createContext(wx);
 vm.runInContext(methods('/services/WeatherService.qml', 'function outlookFor(', 'onLocationKeyChanged:'), wx);

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Power modes (Power saver / Balanced / Performance) come from a system
-# service on org.freedesktop.UPower.PowerProfiles: power-profiles-daemon, or
-# tuned-ppd on systems that use tuned (CachyOS, Fedora). Quickshell cannot
-# tell "no service" from "Balanced", so the shell asks this script instead.
+# service on org.freedesktop.UPower.PowerProfiles: tlp-pd (TLP's, which the
+# installer sets up; TLP also keeps the battery charge limit), or
+# power-profiles-daemon / tuned-ppd where TLP is not available. Quickshell
+# cannot tell "no service" from "Balanced", so the shell asks this script.
 #
 #   power-profiles.sh status   key=value lines, read by PowerProfileService
 #                              and self-check:
 #       service=yes|no|unknown  a profile service answers (unknown: no busctl)
-#       backend=<name>          power-profiles-daemon, tuned-ppd, ... or none
+#       backend=<name>          tlp-pd, power-profiles-daemon, tuned-ppd, ... or none
 #       profiles=<list>         offered profiles, comma separated
 #       driver=<list>           what the service drives (ppd: CPU / platform)
 #       cpufreq=<driver>        the kernel's CPU frequency driver
@@ -35,7 +36,8 @@ backend_name() {
     case $comm in
         power-profiles*) printf 'power-profiles-daemon\n' ;;
         tuned*) printf 'tuned-ppd\n' ;;
-        tlp*) printf 'tlp\n' ;;
+        tlp*) printf 'tlp-pd\n' ;;
+        python*) installed tlp-pd && printf 'tlp-pd\n' || printf '%s\n' "$comm" ;;
         '') printf 'unknown\n' ;;
         *) printf '%s\n' "$comm" ;;
     esac
@@ -43,12 +45,14 @@ backend_name() {
 
 # Why no service answers, with the one command that fixes it.
 missing_reason() {
-    if installed tuned-ppd; then
+    if installed tlp-pd; then
+        printf 'tlp-pd is installed but not running. Run: sudo systemctl enable --now tlp tlp-pd\n'
+    elif installed tuned-ppd; then
         printf 'tuned-ppd is installed but not running. Run: sudo systemctl enable --now tuned tuned-ppd\n'
     elif installed power-profiles-daemon; then
         if [[ $(unit_state power-profiles-daemon.service) == masked ]]; then
             if [[ $(unit_state tlp.service) == enabled ]]; then
-                printf 'TLP manages power on this system and masks power-profiles-daemon.\n'
+                printf 'TLP manages power here but its power mode service (tlp-pd) is missing. Run minimal-update to install it.\n'
             else
                 printf 'power-profiles-daemon is masked. Run: sudo systemctl unmask power-profiles-daemon && sudo systemctl enable --now power-profiles-daemon\n'
             fi
@@ -82,7 +86,7 @@ status() {
         | unique | map(select(. != "" and . != "multiple")) | join(",")' <<< "$json" 2>/dev/null)
     if [[ ,$profiles, != *,performance,* ]]; then
         if [[ $backend == power-profiles-daemon && ( -z $drivers || $drivers == placeholder ) ]]; then
-            reason="power-profiles-daemon found no CPU or firmware control for a performance mode on this machine${cpufreq:+ (CPU driver: $cpufreq)}. Run minimal-update to switch to tuned, which has one."
+            reason="power-profiles-daemon found no CPU or firmware control for a performance mode on this machine${cpufreq:+ (CPU driver: $cpufreq)}. Run minimal-update to switch to TLP, which has one."
         else
             reason="${backend/unknown/The power mode service} offers no performance mode here."
         fi
@@ -91,11 +95,24 @@ status() {
         "$backend" "$profiles" "$drivers" "$cpufreq" "$reason"
 }
 
-# Start whichever profile service is installed. tuned-ppd provides (and
-# conflicts with) power-profiles-daemon, so exactly one of them is present.
+# Start whichever profile service is installed. tlp-pd and tuned-ppd provide
+# (and conflict with) power-profiles-daemon, so exactly one of them is present.
 enable() {
     local -a units
-    if installed tuned-ppd; then
+    local unit
+    if installed tlp-pd; then
+        units=(tlp.service tlp-pd.service)
+        # Services the switch to TLP just replaced keep running (and holding
+        # the bus name or the CPU settings) until they are stopped; their unit
+        # files may be gone already, so errors here are expected.
+        for unit in power-profiles-daemon.service tuned-ppd.service tuned.service; do
+            if systemctl is-active --quiet "$unit" 2>/dev/null \
+                    || [[ $(unit_state "$unit") == enabled ]]; then
+                sudo systemctl disable --now "$unit" >/dev/null 2>&1 \
+                    || sudo systemctl stop "$unit" >/dev/null 2>&1 || true
+            fi
+        done
+    elif installed tuned-ppd; then
         units=(tuned.service tuned-ppd.service)
         # A power-profiles-daemon that was just replaced keeps running (and
         # holding the bus name) until it is stopped; its unit file may be
@@ -109,7 +126,7 @@ enable() {
         units=(power-profiles-daemon.service)
         if [[ $(unit_state power-profiles-daemon.service) == masked ]]; then
             if [[ $(unit_state tlp.service) == enabled ]]; then
-                printf 'TLP manages power on this system; leaving power-profiles-daemon masked (power modes stay off).\n' >&2
+                printf 'TLP manages power here; leaving power-profiles-daemon masked (install tlp-pd for power modes).\n' >&2
                 return 1
             fi
             sudo systemctl unmask power-profiles-daemon.service || return 1
