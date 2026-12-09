@@ -131,11 +131,13 @@ main() {
         rm -f -- "$picker_copy"
     fi
 
-    local -a install_args=(--skip-upgrade)
+    # The updater restarts the shell in place; rebooting here would take the
+    # machine down in the middle of a desktop update.
+    local -a install_args=(--skip-upgrade --no-reboot)
     local arg
     for arg in "$@"; do
         if [[ $arg == --full ]]; then
-            install_args=()
+            install_args=(--no-reboot)
         fi
     done
     for arg in "$@"; do
