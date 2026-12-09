@@ -2058,6 +2058,32 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     || fail "self-check sound: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+# Right after a restart the shell takes a moment to own the notification
+# service: self-check waits for it instead of failing.
+cp "$sc/bin/busctl" "$sc/busctl.real"
+cp "$sc/bin/pgrep" "$sc/pgrep.real"
+cat > "$sc/bin/busctl" <<MOCK
+#!/usr/bin/env bash
+if [[ \$* == *NameHasOwner*Notifications* ]]; then
+    n=\$(cat "$sc/owner-calls" 2>/dev/null || echo 0); echo \$((n + 1)) > "$sc/owner-calls"
+    (( n >= 3 )) && echo 'b true' || echo 'b false'
+    exit 0
+fi
+exec "$sc/busctl.real" "\$@"
+MOCK
+cat > "$sc/bin/pgrep" <<MOCK
+#!/usr/bin/env bash
+[[ \$* == *quickshell* ]] && { echo 77; exit 0; }
+exec "$sc/pgrep.real" "\$@"
+MOCK
+chmod +x "$sc/bin/busctl" "$sc/bin/pgrep"
+late=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || true
+[[ $late == *PASS*'the shell owns the notification service'* && $(cat "$sc/owner-calls") -ge 4 ]] \
+    || fail "self-check must wait for a starting shell: $late"
+cp "$sc/busctl.real" "$sc/bin/busctl"; cp "$sc/pgrep.real" "$sc/bin/pgrep"
 [[ $out == *'power modes from tuned-ppd: balanced,performance'* ]] || fail "self-check power modes: $out"
 printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"
 if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \

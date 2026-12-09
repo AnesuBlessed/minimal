@@ -138,16 +138,16 @@ sed -n '/^# BEGIN FASTFETCH DEPLOYMENT$/,/^# END FASTFETCH DEPLOYMENT$/p' "$root
 mkdir -p "$tmp/config/minimal/fastfetch" "$tmp/custom-fastfetch"
 printf 'user config\n' > "$tmp/config/minimal/fastfetch/config.jsonc"
 ln -s "$tmp/custom-fastfetch" "$tmp/config/fastfetch"
-CONFIG_HOME="$tmp/config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 grep -qx 'user config' "$tmp/config/minimal/fastfetch/config.jsonc"
 [[ $(readlink "$tmp/config/fastfetch") == "$tmp/custom-fastfetch" ]]
 mkdir -p "$tmp/new-config/minimal"
-CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/new-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 cmp "$root/fastfetch/config.jsonc" "$tmp/new-config/minimal/fastfetch/config.jsonc"
 [[ -L $tmp/new-config/fastfetch ]]
 mkdir -p "$tmp/link-config/minimal"
 ln -s "$tmp/custom-fastfetch" "$tmp/link-config/minimal/fastfetch"
-CONFIG_HOME="$tmp/link-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/link-config" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"' _ "$tmp/install-fastfetch.sh"
 [[ $(readlink "$tmp/link-config/minimal/fastfetch") == "$tmp/custom-fastfetch" && ! -e $tmp/link-config/fastfetch ]]
 
 # Every shipped historical config can be migrated, in either location.
@@ -157,7 +157,7 @@ for legacy in "$root"/fastfetch/legacy/*.jsonc; do
     mkdir -p "$cfg/minimal/fastfetch" "$cfg/fastfetch"
     cp "$legacy" "$cfg/minimal/fastfetch/config.jsonc"
     cp "$legacy" "$cfg/fastfetch/config.jsonc"
-    CONFIG_HOME="$cfg" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
+    CONFIG_HOME="$cfg" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
     cmp "$root/fastfetch/config.jsonc" "$cfg/minimal/fastfetch/config.jsonc"
     cmp "$root/fastfetch/config.jsonc" "$cfg/fastfetch/config.jsonc"
 done
@@ -165,7 +165,7 @@ done
 mkdir -p "$tmp/managed-link/minimal/fastfetch"
 cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/managed-link/minimal/fastfetch/config.jsonc"
 ln -s "$tmp/managed-link/minimal/fastfetch" "$tmp/managed-link/fastfetch"
-CONFIG_HOME="$tmp/managed-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/managed-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { echo "INFO: $*"; }; source "$1"; [[ $FASTFETCH_NOTICE == 0 ]]' _ "$tmp/install-fastfetch.sh"
 [[ -L $tmp/managed-link/fastfetch ]]
 cmp "$root/fastfetch/config.jsonc" "$tmp/managed-link/fastfetch/config.jsonc"
 # Existing backup is made before the deployment block and copies both paths.
@@ -177,18 +177,18 @@ cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/owned/minimal/fastfetch/config.j
 printf 'customization\n' >> "$tmp/owned/minimal/fastfetch/config.jsonc"
 printf 'alternate config\n' > "$tmp/owned/fastfetch/config.json"
 cp "$tmp/owned/minimal/fastfetch/config.jsonc" "$tmp/before"
-CONFIG_HOME="$tmp/owned" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/owned" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
 cmp "$tmp/before" "$tmp/owned/minimal/fastfetch/config.jsonc"
 [[ ! -e $tmp/owned/fastfetch/config.jsonc ]]
 mkdir -p "$tmp/file-link/minimal/fastfetch"
 cp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/target"
 ln -s "$tmp/target" "$tmp/file-link/minimal/fastfetch/config.jsonc"
-CONFIG_HOME="$tmp/file-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/file-link" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { echo "INFO: $*"; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
 [[ -L $tmp/file-link/minimal/fastfetch/config.jsonc ]]
 cmp "$root/fastfetch/legacy/3a1fca9.jsonc" "$tmp/target"
 # An arbitrary file at the Fastfetch path must not be removed either.
 mkdir -p "$tmp/path-file/minimal"; printf 'mine\n' > "$tmp/path-file/fastfetch"
-CONFIG_HOME="$tmp/path-file" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { :; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
+CONFIG_HOME="$tmp/path-file" ROOT_DIR="$root" bash -c 'log_warn() { :; }; log_info() { echo "INFO: $*"; }; source "$1"; [[ $FASTFETCH_NOTICE == 1 ]]' _ "$tmp/install-fastfetch.sh"
 grep -qx mine "$tmp/path-file/fastfetch"
 
 # The prompt must preserve user hooks, return failure status and not execute a
@@ -217,7 +217,7 @@ HOME="$tmp/home" bash --noprofile --norc -ic '
 # Installer Fish prompt deployment: clean setup, idempotence and user ownership.
 sed -n '/^# BEGIN FISH PROMPT DEPLOYMENT$/,/^# END FISH PROMPT DEPLOYMENT$/p' "$root/install.sh" > "$tmp/install-fish.sh"
 run_fish_deploy() {
-    CONFIG_HOME="$1" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { :; }; source "$1"' _ "$tmp/install-fish.sh"
+    CONFIG_HOME="$1" ROOT_DIR="$root" bash -c 'log_warn() { echo "WARN: $*"; }; log_info() { echo "INFO: $*"; }; source "$1"' _ "$tmp/install-fish.sh"
 }
 mkdir -p "$tmp/fish-new"
 run_fish_deploy "$tmp/fish-new"
