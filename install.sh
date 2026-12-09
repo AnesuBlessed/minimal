@@ -371,6 +371,19 @@ PACKAGES=(
     # Desktop essentials
     foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
     thunar-archive-plugin android-udev
+    # Opening things: xdg-open behind every "Open" button, a picture viewer,
+    # a video player, and the archive tool Thunar's "Extract here" needs
+    # (scripts/default-apps.sh makes them the defaults where none is set).
+    xdg-utils ristretto mpv xarchiver unzip '7zip|p7zip'
+    # USB sticks and SD cards mount on plug-in, with a notification.
+    udiskie
+    # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
+    gnome-keyring
+    # Everyday care (scripts/system-care.sh): weekly package-cache cleaning
+    # and a low-memory guard that closes a tab before the desktop freezes.
+    pacman-contrib earlyoom
+    # Night light (warmer colours in the evening).
+    hyprsunset
     # Complete icon set for Thunar when the optional Tela-circle AUR build
     # is unavailable (scripts/app-theme.sh picks whichever is whole).
     papirus-icon-theme
@@ -982,6 +995,15 @@ if bash "$ROOT_DIR/scripts/power-profiles.sh" enable; then
 else
     log_warn "Power modes stay unavailable: $(bash "$ROOT_DIR/scripts/power-profiles.sh" status | sed -n 's/^reason=//p')"
 fi
+# Everyday care: weekly package-cache cleaning, network time sync and a
+# low-memory guard (see scripts/system-care.sh; it leaves an existing
+# chronyd/ntpd, systemd-oomd or nohang setup alone).
+while IFS= read -r care_line; do
+    case $care_line in
+        OK\ *) log_info "${care_line#OK }" ;;
+        *) log_warn "${care_line#* }" ;;
+    esac
+done < <(bash "$ROOT_DIR/scripts/system-care.sh" apply 2>/dev/null)
 # Record Hyprland as SDDM's preselected session before the first reboot.
 # A console install always points the greeter at Minimal; an install run from
 # inside a desktop session keeps an existing valid choice (updates must not
@@ -1440,6 +1462,11 @@ JSON
 fi
 
 touch "$CACHE_HOME/minimal/theme-override.rasi"
+
+# Pictures, videos, archives and folders get an app to open with where the
+# user has not chosen one (a choice already made is never changed).
+bash "$ROOT_DIR/scripts/default-apps.sh" apply \
+    || log_warn "Could not set default apps for pictures, videos and archives."
 
 if [[ -n "${WAYLAND_DISPLAY:-}" && -x "$ROOT_DIR/build/minimal-native" ]]; then
     log_info "Applying the initial wallpaper and palette..."

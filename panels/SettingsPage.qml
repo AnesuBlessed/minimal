@@ -94,7 +94,7 @@ Item {
             keywords: "overview sections calendar weather location city media system quick strip" },
         { id: "displays", icon: Icons.monitor, label: "Displays", group: "System",
             subtitle: "Monitors and Island routing",
-            keywords: "monitor scale resolution refresh rate orientation rotate arrange position coordinates mirror disable restore profile layout island placement" },
+            keywords: "monitor scale resolution refresh rate orientation rotate arrange position coordinates mirror disable restore profile layout island placement night light warm blue light sunset hyprsunset" },
         { id: "idle", icon: Icons.coffee, label: "Power & Idle", group: "System",
             subtitle: "Screen and sleep behavior",
             keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power sound chime" },
@@ -816,6 +816,31 @@ Item {
                                         snapshotValid: displayOverview.errorMessage.length === 0
                                         showAdvanced: root.advancedOpen
                                         onDisplayRefreshRequested: { displayOverview.refresh(); specialDisplays.refresh() }
+                                    }
+
+                                    GroupLabel { text: "Night light" }
+                                    SettingsGroup {
+                                        ChoiceRow {
+                                            divider: false
+                                            title: "Night light"
+                                            detail: !NightLightService.available
+                                                ? "hyprsunset is missing; run minimal-update"
+                                                : NightLightService.mode === "auto"
+                                                    ? "Warmer colours from " + NightLightService.clockLabel(NightLightService.startMinute)
+                                                        + " to " + NightLightService.clockLabel(NightLightService.endMinute)
+                                                    : "Warmer colours that are easier on the eyes at night"
+                                            options: [{ id: "off", label: "Off" }, { id: "on", label: "On" },
+                                                { id: "auto", label: "Sunset" }]
+                                            current: NightLightService.mode
+                                            onChosen: id => NightLightService.setMode(id)
+                                        }
+                                        StepRow {
+                                            title: "Warmth"
+                                            detail: "Lower is warmer"
+                                            value: Config.nightLight.temperature
+                                            from: 2500; to: 5500; stepSize: 100; suffix: "K"
+                                            onAdjusted: value => NightLightService.setTemperature(value)
+                                        }
                                     }
 
                                     SettingsGroup {

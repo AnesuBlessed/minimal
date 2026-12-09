@@ -492,62 +492,24 @@ Item {
                 font.weight: Font.Medium
             }
 
-            // Keep awake is a header chip rather than a fifth grid tile: a
-            // third tile row was shorter than the 34px icon plus its margins,
-            // which squeezed every tile in the grid.
-            Rectangle {
+            // Header chips rather than more grid tiles: a third tile row was
+            // shorter than the 34px icon plus its margins, which squeezed
+            // every tile in the grid.
+            HeaderChip {
+                objectName: "night-light-chip"
+                icon: Icons.sunset
+                label: NightLightService.mode === "auto" ? "Night auto" : "Night light"
+                active: NightLightService.mode !== "off"
+                opacity: NightLightService.available ? 1 : 0.45
+                onActivated: NightLightService.cycleMode()
+            }
+
+            HeaderChip {
                 id: keepAwakeChip
-                Layout.preferredHeight: 28
-                Layout.preferredWidth: keepAwakeLabel.implicitWidth + 24
-                radius: height / 2
-                color: IdleService.inhibited ? Theme.surfaceText
-                    : keepAwakeHover.hovered || activeFocus ? Theme.fillHover
-                    : Theme.fillSubtle
-                border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-                border.color: activeFocus ? Theme.primary : Theme.hairline
-
-                activeFocusOnTab: true
-
-                RowLayout {
-                    id: keepAwakeLabel
-                    anchors.centerIn: parent
-                    spacing: Theme.space1
-
-                    Text {
-                        text: Icons.coffee
-                        color: IdleService.inhibited
-                            ? Theme.surface : Theme.surfaceVariantText
-                        font.family: Icons.family
-                        font.pixelSize: Config.island.expandedPixelSize(
-                            Theme.iconSmall, true)
-                    }
-                    Text {
-                        text: "Keep awake"
-                        color: IdleService.inhibited
-                            ? Theme.surface : Theme.surfaceText
-                        font.family: Typefaces.headingSemiBold
-                        font.weight: Font.DemiBold
-                        font.pixelSize: Config.island.expandedPixelSize(8, false)
-                        font.capitalization: Font.AllUppercase
-                        font.letterSpacing: 1.1
-                    }
-                }
-
-                HoverHandler { id: keepAwakeHover }
-                TapHandler {
-                    onTapped: {
-                        keepAwakeChip.forceActiveFocus()
-                        IdleService.toggleInhibition()
-                    }
-                }
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
-                            || event.key === Qt.Key_Enter) {
-                        IdleService.toggleInhibition()
-                        event.accepted = true
-                    }
-                }
-                Behavior on color { ColorAnimation { duration: Animations.fast } }
+                icon: Icons.coffee
+                label: "Keep awake"
+                active: IdleService.inhibited
+                onActivated: IdleService.toggleInhibition()
             }
         }
 

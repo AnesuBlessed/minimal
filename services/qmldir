@@ -1,4 +1,5 @@
 module Minimal.Services
+singleton AlertService 1.0 AlertService.qml
 singleton AudioService 1.0 AudioService.qml
 singleton AppearanceService 1.0 AppearanceService.qml
 singleton AvatarService 1.0 AvatarService.qml
@@ -12,6 +13,7 @@ singleton KeybindService 1.0 KeybindService.qml
 singleton LoginVideoService 1.0 LoginVideoService.qml
 singleton MediaService 1.0 MediaService.qml
 singleton NetworkService 1.0 NetworkService.qml
+singleton NightLightService 1.0 NightLightService.qml
 singleton NotificationBridge 1.0 NotificationBridge.qml
 singleton NotificationService 1.0 NotificationService.qml
 singleton PowerProfileService 1.0 PowerProfileService.qml

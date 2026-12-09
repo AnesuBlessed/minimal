@@ -162,10 +162,11 @@ main() {
     # Load the new shell. Only inside a running Hyprland session.
     if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v quickshell >/dev/null 2>&1; then
         stop_old_shell
-        if setsid -f quickshell -p "$root" >/dev/null 2>&1; then
+        # shell-run.sh restarts the shell should it ever stop on its own.
+        if setsid -f bash "$root/scripts/shell-run.sh" >/dev/null 2>&1; then
             wait_for_notifications
         else
-            note "start the shell with: quickshell -p $root"
+            note "start the shell with: setsid -f bash $root/scripts/shell-run.sh"
         fi
     else
         note "log in to Hyprland to load the new shell."

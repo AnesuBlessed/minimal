@@ -36,6 +36,8 @@ ShellRoot {
         wallpaperLibrary.running = true
         blurSaver.request(shellRoot.blurSaverActive)
         blurMarker.update()
+        AlertService.start()
+        NightLightService.start()
     }
 
     // Restarts awww-daemon (and repaints) if it aborts; its panic message is

@@ -42,6 +42,7 @@ QtObject {
         "spotlight", "random"
     ]
     readonly property var validIslandPolicies: ["all", "primary"]
+    readonly property var validNightLightModes: ["off", "on", "auto"]
     readonly property var validRestIslandItems: [
         "PowerProfile", "Weather"
     ]
@@ -362,6 +363,19 @@ QtObject {
         }
         values = updated
         save()
+        return true
+    }
+
+    function setNightLightMode(mode: string): bool {
+        return setValidatedValue("nightLight", "mode", mode, validNightLightModes)
+    }
+
+    function setNightLightTemperature(kelvin: real): bool {
+        const numeric = Number(kelvin)
+        if (!Number.isFinite(numeric))
+            return false
+        setValue("nightLight", "temperature",
+            Math.round(Math.max(2500, Math.min(5500, numeric)) / 100) * 100)
         return true
     }
 
