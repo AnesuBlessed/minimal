@@ -1493,7 +1493,9 @@ if [[ -L $fish_prompt && $(readlink -- "$fish_prompt") == "$ROOT_DIR/scripts/pro
 elif [[ -L $fish_dir || -L $fish_dir/functions || -e $fish_dir/config.fish || -L $fish_dir/config.fish || \
         -e $fish_dir/conf.d || -L $fish_dir/conf.d || -e $fish_prompt || -L $fish_prompt || \
         ( -e $fish_dir && ! -d $fish_dir ) || ( -e $fish_dir/functions && ! -d $fish_dir/functions ) ]]; then
-    log_warn "Preserving existing Fish configuration; see INSTALL.md to enable the Minimal Fish prompt manually."
+    # Expected on every update for anyone with their own Fish setup, so it is
+    # information, not a warning that needs reviewing each time.
+    log_info "Preserving existing Fish configuration (the Minimal prompt is optional; see INSTALL.md)."
 else
     mkdir -p -- "$fish_dir/functions"
     ln -s -- "$ROOT_DIR/scripts/prompt.fish" "$fish_prompt"

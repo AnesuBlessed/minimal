@@ -65,16 +65,38 @@ if have coredumpctl; then
 fi
 
 printf '\nNotifications\n'
-if have busctl && busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
-        org.freedesktop.DBus NameHasOwner s org.freedesktop.Notifications 2>/dev/null \
-        | grep -q 'b true'; then
+notifications_owned() {
+    have busctl || return 1
+    local reply
+    reply=$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus \
+        org.freedesktop.DBus NameHasOwner s org.freedesktop.Notifications 2>/dev/null) || return 1
+    [[ $reply == *'b true'* ]]
+}
+# The shell takes the notification service only once it has loaded, which on
+# a slow CPU is several seconds after a restart (minimal-update restarts it).
+# While a shell process exists, give it up to 20 s before calling it missing.
+notify_ok=false
+if notifications_owned; then
+    notify_ok=true
+elif pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1; then
+    for ((i = 0; i < 100; i++)); do
+        sleep 0.2
+        if notifications_owned; then notify_ok=true; break; fi
+        pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1 || break
+    done
+fi
+if $notify_ok; then
     pass 'the shell owns the notification service'
     if have notify-send; then
         notify-send -a Minimal 'Self-check' 'This card should also be listed under Alerts' \
             >/dev/null 2>&1 && note 'sent a test notification: check that it is under Alerts'
     fi
 else
-    fail 'nobody owns org.freedesktop.Notifications (is the shell running?)'
+    if pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1; then
+        fail 'the shell is running but has not taken the notification service after 20 s'
+    else
+        fail 'the shell is not running: start it with  setsid -f quickshell -p ~/minimal'
+    fi
 fi
 
 printf '\nBlur and see-through surfaces\n'
