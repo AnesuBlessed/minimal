@@ -152,7 +152,7 @@ update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fa
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
 [[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
 # Every update reboots the machine, also inside Hyprland: the shell is not
-# restarted in place, and Ctrl+C does not stop the countdown. Mocks stand in
+# restarted in place (the countdown can be cancelled, see below). Mocks stand in
 # for systemctl, sudo and the shell tools.
 mkdir -p "$mu/hyprbin" "$mu/systemd"
 for tool in pkill setsid systemctl sudo; do
@@ -177,6 +177,28 @@ printf '#!/bin/sh\necho "systemctl $*" >> "$MU_ORDER_LOG"\nexit 1\n' > "$mu/hypr
     || fail "reboot via sudo failed"
 [[ $(tr '\n' ' ' < "$mu/order-log") == 'systemctl reboot --no-block sudo -n systemctl reboot --no-block ' ]] \
     || fail "sudo fallback: $(tr '\n' ' ' < "$mu/order-log")"
+# After an update C cancels the countdown (the update stays installed),
+# Enter reboots at once; without keys it counts down and reboots. After an
+# install a key changes nothing.
+reboot_with_keys() { # what, keys, delay
+    printf '%b' "$2" > "$mu/keys"
+    : > "$mu/order-log"
+    ( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=$3 \
+        MINIMAL_REBOOT_TTY="$mu/keys" MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
+        bash "$ROOT/scripts/reboot-after.sh" "$1" 2>&1 )
+}
+started=$SECONDS
+out=$(reboot_with_keys update 'c' 30) || fail "cancelled reboot must succeed: $out"
+[[ ! -s $mu/order-log && $out == *'Reboot cancelled'*'systemctl reboot'* ]] || fail "C must cancel: $out"
+(( SECONDS - started < 5 )) || fail "cancelling must not wait for the countdown"
+[[ $(reboot_with_keys update 'C' 30) == *'Reboot cancelled'* ]] || fail "capital C must cancel"
+reboot_with_keys update '\n' 30 > /dev/null
+grep -q 'reboot' "$mu/order-log" || fail "Enter must reboot now"
+(( SECONDS - started < 8 )) || fail "Enter must not wait for the countdown"
+reboot_with_keys update '' 1 > /dev/null
+grep -q 'reboot' "$mu/order-log" || fail "no key: the countdown must end in a reboot"
+out=$(reboot_with_keys install 'c' 1)
+grep -q 'reboot' "$mu/order-log" && [[ $out != *cancelled* ]] || fail "an install reboot cannot be cancelled: $out"
 # No systemd (a chroot): nothing is run, and the step still succeeds.
 : > "$mu/order-log"
 ( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
