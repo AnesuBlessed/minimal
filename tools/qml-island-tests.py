@@ -107,8 +107,17 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     (base / "Quickshell/Widgets").mkdir(parents=True)
     write("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
     write("Quickshell/Widgets/ClippingRectangle.qml", "import QtQuick\nRectangle { clip: true }\n")
-    for name in ("Weather", "Calendar", "Media", "System", "Battery"):
-        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
+    for name in ("Weather", "Calendar", "Media", "System", "Battery", "Power"):
+        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { objectName: "stub-%s" }' % name)
+    # Switches the BatteryService stub between a laptop and a desktop PC.
+    write("panels/BatteryHarness.qml", '''
+        import QtQuick
+        import "../services"
+        Item {
+            property bool hasBattery: true
+            onHasBatteryChanged: BatteryService.available = hasBattery
+        }
+    ''')
 
     # Harness files are written before the engine starts: Qt caches directory
     # listings, and a file added later fails with "File name case mismatch".
@@ -233,6 +242,18 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         obj.setProperty("selectedPage", "calendar")
         app.processEvents()
         assert obj.findChild(QObject, "page-calendar").property("item") is not None
+        obj.setProperty("visible", False)
+
+    # Without a battery (a desktop PC) the Battery tab is the Power page.
+    battery_harness = make("panels/BatteryHarness.qml", {})
+    for has_battery, stub in ((False, "stub-Power"), (True, "stub-Battery")):
+        battery_harness.setProperty("hasBattery", has_battery)
+        app.processEvents()
+        obj = make("panels/InsightCenter.qml", {"selectedPage": "battery", "width": 700, "height": 260})
+        item = obj.findChild(QObject, "page-battery").property("item")
+        assert item is not None and item.objectName() == stub, (has_battery, item and item.objectName())
+        label = obj.property("pages").property(4).property("label").toString()
+        assert label == ("Battery" if has_battery else "Power"), label
         obj.setProperty("visible", False)
 
     obj = make("island/DormantHarness.qml", {})

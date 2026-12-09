@@ -650,10 +650,8 @@ PanelWindow {
         function onInsightOpenRequested(page): void {
             if (!window.presentationTarget)
                 return
-            if (page === "battery" && !BatteryService.available)
-                islandController.openPage("weather")
-            else
-                islandController.openPage(page)
+            // Without a battery the "battery" page is the Power page.
+            islandController.openPage(page)
         }
     }
 

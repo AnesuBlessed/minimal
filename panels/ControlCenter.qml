@@ -1330,5 +1330,18 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 44
         }
+        // Why a mode is greyed out (no service, or no Performance mode).
+        Text {
+            Layout.fillWidth: true
+            objectName: "power-profile-hint"
+            visible: PowerProfileService.hint.length > 0
+            text: PowerProfileService.hint
+            color: Theme.surfaceVariantText
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
+            elide: Text.ElideRight
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+        }
     }
 }

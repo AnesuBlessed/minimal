@@ -58,9 +58,13 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
    `pipewire-pulse`) and removes them only after you agree.
 2. **Services.** It enables NetworkManager, unless systemd-networkd or iwd
    already manages the network; in that case it leaves networking alone and
-   tells you how to switch. It also enables Bluetooth, power-profiles-daemon
-   and SDDM. If another display manager is active, it asks before replacing it.
-   If you decline, SDDM is not enabled.
+   tells you how to switch. It also enables Bluetooth, the power mode service
+   and SDDM. The power mode service is power-profiles-daemon, or tuned with
+   tuned-ppd where the system already uses tuned (CachyOS, Fedora); Minimal
+   keeps whichever is installed and never swaps one for the other. If TLP
+   manages power, it is left alone and the power modes stay off. If another
+   display manager is active, it asks before replacing it. If you decline,
+   SDDM is not enabled.
 3. **Configuration.** It backs up `~/.config/hypr`, `~/.config/foot`,
    `~/.config/minimal`, `~/.config/fastfetch` and the system files it touches to
    `~/.local/state/minimal-backups/install-<date>-<id>/`, then installs Minimal's

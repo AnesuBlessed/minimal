@@ -130,6 +130,27 @@ else
     note 'no VA-API driver: the login video is decoded on the CPU (Intel: sudo pacman -S intel-media-driver)'
 fi
 
+printf '\nPower modes and battery history\n'
+profiles=$(bash "$ROOT_DIR/scripts/power-profiles.sh" status 2>/dev/null)
+field() { sed -n "s/^$1=//p" <<< "$profiles"; }
+if [[ $(field service) != yes ]]; then
+    fail "no power mode service answers: $(field reason)"
+elif [[ ,$(field profiles), == *,performance,* ]]; then
+    pass "power modes from $(field backend): $(field profiles) (driver: $(field driver))"
+else
+    fail "Performance is not offered: $(field reason) [backend $(field backend), drivers '$(field driver)', profiles $(field profiles)]"
+fi
+if grep -qsx Battery /sys/class/power_supply/*/type; then
+    readings=$(bash "$ROOT_DIR/scripts/battery-history.sh" 2>/dev/null | grep -vc $'\tunknown$')
+    if (( readings > 0 )); then
+        pass "battery history: $readings readings from UPower"
+    else
+        fail 'UPower returns no battery history (is upower running?)'
+    fi
+else
+    note 'no battery: the Battery tab is the Power page'
+fi
+
 printf '\nNew wallpapers\n'
 if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
     pass 'library watcher is running'

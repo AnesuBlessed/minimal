@@ -14,7 +14,9 @@ Item {
         { id: "calendar", label: "Calendar", icon: Icons.calendar },
         { id: "media-center", label: "Media", icon: Icons.disc },
         { id: "system", label: "System", icon: Icons.memory },
-        { id: "battery", label: "Battery", icon: Icons.battery }
+        // Without a battery (a desktop PC) the same tab is the Power page.
+        { id: "battery", label: BatteryService.available ? "Battery" : "Power",
+            icon: BatteryService.available ? Icons.battery : Icons.plugZap }
     ]
     readonly property int pageIndex: Math.max(0,
         pages.findIndex(option => option.id === selectedPage))
@@ -45,9 +47,7 @@ Item {
                         required property var modelData
                         readonly property bool selected:
                             modelData.id === root.selectedPage
-                        visible: modelData.id !== "battery"
-                            || BatteryService.available
-                        Layout.fillWidth: visible
+                        Layout.fillWidth: true
                         Layout.fillHeight: true
                         radius: height / 2
                         color: selected ? Theme.fillSelected
@@ -162,16 +162,10 @@ Item {
                 objectName: "page-battery"
                 active: root.selectedPage === "battery" || pageContent.visited.battery === true
                 visible: root.selectedPage === "battery"
-                sourceComponent: BatteryPage {}
+                sourceComponent: BatteryService.available ? batteryPage : powerPage
             }
-        }
-    }
-
-    Connections {
-        target: BatteryService
-        function onAvailableChanged(): void {
-            if (!BatteryService.available && root.selectedPage === "battery")
-                root.pageRequested("weather")
+            Component { id: batteryPage; BatteryPage {} }
+            Component { id: powerPage; PowerPage {} }
         }
     }
 

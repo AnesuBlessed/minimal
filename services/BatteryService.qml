@@ -13,6 +13,13 @@ QtObject {
     readonly property var device: batteries[0] || null
 
     readonly property bool available: batteries.length > 0
+    // A UPS that UPower knows about (desktops; shown on the Power page).
+    readonly property var ups: UPower.devices.values.find(device =>
+        device?.ready && device.type === UPowerDeviceType.Ups && device.isPresent) || null
+    readonly property string upsStateLabel: !ups ? ""
+        : ups.state === UPowerDeviceState.Discharging ? "On battery"
+        : ups.state === UPowerDeviceState.Charging ? "Charging"
+        : ups.state === UPowerDeviceState.FullyCharged ? "Full" : ""
     readonly property bool charging: available && batteries.some(device =>
         device.state === UPowerDeviceState.Charging
             || device.state === UPowerDeviceState.PendingCharge)
@@ -116,11 +123,14 @@ QtObject {
         return Icons.battery
     }
 
-    // Charge history for the Battery page. UPower keeps its own log
-    // (/var/lib/upower/history-charge-*.dat, saved about every ten minutes);
-    // it is read when the page opens and joined with a sample taken here
-    // each minute while the page stays open, so the graph shows the last
-    // hours from the first look. Nothing runs while the page is closed.
+    // Charge history for the Battery page. upowerd notes a reading whenever
+    // the charge changes and keeps them across restarts, but only saves its
+    // log every ten minutes; scripts/battery-history.sh asks the daemon for
+    // the recent readings and adds the saved log. The page reads it when it
+    // opens and again each minute while open; nothing runs while closed.
+    // A steady charge (plugged in at 100%) produces no new readings, so the
+    // last reading before the window is kept: it draws across the graph
+    // instead of leaving it empty.
     readonly property int historyWindow: 3 * 3600
     readonly property int historyBuckets: 72
     property bool historyWanted: false
@@ -139,16 +149,25 @@ QtObject {
     onHistoryWantedChanged: {
         if (historyWanted && available) {
             noteSample()
-            historyQuery.running = true
+            refreshHistory()
         }
     }
 
-    // UPower's format: "<unix time>\t<percent>\t<state>" per line.
+    function refreshHistory(): void {
+        if (!historyQuery.running)
+            historyQuery.running = true
+    }
+
+    // UPower's format: "<unix time>\t<percent>\t<state>" per line. Lines
+    // with the state "unknown" are upowerd's start markers (value 0), not
+    // readings: plotting them drew a drop to 0% at every boot.
     function parseHistory(text: string): var {
         const entries = []
         for (const line of String(text || "").split("\n")) {
             const fields = line.trim().split(/\s+/)
             if (fields.length < 2)
+                continue
+            if (fields.length > 2 && fields[2] === "unknown")
                 continue
             const t = Number(fields[0]), p = Number(fields[1])
             if (!Number.isFinite(t) || !Number.isFinite(p) || t <= 0 || p < 0 || p > 100)
@@ -157,6 +176,15 @@ QtObject {
         }
         entries.sort((a, b) => a.t - b.t)
         return entries
+    }
+
+    // Readings inside the window plus the newest one before it, which says
+    // what the level was when the window began.
+    function windowEntries(entries: var, oldest: real): var {
+        let first = 0
+        while (first + 1 < entries.length && entries[first + 1].t <= oldest)
+            first++
+        return entries.slice(first)
     }
 
     // Level at the end of each bucket, carrying the last known reading
@@ -176,13 +204,12 @@ QtObject {
         return values
     }
 
-    function mergeHistory(fromFile: var): void {
+    function mergeHistory(fromDaemon: var): void {
         const now = Date.now() / 1000
-        const oldest = now - historyWindow - 3600
-        const lastFileTime = fromFile.length ? fromFile[fromFile.length - 1].t : 0
-        // Live samples are newer than UPower's last save; keep those only.
-        const live = chargeLog.filter(entry => entry.live && entry.t > lastFileTime)
-        chargeLog = fromFile.filter(entry => entry.t >= oldest).concat(live)
+        const last = fromDaemon.length ? fromDaemon[fromDaemon.length - 1].t : 0
+        // Samples taken here that are newer than upowerd's last reading.
+        const live = chargeLog.filter(entry => entry.live && entry.t > last)
+        chargeLog = windowEntries(fromDaemon.concat(live), now - historyWindow)
         history = resampleHistory(chargeLog, now, historyWindow, historyBuckets)
     }
 
@@ -190,9 +217,8 @@ QtObject {
         if (!available)
             return
         const now = Date.now() / 1000
-        const log = chargeLog.filter(entry => entry.t >= now - historyWindow - 3600)
-        log.push({ t: now, p: percentage, charging: charging, live: true })
-        chargeLog = log
+        const log = chargeLog.concat([{ t: now, p: percentage, charging: charging, live: true }])
+        chargeLog = windowEntries(log, now - historyWindow)
         history = resampleHistory(chargeLog, now, historyWindow, historyBuckets)
     }
 
@@ -200,12 +226,15 @@ QtObject {
         interval: 60000
         repeat: true
         running: root.historyWanted && root.available
-        onTriggered: root.noteSample()
+        onTriggered: {
+            root.noteSample()
+            root.refreshHistory()
+        }
     }
 
     property Process historyQuery: Process {
-        command: ["sh", "-c", "f=$(ls -t /var/lib/upower/history-charge-*.dat 2>/dev/null | head -n 1); "
-            + "[ -n \"$f\" ] && tail -n 800 \"$f\"; exit 0"]
+        command: [Quickshell.shellDir + "/scripts/battery-history.sh",
+            root.device?.nativePath || ""]
         running: false
         stdout: StdioCollector {
             onStreamFinished: root.mergeHistory(root.parseHistory(text))

@@ -242,12 +242,12 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.space2
 
-                    Reading {
+                    ReadingTile {
                         label: BatteryService.charging ? "Charge rate" : "Power draw"
                         value: BatteryService.chargeRateLabel
                         icon: Icons.plugZap
                     }
-                    Reading {
+                    ReadingTile {
                         label: "Health"
                         value: BatteryService.healthAvailable
                             ? BatteryService.healthPercentageInt + "%" : "Unknown"
@@ -258,7 +258,7 @@ Item {
                             : BatteryService.healthPercentageInt < 80 ? Theme.warning
                             : Theme.surfaceText
                     }
-                    Reading {
+                    ReadingTile {
                         label: "Capacity"
                         value: BatteryService.capacityLabel
                         icon: Icons.batteryFull
@@ -268,7 +268,19 @@ Item {
                 PowerProfileChooser {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 40
-                    visible: PowerProfileService.available
+                    visible: PowerProfileService.available || PowerProfileService.hint.length > 0
+                }
+                Text {
+                    Layout.fillWidth: true
+                    objectName: "battery-profile-hint"
+                    visible: PowerProfileService.hint.length > 0
+                    text: PowerProfileService.hint
+                    color: Theme.surfaceVariantText
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: root.px(Theme.textCaption)
                 }
             }
         }
@@ -339,67 +351,6 @@ Item {
             height: Math.round(body.height * 0.38)
             radius: Math.min(width, height) / 2
             color: gauge.level >= 0.995 ? gauge.accent : Theme.track
-        }
-    }
-
-    component Reading: Rectangle {
-        id: reading
-        property string label: ""
-        property string value: ""
-        property string detail: ""
-        property string icon: ""
-        property color valueColor: Theme.surfaceText
-        Layout.fillWidth: true
-        Layout.preferredWidth: 1
-        Layout.preferredHeight: column.implicitHeight + Theme.space3 * 2
-        radius: Theme.radiusMedium
-        color: Theme.fillSubtle
-        Accessible.role: Accessible.StaticText
-        Accessible.name: label + ": " + value + (detail ? ", " + detail : "")
-
-        ColumnLayout {
-            id: column
-            anchors.fill: parent
-            anchors.margins: Theme.space3
-            spacing: 2
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.space1 + 2
-                Text {
-                    text: reading.icon
-                    color: Theme.surfaceVariantText
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall - 2, true)
-                }
-                Kicker {
-                    Layout.fillWidth: true
-                    text: reading.label
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.space1 + 2
-                Text {
-                    Layout.alignment: Qt.AlignBaseline
-                    text: reading.value
-                    color: reading.valueColor
-                    // Jost keeps unit case ("Wh", "4h 20m"); Bebas has no lowercase.
-                    font.family: Typefaces.softMedium
-                    font.weight: Font.Medium
-                    font.pixelSize: root.px(Theme.textBody + 3)
-                }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignBaseline
-                    visible: reading.detail.length > 0
-                    text: reading.detail
-                    color: Qt.alpha(Theme.surfaceVariantText, 0.8)
-                    elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: root.px(Theme.textCaption)
-                }
-            }
         }
     }
 }

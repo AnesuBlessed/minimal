@@ -1315,6 +1315,15 @@ assert.equal(JSON.stringify(chargeLog.map(e => [e.t, e.p, e.charging])),
   JSON.stringify([[600, 0.9, false], [1200, 0.8, false], [1800, 0.7, true]]));
 assert.equal(JSON.stringify(charge.resampleHistory(chargeLog, 2400, 3000, 5)), '[0.9,0.8,0.7,0.7]');
 assert.equal(JSON.stringify(charge.resampleHistory([], 2400, 2400, 4)), '[]');
+// upowerd's start markers ("unknown", value 0) are not readings.
+assert.equal(charge.parseHistory('600\t0.0000\tunknown\n900\t85\tfully-charged').length, 1);
+// A steady charge writes no new readings: the newest reading before the
+// window is kept, so the graph is drawn across instead of staying empty.
+const steady = charge.windowEntries(charge.parseHistory('100\t60\tcharging\n200\t100\tfully-charged'), 5000);
+assert.equal(JSON.stringify(steady.map(e => e.t)), '[200]');
+assert.equal(JSON.stringify(charge.resampleHistory(steady, 8000, 3000, 3)), '[1,1,1]');
+assert.equal(JSON.stringify(charge.windowEntries(chargeLog, 1000).map(e => e.t)), '[600,1200,1800]');
+assert.equal(charge.windowEntries([], 1000).length, 0);
 // Weather outlook (Dashboard and Weather page share it).
 const wx = {feelsLikeLabel: 'Feels like 20°'}; vm.createContext(wx);
 vm.runInContext(methods('/services/WeatherService.qml', 'function outlookFor(', 'onLocationKeyChanged:'), wx);
@@ -1980,7 +1989,12 @@ esac
 MOCK
 cat > "$sc/bin/busctl" <<'MOCK'
 #!/usr/bin/env bash
-echo 'b true'
+case "$*" in
+    *PowerProfiles*Profiles*)
+        echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"balanced"},"Driver":{"type":"s","data":"tuned"}},{"Profile":{"type":"s","data":"performance"},"Driver":{"type":"s","data":"tuned"}}]}' ;;
+    *status*PowerProfiles*) printf 'Comm=tuned-ppd\n' ;;
+    *) echo 'b true' ;;
+esac
 MOCK
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
@@ -1991,6 +2005,7 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
     QUICK=1 bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+[[ $out == *'power modes from tuned-ppd: balanced,performance'* ]] || fail "self-check power modes: $out"
 printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"
 if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
