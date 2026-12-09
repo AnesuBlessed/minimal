@@ -127,16 +127,17 @@ you never have to type `start-hyprland`. Create
 | `Super + M` or `Super + F11` | Fullscreen |
 | `Super + Shift + F` | Toggle floating |
 | `Super + arrows` (or `H` `J` `K`; `L` locks) | Move focus; `Super + Ctrl + arrows` moves the window, `Super + Shift + arrows` resizes it |
+| `Super + .` | Go to the next display (`Super + Shift + .` takes the window there). The display under the pointer is the one in use: screenshots, the Island's popups and the power menu go there. To have the Island itself follow you, choose Settings → Displays → Island placement → Display in use |
 | `Super + 1`…`9` | Go to workspace (`Super + Shift + number`: move the window there) |
 | `Super + BackSpace` | Show or hide the "pocket" scratch workspace |
 | `Super + L` | Lock the screen |
 | `Super + Escape` | Session menu (log out, restart, shut down) |
-| `Super + S` | Immediately save and copy a screenshot of all displays |
-| `Super + Shift + S` / `Super + Shift + R` | Copy a selected-area screenshot / record a region |
-| `Print` | Select a region and copy the screenshot to the clipboard |
-| `Shift + Print` | Select a region and open it in Swappy |
-| `Super + Print` | Copy a screenshot of all displays |
-| `Super + Shift + O` | Copy the text in a selected area (OCR) |
+| `Print` or `Super + Shift + S` | Screenshot an area to the clipboard: drag an area, click a window (or empty space for the whole screen), `Enter` takes what is under the pointer, `Esc` or right-click cancels |
+| `Shift + Print` | Mark up an area in Swappy |
+| `Super + Shift + O` | Copy the text in an area (OCR) |
+| `Super + Shift + R` | Record an area (press again to stop) |
+| `Super + S` | Save and copy the screen you are using |
+| `Super + Print` / `Ctrl + Print` | Copy the screen you are using / all screens |
 | `Super + R` | Reload the Hyprland configuration |
 
 The full list is in [`hypr/keybinds.lua`](hypr/keybinds.lua).

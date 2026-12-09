@@ -725,6 +725,14 @@ Item {
                                             choicesAvailable: PowerProfileService.available
                                             onChosen: id => PowerProfileService.setProfileId(id)
                                         }
+                                        ToggleRow {
+                                            visible: PowerProfileService.available
+                                            title: "Power saver effects"
+                                            detail: "Dims the screen to " + Config.idle.saverBrightness
+                                                + "% and pauses window animations; other modes undo it"
+                                            checked: Config.idle.saverEffects
+                                            onToggled: enabled => SettingsStore.setSaverEffects(enabled)
+                                        }
                                         ChoiceRow {
                                             visible: BatteryService.available
                                             title: "Charge limit"
@@ -886,8 +894,12 @@ Item {
                                         ChoiceRow {
                                             divider: false
                                             title: "Island placement"
-                                            detail: HyprlandService.connectedMonitors.length + " displays · top center"
-                                            options: [{ id: "all", label: "All displays" }, { id: "primary", label: "Primary only" }]
+                                            detail: Config.displays.islandPolicy === "focused"
+                                                ? "Follows the display you are using"
+                                                : HyprlandService.connectedMonitors.length + " displays · top center"
+                                            options: [{ id: "all", label: "All displays" },
+                                                { id: "focused", label: "Display in use" },
+                                                { id: "primary", label: "Primary only" }]
                                             current: Config.displays.islandPolicy
                                             onChosen: id => HyprlandService.setIslandPolicy(id)
                                         }

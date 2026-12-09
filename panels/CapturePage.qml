@@ -68,8 +68,9 @@ Item {
     function requestRecording(): void {
         const scheduled = CaptureService.scheduleRecording(recordingTarget,
             monitorName, includeSystemAudio)
-        // Region selection needs the shell to release its focus grab before
-        // slurp starts. Monitor recording remains visible as a background mode.
+        // Region selection needs the Island to release its focus grab before
+        // the area selector takes the keyboard. Monitor recording remains
+        // visible as a background mode.
         if (scheduled && recordingTarget === "region")
             dismissRequested(true)
     }
@@ -209,14 +210,14 @@ Item {
 
             Repeater {
                 model: [
-                    { mode: "region", title: "Region", detail: "Draw an area",
-                        hint: "Super ⇧ S" },
+                    { mode: "region", title: "Region", detail: "Drag, or click a window",
+                        hint: "Print" },
                     { mode: "active", title: "Window", detail: "The focused window",
                         hint: "" },
                     { mode: "monitor", title: "This display",
-                        detail: root.monitorName || "Focused display", hint: "" },
+                        detail: root.monitorName || "Focused display", hint: "Super S" },
                     { mode: "full", title: "All displays", detail: "The whole desktop",
-                        hint: "Super S" }
+                        hint: "Ctrl Print" }
                 ]
 
                 delegate: Rectangle {

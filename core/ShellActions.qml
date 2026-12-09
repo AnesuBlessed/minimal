@@ -23,6 +23,8 @@ QtObject {
     signal pickerToggleRequested()
     signal pickerOpenRequested()
     signal pickerCloseRequested()
+    // `minimal-ctl capture <action> [output]` (the capture keys).
+    signal captureRequested(string action, string output)
 
 
     property IpcHandler controlCenterIpc: IpcHandler {
@@ -242,6 +244,10 @@ QtObject {
             root.pickerOpenRequested()
         else if (command === "picker close")
             root.pickerCloseRequested()
+        else if (/^capture (region|record|annotate|ocr|screen|all)( (save|copy|both))?$/.test(command)) {
+            const words = command.split(" ")
+            root.captureRequested(words[1], words[2] || "")
+        }
         else if (command !== "")
             console.warn("Minimal: unknown control command:", command)
     }

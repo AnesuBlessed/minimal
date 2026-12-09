@@ -87,8 +87,8 @@ your settings, wallpapers and login theme to the new names, then reboots.
 | `Super + ,` | Settings |
 | `Super + Space` | Control Center |
 | `Super + Escape` | Power menu (Lock, Suspend, Log out, Restart, Shut down) |
-| `Super + S` | Save and copy a full-screen screenshot instantly |
-| `Super + Shift + S` | Copy a selected-area screenshot |
+| `Print` or `Super + Shift + S` | Screenshot an area: drag, or click a window |
+| `Super + S` | Save and copy the screen you are using |
 
 Two terminal commands come with it:
 

@@ -15,6 +15,7 @@ Item {
     id: root
 
     readonly property bool low: BatteryService.percentageInt <= 15 && BatteryService.onBattery
+        && BatteryService.readingValid
     readonly property color levelColor: root.low ? Theme.error
         : BatteryService.charging ? Theme.primary : Theme.surfaceText
 

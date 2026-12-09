@@ -211,8 +211,17 @@ QtObject {
             && monitor.id === primaryMonitor.id
     }
 
+    // all: an Island on every display, popups on the one in use.
+    // focused: the Island shows on the display in use and moves with you
+    // (Island.qml parks the others, keeping their space so windows never
+    // resize when you change display).
+    // primary: one Island, always on the primary display.
     function islandEnabledFor(monitor): bool {
-        return Config.displays.islandPolicy === "all" || monitorIsPrimary(monitor)
+        return Config.displays.islandPolicy !== "primary" || monitorIsPrimary(monitor)
+    }
+
+    function islandParkedOn(monitor): bool {
+        return Config.displays.islandPolicy === "focused" && !monitorIsFocused(monitor)
     }
 
     function shouldPresentOn(monitor): bool {

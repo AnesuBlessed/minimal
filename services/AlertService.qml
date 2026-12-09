@@ -2,7 +2,6 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "../core"
 
 // Warnings that must reach you even while a video plays fullscreen, when the
 // Island's resting slot (where the battery level lives) is hidden:

@@ -203,6 +203,11 @@ QtObject {
             "idle", "dimPercent", 10, 5, 90)
         readonly property bool powerSoundsEnabled: SettingsStore.boolValue(
             "idle", "powerSoundsEnabled", false)
+        // Power saver also dims the screen to saverBrightness (when it is
+        // brighter) and pauses window animations; another mode undoes both.
+        readonly property bool saverEffects: SettingsStore.boolValue(
+            "idle", "saverEffects", true)
+        readonly property int saverBrightness: 40
     }
 
     readonly property QtObject audio: QtObject {
@@ -335,6 +340,8 @@ QtObject {
             + root.animations.surfaceMorph + 120
         // Before a region selection: only the Island's focus grab has to go.
         readonly property int selectionDelay: 90
+        // After it: the selector has to leave the screen before the capture.
+        readonly property int afterSelectionDelay: 120
         readonly property int completionTimeout: 3200
         // Longest a screenshot or recording-preparation helper may run,
         // including an unanswered region selection.

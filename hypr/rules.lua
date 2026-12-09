@@ -88,6 +88,17 @@ hl.layer_rule({
     no_anim = true,
 })
 
+-- Capture area selector (panels/RegionSelect.qml): no fade either way, so
+-- it is there at once and already gone when the capture is taken. Not
+-- blurred: you select from the real screen under it.
+hl.layer_rule({
+    name  = "minimal_select_no_anim",
+    match = {
+        namespace = "^(minimal:select)$",
+    },
+    no_anim = true,
+})
+
 -- Power menu: the whole screen frosts behind the keys. ignore_alpha 0 blurs
 -- under the faint tint too, so the desktop melts rather than just dims.
 hl.layer_rule({

@@ -231,8 +231,9 @@ Item {
             iconScale: Config.island.hoverIconScale
             icon: BatteryService.icon
             value: BatteryService.percentageInt + "%"
+            // Only a real, draining reading (not UPower's early 0%).
             accent: BatteryService.percentageInt <= 15 && BatteryService.onBattery
-                ? Theme.error : Theme.surfaceText
+                && BatteryService.readingValid ? Theme.error : Theme.surfaceText
         }
     }
 }

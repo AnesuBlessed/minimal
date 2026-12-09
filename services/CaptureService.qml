@@ -50,6 +50,22 @@ QtObject {
     property string pendingRecordingMonitor: ""
     property bool pendingRecordingAudio: true
     property bool probed: false
+    // The shell's own area selector (panels/RegionSelect.qml). The running
+    // shell draws it, so it is on screen at the next frame: no slurp start.
+    // purpose: screenshot | record | annotate | ocr.
+    property bool selecting: false
+    property string selectionPurpose: ""
+    property string pendingToolPurpose: ""
+    property string selectionGeometry: ""
+    // Windows that a click can pick, from `hyprctl clients -j`.
+    property var selectionWindows: []
+    // The screen under the pointer (Enter captures it).
+    property string selectionScreen: ""
+    // What Enter captures: the target under the pointer, on any screen.
+    property string selectionTarget: ""
+    readonly property string selectionTitle: selectionPurpose === "record" ? "Record an area"
+        : selectionPurpose === "annotate" ? "Mark up an area"
+        : selectionPurpose === "ocr" ? "Copy text from an area" : "Screenshot an area"
 
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/capturectl.sh"
@@ -65,7 +81,8 @@ QtObject {
     readonly property string recordingsDir: (Quickshell.env("XDG_VIDEOS_DIR")
         || Quickshell.env("HOME") + "/Videos") + "/Recordings"
     readonly property bool busy: screenshotBusy || preparingRecording || stopping
-        || screenshotDelay.running || recordingDelay.running
+        || screenshotDelay.running || recordingDelay.running || selecting
+        || afterSelection.running || toolDelay.running
 
     signal screenshotFinished(bool success, string path, bool copied)
     signal recordingStarted(string path)
@@ -98,7 +115,7 @@ QtObject {
         // refusing the request silently.
         const monitor = monitorName || HyprlandService.focusedMonitor?.name || ""
         if (!screenshotAvailable || screenshotBusy || screenshotDelay.running
-                || recording
+                || recording || selecting || afterSelection.running || toolDelay.running
                 || !validScreenshotMode(mode) || !validOutputMode(outputMode))
             return false
         if (mode === "region" && !regionAvailable)
@@ -108,6 +125,7 @@ QtObject {
         pendingScreenshotMode = mode
         pendingScreenshotMonitor = monitor
         pendingScreenshotOutput = outputMode
+        selectionGeometry = ""
         statusMessage = mode === "region" ? "Select a region"
             : "Preparing screenshot…"
         errorMessage = ""
@@ -124,7 +142,8 @@ QtObject {
         screenshotBusy = true
         screenshotProcess.command = [helperPath, "screenshot",
             pendingScreenshotMode, pendingScreenshotMonitor,
-            pendingScreenshotOutput]
+            pendingScreenshotOutput].concat(pendingScreenshotMode === "region"
+                && selectionGeometry ? [selectionGeometry] : [])
         screenshotProcess.running = true
     }
 
@@ -181,7 +200,8 @@ QtObject {
             includeSystemAudio: bool): bool {
         const monitor = monitorName || HyprlandService.focusedMonitor?.name || ""
         if (!recordingAvailable || recording || preparingRecording
-                || recordingDelay.running
+                || recordingDelay.running || selecting || afterSelection.running
+                || toolDelay.running
                 || screenshotBusy || (mode !== "monitor" && mode !== "region"))
             return false
         if (mode === "region" && !regionAvailable)
@@ -191,6 +211,7 @@ QtObject {
         pendingRecordingMode = mode
         pendingRecordingMonitor = monitor
         pendingRecordingAudio = includeSystemAudio
+        selectionGeometry = ""
         statusMessage = mode === "region" ? "Select a recording region"
             : "Preparing recording…"
         errorMessage = ""
@@ -203,7 +224,9 @@ QtObject {
         prepareError = ""
         preparingRecording = true
         prepareProcess.command = [helperPath, "prepare-recording",
-            pendingRecordingMode, pendingRecordingMonitor]
+            pendingRecordingMode, pendingRecordingMonitor].concat(
+                pendingRecordingMode === "region" && selectionGeometry
+                    ? [selectionGeometry] : [])
         prepareProcess.running = true
     }
 
@@ -252,6 +275,99 @@ QtObject {
         return true
     }
 
+    // One entry for the capture keys (minimal-ctl capture ...). Pressing a
+    // capture key while the selector is open closes it.
+    function request(action: string, outputMode: string): bool {
+        const monitor = HyprlandService.focusedMonitor?.name || ""
+        if (selecting) {
+            cancelSelection()
+            return true
+        }
+        if (action === "region")
+            return scheduleScreenshot("region", monitor, outputMode || "copy")
+        if (action === "screen")
+            return scheduleScreenshot("monitor", monitor, outputMode || "both")
+        if (action === "all")
+            return scheduleScreenshot("full", monitor, outputMode || "both")
+        if (action === "record")
+            return recording ? stopRecording() : scheduleRecording("region", monitor, true)
+        if (action === "annotate" || action === "ocr")
+            return scheduleRegionTool(action)
+        return false
+    }
+
+    // Mark up (Swappy) or copy the text of an area.
+    function scheduleRegionTool(purpose: string): bool {
+        if (busy || recording || !regionAvailable)
+            return false
+        pendingToolPurpose = purpose
+        selectionGeometry = ""
+        errorMessage = ""
+        toolDelay.restart()
+        return true
+    }
+
+    function beginSelection(purpose: string): void {
+        selectionPurpose = purpose
+        selectionGeometry = ""
+        selectionWindows = []
+        selectionScreen = HyprlandService.focusedMonitor?.name || ""
+        selectionTarget = ""
+        if (!clientsQuery.running)
+            clientsQuery.running = true
+        statusMessage = selectionTitle
+        selecting = true
+        selectionTimeout.restart()
+    }
+
+    // geometry: "x,y WxH" in Hyprland's logical layout (grim -g's format).
+    function finishSelection(geometry: string): void {
+        if (!selecting || !/^-?\d+,-?\d+ \d+x\d+$/.test(geometry))
+            return
+        selectionTimeout.stop()
+        selectionGeometry = geometry
+        selecting = false
+        // The overlay is gone before the capture: wait for the compositor
+        // to draw a frame without it.
+        afterSelection.restart()
+    }
+
+    function cancelSelection(): void {
+        if (!selecting)
+            return
+        selectionTimeout.stop()
+        selecting = false
+        const purpose = selectionPurpose
+        statusMessage = purpose === "record" ? "Recording cancelled"
+            : purpose === "screenshot" ? "Screenshot cancelled" : "Cancelled"
+        errorMessage = ""
+        if (purpose === "screenshot")
+            screenshotFinished(false, "", false)
+    }
+
+    function parseClients(text: string): void {
+        let clients = []
+        try {
+            clients = JSON.parse(text)
+        } catch (error) {
+            clients = []
+        }
+        if (!Array.isArray(clients))
+            clients = []
+        selectionWindows = clients.filter(client => client && client.mapped !== false
+                && !client.hidden && Array.isArray(client.at) && Array.isArray(client.size)
+                && client.size[0] > 0 && client.size[1] > 0)
+            .map(client => ({
+                x: Number(client.at[0]), y: Number(client.at[1]),
+                width: Number(client.size[0]), height: Number(client.size[1]),
+                workspace: Number(client.workspace?.id ?? 0),
+                floating: !!client.floating, pinned: !!client.pinned,
+                fullscreen: Number(client.fullscreen ?? 0) > 0,
+                focus: Number(client.focusHistoryID ?? 999),
+                title: String(client.title || client.class || "")
+            }))
+    }
+
     function refreshAvailability(): void {
         if (!probeProcess.running)
             probeProcess.running = true
@@ -267,6 +383,10 @@ QtObject {
             prepareProcess.signal(15)
         screenshotDelay.stop()
         recordingDelay.stop()
+        toolDelay.stop()
+        afterSelection.stop()
+        selectionTimeout.stop()
+        selecting = false
         countdownTicker.stop()
         countdownRemaining = 0
         delaySeconds = 0
@@ -320,7 +440,45 @@ QtObject {
         interval: (root.pendingScreenshotMode === "region"
             ? Config.capture.selectionDelay : Config.capture.shellClearDelay)
             + root.delaySeconds * 1000
-        onTriggered: root.takePendingScreenshot()
+        onTriggered: {
+            if (root.pendingScreenshotMode === "region" && !root.selectionGeometry)
+                root.beginSelection("screenshot")
+            else
+                root.takePendingScreenshot()
+        }
+    }
+
+    property Timer toolDelay: Timer {
+        interval: Config.capture.selectionDelay
+        onTriggered: root.beginSelection(root.pendingToolPurpose)
+    }
+
+    property Timer afterSelection: Timer {
+        interval: Config.capture.afterSelectionDelay
+        onTriggered: {
+            const purpose = root.selectionPurpose
+            if (purpose === "screenshot") {
+                root.takePendingScreenshot()
+            } else if (purpose === "record") {
+                root.preparePendingRecording()
+            } else if (purpose === "annotate" || purpose === "ocr") {
+                root.statusMessage = purpose === "ocr" ? "Reading text…" : "Opening Swappy…"
+                Quickshell.execDetached([root.helperPath, purpose, root.selectionGeometry])
+            }
+        }
+    }
+
+    // A selector left open is closed after a while.
+    property Timer selectionTimeout: Timer {
+        interval: Config.capture.helperTimeout
+        onTriggered: root.cancelSelection()
+    }
+
+    property Process clientsQuery: Process {
+        command: ["hyprctl", "-j", "clients"]
+        stdout: StdioCollector {
+            onStreamFinished: root.parseClients(text)
+        }
     }
 
     // Ticks once a second, aligned to the start of the countdown.
@@ -335,13 +493,18 @@ QtObject {
         }
     }
 
-    // A region selection starts almost at once: slurp's overlay sits above
+    // A region selection starts almost at once: the selector sits above
     // the Island, which finishes closing behind it while you draw, and the
     // capture itself only happens after the selection.
     property Timer recordingDelay: Timer {
         interval: root.pendingRecordingMode === "region"
             ? Config.capture.selectionDelay : Config.capture.shellClearDelay
-        onTriggered: root.preparePendingRecording()
+        onTriggered: {
+            if (root.pendingRecordingMode === "region" && !root.selectionGeometry)
+                root.beginSelection("record")
+            else
+                root.preparePendingRecording()
+        }
     }
 
     property Timer elapsedTimer: Timer {
@@ -505,6 +668,9 @@ QtObject {
         }
 
         function record(mode: string): string {
+            // The record key again stops the recording.
+            if (root.recording)
+                return root.stopRecording() ? "RECORDING_STOP_REQUESTED" : "RECORDING_NOT_ACTIVE"
             const monitorName = HyprlandService.focusedMonitor?.name || ""
             return root.scheduleRecording(mode, monitorName, true)
                 ? "RECORDING_REQUESTED" : "RECORDING_UNAVAILABLE"

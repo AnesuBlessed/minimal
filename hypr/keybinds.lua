@@ -67,6 +67,11 @@ hl.bind(mainMod .. " + h",     hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + k",     hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + j",     hl.dsp.focus({ direction = "down" }))
 
+-- Displays: Super + . jumps to the next display (the pointer goes along),
+-- Super + Shift + . takes the focused window there.
+hl.bind(mainMod .. " + period",         hl.dsp.focus({ monitor = "+1" }))
+hl.bind(mainMod .. " + SHIFT + period", hl.dsp.window.move({ monitor = "+1" }))
+
 -- Directional Window Moving (Super + Ctrl + Arrows)
 hl.bind(mainMod .. " + CTRL + left",  hl.dsp.window.move({ direction = "left" }))
 hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.move({ direction = "right" }))
@@ -146,21 +151,27 @@ hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid open"), { lock
 -- =====================================================
 -- 3. Media, Audio & Hardware Controls
 -- =====================================================
--- Screenshots & Region OCR
--- Route clipboard captures through the same cancellation/error handling used
--- by the Island. Print still works even if the Quickshell process is down.
+-- Screenshots, recordings, mark-up and copy-text
+-- Area keys open the shell's own selector (panels/RegionSelect.qml) through
+-- its socket: it is already loaded, so it shows on the next frame. Drag an
+-- area, click a window (or the screen), Enter for what is under the
+-- pointer, Esc to cancel. When the shell is not running, minimal-ctl runs
+-- capturectl.sh itself and slurp asks for the area.
 local capture = paths.script("capturectl.sh")
-hl.bind("Print",               hl.dsp.exec_cmd(capture .. " screenshot region '' copy"))
--- Annotate: region-png falls back to a cropped full capture when grim -g
--- cannot get the area from the compositor.
-hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("shot=\"${XDG_RUNTIME_DIR:-/tmp}/minimal-annotate.png\"; " .. capture .. " region-png > \"$shot\" && swappy -f \"$shot\"")))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
-hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot full '' both"))
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture screenshot region copy")))
-hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture record region")))
--- OCR: copy only when a region was chosen and text was found, so pressing
--- Escape at the selection never replaces the clipboard with nothing.
-hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("set -o pipefail; text=$(" .. capture .. " region-png | tesseract - - 2>/dev/null) && [ -n \"$text\" ] && printf '%s' \"$text\" | wl-copy")))
+local function area(request)
+    return hl.dsp.exec_cmd(minimal_ctl .. " capture " .. request)
+end
+hl.bind("Print",               area("region copy"))
+hl.bind(mainMod .. " + SHIFT + S", area("region copy"))
+hl.bind("SHIFT + Print",       area("annotate"))
+hl.bind(mainMod .. " + SHIFT + O", area("ocr"))
+hl.bind(mainMod .. " + SHIFT + R", area("record"))
+-- The screen in use (the focused display, where the pointer is), straight
+-- to the helper: no selection, works even without the shell.
+hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot monitor '' both"))
+hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot monitor '' copy"))
+-- Every display at once.
+hl.bind("CTRL + Print",        hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
 
 -- Audio Hardware Controls
 -- `-l 1.0` caps raising at 100%: past that PipeWire amplifies in software and
