@@ -169,8 +169,7 @@ fn paint_part(dir: &Path, part: &[(&str, &[u8])], accent: [u8; 3], text: [u8; 3]
             text
         };
         let png = paint(name, mask, colour)?;
-        fs::write(dir.join(format!("{name}.png")), png)
-            .map_err(|err| format!("{name}: {err}"))?;
+        fs::write(dir.join(format!("{name}.png")), png).map_err(|err| format!("{name}: {err}"))?;
     }
     Ok(())
 }
@@ -331,7 +330,7 @@ mod tests {
     }
 
     fn rgb_everywhere(image: &image::RgbaImage, rgb: [u8; 3]) -> bool {
-        image.pixels().all(|p| p[..3] == rgb)
+        image.pixels().all(|p| p.0[..3] == rgb)
     }
 
     #[test]
