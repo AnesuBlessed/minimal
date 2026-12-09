@@ -44,7 +44,16 @@ grep -Fq 'config\ with\ spaces/minimal/scripts/idlectl.sh dim 10' "$config"
 grep -Fq 'idlectl.sh restore' "$config"
 grep -Fq 'lock_cmd = '"$tmp"'/config\ with\ spaces/minimal/scripts/lock.sh' "$config"
 grep -Fxq '  inhibit_sleep = 3' "$config"
-grep -Fxq '  before_sleep_cmd = loginctl lock-session' "$config"
+# Sleep pauses media and saves a recording first; an idle lock leaves music
+# playing; suspend and hibernate wait for it to stop, and coming back cancels.
+grep -Fxq '  before_sleep_cmd = '"$tmp"'/config\ with\ spaces/minimal/scripts/awayctl.sh before-sleep' "$config"
+grep -Fxq '  on-timeout = '"$tmp"'/config\ with\ spaces/minimal/scripts/awayctl.sh idle-lock' "$config"
+grep -Fq 'awayctl.sh sleep-when-quiet suspend' "$config"
+grep -Fq 'awayctl.sh sleep-when-quiet hibernate' "$config"
+(( $(grep -c 'awayctl.sh cancel-sleep' "$config") == 2 ))
+if grep -Eq 'on-timeout = (loginctl lock-session|systemctl (suspend|hibernate))$' "$config"; then
+    fail 'generated policy bypasses awayctl.sh'
+fi
 # Hyprland 0.57 removed the legacy dispatcher names; generated idle policy
 # must use the Lua DPMS dispatcher or the screen will not wake after suspend.
 grep -Fq 'hl.dsp.dpms({ action = "on" })' "$config"
@@ -145,6 +154,9 @@ bash "$ROOT/scripts/idlectl.sh" inhibit >/dev/null
 grep -Fxq '  inhibit_sleep = 3' "$config"
 bash "$ROOT/scripts/idlectl.sh" remove >/dev/null
 grep -Fxq '  inhibit_sleep = 3' "$config"
+grep -Fq 'awayctl.sh before-sleep' "$config"
+grep -Fq 'awayctl.sh idle-lock' "$config"
+grep -Fq 'awayctl.sh sleep-when-quiet suspend' "$config"
 grep -Fq 'hl.dsp.dpms({ action = "off" })' "$config"
 if grep -Fq 'hyprctl dispatch dpms' "$config"; then fail 'legacy DPMS dispatcher in restored policy'; fi
 

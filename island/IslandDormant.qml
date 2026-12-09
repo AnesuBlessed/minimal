@@ -20,6 +20,7 @@ import "../services"
 // The tray holds quiet, persistent states that change how the desktop
 // behaves but are easy to forget: muted output, Do Not Disturb and keep
 // awake. They are dim icons, never text, so the slot stays the focus.
+// An orange dot before the clock means an app is recording a microphone.
 // Everything is chosen automatically; there is nothing to configure.
 //
 // Changes move instead of jumping: the old slot content fades and drifts
@@ -77,7 +78,13 @@ Item {
     readonly property real horizontalPadding: Theme.space2
     readonly property real gap: slotVisible ? Config.island.restItemSpacing + 2 : 0
     readonly property real trayGap: trayVisible ? Config.island.restItemSpacing + 2 : 0
-    readonly property real naturalContentWidth: clock.implicitWidth + gap
+    // An app is recording a microphone: a small dot before the clock, always
+    // shown, whatever else the Island is showing.
+    readonly property bool micVisible: AudioService.microphoneInUse
+    readonly property real micDotSize: Math.max(5, Math.round(iconSize * 0.5))
+    readonly property real micGap: micVisible ? Math.max(4, Math.round(iconSize * 0.4)) : 0
+    readonly property real naturalContentWidth: (micVisible ? micDotSize : 0) + micGap
+        + clock.implicitWidth + gap
         + (slotVisible ? slot.implicitWidth : 0)
         + trayGap + trayNaturalWidth
     readonly property real naturalContentHeight: Math.max(clock.implicitHeight,
@@ -89,7 +96,7 @@ Item {
     // whole Island.
     readonly property real slotBudget: Math.max(Math.round(textSize * 4),
         availableContentWidth - clock.implicitWidth - gap - trayGap
-            - trayNaturalWidth)
+            - trayNaturalWidth - (micVisible ? micDotSize : 0) - micGap)
     // Keep tall glyphs inside the rounded body, even at maximum font scale.
     readonly property real availableContentHeight: Math.max(0, height - 4)
     readonly property real fitScale: Math.min(1,
@@ -176,10 +183,30 @@ Item {
             NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
         }
 
+        Rectangle {
+            id: micDot
+            objectName: "rest-microphone"
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: root.micVisible ? root.micDotSize : 0
+            height: root.micDotSize
+            radius: height / 2
+            color: Theme.warning
+            opacity: root.micVisible ? 1 : 0
+            visible: opacity > 0.01
+            Accessible.role: Accessible.Indicator
+            Accessible.name: "Microphone in use: " + AudioService.microphoneUsers.join(", ")
+            Behavior on width {
+                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+            }
+            Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+        }
+
         Text {
             id: clock
             objectName: "rest-clock"
-            anchors.left: parent.left
+            anchors.left: micDot.right
+            anchors.leftMargin: root.micGap
             anchors.verticalCenter: parent.verticalCenter
             text: ShellState.time
             color: Theme.surfaceText

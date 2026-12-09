@@ -1091,7 +1091,9 @@ assert.equal(cc.wifiCredentialNetwork, freshWifi);
 
 // Audio routing: identity, ordering and automatic switching use the real
 // AudioService functions with plain node objects.
-const audio = {Config: {audio: {autoSwitchOutput: true}}, Icons: {headphones: 'H', monitor: 'M', mic: 'I', volume: 'V'},
+const audio = {Config: {audio: {autoSwitchOutput: true, pauseOnDisconnect: true}}, Icons: {headphones: 'H', monitor: 'M', mic: 'I', volume: 'V'},
+  activeOutputKey: '', activeOutputKind: '', previousOutputKey: '', previousOutputKind: '', previousOutputAt: 0,
+  MediaService: {pauseAll() { audio.pauses += 1; return 1; }}, pauses: 0,
   portLabels: {}, headphoneJacks: {}, bluetoothCards: {}, devicesSettled: true, jackStateLoaded: true,
   knownOutputKeys: {}, settleAttempts: 0, profileSwitchAddress: '', selected: [], inputDevices: [], Pipewire: {},
   pendingMicAddress: '', pendingInputKey: '', pendingOutputAddress: '', profileQueue: [], helperPath: 'audioctl.sh',
@@ -1239,6 +1241,41 @@ assert.equal(audio.pendingInputKey, audio.deviceKey(usb));
 const lateMic = node(92, 'alsa_input.usb-Logitech_G435-00.mono-fallback', 'G435 Headset');
 audio.inputDevices = [mic, lateMic]; audio.reconcileRouting();
 assert.equal(audio.Pipewire.preferredDefaultAudioSource, lateMic); assert.equal(audio.pendingInputKey, '');
+// Losing the headphones in use pauses playback instead of carrying on through
+// the speakers. Other devices coming and going, PipeWire restarting and
+// earbud profile switches never pause.
+const use = (sink, outs) => { audio.outputDevices = outs; audio.sink = sink; audio.trackActiveOutput();
+  audio.settleAttempts = 0; audio.evaluateOutputs(); };
+audio.Config.audio.autoSwitchOutput = false; audio.pauses = 0; audio.profileSwitchAddress = '';
+audio.knownOutputKeys = {}; audio.activeOutputKey = ''; audio.previousOutputKey = '';
+use(pods, [speakers, pods]); use(pods, [speakers, pods]);
+use(speakers, [speakers]);                       // earbuds died: default moved to speakers
+assert.equal(audio.pauses, 1, 'earbuds leaving did not pause');
+use(speakers, [speakers, hdmi]); use(speakers, [speakers]);
+assert.equal(audio.pauses, 1, 'an unused HDMI output leaving paused playback');
+use(usb, [speakers, usb]); use(usb, [speakers]);   // sink not yet moved: still the active one
+assert.equal(audio.pauses, 2, 'the USB headset in use leaving did not pause');
+use(speakers, [speakers, pods]); audio.previousOutputAt = Date.now() - 60000; use(speakers, [speakers]);
+assert.equal(audio.pauses, 2, 'a device used long ago leaving paused playback');
+use(pods, [speakers, pods]); audio.outputDevices = []; audio.evaluateOutputs();
+assert.equal(audio.pauses, 2, 'PipeWire restarting (everything gone) paused playback');
+audio.knownOutputKeys = audio.keySet([speakers, pods]);
+audio.profileSwitchAddress = 'AA:BB:CC:DD:EE:FF'; use(pods, [speakers]);
+assert.equal(audio.pauses, 2, 'a profile switch paused playback'); audio.profileSwitchAddress = '';
+audio.Config.audio.pauseOnDisconnect = false; use(usb, [speakers, usb]); use(speakers, [speakers]);
+assert.equal(audio.pauses, 2, 'pauseOnDisconnect off still paused'); audio.Config.audio.pauseOnDisconnect = true;
+// Wired headphones pulled out of the built-in card in use: pause; the jack
+// state of a card that is not playing does not matter.
+audio.sink = speakers; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nend\n');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'pulling the headphone plug did not pause');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'speakers staying speakers paused again');
+audio.sink = pods; audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nend\n');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'a jack on a card not in use paused playback');
+audio.Config.audio.autoSwitchOutput = true;
 // Core reusable controls expose labels, roles, and accessibility actions.
 for (const file of ['SettingsToggle', 'SettingsSlider', 'TextButton', 'SettingsChoice', 'DeviceOption', 'ConnectivityRow']) {
   const source = fs.readFileSync(process.env.ROOT + '/components/' + file + '.qml', 'utf8');
@@ -2032,6 +2069,7 @@ case "$*" in
     *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
     *library-watch*) echo 43 ;;
     *-x\ pipewire*) echo 44 ;;
+    *-x\ hypridle*) echo 45 ;;
     *) exit 1 ;;
 esac
 MOCK
@@ -2046,6 +2084,7 @@ esac
 MOCK
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/playerctl"
 chmod +x "$sc/bin/"*
 printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
 : > "$sc/home/rofi-drun-desktop.cache"
@@ -2056,6 +2095,8 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
 [[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
 [[ $out == *'sound server: PulseAudio (on PipeWire'* && $out == *'realtime priority'* ]] \
     || fail "self-check sound: $out"
+[[ $out == *'Lock and sleep'* && $out == *'locking pauses media players'* ]] \
+    || fail "self-check lock and sleep: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
 # Right after a restart the shell takes a moment to own the notification

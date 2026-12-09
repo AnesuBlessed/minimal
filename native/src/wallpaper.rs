@@ -441,9 +441,13 @@ fn start_video(path: &Path, monitor: &str) -> Result {
         ));
     }
     let _ = run("pkill", &["-x", "mpvpaper"]);
+    // -p pauses the video whenever the wallpaper is not being drawn (lock
+    // screen, a fullscreen app, the screen off), so it costs nothing then.
+    // hwdec: decode on the GPU (VA-API) instead of the CPU when it can.
     let mut child = Command::new("mpvpaper")
+        .arg("-p")
         .arg("-o")
-        .arg("no-audio loop")
+        .arg("no-audio loop hwdec=auto-safe")
         .arg(monitor)
         .arg(path)
         .stdin(Stdio::null())

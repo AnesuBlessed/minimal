@@ -211,6 +211,10 @@ QtObject {
         // connect or are plugged in. Speakers, HDMI and virtual outputs never
         // take over by themselves.
         readonly property bool autoSwitchOutput: true
+        // Pause playback when the headphones, earbuds or USB headset in use
+        // are unplugged or disconnect, instead of carrying on through the
+        // speakers.
+        readonly property bool pauseOnDisconnect: true
     }
 
     readonly property QtObject controlCenter: QtObject {

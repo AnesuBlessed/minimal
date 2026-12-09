@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     """)
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
-    singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100')
+    singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
     singleton("services", "IdleService", 'property bool inhibited: false')
@@ -208,6 +208,13 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                 if (!soon || soon.label !== "Storm") throw Error("storm")
                 if (upcomingPrecipitation([dry, { time: "15:00", code: 61, precipitation: 30 }], 2) !== null)
                     throw Error("unlikely rain")
+                // An app recording the microphone adds a dot before the clock,
+                // whatever the slot shows; it goes away with the recording.
+                const widthBefore = naturalContentWidth
+                AudioService.microphoneUsers = ["Firefox"]; AudioService.microphoneInUse = true
+                if (!micVisible || naturalContentWidth <= widthBefore) throw Error("microphone dot")
+                AudioService.microphoneInUse = false; AudioService.microphoneUsers = []
+                if (micVisible || naturalContentWidth !== widthBefore) throw Error("microphone dot stays")
                 resetItems()
                 passed = true
             }

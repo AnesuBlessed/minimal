@@ -18,6 +18,19 @@ die()       { log_err "$*"; exit 1; }
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 
+# Sleeping in the middle of a pacman upgrade can leave the system unbootable,
+# and an update takes minutes on a slow laptop: idle timers (lock, screen off,
+# suspend) and sleep wait until the installer ends. Only when logind grants
+# the inhibitor (a local session); elsewhere (containers, CI, SSH) it runs as
+# before. MINIMAL_INHIBITED marks the re-run so it happens once.
+if [[ -z ${MINIMAL_INHIBITED:-} ]] && command -v systemd-inhibit >/dev/null 2>&1 \
+        && systemd-inhibit --what=sleep:idle --who=Minimal --why="Checking" --mode=block \
+            true >/dev/null 2>&1; then
+    export MINIMAL_INHIBITED=1
+    exec systemd-inhibit --what=sleep:idle --who=Minimal \
+        --why="Installing or updating Minimal" --mode=block bash "${BASH_SOURCE[0]}" "$@"
+fi
+
 # BEGIN INSTALLER PRESENTATION
 # Full-screen mode starts only after confirmation and sudo authentication.
 # A compact, original block-letter wordmark. Plain ASCII is used when UTF-8
