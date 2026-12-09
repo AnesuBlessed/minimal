@@ -1998,7 +1998,26 @@ MOCK
 printf '#!/bin/sh\nfor last; do :; done\nprintf image > "$last"\n' > "$sc/bin/grim"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/slurp"
 printf '#!/bin/sh\ncat >/dev/null\n' > "$sc/bin/wl-copy"
-printf '#!/bin/sh\necho speakers\n' > "$sc/bin/pactl"
+cat > "$sc/bin/pactl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    info) printf 'Server Name: PulseAudio (on PipeWire 1.4.9)\n' ;;
+    "-f json list sinks") echo '[{"name":"speakers","description":"Built-in Audio"}]' ;;
+    get-sink-mute*) echo 'Mute: no' ;;
+    get-sink-volume*) echo 'Volume: front-left: 32768 /  50% / -18.06 dB' ;;
+    *) echo speakers ;;
+esac
+MOCK
+# Sound stand-ins: a card, rtkit and pipewire-alsa installed, PipeWire's audio
+# thread realtime, Minimal's tuning in place.
+printf ' 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n' > "$sc/asound-cards"
+export MINIMAL_ASOUND_CARDS="$sc/asound-cards"
+printf '#!/bin/sh\n[ "$1" = -Q ] && case " rtkit pipewire-alsa sof-firmware " in *" $2 "*) exit 0;; esac\nexit 1\n' > "$sc/bin/pacman"
+printf '#!/bin/sh\necho "     -"\necho "    88"\n' > "$sc/bin/ps"
+for audio_dir in pipewire.conf.d pipewire-pulse.conf.d; do
+    mkdir -p "$XDG_CONFIG_HOME/pipewire/$audio_dir"
+    cp "$ROOT/audio/$audio_dir/10-minimal.conf" "$XDG_CONFIG_HOME/pipewire/$audio_dir/"
+done
 cat > "$sc/bin/wf-recorder" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$WF_ARGS"
@@ -2012,6 +2031,7 @@ cat > "$sc/bin/pgrep" <<'MOCK'
 case "$*" in
     *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
     *library-watch*) echo 43 ;;
+    *-x\ pipewire*) echo 44 ;;
     *) exit 1 ;;
 esac
 MOCK
@@ -2034,6 +2054,8 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
     bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
 [[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
+[[ $out == *'sound server: PulseAudio (on PipeWire'* && $out == *'realtime priority'* ]] \
+    || fail "self-check sound: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
 [[ $out == *'power modes from tuned-ppd: balanced,performance'* ]] || fail "self-check power modes: $out"

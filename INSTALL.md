@@ -143,6 +143,19 @@ conversion may take a while. Use Restore default to return to the bundled video.
 The change appears at the next login screen. Re-running the installer deploys the
 updated greeter and preserves your selection. The lock screen is unaffected.
 
+**Sound.** PipeWire plays everything: PulseAudio apps through
+`pipewire-pulse`, ALSA apps through `pipewire-alsa`, and WirePlumber picks the
+device. The installer adds the pieces laptops need to actually reach the
+speakers: `sof-firmware` (Intel/AMD sound chips that otherwise show only a
+"Dummy Output"), `alsa-ucm-conf`, and `rtkit`, which lets PipeWire run at
+realtime priority so sound does not crackle while the CPU is busy. Minimal's
+PipeWire tuning (`~/.config/pipewire/*/10-minimal.conf`) plays 44.1 kHz music
+without resampling and keeps buffers at 11 ms or more, which slow CPUs
+handle without dropouts. Volume stops at 100 % so laptop speakers do not
+distort. Controls → Output or Microphone → **Mixer** opens `pavucontrol` for
+per-app volume. If something is silent, `bash ~/minimal/scripts/self-check.sh`
+names the broken link (sound card, server, output, realtime) and its fix.
+
 **Settings** (`Super + ,`) covers appearance (light/dark, glass, accent
 colour, corner style, motion), the Island's layout, displays, notifications,
 media, the wallpaper transition and keyboard shortcuts. Settings are stored in
