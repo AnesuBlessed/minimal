@@ -92,17 +92,6 @@ QtObject {
         save()
     }
 
-    function removeValue(section: string, key: string): void {
-        const updated = JSON.parse(JSON.stringify(values || {}))
-        if (!updated[section] || updated[section][key] === undefined)
-            return
-        delete updated[section][key]
-        if (Object.keys(updated[section]).length === 0)
-            delete updated[section]
-        values = updated
-        save()
-    }
-
     function setValidatedValue(section: string, key: string, nextValue,
             allowedValues): bool {
         if (allowedValues.indexOf(nextValue) < 0)

@@ -394,8 +394,9 @@ PACKAGES=(
     # Everyday care (scripts/system-care.sh): weekly package-cache cleaning
     # and a low-memory guard that closes a tab before the desktop freezes.
     pacman-contrib earlyoom
-    # Night light (warmer colours in the evening).
-    hyprsunset
+    # Night light (warmer colours in the evening), and the screen colour
+    # picker behind the accent colour "Pick" button in Settings.
+    hyprsunset hyprpicker
     # Complete icon set for Thunar when the optional Tela-circle AUR build
     # is unavailable (scripts/app-theme.sh picks whichever is whole).
     papirus-icon-theme

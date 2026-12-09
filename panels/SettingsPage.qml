@@ -42,11 +42,6 @@ Item {
     readonly property bool livePreviewActive: section === "island"
         && (islandEditor === "geometry" || islandEditor === "content")
         && pillPreviewMode !== "expanded"
-    function setIslandItem(context: string, item: string,
-            enabled: bool): void {
-        pillPreviewMode = context
-        SettingsStore.setIslandItemVisible(context, item, enabled)
-    }
     function setIslandSpacing(context: string, value: real): void {
         pillPreviewMode = context
         SettingsStore.setIslandMetric(context + "ItemSpacing", value)

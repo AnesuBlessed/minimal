@@ -122,9 +122,11 @@ you never have to type `start-hyprland`. Create
 | `Super + Shift + N` | Notifications |
 | `Super + T` | Terminal (foot) |
 | `Super + E` / `Super + B` | Files (Thunar) / Firefox |
+| `Super + O` | Code editor (VSCodium) |
 | `Super + Q` | Close window |
 | `Super + M` or `Super + F11` | Fullscreen |
 | `Super + Shift + F` | Toggle floating |
+| `Super + arrows` (or `H` `J` `K`; `L` locks) | Move focus; `Super + Ctrl + arrows` moves the window, `Super + Shift + arrows` resizes it |
 | `Super + 1`…`9` | Go to workspace (`Super + Shift + number`: move the window there) |
 | `Super + BackSpace` | Show or hide the "pocket" scratch workspace |
 | `Super + L` | Lock the screen |
@@ -134,6 +136,8 @@ you never have to type `start-hyprland`. Create
 | `Print` | Select a region and copy the screenshot to the clipboard |
 | `Shift + Print` | Select a region and open it in Swappy |
 | `Super + Print` | Copy a screenshot of all displays |
+| `Super + Shift + O` | Copy the text in a selected area (OCR) |
+| `Super + R` | Reload the Hyprland configuration |
 
 The full list is in [`hypr/keybinds.lua`](hypr/keybinds.lua).
 

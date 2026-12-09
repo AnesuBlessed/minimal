@@ -1707,7 +1707,7 @@ assert.equal(sent[3], 'normal:Suspend cancelled'); assert.equal(alerts.batterySt
 sent.length = 0; level(4); assert.deepStrictEqual(sent, ['critical:Battery very low']);
 level(2); alerts.suspendNow(); assert.equal(JSON.stringify(spawned.pop()), '["systemctl","suspend"]');
 assert(alerts.resumeRearm.running, 'waking on an empty battery warns again later');
-alerts.BatteryService.onBattery = false; alerts.suspendNow(); assert.equal(spawned.length, 0);
+alerts.BatteryService.onBattery = false; alerts.BatteryService.discharging = false; alerts.suspendNow(); assert.equal(spawned.length, 0);
 // Noise around the threshold does not re-warn; charging back past 13% re-arms.
 level(12, false); sent.length = 0; level(10); level(11); level(10); assert.equal(sent.length, 1);
 level(13); level(10); assert.equal(sent.length, 2);

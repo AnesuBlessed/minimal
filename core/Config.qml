@@ -264,7 +264,6 @@ QtObject {
     readonly property QtObject dashboard: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
-        readonly property int transition: 220
         readonly property bool showHero: SettingsStore.boolValue(
             "dashboard", "showHero", true)
         readonly property bool showMedia: SettingsStore.boolValue(
@@ -298,11 +297,6 @@ QtObject {
         readonly property int cardHeight: 74
         readonly property int cardGap: 8
         readonly property int stackMax: 3
-    }
-
-    readonly property QtObject hyprland: QtObject {
-        // Matches the numeric workspace bindings discovered on this machine.
-        readonly property int workspaceCount: 10
     }
 
     readonly property QtObject displays: QtObject {
@@ -399,7 +393,6 @@ QtObject {
             return SettingsStore.validWallpaperTransitions.indexOf(candidate) >= 0
                 ? candidate : "random"
         }
-        readonly property int cardHeight: 126
         readonly property real transitionDuration: SettingsStore.numberValue(
             "wallpaper", "transitionDuration", 0.9, 0.3, 2.5)
     }

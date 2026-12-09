@@ -102,14 +102,6 @@ QtObject {
             wifiDevice.scannerEnabled = requested
     }
 
-    function startScan(): void {
-        setScanning(true)
-    }
-
-    function stopScan(): void {
-        setScanning(false)
-    }
-
     function securityLabel(network): string {
         if (!network)
             return "Unknown security"

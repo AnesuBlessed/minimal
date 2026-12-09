@@ -185,10 +185,6 @@ QtObject {
         return fullscreenModeOn(workspace) === 1
     }
 
-    function workspaceFillOn(workspace): bool {
-        return fullscreenModeOn(workspace) === 2
-    }
-
     function monitorIsFocused(monitor): bool {
         return monitor !== null && monitor !== undefined
             && focusedMonitor !== null && focusedMonitor !== undefined
@@ -224,13 +220,6 @@ QtObject {
             ? monitorIsPrimary(monitor) : monitorIsFocused(monitor)
     }
 
-    function monitorLabel(monitor): string {
-        if (!monitor)
-            return "Display"
-        const name = monitor.name || "Display"
-        return /^(eDP|LVDS|DSI)-/i.test(name) ? name + " · Built-in" : name
-    }
-
     function setIslandPolicy(policy: string): bool {
         return SettingsStore.setIslandMonitorPolicy(policy)
     }
@@ -241,45 +230,6 @@ QtObject {
 
     function resetDisplayPreferences(): void {
         SettingsStore.resetDisplays()
-    }
-
-    function workspacesFor(monitor): var {
-        if (!monitor)
-            return []
-        return workspaces.filter(workspace => workspace?.monitor?.id === monitor.id)
-            .sort((left, right) => left.id - right.id)
-    }
-
-    function workspaceById(workspaceId: int): var {
-        for (const workspace of workspaces) {
-            if (workspace?.id === workspaceId)
-                return workspace
-        }
-        return null
-    }
-
-    function workspaceWindowCount(workspace: var): int {
-        return workspace?.toplevels?.values?.length || 0
-    }
-
-    function activateWorkspace(workspaceId: int): bool {
-        const id = Number(workspaceId)
-        if (!Number.isInteger(id) || id < 1
-                || id > Config.hyprland.workspaceCount) {
-            console.warn("Minimal refused invalid workspace id:", workspaceId)
-            return false
-        }
-
-        const existing = workspaceById(id)
-        if (existing) {
-            existing.activate()
-            return true
-        }
-
-        // Hyprland creates an empty numeric workspace on demand. The id is
-        // validated above before it becomes part of the native IPC request.
-        Hyprland.dispatch(`workspace ${id}`)
-        return true
     }
 
     property Connections hyprlandEvents: Connections {

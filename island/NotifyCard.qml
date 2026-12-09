@@ -99,9 +99,9 @@ Item {
     // A small bead grows from the preceding surface, pinches free and
     // expands into a softly rounded card. The same path runs backward on dismissal/expiry.
     readonly property real morph: Math.max(0, Math.min(1, Number(modelData?.morph ?? 0)))
-    readonly property real fall: smooth(0.02, 0.60, morph)
-    readonly property real expansion: smooth(0.32, 0.88, morph)
-    readonly property real contentOpacity: smooth(0.63, 0.92, morph)
+    readonly property real fall: smoothStep(0.02, 0.60, morph)
+    readonly property real expansion: smoothStep(0.32, 0.88, morph)
+    readonly property real contentOpacity: smoothStep(0.63, 0.92, morph)
     readonly property real remaining: Math.max(0, Math.min(1,
         Number(modelData?.remaining ?? 1)))
     // Countdown ring: the engine republishes `remaining` only when something
@@ -140,7 +140,7 @@ Item {
     readonly property real pillY: (root.detached
         ? -4 : (-Config.notifications.cardGap - 8)) * (1 - fall)
     readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
-    function smooth(start: real, end: real, value: real): real {
+    function smoothStep(start: real, end: real, value: real): real {
         const t = Math.max(0, Math.min(1, (value - start) / (end - start)))
         return t * t * (3 - 2 * t)
     }

@@ -125,7 +125,8 @@ QtObject {
     }
 
     function suspendNow(): void {
-        if (!BatteryService.onBattery || BatteryService.percentageInt > suspendPercent) {
+        if (!BatteryService.readingValid || !BatteryService.discharging
+                || BatteryService.percentageInt > suspendPercent) {
             batteryStage = Math.min(batteryStage, 2)
             return
         }
