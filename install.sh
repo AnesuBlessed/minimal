@@ -245,7 +245,13 @@ minimal_ui_finish() {
 # copied, including a cancelled prompt. The full-screen view replaces this
 # trap and prints the notice itself.
 SDDM_DEPLOYED=0
-trap 'rc=$?; (( rc == 0 )) || minimal_sddm_notice >&2' EXIT
+# The login-screen warning is only meaningful once this run got as far as
+# offering to install: a usage error (not Arch, run as root, an unknown option)
+# exits before INSTALL_ATTEMPTED is set and must not print it.
+# Exported so shellcheck can see it is used: the EXIT trap reads it from a
+# single-quoted string shellcheck does not analyse.
+export INSTALL_ATTEMPTED=0
+trap 'rc=$?; if (( rc != 0 && INSTALL_ATTEMPTED == 1 )); then minimal_sddm_notice >&2; fi' EXIT
 [[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
 # BEGIN INSTALLER PACKAGE HELPERS
@@ -466,6 +472,9 @@ for arg in "$@"; do
         *) die "$usage" ;;
     esac
 done
+# From here on a cancelled or failed run really did stop an installation, so
+# the exit notice must say the login screen was not updated.
+INSTALL_ATTEMPTED=1
 if ! $assume_yes; then
     if $skip_upgrade; then
         printf '%s\n' "This will install any missing packages, enable services/SDDM, and replace desktop configuration."
@@ -801,19 +810,43 @@ cp -rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
 # without changing other managed bindings or disabled preferences.
 bash "$ROOT_DIR/scripts/shortcutctl.sh" migrate \
     || log_warn "Could not migrate the managed launcher shortcut; regenerate it in Settings."
-# Hyprlock does not consistently expand $HOME inside path/cmd values.
-sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hyprlock.conf"
-sed -i "s|\$HOME|$HOME|g" "$CONFIG_HOME/hypr/hypridle.conf"
+# Hyprlock does not consistently expand $HOME inside path/cmd values, so they
+# are written out. Escape sed's replacement syntax first: a home directory
+# containing &, | or a backslash must not corrupt the configuration.
+home_replacement=${HOME//\\/\\\\}
+home_replacement=${home_replacement//&/\\&}
+home_replacement=${home_replacement//|/\\|}
+sed -i "s|\$HOME|$home_replacement|g" "$CONFIG_HOME/hypr/hyprlock.conf"
+sed -i "s|\$HOME|$home_replacement|g" "$CONFIG_HOME/hypr/hypridle.conf"
 if [[ ! -f "$CONFIG_HOME/minimal/settings.json" ]]; then
     bash "$ROOT_DIR/scripts/shortcutctl.sh" apply >/dev/null 2>&1 \
         || log_warn "Managed shortcuts were not generated; Super + W still opens the picker."
 fi
 log_ok "Hyprland Lua modules deployed."
 
-# Scripts and assets are referenced by absolute path from Hyprland/QML.
-rm -rf "$CONFIG_HOME/minimal/scripts" "$CONFIG_HOME/minimal/assets"
-ln -s "$ROOT_DIR/scripts" "$CONFIG_HOME/minimal/scripts"
-ln -s "$ROOT_DIR/assets" "$CONFIG_HOME/minimal/assets"
+# Scripts and assets are referenced by absolute path from Hyprland/QML, so
+# both are symlinks into the checkout. A real directory a user created here is
+# moved aside and reported instead of being deleted; the install backup also
+# holds a copy of anything under ~/.config/minimal.
+for name in scripts assets; do
+    link="$CONFIG_HOME/minimal/$name"
+    if [[ -e $link && ! -L $link ]]; then
+        keep="$link.before-minimal"
+        suffix=1
+        while [[ -e $keep || -L $keep ]]; do
+            keep="$link.before-minimal.$suffix"
+            suffix=$((suffix + 1))
+        done
+        if mv -- "$link" "$keep"; then
+            log_warn "Kept your $link as $keep; Minimal links its own copy there."
+        else
+            die "Could not move $link aside; move it yourself and rerun the installer."
+        fi
+    else
+        rm -f -- "$link"
+    fi
+    ln -s "$ROOT_DIR/$name" "$link"
+done
 chmod +x "$ROOT_DIR/scripts/"*.sh
 
 # User commands. A file the user put there under the same name is kept.

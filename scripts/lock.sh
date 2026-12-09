@@ -6,8 +6,17 @@
 # stacking whole lock surfaces on top of each other (duplicate weather,
 # doubled/ghosted icons). flock serialises launches; it is released by the
 # kernel if this script dies, so it can never go stale.
+# The guard lives in the user's own runtime directory. /tmp is world-writable:
+# another user could pre-create the lock file (or point it at a symlink, which
+# `exec 9>` would then truncate) and either block every lock or damage a file.
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ]; then
+    LOCK_DIR=$XDG_RUNTIME_DIR
+else
+    LOCK_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/minimal
+    (umask 077; mkdir -p -- "$LOCK_DIR") 2>/dev/null || exit 0
+fi
 if command -v flock >/dev/null 2>&1; then
-    LOCKFILE="${XDG_RUNTIME_DIR:-/tmp}/minimal-lock-$(id -u).lock"
+    LOCKFILE="$LOCK_DIR/minimal-lock-$(id -u).lock"
     exec 9>"$LOCKFILE" || exit 0
     flock -n 9 || exit 0
 fi
@@ -44,8 +53,8 @@ scale=1
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/settings.json"
 palette="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 monitors_conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/monitors.lua"
-cache_dir=${XDG_RUNTIME_DIR:-/tmp}
-if [ ! -d "$cache_dir" ] || [ -L "$cache_dir" ]; then cache_dir=/tmp; fi
+# Same private directory as the launch guard above.
+cache_dir=$LOCK_DIR
 cache="$cache_dir/minimal-lock-env-cache"
 stamp="$cache_dir/minimal-lock-env-stamp"
 # One `stat` for all four inputs (forks are what a Celeron pays for), taken

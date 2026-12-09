@@ -83,18 +83,35 @@ log_ok "All native source targets are present."
 required_failures=0
 if [[ $mode == full ]]; then
 log_info "Checking runtime commands..."
+# Commands without which the installed desktop cannot start or be configured.
+# Keep this list in step with CORE_COMMANDS in install.sh;
+# tests/installer-tests.sh fails if one lists a core command the other does not.
+core_commands=(Hyprland quickshell jq rofi foot wl-copy cliphist)
+# Everything else Minimal uses. A missing optional program is a warning: people
+# remove Firefox, Thunar or a screenshot tool on purpose, and that must not be
+# reported as a failed installation.
+optional_commands=(hyprctl thunar firefox zenity awww grim slurp wf-recorder
+    magick hyprlock hypridle brightnessctl playerctl notify-send sddm)
+missing_core=0
 missing=0
-for cmd in Hyprland quickshell foot rofi thunar firefox zenity awww wl-copy cliphist grim slurp \
-        wf-recorder jq magick hyprlock hypridle brightnessctl playerctl notify-send sddm; do
+for cmd in "${core_commands[@]}"; do
     if command -v "$cmd" >/dev/null 2>&1; then
         log_ok "Found: $cmd"
     else
-        log_warn "Command '$cmd' not installed; install.sh auto-installs it on the next run"
+        log_warn "Required command '$cmd' is not installed"
+        missing_core=$((missing_core + 1))
+    fi
+done
+for cmd in "${optional_commands[@]}"; do
+    if command -v "$cmd" >/dev/null 2>&1; then
+        log_ok "Found: $cmd"
+    else
+        log_warn "Optional command '$cmd' not installed; install.sh adds it on the next run"
         missing=$((missing + 1))
     fi
 done
-[[ "$missing" -eq 0 ]] || log_warn "$missing runtime command(s) still missing."
-required_failures=$missing
+[[ "$missing" -eq 0 ]] || log_warn "$missing optional runtime command(s) missing; the desktop still works without them."
+required_failures=$missing_core
 fi
 
 # 6. SDDM greeter theme

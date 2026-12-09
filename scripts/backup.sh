@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 fail() { printf 'Backup: %s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: backup.sh create | list | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
+usage() { printf '%s\n' 'Usage: backup.sh create | list | prune [--keep N] | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
 config=${XDG_CONFIG_HOME:-${HOME:?HOME is required}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $config == /* && $state == /* ]] || fail 'XDG config and state directories must be absolute.'
@@ -84,6 +84,41 @@ case "${1:-}" in
             # Validate in a subshell: malformed backup entries are skipped.
             if ( check_snapshot "$id" ) 2>/dev/null; then printf '%s\n' "$id"; fi
         done
+        ;;
+    prune)
+        # Every install.sh run and `backup.sh create` adds a snapshot and
+        # nothing ever removed one, so the store grew without limit. Keep the
+        # newest --keep entries (default 5) and delete only names that list and
+        # restore already accept: a file the user put here is never touched.
+        keep=5
+        case $# in
+            1) ;;
+            2) keep=$2 ;;
+            3) [[ $2 == --keep ]] || { usage >&2; exit 1; }; keep=$3 ;;
+            *) usage >&2; exit 1 ;;
+        esac
+        [[ $keep =~ ^[1-9][0-9]*$ ]] || fail 'Keep at least one snapshot: --keep N (N >= 1).'
+        open_store
+        shopt -s nullglob
+        entries=()
+        for candidate in "$store"/snapshot-* "$store"/install-*; do
+            id=${candidate##*/}
+            if ( check_snapshot "$id" ) 2>/dev/null; then entries+=("$id"); fi
+        done
+        total=${#entries[@]}
+        if (( total <= keep )); then
+            printf 'Nothing to prune: %d snapshot(s), keeping %d.\n' "$total" "$keep"
+            exit 0
+        fi
+        # Snapshot names are timestamped, so lexical order is age order.
+        mapfile -t sorted < <(printf '%s\n' "${entries[@]}" | sort)
+        for (( index = 0; index < total - keep; index++ )); do
+            id=${sorted[index]}
+            check_snapshot "$id" || fail "Refusing to remove unvalidated entry: $id"
+            rm -rf -- "$snap" || fail "Could not remove $id."
+            printf 'Removed %s\n' "$id"
+        done
+        printf 'Kept the newest %d snapshot(s).\n' "$keep"
         ;;
     preview|restore)
         action=$1; [[ $# -ge 2 ]] || { usage >&2; exit 1; }

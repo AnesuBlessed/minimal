@@ -1,0 +1,11 @@
+# Pin the toolchain every build is expected to work with. `native/Cargo.toml`
+# declares rust-version = "1.88", and a floating "stable" means a future
+# compiler can start failing (or a future clippy can start warning) for
+# contributors while the Arch-packaged Rust keeps building for users.
+#
+# Arch's `rust` package ignores this file; rustup users and CI do not, so
+# `cargo build`, `cargo test`, `cargo fmt` and `cargo clippy` agree.
+[toolchain]
+channel = "1.88.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

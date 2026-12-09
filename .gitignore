@@ -18,3 +18,7 @@ zlogo_preview.html
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Local Python tooling installed from tools/requirements-dev.txt
+.venv/
+venv/

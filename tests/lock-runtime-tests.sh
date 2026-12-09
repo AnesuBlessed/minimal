@@ -44,6 +44,19 @@ section "guard held by another process is a no-op"
 )
 [[ ! -s "$tmp/lock-starts" ]] || fail "lock started while the guard was held"
 
+section "the guard never needs a world-writable directory"
+# Without XDG_RUNTIME_DIR the guard moves to the user's cache directory. A /tmp
+# lock file can be pre-created by another user, or be a symlink this script
+# would then truncate.
+: > "$tmp/lock-starts"
+mkdir -p "$tmp/no-runtime-cache/minimal"
+env -u XDG_RUNTIME_DIR PATH="$tmp/bin:$PATH" XDG_CACHE_HOME="$tmp/no-runtime-cache" \
+    LOCK_START_LOG="$tmp/lock-starts" sh "$tmp/scripts/lock.sh"
+[[ $(grep -c '^started$' "$tmp/lock-starts") == 1 ]] \
+    || fail 'the lock did not start without XDG_RUNTIME_DIR'
+[[ -e "$tmp/no-runtime-cache/minimal/minimal-lock-$(id -u).lock" ]] \
+    || fail 'the single-instance guard was not created beside the user cache'
+
 section "no weather cache means blank lock labels and no curl"
 mkdir -p "$tmp/bin"
 cat > "$tmp/bin/curl" <<'MOCK'

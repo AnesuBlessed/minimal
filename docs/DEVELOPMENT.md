@@ -85,6 +85,11 @@ Back up the user's configuration first. Avoid changing personal/system files or 
 
 ## Performance starting point
 
+[docs/performance/2026-12-desktop-audit.md](performance/2026-12-desktop-audit.md)
+is a December 2026 measurement pass on one 2-core Celeron laptop. It records
+what was measured and what still missed its budget; it is history, not a
+current guarantee. Re-measure on the machine in question.
+
 Run on the target desktop only, with the user aware that the latency test opens and closes matching surfaces:
 
 ```bash

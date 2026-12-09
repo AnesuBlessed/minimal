@@ -1,3 +1,15 @@
+# Minimal desktop performance audit — December 2026
+
+**Scope.** One machine, recorded while tuning the shell. Treat it as history,
+not as a current guarantee: every figure comes from a 2-core Intel Celeron
+N4000 with Intel UHD 600 graphics, and the raw captures named below lived in
+the audit workspace, not in this repository. Re-measure with
+`./scripts/bench.sh` (see
+[DEVELOPMENT.md](../DEVELOPMENT.md#performance-starting-point)) before relying
+on any number here, and read
+[DEVELOPMENT.md](../DEVELOPMENT.md#known-implementation-limits-and-follow-up-context)
+for the limits this audit does not cover.
+
 ## 1. Verdict
 
 - **Lock screen**: Three Super+L cycles averaged ~657 ms (774 / 593 / 604 ms), all exceeding the 500 ms budget. The lock path uses `lock.sh` which spawns hyprlock; no child processes were spawned during the locked session, and GPU remained elevated (~56 %) throughout. **FAIL**.
@@ -74,7 +86,7 @@
 - PSS: burst start 140.5 MB, peak 143.2 MB, settle end 144.7 MB.
 - **Correctness**: 3 s timeout accuracy: card seen at 69.5 ms after send, published timeout 5000 ms, card gone at 5731 ms (error +2731 ms from theoretical 3 s due to countdown running locally). Drop-in animation after 30 s idle confirmed. Smooth countdown ring. Hover pauses ring. **PASS**.
 
-Raw files: `raw/t1_burst.markers.csv`, `raw/t1_burst.proc.csv`, `raw/t1_burst.sys.csv`, `raw/t1_settle.markers.csv`, `raw/t1_settle.proc.csv`, `raw/t1_settle.sys.csv`, `raw/t1_single.markers.csv`, `raw/t1_single.proc.csv`, `raw/t1_single.sys.csv`, `raw/t1_timeout.json`, `raw/t1_cardcpu.markers.csv`, `raw/t1_cardcpu.proc.csv`, `raw/t1_hovercpu.markers.csv`, `raw/t1_hovercpu.proc.csv`, `raw/t1_notif_mem.csv`.
+Raw artefacts: the CSV/PNG captures from this run were kept with the audit workspace and are not committed.
 
 ## 5. Test 2 — Lock screen (3 Super+L cycles)
 
@@ -95,7 +107,7 @@ Raw files: `raw/t1_burst.markers.csv`, `raw/t1_burst.proc.csv`, `raw/t1_burst.sy
 - Visual checks passed: clock flipped within 1 s of minute change, 4 power icons showed hover captions, labels were correct, unlock worked with password.
 - Clock flip photos captured: `raw/t2_clock_flip_0.png`, `raw/t2_clock_flip_1.png`, `raw/t2_clock_flip_2.png`.
 
-Raw files: `raw/t2_lock_times.json`, `raw/t2_locked.proc.csv`, `raw/t2_locked.sys.csv`, `raw/t2_locked.children.csv`, `raw/t2_clock_shots.json`, `raw/t2_clock_flip_*.png`.
+Raw artefacts: the CSV/PNG captures from this run were kept with the audit workspace and are not committed.
 
 ## 6. Test 3 — Lock with no weather data
 
@@ -109,7 +121,7 @@ Raw files: `raw/t2_lock_times.json`, `raw/t2_locked.proc.csv`, `raw/t2_locked.sy
 - All Wi-Fi restored after test; original weather.json and weather cache restored.
 - Weather fields return 1 (blank) when weather.json is absent; labels stay blank until WeatherService writes a new file.
 
-Raw files: `raw/t3_weather.json`, `raw/t2_weather1_children.csv`, `raw/t2_weather2_children.csv`, `raw/t2_weather3_children.csv`, `raw/t2_weather4_children.csv`.
+Raw artefacts: the CSV/PNG captures from this run were kept with the audit workspace and are not committed.
 
 ## 7. Test 4 — Picker
 
@@ -125,9 +137,9 @@ Raw files: `raw/t3_weather.json`, `raw/t2_weather1_children.csv`, `raw/t2_weathe
 - **User question**: Animation smoothness — picker opens with a frame-perfect transition; thumbnail grid populates progressively after the initial 700 ms delay. Thumbnail timing: ~1–1.5 s for full grid to appear.
 - **User question**: Thumbnail timing — the 700 ms delay (commit `289498f`) moves the native library scan out of `Component.onCompleted` competition; FolderListModel still picks up new wallpapers. First frame appears immediately; full grid within 1–1.5 s.
 
-Raw files: `raw/t4_picker.markers.csv`, `raw/t4_picker.proc.csv`, `raw/t4_picker_pss.csv`, `raw/t4_picker.sys.csv`, `raw/t4_picker.meta.json`.
+Raw artefacts: the CSV/PNG captures from this run were kept with the audit workspace and are not committed.
 
-## 5. Anything Broken / Worse
+## 8. Anything broken or worse
 
 - **Lock visible time**: All 3 cycles exceed 500 ms budget (774 / 593 / 604 ms). The `lock.sh` spawn path is the bottleneck; the `wtype Super+L` path is consistent but slow. The `hyprctl eval hl.dsp.exec_cmd(minimal_lock)` path may be faster but was not measured in this run.
 - **Picker CPU**: 60.9 % mean in first 700 ms is a significant spike on this 2-core CPU, driven by the native thumbnail library competing with Quickshell start-up. The 700 ms delay fix (`289498f`) reduces but does not eliminate the initial spike.
@@ -135,7 +147,7 @@ Raw files: `raw/t4_picker.markers.csv`, `raw/t4_picker.proc.csv`, `raw/t4_picker
 - **Total idle PSS**: 294.8 MB unchanged from old audit — the same processes (Hyprland 125.9 MB, quickshell 164.6 MB, awww 0.6 MB, etc.) contribute. No regression or improvement in the idle baseline.
 - **awww-daemon core dump**: The awww-daemon (PID 1055) has suffered 3 SIGABRT core dumps since install (dates: Dec 4, Dec 5, Dec 7 16:04). It is currently running (PID 1055) with 1 thread and 0.6 MB PSS. The dumps occur during wallpaper operations and may be related to the `awww` binary replacement from `swww`. Not scored as a regression since the daemon recovers automatically.
 
-## 6. Remaining Top Offenders (ranked by evidence)
+## 9. Remaining top offenders (ranked by evidence)
 
 1. **Lock visible latency** — 657 ms median (3 runs 774/593/604 ms). Budget 500 ms. Evidence: `raw/t2_lock_times.json`, `raw/t2_locked.proc.csv`. The `lock.sh` spawn → hyprlock initialization is the dominant cost; no child processes spawn during the locked session.
 2. **Picker open latency** — 476.7 ms median. Budget 400 ms. Evidence: `raw/t4_picker.markers.csv`, `raw/t4_picker.proc.csv`. The first 700 ms after open see ~60.9 % CPU from thumbnail competition; the bar needs ~500 ms on this Celeron.
@@ -143,7 +155,7 @@ Raw files: `raw/t4_picker.markers.csv`, `raw/t4_picker.proc.csv`, `raw/t4_picker
 4. **Blur GPU penalty** — ON 54.64 % / OFF 46.44 % GPU mean. Evidence: `raw/t6_blur.proc.csv`, `raw/t6_blur.sys.csv`. CPU delta is small (~0.6 %); GPU penalty ~8 % absolute persists.
 5. **Notification burst settle** — 0–40 s mean 14.64 % CPU, 40–60 s mean 3.85 %, 60–120 s mean 0.27 %. Evidence: `raw/t1_burst.proc.csv`, `raw/t1_settle.proc.csv`. Settles below 1 % after ~48 s; the per-card countdown timer fix (`1c1255b`) is working.
 
-## 7. Caveats
+## 10. Caveats
 
 - **Battery telemetry**: AC online=1, but battery reports Discharging 100 % and upower energy-rate 0 W (sensor appears to report 0; values may be unreliable on this Celeron platform).
 - **Hyprland CPU**: The opencode agent TUI inflates Hyprland's measured CPU (opencode processes 1784/1795 show 0.663 % / 0.770 % CPU each). Idle metrics exclude opencode processes; the 0.142 % / 0.193 % figures are for Hyprland/quickshell only.

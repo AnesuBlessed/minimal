@@ -45,6 +45,7 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 | `--yes` | Do not ask for confirmation (for scripted installs) |
 | `--plain` | Plain log output instead of the full-screen progress view |
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
+| `--skip-upgrade` | Install only what is missing instead of running the full `pacman -Syu` (`minimal-update` passes this) |
 
 When the installer finishes, log out and choose **Hyprland** in SDDM, or run
 `Hyprland` from a text console.
@@ -184,6 +185,17 @@ single item, for example your previous Hyprland configuration:
 `--replace` keeps the current version in a recovery directory beside it rather
 than deleting it. `./scripts/backup.sh create` takes a fresh snapshot at any time.
 
+The installer writes a backup on every run and `create` adds one each time it is
+called, so the store grows. Keep the newest five and delete the rest:
+
+```bash
+./scripts/backup.sh prune              # keep the 5 newest
+./scripts/backup.sh prune --keep 2     # keep fewer
+```
+
+`prune` only removes entries that `list` and `restore` accept; a file you put in
+`~/.local/state/minimal-backups/` yourself is never touched.
+
 To stop using Minimal:
 
 1. Restore the configuration items you want from the install backup, as above.
@@ -203,7 +215,12 @@ installed.
 - **Check the installation:** `./scripts/check.sh` lists missing commands,
   native binaries, theme files and differences in deployed configuration.
   `./scripts/check-deployment.sh` runs the read-only deployment comparison alone.
-  A warning can indicate an intentionally customized file; neither check replaces it.
+  `./scripts/self-check.sh` inspects a live session (wallpaper daemon, crash
+  reports, the notification service) and can time the launcher, clipboard and
+  picker (`QUICK=1` skips the timings).
+  A warning can indicate an intentionally customized file; none of these checks
+  replaces it, and only a missing *required* command fails `check.sh` — a
+  program you removed on purpose (Firefox, Thunar) is reported as optional.
 - **The Island does not appear or looks broken:** restart the shell with
   `pkill -x quickshell; setsid quickshell -p ~/minimal >/dev/null 2>&1 &`.
   Quickshell does not reload edited QML by itself.

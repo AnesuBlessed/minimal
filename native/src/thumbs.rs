@@ -67,9 +67,11 @@ pub fn picker_dir() -> PathBuf {
 /// recurse into the bundled wallpaper subdirectories. Names are de-duplicated
 /// because two categories may contain a file with the same basename.
 /// Public wrapper: `wallpaper list` reports each item's thumbnail file name
-/// (the picker index naming, which dedupes collisions).
-pub fn unique_names_public() -> Vec<String> {
-    unique_names(&crate::wallpaper::discover())
+/// (the picker index naming, which dedupes collisions) for a list the caller
+/// already discovered. Taking the items avoids a second full library walk,
+/// which the picker paid on every refresh.
+pub fn unique_names_for(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String> {
+    unique_names(items)
 }
 
 fn unique_names(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String> {

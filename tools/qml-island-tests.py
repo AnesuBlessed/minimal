@@ -14,7 +14,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QObject, QPointF, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
-from PySide6.QtQuick import QQuickItem, QQuickWindow  # register visual item wrappers
+from PySide6.QtQuick import QQuickWindow  # register visual item wrappers
 from PySide6.QtTest import QTest
 
 root = Path(__file__).resolve().parents[1]

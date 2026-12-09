@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Render the Bash prompt in a pty and ensure path text is not executed."""
 import os
-from pathlib import Path
 import pty
 import select
 import subprocess
 import tempfile
+from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as directory:

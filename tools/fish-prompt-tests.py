@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Exercise the Fish prompt in a real interactive shell, if Fish is installed."""
-import os
 import fcntl
-from pathlib import Path
+import os
 import pty
-import termios
 import select
 import shutil
 import subprocess
 import tempfile
+import termios
+from pathlib import Path
 
 fish = shutil.which('fish')
 if not fish:

@@ -18,7 +18,8 @@ live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | `rofi/`, `foot/`, `fastfetch/` | App configuration that the palette engine themes |
 | `sddm/silent/` | The vendored SDDM greeter theme |
 | `tests/` | Shell test suites; `tests/lib.sh` holds the shared helpers |
-| `tools/` | Developer-only Python tests (installer UI, QML, terminal prompt) |
+| `tools/` | Developer-only Python tests (installer UI, QML, terminal prompt) and `requirements-dev.txt` |
+| `docs/` | Implementation notes (`DEVELOPMENT.md`), proposals, and past measurements (`docs/performance/`) |
 | `install.sh` | The installer |
 
 ## Tools
@@ -30,10 +31,11 @@ To run the full test suite you need:
 - **Python 3**, for `tools/` and several mocks in the shell tests
 - **Node.js**, for the QML JavaScript model tests
 - **Lua 5.4**, for the Hyprland configuration syntax check
-- **shellcheck**: `pip install shellcheck-py`
-- **PySide6**: `pip install PySide6-Essentials`, for the QML tests. It provides
-  `pyside6-qmlformat`. The Island tests also need the system GL/EGL libraries
-  (`mesa` on Arch, `libgl1 libegl1` on Debian/Ubuntu).
+- **shellcheck**, **PySide6** and **ruff**: `pip install -r tools/requirements-dev.txt`
+  (or the system packages of the same name). PySide6 provides
+  `pyside6-qmlformat` for the QML syntax check. The Island tests also need the
+  system GL/EGL libraries (`mesa` on Arch, `libgl1 libegl1` on Debian/Ubuntu).
+  ruff lints `tools/`; the runtime itself stays Python-free.
 
 Missing optional tools make their checks print `SKIP:` locally. They are never
 silently passed over.
@@ -77,6 +79,18 @@ has the checklist.
 - Rust tests go next to the code (`#[cfg(test)] mod tests`). Tests that run the
   binary go in `native/tests/`.
 
+## Checking an installed desktop
+
+Four read-only scripts answer different questions; none of them changes
+anything, and a warning can mean a deliberately customized file:
+
+| Script | Answers |
+| --- | --- |
+| `./scripts/check.sh` | Is the installed desktop complete? Required and optional commands, build artefacts, the SDDM theme, and differences in deployed configuration. Only a missing *required* command or artefact fails it. |
+| `./scripts/check-deployment.sh` | What differs between this checkout and what is deployed? A single comparison with no verdict. |
+| `./scripts/self-check.sh` | Is the running session healthy? Wallpaper daemon, crash reports, the notification service, and (unless `QUICK=1`) launcher/picker timings. |
+| `./scripts/check.sh --source` | Is the checkout structurally intact? No runtime commands; CI runs this. |
+
 ## Rules for changes
 
 - **No Python at runtime.** Python is only for `tools/` and test mocks.
@@ -109,7 +123,9 @@ has the checklist.
   `assets/fonts/lucide-shell.ttf`. The shell loads that small subset, not
   the full `lucide.ttf`; the tests fail if an icon is missing from it.
 - Shell scripts must pass `shellcheck -S warning`. Rust must pass `cargo fmt`
-  and clippy with no warnings.
+  and clippy with no warnings (`rust-toolchain.toml` pins the compiler, so
+  rustfmt and clippy results do not drift between machines). Python in
+  `tools/` must pass `ruff check tools/`.
 
 ## Pull requests
 

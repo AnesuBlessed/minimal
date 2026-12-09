@@ -135,7 +135,10 @@ main() {
             cd /
             mv -- "$root" "$moved_from" && note "moved the checkout back to $moved_from"
         fi
-        fail "install.sh stopped; nothing else was changed. Run minimal-update again when ready."
+        # install.sh backups and deploys before it verifies, so most of the
+        # work is usually already done at this point; say so instead of
+        # claiming nothing changed.
+        fail "install.sh stopped before the update finished (see the lines above); the shell was not restarted. Run minimal-update again once the cause is fixed."
     fi
 
     # Load the new shell. Only inside a running Hyprland session.
