@@ -67,9 +67,50 @@ MINIMAL_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
     "Installing desktop packages" "Enabling system services"
     "Building native components" "Setting up your desktop" "Verifying installation")
 
+# The installer's own log. Reading its open descriptor rather than the
+# log's path keeps the view live even if the file is renamed, rewritten or
+# deleted underneath it; the path is the fallback outside Linux.
+# A dedicated descriptor (not fd 1, which a command may briefly point at the
+# terminal) so reading it can never wait for keyboard input.
+minimal_ui_source() {
+    local fd=/proc/${MINIMAL_UI_PID:-0}/fd/${MINIMAL_UI_LOG_FD:-none}
+    if [[ -n ${MINIMAL_UI_PID:-} && -n ${MINIMAL_UI_LOG_FD:-} && -r $fd ]]; then
+        printf '%s' "$fd"
+    else
+        printf '%s' "$MINIMAL_UI_LOG"
+    fi
+}
+
+# Printable recent output: carriage returns become lines and control
+# characters (escape included) are dropped before reaching the terminal.
+# Colour and title sequences are removed whole so no "[32m" remnants show.
+minimal_ui_tail() {
+    { tr '\r' '\n' < "$(minimal_ui_source)"; } 2>/dev/null | tail -n "$1" \
+        | LC_ALL=C sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\x1b\][^\x07\x1b]*\(\x07\|\x1b\\\)//g' | LC_ALL=C tr -d '\000-\010\013-\037\177' || true
+}
+
+# The program doing the work right now: the deepest process under the
+# installer, skipping shells and wrappers and this view itself ($2).
+minimal_ui_busy() {
+    command -v ps >/dev/null 2>&1 || return 0
+    ps -e -o pid=,ppid=,comm= 2>/dev/null | awk -v root="$1" -v skip="$2" '
+        { kids[$2] = kids[$2] " " $1; name[$1] = $3 }
+        function walk(pid, depth,   list, n, i) {
+            if (pid == skip) return
+            if (depth > 0 && name[pid] !~ /^(bash|sh|sudo|sleep|timeout|env|tee|cat|tail|tr|awk|ps)$/ && depth >= best_depth) {
+                best = name[pid]; best_depth = depth
+            }
+            n = split(kids[pid], list, " ")
+            for (i = 1; i <= n; i++) walk(list[i], depth + 1)
+        }
+        END { best_depth = 0; walk(root, 0); if (best != "") print best }'
+}
+
 minimal_ui_render() {
     local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
     local done_mark pending_mark bar_width filled elapsed started=$SECONDS
+    local now_line='' busy='' log_size=-1 size_now quiet changed=$SECONDS hint
+    local quiet_after=${MINIMAL_UI_QUIET_AFTER:-20}
     local -a spin=('|' '/' '-' '\')
     if [[ $MINIMAL_UI_UNICODE == 1 ]]; then spin=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); fi
     while :; do
@@ -114,18 +155,46 @@ minimal_ui_render() {
             fi
             printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${MINIMAL_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$MINIMAL_UI_TTY"
         done
-        if (( cols < 70 )); then
-            printf '\n  \033[2mPlease keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
-        else
-            printf '\n  \033[2mProgress counts stages, not time. Please keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
+        # Twice a second: has the log grown? New output updates the "Now"
+        # line; a long quiet spell names the program that is still busy
+        # (found at once, then rechecked every two seconds), so a slow upgrade or build never looks
+        # like a frozen installer.
+        if (( tick % 3 == 0 )); then
+            size_now=$(stat -L -c %s "$(minimal_ui_source)" 2>/dev/null) || size_now=0
+            if [[ $size_now != "$log_size" ]]; then
+                log_size=$size_now changed=$SECONDS busy=''
+                now_line=$(minimal_ui_tail 12 | sed '/^[[:space:]]*$/d' | tail -n 1) || now_line=''
+                now_line=${now_line#"${now_line%%[![:space:]]*}"}
+            elif (( SECONDS - changed >= quiet_after )) && [[ -z $busy ]] || (( tick % 12 == 0 && SECONDS - changed >= quiet_after )); then
+                busy=$(minimal_ui_busy "$MINIMAL_UI_PID" "$BASHPID") || busy=''
+            fi
         fi
-        if (( show_log )) && (( rows >= 30 )); then
+        quiet=$((SECONDS - changed))
+        case $current in
+            3) hint='Upgrades and downloads can take a while.' ;;
+            5) hint='Compiling can take several minutes.' ;;
+            *) hint='Progress counts stages, not time.' ;;
+        esac
+        printf '\n' >&"$MINIMAL_UI_TTY"
+        if [[ -n $now_line ]]; then
+            printf '  \033[38;5;189mNow:\033[0m \033[2m%s\033[0m\n' "${now_line:0:$((cols > 10 ? cols - 10 : 1))}" >&"$MINIMAL_UI_TTY"
+        fi
+        if (( quiet >= quiet_after )); then
+            line="Still working${busy:+ ($busy)}; no new output for $((quiet / 60)):$(printf '%02d' $((quiet % 60))). Please wait."
+            printf '  \033[38;5;222m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$MINIMAL_UI_TTY"
+        elif (( cols < 70 )); then
+            printf '  \033[2mPlease keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
+        else
+            line="$hint Please keep this window open."
+            printf '  \033[2m%s\033[0m\n' "${line:0:$((cols - 4))}" >&"$MINIMAL_UI_TTY"
+        fi
+        if (( show_log )) && (( rows >= 31 )); then
             printf '\n  Recent output (full log is saved):\n' >&"$MINIMAL_UI_TTY"
-            # Strip control characters, including escape, before printing
-            # untrusted command output to the terminal. Limit each line.
+            # Untrusted command output: control characters are already
+            # stripped; each line is limited to the terminal width.
             while IFS= read -r line; do
                 printf '  \033[2m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$MINIMAL_UI_TTY"
-            done < <(tr '\r' '\n' < "$MINIMAL_UI_LOG" | tail -n 4 | LC_ALL=C tr -d '\000-\010\013-\037\177')
+            done < <(minimal_ui_tail 4)
         elif (( show_log )); then
             printf '  Enlarge the terminal to see recent output.\n' >&"$MINIMAL_UI_TTY"
         fi
@@ -176,6 +245,7 @@ SHIM
         return 1
     fi
     export MINIMAL_REAL_SUDO
+    MINIMAL_UI_PID=$$
     PATH="$MINIMAL_UI_TMP/bin:$PATH"
     export PATH
     locale_value=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
@@ -184,6 +254,7 @@ SHIM
     # The alternate screen preserves the user's earlier confirmation and prompt.
     printf '\033[?1049h\033[?25l' >&"$MINIMAL_UI_TTY"
     exec > "$MINIMAL_UI_LOG" 2>&1 < /dev/null
+    exec {MINIMAL_UI_LOG_FD}>&1
     printf 'Minimal installation log\n'
     minimal_ui_render &
     MINIMAL_UI_RENDER_PID=$!
@@ -206,7 +277,14 @@ minimal_ui_finish() {
     fi
     stty "$MINIMAL_UI_SAVED_TTY" <&"$MINIMAL_UI_TTY" 2>/dev/null || true
     printf '\033[?25h\033[?1049l' >&"$MINIMAL_UI_TTY"
-    warning_count=$(grep -c '\[WARN\]' "$MINIMAL_UI_LOG" 2>/dev/null) || true
+    # If something replaced the log file during the run, the installer kept
+    # writing to the original: save that, so "Full log" holds everything.
+    local log_source
+    log_source=$(minimal_ui_source)
+    if [[ $log_source != "$MINIMAL_UI_LOG" && ! $log_source -ef $MINIMAL_UI_LOG ]]; then
+        (umask 077; cat "$log_source" > "$MINIMAL_UI_LOG.saved" && mv -f -- "$MINIMAL_UI_LOG.saved" "$MINIMAL_UI_LOG") 2>/dev/null || true
+    fi
+    warning_count=$(grep -c '\[WARN\]' "$(minimal_ui_source)" 2>/dev/null) || true
     printf '\n' >&"$MINIMAL_UI_TTY"
     if (( rc == 0 )); then
         minimal_ui_brand 80 24 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
@@ -230,7 +308,7 @@ minimal_ui_finish() {
         printf '  Review the log and resolve the cause before retrying.\n' >&"$MINIMAL_UI_TTY"
         printf '  If administrator authentication expired, rerun with --plain.\n' >&"$MINIMAL_UI_TTY"
         printf '\n  Recent output:\n' >&"$MINIMAL_UI_TTY"
-        tr '\r' '\n' < "$MINIMAL_UI_LOG" | tail -n 8 | LC_ALL=C tr -d '\000-\010\013-\037\177' >&"$MINIMAL_UI_TTY" || true
+        minimal_ui_tail 8 >&"$MINIMAL_UI_TTY" || true
     fi
     if [[ -n ${backup:-} ]]; then
         printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$MINIMAL_UI_TTY"
