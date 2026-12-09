@@ -71,10 +71,18 @@ def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
         # multi-call binary that picks its applet by name.
         (tmp / "bin/pacman").write_text('#!/bin/sh\nsleep "$1"\n:\n')
         (tmp / "bin/pacman").chmod(0o755)
+        # Programs that cannot start while glibc is replaced: the view's own
+        # tail must fail quietly, never into the log.
+        real_tail = subprocess.run(["bash", "-c", "command -v tail"], capture_output=True,
+                                   text=True, check=True).stdout.strip()
+        (tmp / "bin/tail").write_text(
+            '#!/bin/sh\nif [ -e "$BROKEN_FLAG" ]; then echo "tail: cannot execute: required file not found" >&2; exit 127; fi\n'
+            'exec ' + real_tail + ' "$@"\n')
+        (tmp / "bin/tail").chmod(0o755)
         env = os.environ.copy()
         env.update(HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm-256color",
                    LANG=locale, LC_ALL=locale, SUDO_TRACE=str(tmp / "sudo-trace"),
-                   PATH=str(tmp / "bin") + ":" + env["PATH"], MINIMAL_UI_QUIET_AFTER="2")
+                   PATH=str(tmp / "bin") + ":" + env["PATH"], MINIMAL_UI_QUIET_AFTER="2", BROKEN_FLAG=str(tmp / "broken"))
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
         before = termios.tcgetattr(slave)
@@ -102,6 +110,10 @@ if [[ $MODE == replaced ]]; then
     sleep 2.5
 fi
 if [[ $MODE == quiet ]]; then pacman 6; fi
+if [[ $MODE == glibc ]]; then
+    : > "$BROKEN_FLAG"; echo 'upgrading glibc...'; sleep 2; rm -f "$BROKEN_FLAG"
+    echo 'glibc upgraded'; sleep 1
+fi
 minimal_ui_stage 7
 FASTFETCH_NOTICE=1
 if [[ $MODE != failure && $MODE != interrupt ]]; then SDDM_DEPLOYED=1; fi
@@ -161,13 +173,16 @@ sleep .4
         if mode == "replaced":
             assert "Now: output after the log was replaced" in clean, "view froze when the log file was replaced"
             assert "output after the log was replaced" in logs[0].read_text(), "full log lost later output"
+        if mode == "glibc":
+            assert "required file not found" not in logs[0].read_text(), "the view wrote its errors into the log"
+            assert "Now: glibc upgraded" in clean, "the view stopped after commands failed to start"
         if mode == "quiet":
             assert "Still working (pacman); no new output for 0:" in clean, "quiet spell not explained"
             assert "Upgrades and downloads can take a while." in clean
         assert "Full log:" in text
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
         assert "]0;unsafe-title" not in clean, "title sequence remnants on screen"
-        if mode in ("success", "replaced", "quiet"):
+        if mode in ("success", "replaced", "quiet", "glibc"):
             assert rc == 0 and "Minimal is installed." in text and "1 warning(s)" in text
             assert "NOT UPDATED" not in text, "a deployed login screen must not be reported missing"
             assert "Fastfetch configuration was preserved" in text
@@ -224,7 +239,7 @@ eval "$PREFLIGHT"
 test_preflight_feedback()
 
 
-for mode in ("success", "failure", "interrupt", "replaced", "quiet"):
+for mode in ("success", "failure", "interrupt", "replaced", "quiet", "glibc"):
     run_fixture(mode)
 run_fixture("success", 50, 20)
 run_fixture("success", 40, 15)
@@ -233,4 +248,4 @@ run_fixture("success", 40, 15, "C")
 result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; minimal_ui_start || echo plain-fallback'],
                         env={**os.environ, "UI_SOURCE": UI_SOURCE}, capture_output=True, text=True)
 assert result.returncode == 0 and result.stdout.strip() == "plain-fallback"
-print("Installer presentation tests passed (success, failure, interrupt, replaced log, quiet step, compact and non-TTY).")
+print("Installer presentation tests passed (success, failure, interrupt, replaced log, quiet step, glibc upgrade, compact and non-TTY).")
