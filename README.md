@@ -64,7 +64,7 @@ Here is what it does, step by step:
    run `minimal-update --full` to do both.
 5. Reboots the machine after a 10-second countdown, so every change
    (packages, drivers, services, keybinds and the shell) starts fresh. Save
-   open work first.
+   open work first, or press C during the countdown to reboot later.
 
 **Coming from Zenith?** The project was renamed. Your install predates the
 `minimal-update` command, so run it once straight from GitHub. This works from

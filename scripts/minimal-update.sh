@@ -2,6 +2,7 @@
 # minimal-update — bring Minimal up to date in one step.
 #
 #   minimal-update           fetch main, redeploy with install.sh, reboot
+#                            (press C during the countdown to reboot later)
 #   minimal-update --yes     the same without install.sh's confirmation prompt
 #   minimal-update --full    also upgrade the whole system (pacman -Syu)
 #
@@ -131,7 +132,7 @@ main() {
         printf 'The checkout now lives in %s.\n' "$root"
     fi
     # Always reboot after an update: new packages, drivers, services,
-    # keybinds, autostart and the shell all start fresh (no opt-out).
+    # keybinds, autostart and the shell all start fresh (C cancels the countdown).
     exec bash "$root/scripts/reboot-after.sh" update
 }
 

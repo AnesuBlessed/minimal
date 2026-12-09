@@ -118,8 +118,9 @@ grep -q 'preselect_sddm_session' "$ROOT/install.sh" \
     || fail "installer must preselect the Hyprland session"
 grep -q 'systemctl reboot' "$ROOT/scripts/reboot-after.sh" \
     || fail "installer must reboot when it finishes"
-# Rebooting after every install and update is mandatory: no opt-out flag,
-# no Ctrl+C escape, and minimal-update reboots once install.sh succeeded.
+# Every install and update ends with a reboot: no opt-out flag, and
+# minimal-update reboots once install.sh succeeded. Only the update's
+# countdown can be cancelled from the keyboard (tests/update-tests.sh).
 grep -q 'scripts/reboot-after.sh" install' "$ROOT/install.sh" \
     || fail "installer must reboot through reboot-after.sh"
 if grep -q -- '--no-reboot) reboot_now=false' "$ROOT/install.sh"; then
@@ -131,7 +132,7 @@ fi
 grep -q 'exec bash "$root/scripts/reboot-after.sh" update' "$ROOT/scripts/minimal-update.sh" \
     || fail "minimal-update must reboot after a successful update"
 grep -q "trap '' INT QUIT TSTP" "$ROOT/scripts/reboot-after.sh" \
-    || fail "Ctrl+C must not cancel the reboot"
+    || fail "Ctrl+C must not cancel the reboot after an install"
 
 section "alternatives and missing packages"
 [[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"
