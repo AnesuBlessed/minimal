@@ -94,6 +94,17 @@ QtObject {
         }
     }
 
+    // pavucontrol: per-app volume, card profiles and every device setting
+    // the Controls page keeps out of the way. Opens on its per-app tab
+    // (Playback for output, Recording for input); says so when it is not
+    // installed instead of doing nothing.
+    function openMixer(tab: string): void {
+        Quickshell.execDetached(["sh", "-c",
+            "if command -v pavucontrol >/dev/null 2>&1; then exec pavucontrol --tab=\"$1\"; "
+            + "else exec notify-send -a Minimal 'Sound mixer' 'pavucontrol is not installed: run minimal-update'; fi",
+            "sh", tab === "input" ? "2" : "1"])
+    }
+
     function displayName(node, fallback): string {
         if (!node)
             return fallback

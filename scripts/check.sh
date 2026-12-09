@@ -91,7 +91,8 @@ core_commands=(Hyprland quickshell jq rofi foot wl-copy cliphist)
 # remove Firefox, Thunar or a screenshot tool on purpose, and that must not be
 # reported as a failed installation.
 optional_commands=(hyprctl thunar firefox zenity awww grim slurp wf-recorder
-    magick hyprlock hypridle brightnessctl playerctl notify-send sddm)
+    magick hyprlock hypridle brightnessctl playerctl notify-send sddm wpctl pactl
+    pavucontrol)
 missing_core=0
 missing=0
 for cmd in "${core_commands[@]}"; do

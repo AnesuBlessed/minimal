@@ -805,6 +805,46 @@ Item {
                         TapHandler { onTapped: root.toggleDiscovery() }
                         Behavior on color { ColorAnimation { duration: Animations.fast } }
                     }
+                    // The full mixer: per-app volume, device profiles.
+                    Rectangle {
+                        objectName: "control-center-mixer"
+                        visible: !root.detailSubviewActive
+                            && (root.displayedSection === "output"
+                                || root.displayedSection === "input")
+                        Layout.preferredWidth: mixerRow.implicitWidth + Theme.space3 * 2
+                        Layout.preferredHeight: 24
+                        radius: height / 2
+                        color: mixerHover.hovered ? Theme.fillHover : Theme.fillSubtle
+                        border.width: 1
+                        border.color: Theme.hairline
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Open the sound mixer"
+                        Accessible.onPressAction: AudioService.openMixer(root.displayedSection)
+
+                        Row {
+                            id: mixerRow
+                            anchors.centerIn: parent
+                            spacing: Theme.space1
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: Icons.sliders
+                                color: Theme.surfaceText
+                                font.family: Icons.family
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            }
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Mixer"
+                                color: Theme.surfaceText
+                                font.family: Typefaces.softMedium
+                                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                font.weight: Font.Medium
+                            }
+                        }
+                        HoverHandler { id: mixerHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: AudioService.openMixer(root.displayedSection) }
+                        Behavior on color { ColorAnimation { duration: Animations.fast } }
+                    }
                     Text {
                         visible: !root.detailSubviewActive
                         text: root.detailModel.length + (root.detailModel.length === 1 ? " option" : " options")

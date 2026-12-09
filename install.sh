@@ -369,8 +369,14 @@ PACKAGES=(
     qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
     qt5ct qt6ct gnome-themes-extra dconf
 
-    # Audio, network, hardware
-    pipewire pipewire-pulse wireplumber libpulse playerctl
+    # Audio, network, hardware. Sound path: PipeWire (+ pipewire-pulse for
+    # PulseAudio apps, pipewire-alsa for ALSA apps) -> WirePlumber -> ALSA
+    # (UCM profiles from alsa-ucm-conf; Intel/AMD DSP firmware from
+    # sof-firmware, without which many laptops have no sound card at all).
+    # rtkit gives PipeWire realtime priority, so sound does not crackle while
+    # a slow CPU is busy. pavucontrol is the full mixer (per-app volume).
+    pipewire pipewire-pulse pipewire-alsa wireplumber libpulse playerctl
+    alsa-utils alsa-ucm-conf sof-firmware rtkit pavucontrol
     bluez bluez-utils networkmanager upower power-profiles-daemon
     brightnessctl pciutils wireless_tools curl polkit
 
@@ -405,6 +411,7 @@ CORE_COMMANDS=(
     "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
     "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
     "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
+    "wpctl:wireplumber:repo" "pactl:libpulse:repo"
 )
 
 # True when the sync databases can resolve a target (name or provision).
@@ -1141,6 +1148,22 @@ if bash "$ROOT_DIR/scripts/login-videoctl.sh" library; then
 else
     log_warn "Could not create ~/Videos/Minimal Login; create it when convenient."
 fi
+
+# Sound: Minimal's PipeWire tuning and the PipeWire user services (see
+# scripts/audio-setup.sh). PipeWire restarts only when something changed.
+audio_result=$(bash "$ROOT_DIR/scripts/audio-setup.sh" apply 2>&1)
+case $audio_result in
+    *CONFIG=failed*) log_warn "Could not write the PipeWire tuning to $CONFIG_HOME/pipewire." ;;
+esac
+case $audio_result in
+    *SERVICES=missing*) log_warn "PipeWire's user services are missing; sound may not work until pipewire and wireplumber are installed." ;;
+    *SERVICES=failed*) log_warn "Could not enable PipeWire's user services; run: systemctl --user enable --now pipewire.socket pipewire-pulse.socket wireplumber.service" ;;
+    *SERVICES=no-user-session*) log_info "Sound settings are in place; they take effect at the next login." ;;
+esac
+case $audio_result in
+    *RESTARTED=true*) log_info "Sound system restarted with the new settings." ;;
+    *RESTARTED=failed*) log_warn "PipeWire did not restart; log out and in to apply the sound settings." ;;
+esac
 
 # Terminal, prompt and fastfetch
 [[ -f "$ROOT_DIR/foot/foot.ini" ]] && cp -f --remove-destination "$ROOT_DIR/foot/foot.ini" "$CONFIG_HOME/foot/foot.ini"
