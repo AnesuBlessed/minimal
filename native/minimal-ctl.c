@@ -320,9 +320,59 @@ static int send_shell_command(const char *command) {
     return written == (ssize_t)len ? 0 : -1;
 }
 
+/* `minimal-ctl capture <action> [output]`: hand a capture key to the shell,
+ * whose own area selector is already loaded and opens on the next frame.
+ * When the shell is not answering, screenshots, mark-up and copy-text run
+ * scripts/capturectl.sh directly (slurp asks for the area); a recording
+ * needs the shell and exits 3. Only known words are sent. */
+static int capture_command(int argc, char **argv) {
+    static const char *const actions[] = {"region", "record", "annotate", "ocr", "screen", "all", NULL};
+    static const char *const outputs[] = {"save", "copy", "both", NULL};
+    if (argc < 3 || argc > 4) {
+        fprintf(stderr, "Usage: %s capture <region|record|annotate|ocr|screen|all> [save|copy|both]\n", argv[0]);
+        return 1;
+    }
+    int known = 0;
+    for (int i = 0; actions[i]; i++) known |= strcmp(argv[2], actions[i]) == 0;
+    if (known && argc == 4) {
+        known = 0;
+        for (int i = 0; outputs[i]; i++) known |= strcmp(argv[3], outputs[i]) == 0;
+    }
+    if (!known) {
+        fprintf(stderr, "%s: unknown capture request\n", argv[0]);
+        return 1;
+    }
+    const char *action = argv[2];
+    char line[64];
+    snprintf(line, sizeof(line), "capture %s%s%s\n", action, argc == 4 ? " " : "", argc == 4 ? argv[3] : "");
+    if (send_shell_command(line) == 0)
+        return 0;
+    if (strcmp(action, "record") == 0) {
+        fprintf(stderr, "%s: recording needs the shell running\n", argv[0]);
+        return 3;
+    }
+    char helper[PATH_MAX];
+    if (snprintf(helper, sizeof(helper), "%s/scripts/capturectl.sh", get_minimal_root()) >= (int)sizeof(helper))
+        return 1;
+    if (strcmp(action, "annotate") == 0 || strcmp(action, "ocr") == 0) {
+        char *const args[] = {"bash", helper, (char *)action, NULL};
+        execvp("bash", args);
+    } else {
+        const char *mode = strcmp(action, "region") == 0 ? "region"
+            : strcmp(action, "screen") == 0 ? "monitor" : "full";
+        const char *output = argc == 4 ? argv[3] : strcmp(action, "region") == 0 ? "copy" : "both";
+        char *const args[] = {"bash", helper, "screenshot", (char *)mode, "", (char *)output, NULL};
+        execvp("bash", args);
+    }
+    perror("execvp");
+    return 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc >= 2 && strcmp(argv[1], "capture") == 0)
+        return capture_command(argc, argv);
     if (argc < 3 || strcmp(argv[1], "toggle") != 0) {
-        fprintf(stderr, "Usage: %s toggle <launcher|clipboard|window|picker>\n", argv[0]);
+        fprintf(stderr, "Usage: %s toggle <launcher|clipboard|window|picker> | capture <action> [output]\n", argv[0]);
         return 1;
     }
 

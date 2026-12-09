@@ -41,7 +41,7 @@ QtObject {
         "fade", "slide", "wipe", "wave", "expand", "contract",
         "spotlight", "random"
     ]
-    readonly property var validIslandPolicies: ["all", "primary"]
+    readonly property var validIslandPolicies: ["all", "focused", "primary"]
     readonly property var validNightLightModes: ["off", "on", "auto"]
     readonly property var validRestIslandItems: [
         "PowerProfile", "Weather"
@@ -370,6 +370,10 @@ QtObject {
 
     function setPowerSoundsEnabled(enabled: bool): void {
         setValue("idle", "powerSoundsEnabled", enabled)
+    }
+
+    function setSaverEffects(enabled: bool): void {
+        setValue("idle", "saverEffects", enabled)
     }
 
     function resetIdlePolicy(): void {

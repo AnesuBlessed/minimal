@@ -153,6 +153,37 @@ rm "$CAPTURE_ARGS"
 cancel_status=0
 CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy >/dev/null 2>&1 || cancel_status=$?
 [[ $cancel_status == 2 && ! -e "$CAPTURE_ARGS" ]]
+# The shell's own selector passes the area it drew: no slurp at all.
+rm -f "$SLURP_LOG"
+CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy '5,6 70x80' > "$tmp/shot-result"
+grep -q -- '-g 5,6 70x80' "$CAPTURE_ARGS" && [[ ! -e "$SLURP_LOG" ]] || fail "a chosen region must skip slurp"
+if bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy 'nonsense' >/dev/null 2>&1; then
+    fail "a malformed region was accepted"
+fi
+# "This screen" without a name is the display in use.
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo '[{"name":"eDP-1","focused":false},{"name":"HDMI-A-1","focused":true}]'
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+bash "$ROOT/scripts/capturectl.sh" screenshot monitor '' copy >/dev/null
+grep -q -- '-o HDMI-A-1' "$CAPTURE_ARGS" || fail "monitor screenshot must use the focused display: $(cat "$CAPTURE_ARGS")"
+rm -f "$tmp/bin/hyprctl"
+# Copy text: the words land on the clipboard; an area without text leaves
+# the clipboard alone.
+cat > "$tmp/bin/tesseract" <<'MOCK'
+#!/usr/bin/env bash
+printf '%b' "${OCR_TEXT-Hello world\n\n}"
+MOCK
+chmod +x "$tmp/bin/tesseract"
+: > "$CLIPBOARD_FILE"
+bash "$ROOT/scripts/capturectl.sh" ocr '1,2 30x40' || fail "ocr failed"
+[[ $(cat "$CLIPBOARD_FILE") == 'Hello world' ]] || fail "ocr text: $(cat "$CLIPBOARD_FILE")"
+printf 'keep' > "$CLIPBOARD_FILE"
+ocr_status=0
+OCR_TEXT='  \n' bash "$ROOT/scripts/capturectl.sh" ocr '1,2 30x40' || ocr_status=$?
+[[ $ocr_status == 3 && $(cat "$CLIPBOARD_FILE") == keep ]] || fail "an area without text must not touch the clipboard"
+rm -f "$tmp/bin/tesseract"
 cat > "$tmp/bin/grim" <<'MOCK'
 #!/usr/bin/env bash
 exit 1
@@ -188,6 +219,8 @@ grep -qx 'TARGET=HDMI-A-1' <<< "$region_rec" && grep -qx 'FILTER=crop=200:100:68
     || fail "scaled region on the second display: $region_rec"
 region_rec=$(SLURP_GEOMETRY='1300,700 300x200' bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
 grep -qx 'FILTER=crop=66:68:1300:700' <<< "$region_rec" || fail "selection past the edge must be clipped: $region_rec"
+region_rec=$(CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1 '12,34 500x300')
+grep -qx 'FILTER=crop=500:300:12:34' <<< "$region_rec" || fail "a chosen recording region must skip slurp: $region_rec"
 region_rec=$(MOCK_TRANSFORM=1 bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
 grep -qx 'FILTER=' <<< "$region_rec" && grep -qx 'REGION=12,34 500x300' <<< "$region_rec" \
     || fail "rotated display must fall back to -g: $region_rec"
@@ -725,6 +758,16 @@ grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$X
 printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'pcall(hl.unbind, "SUPER+L")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# Generated capture keys move from qs-ipc to minimal-ctl's fast path.
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' \
+    'bind("SUPER + SHIFT + S", paths.script("qs-ipc.sh") .. " call capture screenshot region copy")' \
+    'bind("SUPER + SHIFT + R", paths.script("qs-ipc.sh") .. " call capture record region")' \
+    > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'bind("SUPER + SHIFT + S", paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy")' \
+    "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "region shortcut not migrated"
+grep -Fxq 'bind("SUPER + SHIFT + R", paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record")' \
+    "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "recording shortcut not migrated"
 
 # Older generated files omitted disabled actions rather than unbinding them.
 section "legacy shortcuts"
@@ -753,11 +796,10 @@ grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
 if grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"; then fail 'keybinds.lua still binds minimal:launcher or SUPER + SHIFT + A'; fi
 # OCR must not wipe the clipboard when the selection is cancelled or no text
-# is found: wl-copy only runs after both checks (a cancelled region-png exits
-# 2, which pipefail carries through tesseract).
+# is found: both paths go through `capturectl.sh ocr`, tested above.
 ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
-[[ $ocr_bind == *'set -o pipefail; text=$('*'region-png | tesseract'* && $ocr_bind == *'[ -n \"$text\" ] && printf'* ]] \
-    || fail 'OCR binding can replace the clipboard with nothing'
+[[ $ocr_bind == *'area("ocr")'* ]] \
+    || fail 'OCR binding bypasses capturectl ocr'
 
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
@@ -2170,6 +2212,49 @@ grep -F 'minimal-blur-off' "$ROOT/shell.qml" >/dev/null || fail "shell must tell
 sed 's/--.*//' "$ROOT/hypr/rules.lua" | grep -F 'enabled = hardware.blur == false' >/dev/null \
     || fail "weak-GPU profile must make windows opaque"
 printf 'Blur saver tests passed.\n'
+
+# power-saver-effects.sh: Power saver pauses window animations, another mode
+# brings them back, only when it turned them off itself.
+section "power saver effects"
+pse=$tmp/pse
+mkdir -p "$pse/bin" "$pse/run"
+cat > "$pse/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$PSE_LOG"
+if [[ $1 == -j ]]; then cat "$PSE_STATE"; exit 0; fi
+if [[ $1 == eval ]]; then
+    value=1; [[ $2 == *"enabled = false"* ]] && value=0
+    printf '{"option":"animations:enabled","int":%s,"set":true}\n' "$value" > "$PSE_STATE"
+    echo ok
+fi
+MOCK
+chmod +x "$pse/bin/hyprctl"
+(
+    export PATH="$pse/bin:$PATH" PSE_LOG="$pse/log" PSE_STATE="$pse/state"
+    export XDG_RUNTIME_DIR="$pse/run" HYPRLAND_INSTANCE_SIGNATURE=instance-a
+    effects=$ROOT/scripts/power-saver-effects.sh marker=$pse/run/minimal-power-saver-effects
+    echo '{"option":"animations:enabled","int":1,"set":true}' > "$PSE_STATE"
+    bash "$effects" on || fail "power saver effects on"
+    grep -q '"int":0' "$PSE_STATE" || fail "Power saver must pause animations"
+    bash "$effects" on || fail "second on"
+    [[ $(grep -c '^eval' "$PSE_LOG") == 1 ]] || fail "animations already paused must not be set again"
+    bash "$effects" off || fail "power saver effects off"
+    grep -q '"int":1' "$PSE_STATE" || fail "leaving Power saver must bring animations back"
+    [[ ! -e $marker ]] || fail "marker must go once animations are back"
+    # Animations the user turned off stay off.
+    echo '{"option":"animations:enabled","int":0,"set":true}' > "$PSE_STATE"
+    : > "$PSE_LOG"
+    bash "$effects" on && bash "$effects" off || fail "with animations already off"
+    if grep -q '^eval' "$PSE_LOG"; then fail "animations that were off must stay off"; fi
+    # A marker from an earlier Hyprland instance is dropped, not acted on.
+    printf 'instance-old\n' > "$marker"
+    bash "$effects" off || fail "off with a stale marker"
+    [[ ! -e $marker ]] || fail "stale marker must be removed"
+    if grep -q '^eval' "$PSE_LOG"; then fail "a stale marker must not switch animations on"; fi
+    rc=0; bash "$effects" sideways 2>/dev/null || rc=$?
+    [[ $rc == 2 ]] || fail "bad usage must exit 2, got $rc"
+)
+printf 'Power saver effects tests passed.\n'
 
 section "script modes"
 # install.sh runs `chmod +x scripts/*.sh`. A script stored without the bit

@@ -239,4 +239,20 @@ ShellRoot {
             screen: modelData
         }
     }
+
+    // Area selector for the capture keys and the Capture page.
+    Variants {
+        model: Quickshell.screens
+
+        RegionSelect {
+            required property var modelData
+            screen: modelData
+        }
+    }
+    Connections {
+        target: ShellActions
+        function onCaptureRequested(action, output): void {
+            CaptureService.request(action, output)
+        }
+    }
 }

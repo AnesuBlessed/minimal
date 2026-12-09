@@ -28,8 +28,8 @@ Commands=(
     'paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle picker"'
     'paths.script("qs-ipc.sh") .. " call control-center toggle"'
     'paths.quote(paths.root .. "/scripts/lock.sh")'
-    'paths.script("qs-ipc.sh") .. " call capture screenshot region copy"'
-    'paths.script("qs-ipc.sh") .. " call capture record region"'
+    'paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy"'
+    'paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record"'
 )
 
 case "$cmd" in
@@ -83,6 +83,10 @@ case "$cmd" in
                     && ! grep -qF 'pcall(hl.unbind, "SUPER+A")' "$TARGET"; then
                 printf 'pcall(hl.unbind, "SUPER+A")\n' >> "$TARGET"
             fi
+            # Capture keys moved to minimal-ctl, which opens the shell's area
+            # selector at once (qs-ipc starts a second Quickshell first).
+            sed -i -e 's|paths.script("qs-ipc.sh") .. " call capture screenshot region copy"|paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy"|' \
+                -e 's|paths.script("qs-ipc.sh") .. " call capture record region"|paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record"|' "$TARGET"
             # Lock moved from Super+Alt+L to Super+L.
             sed -i -e 's|^bind("SUPER + ALT + L", |bind("SUPER + L", |' \
                 -e 's|^pcall(hl.unbind, "SUPER+ALT+L")$|pcall(hl.unbind, "SUPER+L")|' "$TARGET"

@@ -123,6 +123,40 @@ QtObject {
         }
     }
 
+    // What Power saver does that you can see: the screen dims and window
+    // animations pause (Settings → Power → Power saver effects). Any other
+    // mode, or turning the setting off, undoes it.
+    readonly property bool saverEffectsActive: Config.idle.saverEffects
+        && profile === PowerProfile.PowerSaver
+    onSaverEffectsActiveChanged: if (eventsEnabled) applySaverEffects()
+    // A session that starts in Power saver pauses animations too (the
+    // brightness is left as the session starts).
+    onEventsEnabledChanged: if (eventsEnabled) saverEffectsProcess.request(saverEffectsActive)
+    function applySaverEffects(): void {
+        const active = saverEffectsActive
+        BrightnessService.applyPowerSaver(active)
+        saverEffectsProcess.request(active)
+    }
+    property Process saverEffectsProcess: Process {
+        property string pending: ""
+        function request(active: bool): void {
+            pending = active ? "on" : "off"
+            if (!running)
+                launch()
+        }
+        function launch(): void {
+            command = [Quickshell.shellDir + "/scripts/power-saver-effects.sh", pending]
+            pending = ""
+            running = true
+        }
+        onExited: code => {
+            if (code !== 0)
+                console.warn("Minimal: could not apply the power saver effects")
+            if (pending !== "")
+                launch()
+        }
+    }
+
     // Read the service status at most every 20 s; the chooser calls this
     // when it comes on screen, so installing the service shows up there.
     function refreshStatus(): void {

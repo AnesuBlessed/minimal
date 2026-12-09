@@ -105,6 +105,38 @@ QtObject {
         setQuery.running = true
     }
 
+    // Power saver dims the screen; leaving it brings back the brightness
+    // from before, unless it was changed in between (then that one stays).
+    // These writes are marked like idlectl's, so they show no brightness
+    // OSD on top of the power mode's own.
+    property int saverRestorePercent: -1
+    property int saverTarget: -1
+    function applyPowerSaver(active: bool): void {
+        if (!available)
+            return
+        if (active) {
+            const target = Config.idle.saverBrightness
+            if (percentage <= target || saverRestorePercent > 0)
+                return
+            saverRestorePercent = percentage
+            saverTarget = target
+            setManagedBrightness("dim", target)
+        } else {
+            const restore = saverRestorePercent
+            const untouched = Math.abs(percentage - saverTarget) <= 1
+            saverRestorePercent = -1
+            saverTarget = -1
+            if (restore > 0 && untouched)
+                setManagedBrightness("restore", restore)
+        }
+    }
+    function setManagedBrightness(operation: string, percent: int): void {
+        managedOperation = operation
+        managedOperationAt = Date.now()
+        managedTarget = percent
+        managedMarker = "power " + operation + " " + managedOperationAt
+        setBrightness(percent)
+    }
     property Timer refreshDebounce: Timer {
         interval: 60
         onTriggered: root.refresh()

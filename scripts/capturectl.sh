@@ -4,11 +4,14 @@
 # =============================================================================
 #  Protocol (consumed by services/CaptureService.qml):
 #    probe                          -> SCREENSHOT/CLIPBOARD/RECORDING/REGION=ready
-#    screenshot <mode> <monitor> <output>
+#    screenshot <mode> <monitor> <output> [geometry]
 #      mode:   full | monitor | region | active
 #      output: save | copy | both
+#      monitor: empty means the focused display (the one in use)
+#      geometry: a region already chosen in the shell's own selector
+#      ("x,y WxH"); without it the region is asked for with slurp
 #      -> PATH= SAVED=true|false COPIED=true|false  (exit 2 when cancelled)
-#    prepare-recording <monitor|region> <monitor>
+#    prepare-recording <monitor|region> <monitor> [geometry]
 #      -> PATH= TARGET= REGION= FILTER= AUDIO=      (exit 2 when cancelled)
 #      AUDIO is the system-audio source: the default output's monitor.
 #      FILTER (region only) is an ffmpeg crop for recording the whole TARGET
@@ -18,6 +21,10 @@
 #    region-png [geometry]
 #      -> a PNG of the selection on stdout (asks with slurp without a
 #         geometry; exit 2 when cancelled), for the annotate and OCR binds
+#    annotate [geometry]
+#      -> opens the selection in Swappy to draw on, save or copy
+#    ocr [geometry]
+#      -> copies the text found in the selection, with a notification
 #    check-recording <path>
 #      -> SIZE=<bytes>; exit 1 (and the empty file removed) when nothing
 #      was recorded, so an empty file is never reported as saved
@@ -170,10 +177,18 @@ case "$cmd" in
         args=()
         case "$mode" in
             region)
-                geometry="$(select_region)" || exit $?
+                geometry=${5:-}
+                if [[ -n $geometry ]]; then
+                    parse_geometry "$geometry" >/dev/null || {
+                        echo "capturectl: invalid region '$geometry'" >&2; exit 1; }
+                else
+                    geometry="$(select_region)" || exit $?
+                fi
                 args=(-g "$geometry")
                 ;;
             monitor)
+                # The display in use when none is named.
+                [[ -n $monitor ]] || monitor=$(focused_monitor)
                 if [[ -n "$monitor" ]]; then args=(-o "$monitor"); fi
                 ;;
             full) args=() ;;
@@ -234,7 +249,8 @@ case "$cmd" in
         region=""
         filter=""
         if [[ "$mode" == "region" ]]; then
-            region="$(select_region)" || exit $?
+            region=${4:-}
+            if [[ -z $region ]]; then region="$(select_region)" || exit $?; fi
             # libx264 encodes yuv420p, which needs an even width and height;
             # an odd selection made every region recording fail.
             if read -r gx gy gw gh < <(parse_geometry "$region"); then
@@ -337,13 +353,41 @@ case "$cmd" in
         cat -- "$work/region.png"
         ;;
 
+    annotate)
+        geometry=${2:-}
+        [[ -n $geometry ]] || geometry="$(select_region)" || exit $?
+        have swappy || { notify "Annotate" "Swappy is not installed."; exit 1; }
+        shot="${XDG_RUNTIME_DIR:-/tmp}/minimal-annotate.png"
+        grim_region "$shot" "$geometry" || { notify "Annotate" "Could not capture the area."; exit 1; }
+        exec swappy -f "$shot"
+        ;;
+
+    ocr)
+        geometry=${2:-}
+        [[ -n $geometry ]] || geometry="$(select_region)" || exit $?
+        have tesseract || { notify "Copy text" "Tesseract is not installed."; exit 1; }
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        grim_region "$work/region.png" "$geometry" || { notify "Copy text" "Could not capture the area."; exit 1; }
+        text=$(tesseract "$work/region.png" - 2>/dev/null | sed -e 's/[[:space:]]*$//' | sed -e '/./,$!d') || text=''
+        # Escape at the selection or an area without text never replaces
+        # the clipboard with nothing.
+        if [[ -z ${text//[[:space:]]/} ]]; then
+            notify "Copy text" "No text found in that area."
+            exit 3
+        fi
+        printf '%s' "$text" | wl-copy
+        preview=$(head -c 80 <<< "$text" | tr '\n' ' ')
+        notify "Text copied" "$preview"
+        ;;
+
     open-screenshots)
         mkdir -p "$shots_dir"
         xdg-open "$shots_dir" >/dev/null 2>&1 || true
         ;;
 
     *)
-        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|region-png|check-recording|open-screenshots|doctor}" >&2
+        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|region-png|annotate|ocr|check-recording|open-screenshots|doctor}" >&2
         exit 1
         ;;
 esac

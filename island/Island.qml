@@ -19,6 +19,10 @@ PanelWindow {
         HyprlandService.islandEnabledFor(monitor)
     readonly property bool presentationTarget:
         HyprlandService.shouldPresentOn(monitor)
+    // "Display in use": this display is not the one in use, so the Island
+    // tucks into the top edge; its space stays reserved.
+    readonly property bool parked: HyprlandService.islandParkedOn(monitor)
+    onParkedChanged: if (parked) islandController.deactivateForMonitorPolicy()
     // Only entries eligible for a popup are sent to the native stack. History
     // cards suppressed by DND stay in the Notification Center but never arrive.
     readonly property var presentableNotifications:
@@ -169,7 +173,7 @@ PanelWindow {
         + (Config.appearance.islandAttached
             ? 2 * Math.min(22, Math.max(12, notificationHeadHeight * 0.46)) : 0)
     mask: Region {
-        item: window.notificationInput ? null
+        item: window.notificationInput || window.parked ? null
             : islandController.revealOnly ? revealTarget : surface
         Region {
             x: Math.round(surface.x + (surface.width - window.notificationHeadWidth) / 2)
@@ -243,8 +247,12 @@ PanelWindow {
         compactGlass: dormantPresentation ? 1 : 0
 
         x: Math.round((parent.width - width) / 2)
+        opacity: window.parked ? 0 : 1
+        Behavior on opacity {
+            NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic }
+        }
         y: liveEditActive ? liveEditOffset
-            : islandController.revealOnly
+            : islandController.revealOnly || window.parked
                 // The hidden reveal belongs to the display edge; normal top
                 // margin is restored only after pointer reveal.
                 ? -height

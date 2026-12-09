@@ -152,6 +152,47 @@ grep -q 'unsafe or unavailable runtime directory' "$tmp/err" || fail "missing un
 [[ -z $(ls -A "$tmp/evil") ]] || fail "wrote through a symlinked runtime directory"
 "$ctl" toggle bogus 2>/dev/null && fail "unknown target accepted"
 
+section "minimal-ctl capture"
+# Capture keys go to the shell's socket. Without a shell, screenshots run
+# capturectl.sh directly (here a fake that records its arguments); a
+# recording needs the shell (exit 3). Only known words are ever sent.
+mkdir -p "$tmp/root/scripts"
+cat > "$tmp/root/scripts/capturectl.sh" <<'SH'
+printf '%s|' "$@" >> "$CAPTURE_LOG"; printf '\n' >> "$CAPTURE_LOG"
+SH
+export CAPTURE_LOG="$tmp/capture.log"
+"$ctl" capture region copy || fail "capture without a shell must fall back"
+"$ctl" capture screen || fail "screen capture fallback"
+"$ctl" capture ocr || fail "ocr fallback"
+[[ $(cat "$CAPTURE_LOG") == $'screenshot|region||copy|\nscreenshot|monitor||both|\nocr|' ]] \
+    || fail "capture fallback arguments: $(cat "$CAPTURE_LOG")"
+rc=0; "$ctl" capture record 2>/dev/null || rc=$?
+[[ $rc == 3 ]] || fail "recording without a shell must exit 3, got $rc"
+rc=0; "$ctl" capture 'region; rm -rf ~' 2>/dev/null || rc=$?
+[[ $rc == 1 ]] || fail "unknown capture action accepted"
+rc=0; "$ctl" capture region bogus 2>/dev/null || rc=$?
+[[ $rc == 1 ]] || fail "unknown capture output accepted"
+: > "$CAPTURE_LOG"
+python3 - "$tmp/runtime/minimal-shell.sock" "$tmp/shell-lines" <<'PY' &
+import socket, sys
+server = socket.socket(socket.AF_UNIX)
+server.bind(sys.argv[1]); server.listen(4)
+with open(sys.argv[2], "w") as out:
+    for _ in range(2):
+        conn, _ = server.accept()
+        out.write(conn.recv(256).decode()); out.flush()
+        conn.close()
+PY
+shell_pid=$!
+wait_for "[[ -S $tmp/runtime/minimal-shell.sock ]]" || fail "fake shell socket"
+"$ctl" capture region copy || fail "capture region copy was not delivered"
+"$ctl" capture record || fail "capture record was not delivered"
+wait "$shell_pid"
+[[ $(cat "$tmp/shell-lines") == $'capture region copy\ncapture record' ]] \
+    || fail "capture lines: $(cat "$tmp/shell-lines")"
+[[ ! -s $CAPTURE_LOG ]] || fail "a running shell must not fall back"
+rm -f "$tmp/runtime/minimal-shell.sock"
+
 section "minimal-notifyctl"
 nctl="$tmp/minimal-notifyctl"
 "$nctl" bogus 2>/dev/null && fail "unknown command accepted"

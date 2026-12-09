@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import "../components"
 import "../core"
 import "../panels"
 import "../services"
