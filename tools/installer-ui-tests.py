@@ -66,11 +66,10 @@ def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
         sudo = tmp / "bin/sudo"
         sudo.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SUDO_TRACE"\nexit 0\n')
         sudo.chmod(0o755)
-        # A silent "package manager": a copy of sleep, so the process is
-        # really named pacman for the still-working notice.
-        sleep_bin = subprocess.run(["bash", "-c", "command -v sleep"], capture_output=True,
-                                   text=True, check=True).stdout.strip()
-        (tmp / "bin/pacman").write_bytes(Path(sleep_bin).read_bytes())
+        # A silent "package manager". A script's process is named after the
+        # script (pacman); copying sleep fails where coreutils is one
+        # multi-call binary that picks its applet by name.
+        (tmp / "bin/pacman").write_text('#!/bin/sh\nsleep "$1"\n:\n')
         (tmp / "bin/pacman").chmod(0o755)
         env = os.environ.copy()
         env.update(HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm-256color",
