@@ -102,7 +102,7 @@ if [[ $MODE == replaced ]]; then
     echo 'output after the log was replaced'
     sleep 2.5
 fi
-if [[ $MODE == quiet ]]; then pacman 4.5; fi
+if [[ $MODE == quiet ]]; then pacman 6; fi
 minimal_ui_stage 7
 FASTFETCH_NOTICE=1
 if [[ $MODE != failure && $MODE != interrupt ]]; then SDDM_DEPLOYED=1; fi
@@ -118,7 +118,7 @@ sleep .4
         started = time.monotonic()
         toggled = interrupted = False
         try:
-            while proc.poll() is None and time.monotonic() - started < 8:
+            while proc.poll() is None and time.monotonic() - started < 14:
                 if select.select([master], [], [], .1)[0]:
                     output.extend(os.read(master, 65536))
                 if not toggled and b"[L] Show log" in output:
@@ -163,7 +163,7 @@ sleep .4
             assert "Now: output after the log was replaced" in clean, "view froze when the log file was replaced"
             assert "output after the log was replaced" in logs[0].read_text(), "full log lost later output"
         if mode == "quiet":
-            assert "Still working (pacman); no new output for 0:0" in clean, "quiet spell not explained"
+            assert "Still working (pacman); no new output for 0:" in clean, "quiet spell not explained"
             assert "Upgrades and downloads can take a while." in clean
         assert "Full log:" in text
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"

@@ -157,7 +157,7 @@ minimal_ui_render() {
         done
         # Twice a second: has the log grown? New output updates the "Now"
         # line; a long quiet spell names the program that is still busy
-        # (checked every two seconds), so a slow upgrade or build never looks
+        # (found at once, then rechecked every two seconds), so a slow upgrade or build never looks
         # like a frozen installer.
         if (( tick % 3 == 0 )); then
             size_now=$(stat -L -c %s "$(minimal_ui_source)" 2>/dev/null) || size_now=0
@@ -165,7 +165,7 @@ minimal_ui_render() {
                 log_size=$size_now changed=$SECONDS busy=''
                 now_line=$(minimal_ui_tail 12 | sed '/^[[:space:]]*$/d' | tail -n 1) || now_line=''
                 now_line=${now_line#"${now_line%%[![:space:]]*}"}
-            elif (( tick % 12 == 0 && SECONDS - changed >= quiet_after )); then
+            elif (( SECONDS - changed >= quiet_after )) && [[ -z $busy ]] || (( tick % 12 == 0 && SECONDS - changed >= quiet_after )); then
                 busy=$(minimal_ui_busy "$MINIMAL_UI_PID" "$BASHPID") || busy=''
             fi
         fi
