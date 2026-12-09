@@ -82,7 +82,7 @@ status() {
         | unique | map(select(. != "" and . != "multiple")) | join(",")' <<< "$json" 2>/dev/null)
     if [[ ,$profiles, != *,performance,* ]]; then
         if [[ $backend == power-profiles-daemon && ( -z $drivers || $drivers == placeholder ) ]]; then
-            reason="power-profiles-daemon found no CPU or firmware control for a performance mode on this machine${cpufreq:+ (CPU driver: $cpufreq)}."
+            reason="power-profiles-daemon found no CPU or firmware control for a performance mode on this machine${cpufreq:+ (CPU driver: $cpufreq)}. Run minimal-update to switch to tuned, which has one."
         else
             reason="${backend/unknown/The power mode service} offers no performance mode here."
         fi
@@ -97,6 +97,14 @@ enable() {
     local -a units
     if installed tuned-ppd; then
         units=(tuned.service tuned-ppd.service)
+        # A power-profiles-daemon that was just replaced keeps running (and
+        # holding the bus name) until it is stopped; its unit file may be
+        # gone already, so errors here are expected.
+        if systemctl is-active --quiet power-profiles-daemon.service 2>/dev/null \
+                || [[ $(unit_state power-profiles-daemon.service) == enabled ]]; then
+            sudo systemctl disable --now power-profiles-daemon.service >/dev/null 2>&1 \
+                || sudo systemctl stop power-profiles-daemon.service >/dev/null 2>&1 || true
+        fi
     elif installed power-profiles-daemon; then
         units=(power-profiles-daemon.service)
         if [[ $(unit_state power-profiles-daemon.service) == masked ]]; then

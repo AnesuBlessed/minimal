@@ -39,6 +39,9 @@ MOCK
 cat > "$tmp/bin/systemctl" <<'MOCK'
 #!/usr/bin/env bash
 echo "systemctl $*" >> "$MOCK_LOG"
+if [[ $1 == is-active ]]; then
+  [[ " ${MOCK_ACTIVE:-} " == *" ${!#} "* ]]; exit
+fi
 if [[ $1 == is-enabled ]]; then
   for pair in ${MOCK_UNITS:-}; do
     [[ ${pair%%=*} == "$2" ]] && { echo "${pair#*=}"; exit 0; }
@@ -68,7 +71,7 @@ out=$(MOCK_PROFILES=$three MOCK_COMM=power-profiles- status)
 two="{\"type\":\"aa{sv}\",\"data\":[$(profile power-saver placeholder),$(profile balanced placeholder)]}"
 out=$(MOCK_PROFILES=$two MOCK_COMM=power-profiles- status)
 [[ $(field profiles "$out") == power-saver,balanced ]] || fail "two profiles: $out"
-[[ $(field reason "$out") == *"no CPU or firmware control"*"intel_pstate"* ]] || fail "placeholder reason: $out"
+[[ $(field reason "$out") == *"no CPU or firmware control"*"intel_pstate"*"minimal-update"* ]] || fail "placeholder reason: $out"
 # tuned-ppd reports its own driver and offers all three.
 out=$(MOCK_PROFILES='{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"performance"},"Driver":{"type":"s","data":"tuned"}}]}' \
     MOCK_COMM=tuned-ppd status)
@@ -91,6 +94,15 @@ touch "$tmp/down"
 MOCK_PROFILES=$three MOCK_DOWN="$tmp/down" MOCK_INSTALLED=tuned-ppd \
     bash "$ROOT/scripts/power-profiles.sh" enable || fail "tuned-ppd enable failed"
 grep -qx 'systemctl enable --now tuned.service tuned-ppd.service' "$tmp/log" || fail "tuned + tuned-ppd not enabled: $(cat "$tmp/log")"
+if grep -q 'disable.*power-profiles\|stop power-profiles' "$tmp/log"; then fail "touched a ppd that is not running"; fi
+# Just replaced: the old daemon still runs and holds the bus name; stop it
+# before tuned-ppd starts.
+: > "$tmp/log"
+MOCK_PROFILES=$three MOCK_INSTALLED=tuned-ppd MOCK_ACTIVE=power-profiles-daemon.service \
+    bash "$ROOT/scripts/power-profiles.sh" enable || fail "switch to tuned-ppd failed"
+[[ $(grep -n 'disable --now power-profiles-daemon.service' "$tmp/log" | cut -d: -f1) -lt \
+   $(grep -n 'enable --now tuned.service' "$tmp/log" | cut -d: -f1) ]] \
+    || fail "the replaced ppd must stop before tuned-ppd starts: $(cat "$tmp/log")"
 : > "$tmp/log"
 MOCK_PROFILES=$three MOCK_INSTALLED=power-profiles-daemon MOCK_UNITS='power-profiles-daemon.service=masked' \
     bash "$ROOT/scripts/power-profiles.sh" enable || fail "ppd enable failed"

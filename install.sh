@@ -408,6 +408,34 @@ minimal_detect_conflicts() {
         field { print }' | tr -s ' \t' '\n\n')
 }
 
+# The power mode service to install, as package names. power-profiles-daemon
+# offers Performance only through a CPU energy setting (Intel HWP/EPP or EPB,
+# AMD P-State) or firmware profiles. CPUs without them (Intel without HWP run
+# intel_pstate passive, shown as intel_cpufreq) get just Power saver and
+# Balanced. tuned + tuned-ppd serve the same API with all three modes, and
+# its Performance raises the CPU governor and minimum speed, which works on
+# any cpufreq driver. So: keep tuned-ppd where it is installed; switch to it
+# when power-profiles-daemon reports no Performance mode, the CPU offers the
+# performance governor and the repositories have tuned-ppd; otherwise
+# power-profiles-daemon. $1: `scripts/power-profiles.sh status` output,
+# $2: the CPU's available governors.
+minimal_power_packages() {
+    local status=$1 governors=$2 backend profiles
+    if pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
+        printf 'tuned\ntuned-ppd\n'
+        return 0
+    fi
+    backend=$(sed -n 's/^backend=//p' <<< "$status")
+    profiles=$(sed -n 's/^profiles=//p' <<< "$status")
+    if [[ $backend == power-profiles-daemon && -n $profiles && ,$profiles, != *,performance,* \
+            && " $governors " == *" performance "* ]] \
+            && minimal_repo_has tuned && minimal_repo_has tuned-ppd; then
+        printf 'tuned\ntuned-ppd\n'
+        return 0
+    fi
+    printf 'power-profiles-daemon\n'
+}
+
 # The enabled display manager when it is not SDDM (for example gdm or
 # lightdm). `systemctl enable sddm` fails while another one owns the
 # display-manager.service alias.
@@ -520,6 +548,17 @@ if command -v lspci >/dev/null 2>&1 \
         && lspci -nn 2>/dev/null | grep -Eiq '(VGA|3D|Display)[^:]*:.*\[8086:'; then
     intel_gpu=true
 fi
+# Choose the power mode service (see minimal_power_packages).
+mapfile -t power_packages < <(minimal_power_packages \
+    "$(bash "$ROOT_DIR/scripts/power-profiles.sh" status 2>/dev/null)" \
+    "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_available_governors 2>/dev/null)")
+if [[ ${power_packages[*]} == "tuned tuned-ppd" ]] && ! pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
+    log_info "power-profiles-daemon has no Performance mode on this CPU; switching to tuned + tuned-ppd, which has all three."
+fi
+for index in "${!PACKAGES[@]}"; do
+    [[ ${PACKAGES[index]} == power-profiles-daemon ]] && unset 'PACKAGES[index]'
+done
+PACKAGES+=("${power_packages[@]}")
 packages_ready=false
 if $skip_upgrade && minimal_packages_installed \
         && { ! minimal_repo_has mpvpaper || pacman -T -- mpvpaper >/dev/null 2>&1; } \
@@ -613,7 +652,7 @@ for path in /etc/sddm.conf.d/minimal-theme.conf /usr/share/sddm/themes/minimal /
     fi
 done
 systemctl get-default > "$backup/system/default-target.txt" 2>/dev/null || true
-for service in sddm NetworkManager bluetooth power-profiles-daemon; do
+for service in sddm NetworkManager bluetooth power-profiles-daemon tuned tuned-ppd; do
     systemctl is-enabled "$service.service" > "$backup/system/$service-enabled.txt" 2>/dev/null || true
     systemctl is-active "$service.service" > "$backup/system/$service-active.txt" 2>/dev/null || true
 done

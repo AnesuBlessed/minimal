@@ -50,8 +50,8 @@ mkdir -p "$tmp/bin" "$tmp/systemd"
 # `awww` is missing, and pipewire-pulse conflicts with installed pulseaudio.
 cat > "$tmp/bin/pacman" <<'MOCK'
 #!/usr/bin/env bash
-repo=" hyprland foot rofi pipewire-pulse jq quickshell-git "
-installed=" pulseaudio jq rofi-wayland-old "
+repo=" hyprland foot rofi pipewire-pulse jq quickshell-git tuned tuned-ppd ${MOCK_REPO_EXTRA:-} "
+installed=" pulseaudio jq rofi-wayland-old ${MOCK_INSTALLED_EXTRA:-} "
 case "$1" in
   -Sp)
     name=${*: -1}
@@ -100,6 +100,24 @@ minimal_resolve_repo_packages
 PACKAGES=(rofi hyprland)
 minimal_resolve_repo_packages
 [[ "${REPO_TARGETS[*]}" == "hyprland" ]] || fail "a provided package must not be installed again: ${REPO_TARGETS[*]}"
+
+section "power mode service choice"
+ppd_two=$'service=yes\nbackend=power-profiles-daemon\nprofiles=power-saver,balanced\ndriver=placeholder'
+ppd_three=$'service=yes\nbackend=power-profiles-daemon\nprofiles=power-saver,balanced,performance\ndriver=intel_pstate'
+power_choice() { minimal_power_packages "$@" | tr '\n' ' '; }
+# No Performance from ppd, and the CPU has the performance governor: tuned.
+[[ $(power_choice "$ppd_two" 'conservative ondemand userspace powersave performance schedutil') == 'tuned tuned-ppd ' ]] \
+    || fail "a ppd without Performance must switch to tuned-ppd"
+[[ $(power_choice "$ppd_three" 'powersave performance') == 'power-profiles-daemon ' ]] \
+    || fail "a ppd with Performance must stay"
+[[ $(power_choice "$ppd_two" 'powersave schedutil') == 'power-profiles-daemon ' ]] \
+    || fail "no performance governor: tuned cannot help, keep ppd"
+[[ $(power_choice $'service=no\nbackend=none\nprofiles=' 'performance') == 'power-profiles-daemon ' ]] \
+    || fail "no service yet (fresh install): ppd"
+[[ $(MOCK_INSTALLED_EXTRA=tuned-ppd power_choice "$ppd_three" '') == 'tuned tuned-ppd ' ]] \
+    || fail "an installed tuned-ppd must be kept"
+[[ $(power_choice $'service=yes\nbackend=tuned-ppd\nprofiles=power-saver,balanced' 'performance') == 'power-profiles-daemon ' ]] \
+    || fail "only a power-profiles-daemon without Performance is replaced"
 
 section "installed packages (minimal-update skips the upgrade)"
 # shellcheck disable=SC2034 # read by minimal_packages_installed

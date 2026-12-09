@@ -60,9 +60,11 @@ When the installer finishes, log out and choose **Hyprland** in SDDM, or run
    already manages the network; in that case it leaves networking alone and
    tells you how to switch. It also enables Bluetooth, the power mode service
    and SDDM. The power mode service is power-profiles-daemon, or tuned with
-   tuned-ppd where the system already uses tuned (CachyOS, Fedora); Minimal
-   keeps whichever is installed and never swaps one for the other. If TLP
-   manages power, it is left alone and the power modes stay off. If another
+   tuned-ppd where tuned is already installed. On processors where
+   power-profiles-daemon cannot offer Performance (for example Intel chips
+   without HWP, whose CPU driver shows as `intel_cpufreq`), the installer
+   replaces it with tuned + tuned-ppd, whose Performance runs the CPU at full
+   speed. If TLP manages power, it is left alone and the power modes stay off. If another
    display manager is active, it asks before replacing it. If you decline,
    SDDM is not enabled.
 3. **Configuration.** It backs up `~/.config/hypr`, `~/.config/foot`,
