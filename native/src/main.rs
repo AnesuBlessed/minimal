@@ -38,7 +38,9 @@ fn positionals<'a>(args: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
     let mut out = Vec::new();
     let mut iter = args.iter();
     let mut literal = false;
-    for arg in iter.by_ref() {
+    // A `for` loop borrows the iterator for the whole body, so the value of a
+    // value option could not be consumed here.
+    while let Some(arg) = iter.next() {
         if !literal && arg == "--" {
             literal = true;
             continue;

@@ -190,7 +190,7 @@ fn dark_apps_do_not_change_the_shells_light_palette() {
     let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
     assert!(foot.contains(&format!("background={dark_bg}")));
     let rofi = String::from_utf8(f.read("cache/minimal/theme-override.rasi")).unwrap();
-    assert!(rofi.contains(&format!("main-bg:   #{}e6", dark_bg)));
+    assert!(rofi.contains(&format!("main-bg:   #{dark_bg}e6")));
     fs::create_dir_all(f.root.join("state/minimal/app-theme")).unwrap();
     fs::write(f.root.join("state/minimal/app-theme/disabled"), "").unwrap();
     assert_success(&f.run(&["theme", "color", "#8844cc"]));
