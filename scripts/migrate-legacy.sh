@@ -56,22 +56,33 @@ for pair in "${pairs[@]}"; do
     [[ -d $new && ! -L $new ]] || { note "kept $old: $new is not a folder"; continue; }
     # The new folder already exists (install.sh creates its backup folder
     # first): move over every entry whose name is free, never overwrite.
-    clashes=0
+    clashes=0 merged=0
     while IFS= read -r -d '' entry; do
         name=${entry##*/}
         if [[ -e $new/$name || -L $new/$name ]]; then
             clashes=$((clashes + 1))
         else
             mv -- "$entry" "$new/$name"
+            merged=$((merged + 1))
         fi
     done < <(find "$old" -mindepth 1 -maxdepth 1 -print0)
-    moved+=("$pair")
     if rmdir -- "$old" 2>/dev/null; then
         note "merged $old into $new"
-    else
+    elif (( merged > 0 )); then
         note "merged $old into $new; $clashes item(s) that exist in both stay in $old"
     fi
+    # Leftovers that clash were reported when they stayed behind; with nothing
+    # moved this run there are no stored paths to rewrite either.
+    if (( merged > 0 )); then moved+=("$pair"); fi
 done
+
+# Install logs are never rewritten: install.sh writes the current one while
+# this runs, and `sed -i` replaces the file, so the installer would keep
+# writing to a deleted copy and its progress view would stop updating.
+find_text_files() {
+    find "$1" -xdev -path "$STATE_HOME/minimal/install-logs" -prune \
+        -o -type f -size -1024k -print0 2>/dev/null
+}
 
 # Settings and state files store absolute paths (the avatar, the current
 # wallpaper, wallpaper library entries); symlinks such as the picker's
@@ -88,7 +99,7 @@ for pair in "${moved[@]}"; do
             if grep -qIF -- "$old" "$file" 2>/dev/null; then
                 sed -i "s/$(escape "$old")/$(escape "$new")/g" -- "$file"
             fi
-        done < <(find "$dir" -xdev -type f -size -1024k -print0 2>/dev/null)
+        done < <(find_text_files "$dir")
         while IFS= read -r -d '' link; do
             target=$(readlink -- "$link")
             if [[ $target == "$old" || $target == "$old"/* ]]; then
@@ -108,7 +119,7 @@ if [[ -n $prev_root ]]; then
             if grep -qIF -- "$prev_root/" "$file" 2>/dev/null; then
                 sed -i "s/$(escape "$prev_root/")/$(escape "$ROOT_DIR/")/g" -- "$file"
             fi
-        done < <(find "$dir" -xdev -type f -size -1024k -print0 2>/dev/null)
+        done < <(find_text_files "$dir")
     done
     for dir in "${rewrite_dirs[@]}" "$HOME/.local/bin" "$CONFIG_HOME/fish/functions"; do
         [[ -d $dir && ! -L $dir ]] || continue
