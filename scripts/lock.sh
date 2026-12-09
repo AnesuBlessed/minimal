@@ -30,6 +30,13 @@ SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 # own start-up, which is what the user is waiting for.
 LOW=
 command -v nice >/dev/null 2>&1 && LOW="nice -n 15"
+# Stepping away: pause media players (a video kept playing behind the lock
+# screen otherwise) and stop a screen recording so it is saved. awayctl.sh
+# knows an idle lock, which leaves music playing. Started first and in the
+# background: it never delays the lock screen.
+if [ -x "$SCRIPT_DIR/awayctl.sh" ]; then
+    "$SCRIPT_DIR/awayctl.sh" lock-prep 9>&- >/dev/null 2>&1 &
+fi
 $LOW "$SCRIPT_DIR/lock-avatar.sh" 9>&- >/dev/null 2>&1 &
 $LOW "$SCRIPT_DIR/lock-status.sh" snapshot 9>&- >/dev/null 2>&1 &
 

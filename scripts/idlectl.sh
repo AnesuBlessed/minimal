@@ -16,6 +16,8 @@ CONFIG="$CONFIG_HOME/hypr/hypridle.conf"
 MARKER="# MINIMAL-MANAGED-IDLE"
 
 restart_idle() {
+    # A sleep waiting for music to stop belongs to the old policy.
+    "$(dirname -- "${BASH_SOURCE[0]}")/awayctl.sh" cancel-sleep >/dev/null 2>&1 || true
     pkill -x hypridle >/dev/null 2>&1 || true
     setsid hypridle >/dev/null 2>&1 &
 }
@@ -163,7 +165,7 @@ migrate_idle_sleep() {
             }
             if ($0 ~ /^[[:space:]]*before_sleep_cmd[[:space:]]*=/) {
                 sleep_count++
-                if ($0 ~ /^[[:space:]]*before_sleep_cmd[[:space:]]*=[[:space:]]*loginctl lock-session[[:space:]]*$/) sleep_line = NR
+                if ($0 ~ /^[[:space:]]*before_sleep_cmd[[:space:]]*=[[:space:]]*(loginctl lock-session|[^[:space:]]*\/minimal\/scripts\/awayctl\.sh before-sleep)[[:space:]]*$/) sleep_line = NR
             }
         }
         END {
@@ -191,11 +193,12 @@ migrate_idle_sleep() {
 }
 
 write_config() {
-    local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6" helper locker
+    local dim="$1" lock="$2" display="$3" suspend="$4" hibernate="$5" percent="$6" helper locker away
     local dpms_on="hyprctl dispatch 'hl.dsp.dpms({ action = \"on\" })'"
     local dpms_off="hyprctl dispatch 'hl.dsp.dpms({ action = \"off\" })'"
     printf -v helper '%q' "$CONFIG_HOME/minimal/scripts/idlectl.sh"
     printf -v locker '%q' "$CONFIG_HOME/minimal/scripts/lock.sh"
+    printf -v away '%q' "$CONFIG_HOME/minimal/scripts/awayctl.sh"
     mkdir -p "$(dirname "$CONFIG")"
     {
         printf '%s\n' "$MARKER"
@@ -205,23 +208,26 @@ write_config() {
         printf '  lock_cmd = %s\n' "$locker"
         # Auto detection does not recognize Minimal's Hyprlock wrapper.
         printf '  inhibit_sleep = 3\n'
-        printf '  before_sleep_cmd = loginctl lock-session\n'
+        # Pause media and save a recording even when already locked, then lock.
+        printf '  before_sleep_cmd = %s before-sleep\n' "$away"
         printf '  after_sleep_cmd = %s\n' "$dpms_on"
         printf '%s\n\n' "}"
         if (( dim > 0 )); then
             printf 'listener {\n  timeout = %s\n  on-timeout = %s dim %s\n  on-resume = %s restore\n}\n\n' "$dim" "$helper" "$percent" "$helper"
         fi
         if (( lock > 0 )); then
-            printf 'listener {\n  timeout = %s\n  on-timeout = loginctl lock-session\n}\n\n' "$lock"
+            # An idle lock leaves music playing (Super+L, the lid and sleep pause it).
+            printf 'listener {\n  timeout = %s\n  on-timeout = %s idle-lock\n}\n\n' "$lock" "$away"
         fi
         if (( display > 0 )); then
             printf 'listener {\n  timeout = %s\n  on-timeout = %s\n  on-resume = %s\n}\n\n' "$display" "$dpms_off" "$dpms_on"
         fi
         if (( suspend > 0 )); then
-            printf 'listener {\n  timeout = %s\n  on-timeout = systemctl suspend\n}\n\n' "$suspend"
+            # Sleep waits for music left playing behind the lock to stop.
+            printf 'listener {\n  timeout = %s\n  on-timeout = %s sleep-when-quiet suspend\n  on-resume = %s cancel-sleep\n}\n\n' "$suspend" "$away" "$away"
         fi
         if (( hibernate > 0 )); then
-            printf 'listener {\n  timeout = %s\n  on-timeout = systemctl hibernate\n}\n' "$hibernate"
+            printf 'listener {\n  timeout = %s\n  on-timeout = %s sleep-when-quiet hibernate\n  on-resume = %s cancel-sleep\n}\n' "$hibernate" "$away" "$away"
         fi
     } > "$CONFIG"
 }
@@ -293,13 +299,13 @@ case "$cmd" in
 general {
   lock_cmd = $HOME/.config/minimal/scripts/lock.sh
   inhibit_sleep = 3
-  before_sleep_cmd = loginctl lock-session
+  before_sleep_cmd = $HOME/.config/minimal/scripts/awayctl.sh before-sleep
   after_sleep_cmd = hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
 }
 
 listener {
   timeout = 300
-  on-timeout = loginctl lock-session
+  on-timeout = $HOME/.config/minimal/scripts/awayctl.sh idle-lock
 }
 
 listener {
@@ -310,7 +316,8 @@ listener {
 
 listener {
   timeout = 1800
-  on-timeout = systemctl suspend
+  on-timeout = $HOME/.config/minimal/scripts/awayctl.sh sleep-when-quiet suspend
+  on-resume = $HOME/.config/minimal/scripts/awayctl.sh cancel-sleep
 }
 DEFAULT
         fi

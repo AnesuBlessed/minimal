@@ -231,6 +231,15 @@ while IFS= read -r line; do
     esac
 done < <(bash "$ROOT_DIR/scripts/audio-setup.sh" check 2>&1)
 
+printf '\nLock and sleep\n'
+while IFS= read -r line; do
+    case $line in
+        OK\ *) pass "${line#OK }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+        NOTE\ *) note "${line#NOTE }" ;;
+    esac
+done < <(bash "$ROOT_DIR/scripts/awayctl.sh" check 2>&1)
+
 printf '\nScreen capture (real screenshots and a 3 s recording, then deleted)\n'
 while IFS= read -r line; do
     case $line in

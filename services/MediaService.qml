@@ -131,6 +131,25 @@ Singleton {
         }
     }
 
+    // Pause every player that is playing, not only the one shown: when
+    // headphones go away, playback stops instead of moving to the speakers.
+    // Returns how many were paused.
+    function pauseAll(): int {
+        let paused = 0
+        for (const player of players) {
+            if (player?.playbackState !== MprisPlaybackState.Playing)
+                continue
+            if (player.canPause)
+                player.pause()
+            else if (player.canTogglePlaying)
+                player.togglePlaying()
+            else
+                continue
+            paused += 1
+        }
+        return paused
+    }
+
     function previous(): void {
         if (canPrevious)
             activePlayer.previous()

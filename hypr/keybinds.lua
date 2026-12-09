@@ -107,7 +107,8 @@ hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(minimal_ctl .. " toggle window"))
 
 -- Clipboard (0ms Anchored Rofi via C minimal-ctl)
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(minimal_ctl .. " toggle clipboard"))
-hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(shell("cliphist wipe")))
+-- Clearing the history cannot be undone, so it asks first.
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(paths.script("clipboard-wipe.sh")))
 
 -- File Manager (Thunar with Phone Cable Sharing Stack)
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("thunar"))
@@ -135,9 +136,12 @@ hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-p
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
     "hyprctl reload && " .. paths.quote(paths.root .. "/build/minimal-native") .. " align")))
 
--- Laptop Lid Switch (always route through lock.sh so the SDDM snapshot exists)
-hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(minimal_lock), { locked = true })
-hl.bind("switch:off:Lid Switch", hl.dsp.dpms({ action = "on" }), { locked = true })
+-- Laptop lid. Closing locks (through lock.sh, so media pauses and the SDDM
+-- snapshot exists); with another display in use it only switches the
+-- built-in panel off. Opening brings the panel back and wakes the screen.
+local awayctl = paths.script("awayctl.sh")
+hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid close"), { locked = true })
+hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid open"), { locked = true })
 
 -- =====================================================
 -- 3. Media, Audio & Hardware Controls

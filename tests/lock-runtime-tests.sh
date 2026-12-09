@@ -35,6 +35,19 @@ wait "$second" || true
 [[ $(grep -c '^started$' "$tmp/lock-starts") == 1 ]] \
     || fail "two Super+L presses stacked two lock screens"
 
+section "locking pauses media through awayctl.sh"
+cat > "$tmp/scripts/awayctl.sh" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$AWAY_LOG"
+MOCK
+chmod +x "$tmp/scripts/awayctl.sh"
+: > "$tmp/away-log"
+env PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/run" LOCK_START_LOG="$tmp/lock-starts" \
+    AWAY_LOG="$tmp/away-log" sh "$tmp/scripts/lock.sh"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/away-log" ] && break; sleep 0.1; done
+grep -qx 'lock-prep' "$tmp/away-log" || fail "locking did not pause media (awayctl.sh lock-prep)"
+rm -f "$tmp/scripts/awayctl.sh"
+
 section "guard held by another process is a no-op"
 : > "$tmp/lock-starts"
 (

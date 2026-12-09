@@ -94,7 +94,7 @@ run `sudo systemctl reboot` when it finishes.
 | --- | --- |
 | `Super + A` | App launcher |
 | `Super + Tab` | Window switcher |
-| `Super + V` | Clipboard history (`Super + Shift + C` clears it) |
+| `Super + V` | Clipboard history (`Super + Shift + C` clears it, after asking) |
 | `Super + W` | Wallpaper picker (`Super + Shift + W`: random wallpaper) |
 | `Super + ,` | Settings |
 | `Super + Space` or `Super + N` | Control center |
@@ -155,6 +155,17 @@ handle without dropouts. Volume stops at 100 % so laptop speakers do not
 distort. Controls → Output or Microphone → **Mixer** opens `pavucontrol` for
 per-app volume. If something is silent, `bash ~/minimal/scripts/self-check.sh`
 names the broken link (sound card, server, output, realtime) and its fix.
+
+**Locking, idle and sleep.** Locking with `Super + L`, closing the lid or
+going to sleep pauses whatever is playing (Firefox, Spotify, mpv) and stops
+a screen recording so it is saved; media stays paused when you unlock. The
+idle lock (5 minutes) leaves music playing, and sleep (30 minutes) waits
+until nothing is playing any more. While you record the screen it does not
+idle-lock. Closing the lid with another display connected switches only the
+laptop panel off; opening it brings the panel back. Unplugging headphones or
+losing Bluetooth earbuds pauses playback instead of moving it to the
+speakers, an orange dot before the clock means an app is using the
+microphone, and the installer keeps the laptop awake until it finishes.
 
 **Settings** (`Super + ,`) covers appearance (light/dark, glass, accent
 colour, corner style, motion), the Island's layout, displays, notifications,

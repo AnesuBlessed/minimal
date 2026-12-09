@@ -96,9 +96,11 @@ PanelWindow {
             islandController.dismiss()
     }
 
+    // Keep awake, and while recording the screen: an idle lock would only
+    // record the lock screen (locking by hand stops and saves the recording).
     IdleInhibitor {
         window: window
-        enabled: IdleService.inhibited
+        enabled: IdleService.inhibited || CaptureService.recording
     }
 
 

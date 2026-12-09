@@ -44,6 +44,17 @@ QtObject {
     property var headphoneJacks: ({})    // sink name -> wired headphones in use
     property bool jackStateLoaded: false
     property var bluetoothCards: ({})    // address -> { headset, headsetActive }
+    // The output in use and the one before the latest change. Removing a
+    // personal device moves the default to the speakers first, so the
+    // departed device is usually the previous one, within a few seconds.
+    property string activeOutputKey: ""
+    property string activeOutputKind: ""
+    property string previousOutputKey: ""
+    property string previousOutputKind: ""
+    property real previousOutputAt: 0
+    // Apps recording a microphone right now; the Island shows a dot.
+    property var microphoneUsers: []
+    readonly property bool microphoneInUse: microphoneUsers.length > 0
     property string pendingMicAddress: ""
     property string pendingInputKey: ""   // USB headset mic still appearing
     property var profileQueue: []         // [{ address, mode }], run in order
@@ -413,6 +424,66 @@ QtObject {
         }
     }
 
+    function isPersonalKind(kind: string): bool {
+        return kind === "bluetooth" || kind === "usb" || kind === "headphones"
+    }
+
+    function trackActiveOutput(): void {
+        // A sink briefly missing (the default moving) keeps the last one.
+        if (!sink)
+            return
+        const key = deviceKey(sink)
+        if (key === activeOutputKey)
+            return
+        previousOutputKey = activeOutputKey
+        previousOutputKind = activeOutputKind
+        previousOutputAt = Date.now()
+        activeOutputKey = key
+        activeOutputKind = deviceKind(sink)
+    }
+
+    // Headphones, earbuds or a USB headset in use went away (unplugged, out
+    // of range, battery dead): pause instead of playing on the speakers.
+    function departedPersonalOutput(keys, ignored: string): bool {
+        // Everything gone at once is PipeWire restarting, not an unplug.
+        if (!devicesSettled || Object.keys(keys).length === 0)
+            return false
+        const gone = key => key && key !== ignored && knownOutputKeys[key] && !keys[key]
+        if (gone(activeOutputKey) && isPersonalKind(activeOutputKind))
+            return true
+        return gone(previousOutputKey) && isPersonalKind(previousOutputKind)
+            && Date.now() - previousOutputAt < 5000
+    }
+
+    function pauseForDisconnect(): void {
+        if (Config.audio.pauseOnDisconnect)
+            MediaService.pauseAll()
+    }
+
+    // Streams linked to a real input device. Recording system sound uses a
+    // sink monitor (not counted; the recording indicator shows it), and
+    // pavucontrol's level meters are not a recording.
+    function refreshMicrophoneUsers(): void {
+        const users = []
+        const seen = ({})
+        for (let i = 0; i < micLinkTrackers.count; i++) {
+            const tracker = micLinkTrackers.objectAt(i)
+            const groups = tracker?.linkGroups ?? []
+            for (let j = 0; j < groups.length; j++) {
+                const stream = groups[j]?.target
+                if (!stream || stream === tracker.node || !stream.isStream || seen[stream.id])
+                    continue
+                const label = `${stream.name || ""} ${stream.description || ""} ${stream.nickname || ""}`
+                if (/peak detect|pavucontrol|volume control/i.test(label))
+                    continue
+                seen[stream.id] = true
+                users.push(stream.description || stream.nickname || stream.name || "An app")
+            }
+        }
+        if (JSON.stringify(users) !== JSON.stringify(microphoneUsers))
+            microphoneUsers = users
+    }
+
     // Switch to a newly connected headset, Bluetooth or USB device, however
     // it connected (opening the earbud case reconnects without Minimal).
     function evaluateOutputs(): void {
@@ -424,6 +495,8 @@ QtObject {
         }
         settleAttempts = 0
         const ignored = profileSwitchAddress ? "bt:" + profileSwitchAddress : ""
+        if (departedPersonalOutput(keys, ignored))
+            pauseForDisconnect()
         if (devicesSettled && Config.audio.autoSwitchOutput) {
             const arrival = newExternalDevice(outputDevices, knownOutputKeys, ignored)
             if (arrival && arrival.id !== sink?.id) {
@@ -465,6 +538,13 @@ QtObject {
                 cards[f[1].toUpperCase()] = { headset: f[2] === "1", headsetActive: f[3] === "1" }
             }
         }
+        // Wired headphones pulled out of the output in use: the same card
+        // carries on through the speakers, so pause first.
+        const current = sink?.name || ""
+        if (jackStateLoaded && devicesSettled && current && headphoneJacks[current]
+                && jacks[current] === false
+                && (outputDevices || []).some(node => node.name === current))
+            pauseForDisconnect()
         if (jackStateLoaded && devicesSettled && Config.audio.autoSwitchOutput) {
             for (const name of Object.keys(jacks)) {
                 if (!jacks[name] || headphoneJacks[name])
@@ -577,6 +657,17 @@ QtObject {
         })
     }
 
+    property Instantiator micLinkTrackers: Instantiator {
+        model: root.inputDevices
+        delegate: PwNodeLinkTracker {
+            required property var modelData
+            node: modelData
+            onLinkGroupsChanged: Qt.callLater(() => root.refreshMicrophoneUsers())
+        }
+        onObjectAdded: Qt.callLater(() => root.refreshMicrophoneUsers())
+        onObjectRemoved: Qt.callLater(() => root.refreshMicrophoneUsers())
+    }
+
     property PwObjectTracker nodeTracker: PwObjectTracker {
         objects: Pipewire.nodes.values.filter(node => node?.audio && !node.isStream)
     }
@@ -590,6 +681,7 @@ QtObject {
     onInputDevicesChanged: Qt.callLater(() => root.reconcileRouting())
     // Feedback on the island when the output changes (the OSD shows the level).
     onSinkChanged: {
+        trackActiveOutput()
         scheduleOutputEvent()
         Qt.callLater(() => root.enforceVolumeLimit())
     }
@@ -731,6 +823,7 @@ QtObject {
         running: Pipewire.ready && !root.devicesSettled
         onTriggered: {
             root.knownOutputKeys = root.keySet(root.outputDevices)
+            root.trackActiveOutput()
             root.devicesSettled = true
             root.refreshRoutingState()
         }

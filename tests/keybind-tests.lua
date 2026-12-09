@@ -62,9 +62,13 @@ end
 command("Print", "capturectl.sh' screenshot region '' copy")
 command("SUPER+Print", "capturectl.sh' screenshot full '' copy")
 command("SUPER+L", "lock.sh")
-local lid = assert(binds["switch:off:Lid Switch"], "missing lid wake binding")
-assert(lid.action.type == "dpms" and lid.action.value.action == "on",
-    "lid wake must turn DPMS on, not toggle it")
+-- The lid goes through awayctl.sh: closing locks (or, docked, turns only the
+-- built-in panel off); opening restores the panel and turns DPMS on.
+command("switch:on:Lid Switch", "awayctl.sh' lid close")
+command("switch:off:Lid Switch", "awayctl.sh' lid open")
+assert(binds["switch:on:Lid Switch"].options.locked and binds["switch:off:Lid Switch"].options.locked,
+    "the lid must work on the lock screen")
+command("SUPER+SHIFT+C", "clipboard-wipe.sh")
 for i = 1, 9 do
     assert(binds["SUPER+" .. i] and binds["SUPER+SHIFT+" .. i], "workspace " .. i)
 end
