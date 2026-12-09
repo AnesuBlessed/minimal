@@ -504,6 +504,22 @@ minimal_detect_conflicts() {
         field { print }' | tr -s ' \t' '\n\n')
 }
 
+# The VA-API driver for the Intel GPU in `lspci -nn` output ($1), or nothing
+# without one. intel-media-driver (iHD) supports Broadwell (5th gen) and newer
+# only; Sandy Bridge, Ivy Bridge, Haswell, Bay Trail and older (device IDs
+# below 0x1000, or 0x2axx-0x2exx for GM45/G45) need libva-intel-driver (i965).
+minimal_intel_video_driver() {
+    local id
+    id=$(grep -Ei '(VGA|3D|Display)[^:]*:.*\[8086:[0-9a-f]{4}\]' <<< "$1" | head -n 1 \
+        | grep -Eio '\[8086:[0-9a-f]{4}\]' | tail -n 1 | cut -c7-10) || true
+    [[ $id =~ ^[0-9a-fA-F]{4}$ ]] || return 0
+    if (( 16#$id < 16#1000 || (16#$id >= 16#2a00 && 16#$id <= 16#2eff) )); then
+        printf 'libva-intel-driver\n'
+    else
+        printf 'intel-media-driver\n'
+    fi
+}
+
 # The power mode service to install, as package names. power-profiles-daemon
 # offers Performance only through a CPU energy setting (Intel HWP/EPP or EPB,
 # AMD P-State) or firmware profiles. CPUs without them (Intel without HWP run
@@ -681,10 +697,9 @@ fi
 command -v pacman >/dev/null 2>&1 || die "pacman is required."
 # Optional extras the package stage installs on its own count too, so an
 # update that adds one (the Intel video driver, say) still installs it.
-intel_gpu=false
-if command -v lspci >/dev/null 2>&1 \
-        && lspci -nn 2>/dev/null | grep -Eiq '(VGA|3D|Display)[^:]*:.*\[8086:'; then
-    intel_gpu=true
+intel_video_driver=""
+if command -v lspci >/dev/null 2>&1; then
+    intel_video_driver=$(minimal_intel_video_driver "$(lspci -nn 2>/dev/null)")
 fi
 # Choose the power mode service (see minimal_power_packages).
 mapfile -t power_packages < <(minimal_power_packages \
@@ -700,8 +715,8 @@ PACKAGES+=("${power_packages[@]}")
 packages_ready=false
 if $skip_upgrade && minimal_packages_installed \
         && { ! minimal_repo_has mpvpaper || pacman -T -- mpvpaper >/dev/null 2>&1; } \
-        && { ! $intel_gpu || ! minimal_repo_has intel-media-driver \
-            || pacman -T -- intel-media-driver >/dev/null 2>&1; }; then
+        && { [[ -z $intel_video_driver ]] || ! minimal_repo_has "$intel_video_driver" \
+            || pacman -T -- "$intel_video_driver" >/dev/null 2>&1; }; then
     packages_ready=true
 fi
 REPO_TARGETS=()
@@ -909,14 +924,15 @@ else
 
     # The login screen plays a video through Qt Multimedia, which decodes on the
     # GPU when a VA-API driver is present and otherwise on the CPU (the stutter
-    # on a dual-core Celeron). Mesa covers AMD; Intel needs its media driver.
-    if $intel_gpu; then
-        log_info "Installing hardware video decoding for Intel graphics (smooth login video)..."
-        if minimal_repo_has intel-media-driver; then
-            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" intel-media-driver \
-                || log_warn "intel-media-driver could not be installed; the login video is decoded on the CPU."
+    # on a dual-core Celeron). Mesa covers AMD; Intel needs its media driver,
+    # which depends on the GPU generation (see minimal_intel_video_driver).
+    if [[ -n $intel_video_driver ]]; then
+        log_info "Installing hardware video decoding for Intel graphics ($intel_video_driver, smooth login video)..."
+        if minimal_repo_has "$intel_video_driver"; then
+            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" "$intel_video_driver" \
+                || log_warn "$intel_video_driver could not be installed; the login video is decoded on the CPU."
         else
-            log_warn "intel-media-driver unavailable; the login video is decoded on the CPU."
+            log_warn "$intel_video_driver unavailable; the login video is decoded on the CPU."
         fi
     fi
 fi

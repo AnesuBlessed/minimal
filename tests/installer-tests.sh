@@ -146,6 +146,24 @@ PACKAGES=(rofi hyprland)
 minimal_resolve_repo_packages
 [[ "${REPO_TARGETS[*]}" == "hyprland" ]] || fail "a provided package must not be installed again: ${REPO_TARGETS[*]}"
 
+section "intel video driver"
+host=$'00:00.0 Host bridge [0600]: Intel Corporation Haswell-ULT DRAM Controller [8086:0a04] (rev 0b)'
+haswell=$'00:02.0 VGA compatible controller [0300]: Intel Corporation Haswell-ULT Integrated Graphics Controller [8086:0a16] (rev 0b)'
+ivy=$'00:02.0 VGA compatible controller [0300]: Intel Corporation 3rd Gen Core processor Graphics Controller [8086:0166] (rev 09)'
+broadwell=$'00:02.0 VGA compatible controller [0300]: Intel Corporation HD Graphics 5500 [8086:1616] (rev 09)'
+glk=$'00:02.0 VGA compatible controller [0300]: Intel Corporation GeminiLake [UHD Graphics 600] [8086:3185] (rev 06)'
+amd=$'05:00.0 VGA compatible controller [0300]: Advanced Micro Devices, Inc. [AMD/ATI] Picasso [1002:15d8] (rev c2)'
+nvidia=$'01:00.0 3D controller [0302]: NVIDIA Corporation GK208M [GeForce GT 730M] [10de:1290] (rev a1)'
+[[ $(minimal_intel_video_driver "$host"$'\n'"$haswell") == libva-intel-driver ]] \
+    || fail "Haswell (Latitude E7440) needs libva-intel-driver; iHD starts at Broadwell"
+[[ $(minimal_intel_video_driver "$ivy") == libva-intel-driver ]] || fail "Ivy Bridge needs libva-intel-driver"
+[[ $(minimal_intel_video_driver "$broadwell") == intel-media-driver ]] || fail "Broadwell uses intel-media-driver"
+[[ $(minimal_intel_video_driver "$glk") == intel-media-driver ]] || fail "Gemini Lake uses intel-media-driver"
+[[ -z $(minimal_intel_video_driver "$amd") ]] || fail "no Intel driver without an Intel GPU"
+[[ -z $(minimal_intel_video_driver "$host") ]] || fail "an Intel host bridge is not a GPU"
+[[ $(minimal_intel_video_driver "$host"$'\n'"$haswell"$'\n'"$nvidia") == libva-intel-driver ]] \
+    || fail "a hybrid laptop still gets the Intel driver"
+
 section "power mode service choice"
 ppd_two=$'service=yes\nbackend=power-profiles-daemon\nprofiles=power-saver,balanced\ndriver=placeholder'
 ppd_three=$'service=yes\nbackend=power-profiles-daemon\nprofiles=power-saver,balanced,performance\ndriver=intel_pstate'
