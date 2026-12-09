@@ -114,6 +114,34 @@ static void exec_rofi(char **args) {
     execvp("rofi", argv);
 }
 
+/* The icon theme for the launcher: the one launcher.rasi names when it is
+ * installed, else the Papirus fallback the installer ships. With a theme
+ * that is missing, rofi looked every icon up in its fallback themes first,
+ * which slowed the first frame and showed mismatched icons. A few access()
+ * calls; NULL keeps the theme file's choice. */
+static const char *launcher_icon_theme(void) {
+    static const char *const themes[] = {"Tela-circle-dracula", "Papirus-Dark", NULL};
+    const char *home = getenv("HOME");
+    const char *data = getenv("XDG_DATA_HOME");
+    const char *bases[4][2] = {
+        {data && data[0] == '/' ? data : NULL, "/icons"},
+        {home && home[0] == '/' ? home : NULL, "/.local/share/icons"},
+        {home && home[0] == '/' ? home : NULL, "/.icons"},
+        {"/usr/share", "/icons"},
+    };
+    for (int t = 0; themes[t]; t++) {
+        for (int b = 0; b < 4; b++) {
+            if (!bases[b][0]) continue;
+            char path[PATH_MAX];
+            int len = snprintf(path, sizeof(path), "%s%s/%s/index.theme",
+                               bases[b][0], bases[b][1], themes[t]);
+            if (len > 0 && (size_t)len < sizeof(path) && access(path, R_OK) == 0)
+                return themes[t];
+        }
+    }
+    return NULL;
+}
+
 /* Create (if needed) and verify a private runtime directory. A directory in
  * a shared location such as /tmp could be pre-created or replaced with a
  * symlink by another user, so require a real directory owned by us. */
@@ -423,8 +451,19 @@ int main(int argc, char **argv) {
         if (strcmp(target, "launcher") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            char *args[] = {"rofi", "-no-config", "-show", "drun", "-theme", theme_path,
-                desktop_cache_stale() ? "-drun-reload-desktop-cache" : NULL, NULL};
+            /* Only drun: rofi starts every listed mode before the first
+             * frame, and `run` read every directory on PATH each time.
+             * Windows stay on Super+Tab. */
+            char *args[12] = {"rofi", "-no-config", "-show", "drun", "-modes", "drun",
+                "-theme", theme_path};
+            int n = 8;
+            const char *icons = launcher_icon_theme();
+            if (icons) {
+                args[n++] = "-icon-theme";
+                args[n++] = (char *)icons;
+            }
+            if (desktop_cache_stale()) args[n++] = "-drun-reload-desktop-cache";
+            args[n] = NULL;
             exec_rofi(args);
         } else if (strcmp(target, "clipboard") == 0) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
@@ -452,9 +491,9 @@ int main(int argc, char **argv) {
         } else if (strcmp(target, "window") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
-            /* launcher.rasi also starts drun (every listed mode starts). */
-            char *args[] = {"rofi", "-no-config", "-show", "window", "-theme", theme_path,
-                desktop_cache_stale() ? "-drun-reload-desktop-cache" : NULL, NULL};
+            /* The window list alone: no app scan behind it. */
+            char *args[] = {"rofi", "-no-config", "-show", "window", "-modes", "window",
+                "-theme", theme_path, NULL};
             exec_rofi(args);
         } else if (strcmp(target, "picker") == 0) {
             /* Standalone wallpaper picker: the fallback when the desktop

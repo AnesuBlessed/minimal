@@ -78,6 +78,15 @@ QtObject {
             "-i", icon, title, body])
     }
 
+    // Battery warnings have their own sounds (they play even in Do not
+    // disturb), so their cards ask the notification sound to stay quiet.
+    function notifyBattery(urgency: string, icon: string, title: string,
+            body: string, sound: string): void {
+        Quickshell.execDetached(["notify-send", "-a", "Battery", "-u", urgency,
+            "-h", "boolean:suppress-sound:true", "-i", icon, title, body])
+        SoundService.play(sound)
+    }
+
     function evaluateBattery(): void {
         if (!started || !BatteryService.available)
             return
@@ -111,14 +120,16 @@ QtObject {
         const left = BatteryService.timeToEmpty > 0
             ? " (about " + BatteryService.formatDuration(BatteryService.timeToEmpty) + ")" : ""
         if (stage === 1) {
-            notify("Battery", "normal", "battery-low", "Battery low",
-                percent + "% left" + left + ". Plug in soon.")
+            notifyBattery("normal", "battery-low", "Battery low",
+                percent + "% left" + left + ". Plug in soon.", "battery-low")
         } else if (stage === 2) {
-            notify("Battery", "critical", "battery-caution", "Battery very low",
-                percent + "% left" + left + ". Save your work and plug in now.")
+            notifyBattery("critical", "battery-caution", "Battery very low",
+                percent + "% left" + left + ". Save your work and plug in now.",
+                "battery-critical")
         } else {
-            notify("Battery", "critical", "battery-empty", "Battery almost empty",
-                percent + "% left. The laptop suspends in one minute to keep your work. Plug in to stay on.")
+            notifyBattery("critical", "battery-empty", "Battery almost empty",
+                percent + "% left. The laptop suspends in one minute to keep your work. Plug in to stay on.",
+                "battery-critical")
             suspendCountdown.restart()
         }
     }

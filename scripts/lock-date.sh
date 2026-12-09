@@ -3,10 +3,13 @@
 #   (no argument)  "Saturday, 5 December", medium weight (older layouts)
 #   day            the large day number: wallpaper accent, translucent
 #                  (set in Bebas Neue by hyprlock.conf, so a normal weight);
-#                  a blank (no-break space) while lock-day.sh's faded image
-#                  is current
+#                  a blank (no-break space) whenever lock-day.sh's faded
+#                  image exists, which is always once minimal-native has
+#                  painted the set
 #   month          the month in bold, slightly tracked capitals
 #   weekday        the weekday as stacked capitals, one letter per line
+#                  (older layouts; the current one shows lock-day.sh's
+#                  sideways weekday image)
 # Colours come from the wallpaper palette; defaults apply when it is missing.
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 ACCENT="#a5d8c8"
@@ -23,17 +26,18 @@ upper() { awk '{ print toupper($0) }'; }
 
 case "${1:-}" in
     day)
-        # The faded poster image from lock-day.sh normally draws the number;
-        # this plain one fills in while that image is missing or stale (no
-        # ImageMagick, a new day, a new wallpaper) and asks for a rebuild.
+        # The faded poster image from lock-day.sh draws the number. Every
+        # day is painted with the palette, so this plain one only shows
+        # when the images cannot exist at all (no minimal-native build);
+        # it never starts a build, so it is never swapped for the image
+        # while the screen is locked.
         # Never print nothing: Hyprlock 0.9 treats empty text as a failed
-        # render and keeps the old texture, so a fallback number shown at
-        # lock time would stay on top of the image once that is built. A
-        # no-break space survives text_trim and renders as nothing.
+        # render and keeps the old texture. A no-break space survives
+        # text_trim and renders as nothing.
         here=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
-        if [ -x "$here/lock-day.sh" ]; then
-            "$here/lock-day.sh" fresh && { printf '\302\240'; exit 0; }
-            "$here/lock-day.sh" >/dev/null 2>&1 &
+        if [ -x "$here/lock-day.sh" ] && "$here/lock-day.sh" fresh; then
+            printf '\302\240'
+            exit 0
         fi
         if valid_color "${MINIMAL_LOCK_ACCENT:-}"; then
             ACCENT=$MINIMAL_LOCK_ACCENT

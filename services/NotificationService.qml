@@ -131,6 +131,7 @@ Singleton {
             if (removed.active && removed.source) removed.source.dismiss()
         unread = history.filter(item => item.unread).length
         persistHistory()
+        SoundService.notificationArrived(critical, notification.hints)
         // Quickshell updates the existing object for replaces_id; it does not
         // emit another onNotification. Coalesce property signals into one update.
         const schedule = () => root.scheduleSourceUpdate(entry.id)

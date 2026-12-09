@@ -42,6 +42,13 @@ stamp="$(date +%Y-%m-%d_%H-%M-%S)"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# The shutter and the failure tone (Settings → Sounds); returns at once.
+sound() {
+    local helper
+    helper="$(dirname -- "${BASH_SOURCE[0]}")/sound.sh"
+    if [[ -x $helper ]]; then "$helper" "$1" >/dev/null 2>&1 || true; fi
+}
+
 # The last non-empty line a tool printed, for error messages.
 last_line() { sed '/^[[:space:]]*$/d' <<< "$1" | tail -n 1; }
 
@@ -155,9 +162,12 @@ focused_monitor() {
 }
 
 # Fire and forget: the shell waits for this helper to exit, so a slow
-# notification daemon must never keep the Capture page busy.
+# notification daemon must never keep the Capture page busy. Captures play
+# their own sounds, so the card asks for no notification sound.
 notify() {
-    if have notify-send; then (notify-send -a Minimal "$1" "$2" >/dev/null 2>&1 &) ; fi
+    if have notify-send; then
+        (notify-send -a Minimal -h boolean:suppress-sound:true "$1" "$2" >/dev/null 2>&1 &)
+    fi
 }
 
 case "$cmd" in
@@ -215,10 +225,11 @@ case "$cmd" in
             tmp="$(mktemp --suffix=.png "$shots_dir/Screenshot_${stamp}_XXXXXXXX")"
         fi
         if [[ $mode == region ]]; then
-            grim_region "$tmp" "$geometry" || exit 1
+            grim_region "$tmp" "$geometry" || { sound error; exit 1; }
         else
-            run_grim "screenshot" "$tmp" "${args[@]}" || exit 1
+            run_grim "screenshot" "$tmp" "${args[@]}" || { sound error; exit 1; }
         fi
+        sound shutter
         saved=false
         copied=false
         if [[ "$output" == "save" || "$output" == "both" ]]; then
@@ -231,6 +242,7 @@ case "$cmd" in
         fi
         if [[ "$output" == "copy" && "$copied" != true ]]; then
             echo "capturectl: could not copy screenshot to clipboard" >&2
+            sound error
             exit 1
         fi
         printf 'PATH=%s\nSAVED=%s\nCOPIED=%s\n' "$tmp" "$saved" "$copied"
@@ -358,7 +370,7 @@ case "$cmd" in
         [[ -n $geometry ]] || geometry="$(select_region)" || exit $?
         have swappy || { notify "Annotate" "Swappy is not installed."; exit 1; }
         shot="${XDG_RUNTIME_DIR:-/tmp}/minimal-annotate.png"
-        grim_region "$shot" "$geometry" || { notify "Annotate" "Could not capture the area."; exit 1; }
+        grim_region "$shot" "$geometry" || { sound error; notify "Annotate" "Could not capture the area."; exit 1; }
         exec swappy -f "$shot"
         ;;
 
@@ -368,7 +380,7 @@ case "$cmd" in
         have tesseract || { notify "Copy text" "Tesseract is not installed."; exit 1; }
         work=$(mktemp -d)
         trap 'rm -rf -- "$work"' EXIT
-        grim_region "$work/region.png" "$geometry" || { notify "Copy text" "Could not capture the area."; exit 1; }
+        grim_region "$work/region.png" "$geometry" || { sound error; notify "Copy text" "Could not capture the area."; exit 1; }
         text=$(tesseract "$work/region.png" - 2>/dev/null | sed -e 's/[[:space:]]*$//' | sed -e '/./,$!d') || text=''
         # Escape at the selection or an area without text never replaces
         # the clipboard with nothing.

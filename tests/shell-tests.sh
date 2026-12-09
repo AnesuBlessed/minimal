@@ -263,56 +263,83 @@ JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" sun) == *'05:32'*'18:47'* ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
-# The lock screen's faded day number: one image per day and accent, and
-# the plain fallback label steps aside only while today's image exists.
+# The lock screen's date images: minimal-native paints every day and
+# weekday with the palette; lock-day.sh only names today's files.
 section "lock day image"
-# While today's image is missing, the image widget gets a transparent pixel
+# While today's image is missing, the image widgets get a transparent pixel
 # (Hyprlock keeps the previous image when reload_cmd names a missing file).
 day_home=$tmp/dayhome
 mkdir -p "$day_home"
-blank=$(HOME="$day_home" MINIMAL_LOCK_ACCENT='#123456' sh "$ROOT/scripts/lock-day.sh" path)
+blank=$(HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" path)
 [[ $blank == "$day_home/.cache/minimal/lock-blank.png" ]] || fail "missing day image must name the blank: $blank"
 [[ $(head -c 8 "$blank" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a && $(wc -c < "$blank") == 68 ]] \
     || fail "blank pixel must be a PNG"
+[[ $(HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$blank" ]] \
+    || fail "a missing weekday image must name the blank"
 printf 'stale' > "$day_home/.cache/minimal/lock-day.png"
-HOME="$day_home" MINIMAL_LOCK_ACCENT='#123456' sh "$ROOT/scripts/lock-day.sh" link
+HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" link
 [[ $(readlink "$day_home/.cache/minimal/lock-day.png") == lock-blank.png ]] \
     || fail "a stale lock-day.png must point at the blank"
+[[ $(readlink "$day_home/.cache/minimal/lock-weekday.png") == lock-blank.png ]] \
+    || fail "lock-weekday.png must point at the blank while it is missing"
 grep -F '"$SCRIPT_DIR/lock-day.sh" link 9>&-' "$ROOT/scripts/lock.sh" >/dev/null || fail "lock.sh must link the day image"
-if command -v magick >/dev/null 2>&1 || command -v convert >/dev/null 2>&1; then
-    im=magick; command -v magick >/dev/null 2>&1 || im=convert
-    mkdir -p "$tmp/daybin"
-    printf '#!/bin/sh\n[ "$1" = +%%d ] && { echo 07; exit 0; }\nexec /bin/date "$@"\n' > "$tmp/daybin/date"
-    chmod +x "$tmp/daybin/date"
-    rm -f "$XDG_STATE_HOME/minimal/palette.json"
-    day_png=$(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh")
-    [[ $day_png == "$HOME/.cache/minimal/lock-day-1-07-a5d8c8.png" && -s $day_png ]]
-    cmp -s "$day_png" "$HOME/.cache/minimal/lock-day.png"
-    [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "${day_png##*/}" ]]  # a link, never a stale copy
-    # Visible digits: strong alpha at the top, none at the very bottom.
-    top_alpha=$("$im" "$day_png" -alpha extract -crop 100%x20%+0+0 +repage -format '%[fx:maxima]' info:)
-    bottom_alpha=$("$im" "$day_png" -alpha extract -gravity south -crop 100%x2%+0+0 +repage -format '%[fx:maxima]' info:)
-    awk -v t="$top_alpha" -v b="$bottom_alpha" 'BEGIN { exit !(t > 0.8 && b < 0.05) }'
-    PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == "$day_png" ]]
+grep -F '$LOW "$SCRIPT_DIR/lock-day.sh"' "$ROOT/scripts/lock.sh" >/dev/null \
+    && fail "lock.sh must not paint the date behind a running lock (plain, then faded)"
+# A painted set: today's files by name, linked, and the fallback steps aside.
+mkdir -p "$tmp/daybin"
+printf '#!/bin/sh\n[ "$1" = "+%%d %%u" ] && { echo "07 3"; exit 0; }\n[ "$1" = +%%d ] && { echo 07; exit 0; }\nexec /bin/date "$@"\n' > "$tmp/daybin/date"
+chmod +x "$tmp/daybin/date"
+set_dir="$day_home/.cache/minimal/lock-date/2-336699-e4ebf5"
+mkdir -p "$set_dir"
+printf 'day' > "$set_dir/day-07.png"
+printf 'weekday' > "$set_dir/weekday-3.png"
+printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
+(
+    export HOME="$day_home" PATH="$tmp/daybin:$PATH"
+    sh "$ROOT/scripts/lock-day.sh" fresh || fail "a painted set must be fresh"
+    [[ $(sh "$ROOT/scripts/lock-day.sh" path) == "$set_dir/day-07.png" ]] || fail "path must name today's day"
+    [[ $(sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$set_dir/weekday-3.png" ]] \
+        || fail "weekday-path must name today's weekday"
+    sh "$ROOT/scripts/lock-day.sh" link
+    [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "$set_dir/day-07.png" ]] || fail "lock-day.png must link today's day"
+    [[ $(readlink "$HOME/.cache/minimal/lock-weekday.png") == "$set_dir/weekday-3.png" ]] \
+        || fail "lock-weekday.png must link today's weekday"
     # Never empty: Hyprlock keeps a label's old texture when its text is empty.
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == $'\302\240' ]]
-    [[ -z $(find "$HOME/.cache/minimal" -name 'lock-day.??????') ]]  # work dir cleaned up
-    printf '{"mode":"dark","dark":{"primary":"#336699"}}' > "$XDG_STATE_HOME/minimal/palette.json"
-    if PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" fresh; then
-        echo 'image for another accent reported fresh' >&2; exit 1
-    fi
-    # Not built yet: the image widget shows nothing, the label the number.
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'/lock-blank.png' ]]
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-date.sh" day) == *'#336699'* ]]
-    PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" >/dev/null
-    sleep 1  # let the fallback's background build finish before counting files
-    [[ $(PATH="$tmp/daybin:$PATH" sh "$ROOT/scripts/lock-day.sh" path) == *'lock-day-1-07-336699.png' ]]
-    [[ -s "$HOME/.cache/minimal/lock-day-1-07-336699.png" && ! -e $day_png ]]  # old day image pruned
-    rm -f "$XDG_STATE_HOME/minimal/palette.json"
-else
-    skip 'ImageMagick not installed: lock screen day image'
-fi
+    [[ $(sh "$ROOT/scripts/lock-date.sh" day) == $'\302\240' ]] || fail "the plain number must step aside"
+    # A missing day image: the plain number shows, and nothing is built
+    # behind it (that build used to swap the number while locked).
+    rm -f "$set_dir/day-07.png"
+    sh "$ROOT/scripts/lock-day.sh" fresh && fail "a set without today must not be fresh"
+    [[ $(sh "$ROOT/scripts/lock-date.sh" day) == *'>07<'* ]] || fail "the plain number must fill in"
+    [[ ! -e "$set_dir/day-07.png" ]] || fail "lock-date.sh must not paint"
+    exit 0
+) || fail "lock day image"
+# The no-argument form asks minimal-native to paint a missing set.
+day_root=$tmp/dayroot
+mkdir -p "$day_root/scripts" "$day_root/build"
+cp "$ROOT/scripts/lock-day.sh" "$day_root/scripts/"
+cat > "$day_root/build/minimal-native" <<MOCK
+#!/bin/sh
+[ "\$1" = lock-date ] || exit 1
+d="\$HOME/.cache/minimal/lock-date/2-aabbcc-e4ebf5"
+mkdir -p "\$d" && : > "\$d/.complete"
+printf x > "\$d/day-07.png"; printf x > "\$d/weekday-3.png"
+printf '%s\n' "\$d" > "\$HOME/.cache/minimal/lock-date/current"
+MOCK
+chmod +x "$day_root/build/minimal-native"
+rm -rf "$day_home/.cache/minimal/lock-date"
+: > "$day_home/.cache/minimal/lock-day-1-07-a5d8c8.png"
+painted=$(HOME="$day_home" PATH="$tmp/daybin:$PATH" sh "$day_root/scripts/lock-day.sh")
+[[ $painted == "$day_home/.cache/minimal/lock-date/2-aabbcc-e4ebf5/day-07.png" ]] \
+    || fail "lock-day.sh must paint a missing set through minimal-native: $painted"
+[[ $(readlink "$day_home/.cache/minimal/lock-day.png") == "$painted" ]] || fail "the painted day must be linked"
+[[ ! -e "$day_home/.cache/minimal/lock-day-1-07-a5d8c8.png" ]] || fail "old ImageMagick images must be removed"
+# The layout: the weekday is an image with a fixed foot, not stacked text.
+grep -F 'lock-day.sh weekday-path' "$ROOT/hypr/hyprlock.conf" >/dev/null || fail "hyprlock.conf must show the weekday image"
+grep -F 'lock-date.sh weekday' "$ROOT/hypr/hyprlock.conf" >/dev/null && fail "the stacked weekday label must be gone"
+for mask in "$ROOT"/assets/lock-date/day-{01..31}.png "$ROOT"/assets/lock-date/weekday-{1..7}.png; do
+    [[ -s $mask ]] || fail "missing date mask ${mask##*/}"
+done
 
 section "lock clock"
 mkdir -p "$tmp/clockbin" "$tmp/clockconfig/minimal"
@@ -946,6 +973,7 @@ const updates = {history:[], current:null, unread:0, pendingUpdates:{}, updateSc
   doNotDisturb:false, NotificationUrgency:{Critical:2},
   Config:{notifications:{allowCriticalAlerts:true,showPopups:true,historyLimit:50}},
   HyprlandService:{identityProvenance:()=>null},
+  SoundService:{heard:[], notificationArrived(critical, hints){this.heard.push([critical, hints])}},
   persistHistory(){}, presentationRequested(){}, presentationDismissRequested(){},
   Qt:{callLater: fn => deferred.push(fn)}};
 updates.root = updates; vm.createContext(updates);
@@ -955,7 +983,10 @@ const notification = {id:1, summary:'Building', body:'Starting', urgency:1, acti
   appName:'Build', appIcon:'', desktopEntry:'', image:'', closed:signal()};
 for (const name of ['summaryChanged','bodyChanged','appNameChanged','appIconChanged',
   'desktopEntryChanged','imageChanged','urgencyChanged','actionsChanged']) notification[name]=signal();
+notification.hints = {'suppress-sound': true};
 updates.receive(notification);
+// Each new notification asks SoundService once, with the sender's hints.
+assert.equal(JSON.stringify(updates.SoundService.heard), JSON.stringify([[false, {'suppress-sound': true}]]));
 const originalKey = updates.history[0].key, originalTime = updates.history[0].timestamp;
 notification.summary='Complete'; notification.body='Success';
 notification.summaryChanged.emit(); notification.bodyChanged.emit();
@@ -1726,6 +1757,11 @@ const alerts = {lowPercent: 10, criticalPercent: 5, suspendPercent: 3, gib: 1073
 alerts.root = alerts; vm.createContext(alerts);
 vm.runInContext(methods('/services/AlertService.qml', 'function stageFor(', 'property Connections batteryWatch'), alerts);
 alerts.notify = (app, urgency, icon, title) => sent.push(urgency + ':' + title);
+// Battery warnings have their own sounds (they play even in Do not disturb).
+const batterySounds = [];
+alerts.notifyBattery = (urgency, icon, title, body, sound) => {
+  sent.push(urgency + ':' + title); batterySounds.push(sound);
+};
 // A new warning waits for batteryConfirm; `hold` lets it fire (the reading
 // held), as the timer would 20 s later.
 const confirmNow = () => {
@@ -1741,6 +1777,7 @@ level(40); level(11); assert.deepStrictEqual(sent, []);
 level(10); level(9); level(10); assert.deepStrictEqual(sent, ['normal:Battery low']);
 level(5); assert.equal(sent[1], 'critical:Battery very low');
 level(3); assert.equal(sent[2], 'critical:Battery almost empty'); assert(alerts.suspendCountdown.running);
+assert.deepStrictEqual(batterySounds, ['battery-low', 'battery-critical', 'battery-critical']);
 level(3); assert.equal(sent.length, 3, 'one warning per stage');
 level(3, false); assert(!alerts.suspendCountdown.running, 'plugging in cancels the suspend');
 assert.equal(sent[3], 'normal:Suspend cancelled'); assert.equal(alerts.batteryStage, 0);

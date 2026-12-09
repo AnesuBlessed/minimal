@@ -4,10 +4,10 @@
  */
 
 configuration {
-    /* Trimmed modi: rofi builds every listed mode at startup, so an unused
-       filebrowser was paying init cost on each open. Window/Run remain
-       reachable through Super+Tab and the mode switcher. */
-    modi:                        "drun,window,run";
+    /* Apps only: rofi builds every listed mode before its first frame,
+       and `run` read every directory on PATH on each open. minimal-ctl
+       also passes -modes, so the window list (Super+Tab) starts alone. */
+    modi:                        "drun";
     show-icons:                  true;
     display-drun:                " ";
     display-run:                 " ";

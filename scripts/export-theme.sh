@@ -87,9 +87,8 @@ if [[ "$hyprlock" == "true" ]]; then
     # known here; do not guess ~/.config/minimal (it ignores XDG_CONFIG_HOME
     # and silently stopped refreshing the lock screen palette).
     "$ROOT_DIR/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
-    # Redraw the lock screen's faded day number in the new accent now, so
-    # the next lock does not have to.
-    "$ROOT_DIR/scripts/lock-day.sh" >/dev/null 2>&1 &
+    # The lock screen's date images need nothing here: minimal-native paints
+    # them with the palette itself (native/src/lock_date.rs).
 fi
 
 echo "EXPORTED=$export_dir"

@@ -25,6 +25,13 @@ QtObject {
     property bool pairAfterDisconnect: false
     property var errorsByAddress: ({})
     property var knownConnectedAddresses: ({})
+    // The first sync only learns what is already connected (at start-up),
+    // so it announces nothing.
+    property bool connectionsKnown: false
+
+    // A device connected or disconnected (SoundService plays a sound).
+    signal deviceArrived()
+    signal deviceLeft()
     property string pairProcessOutput: ""
     property int pairCompletionAttempts: 0
     property bool pairingAgentReady: false
@@ -427,11 +434,22 @@ QtObject {
                 AudioService.requestBluetoothOutput(address,
                     deviceName(device), autoSelect)
         }
+        let arrived = false
+        let left = false
+        for (const address of Object.keys(next))
+            arrived = arrived || !knownConnectedAddresses[address]
         for (const address of Object.keys(knownConnectedAddresses)) {
-            if (!next[address])
+            if (!next[address]) {
                 AudioService.cancelBluetoothOutputRequest(address)
+                left = true
+            }
         }
         knownConnectedAddresses = next
+        if (connectionsKnown && arrived)
+            deviceArrived()
+        else if (connectionsKnown && left)
+            deviceLeft()
+        connectionsKnown = true
     }
 
     property Connections operationEvents: Connections {

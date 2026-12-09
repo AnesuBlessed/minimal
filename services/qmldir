@@ -19,6 +19,7 @@ singleton NotificationBridge 1.0 NotificationBridge.qml
 singleton NotificationService 1.0 NotificationService.qml
 singleton PowerProfileService 1.0 PowerProfileService.qml
 singleton SessionService 1.0 SessionService.qml
+singleton SoundService 1.0 SoundService.qml
 singleton ShortcutService 1.0 ShortcutService.qml
 singleton SystemService 1.0 SystemService.qml
 singleton ThemeExportService 1.0 ThemeExportService.qml

@@ -201,8 +201,6 @@ QtObject {
             "idle", "hibernateMinutes", 90, 1, 999)
         readonly property int dimPercent: SettingsStore.numberValue(
             "idle", "dimPercent", 10, 5, 90)
-        readonly property bool powerSoundsEnabled: SettingsStore.boolValue(
-            "idle", "powerSoundsEnabled", false)
         // Power saver also dims the screen to saverBrightness (when it is
         // brighter) and pauses window animations; another mode undoes both.
         readonly property bool saverEffects: SettingsStore.boolValue(
@@ -220,6 +218,37 @@ QtObject {
         // are unplugged or disconnect, instead of carrying on through the
         // speakers.
         readonly property bool pauseOnDisconnect: true
+    }
+
+    // Event sounds (services/SoundService.qml, scripts/sound.sh): soft
+    // generated tones, all on by default at a quiet level. They follow the
+    // output's mute and volume like any other sound.
+    readonly property QtObject sounds: QtObject {
+        readonly property bool enabled: SettingsStore.boolValue(
+            "sounds", "enabled", true)
+        // Their own level on top of the output volume, 10-100 %.
+        readonly property real volume: SettingsStore.numberValue(
+            "sounds", "volume", 0.6, 0.1, 1)
+        readonly property bool notifications: SettingsStore.boolValue(
+            "sounds", "notifications", true)
+        readonly property bool critical: SettingsStore.boolValue(
+            "sounds", "critical", true)
+        readonly property bool capture: SettingsStore.boolValue(
+            "sounds", "capture", true)
+        readonly property bool charger: SettingsStore.boolValue(
+            "sounds", "charger", true)
+        readonly property bool battery: SettingsStore.boolValue(
+            "sounds", "battery", true)
+        readonly property bool volumeKeys: SettingsStore.boolValue(
+            "sounds", "volumeKeys", true)
+        readonly property bool lock: SettingsStore.boolValue(
+            "sounds", "lock", true)
+        readonly property bool login: SettingsStore.boolValue(
+            "sounds", "login", true)
+        readonly property bool devices: SettingsStore.boolValue(
+            "sounds", "devices", true)
+        readonly property bool errors: SettingsStore.boolValue(
+            "sounds", "errors", true)
     }
 
     readonly property QtObject controlCenter: QtObject {

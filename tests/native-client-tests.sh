@@ -113,6 +113,16 @@ launch_launcher() {
 }
 launch_launcher
 [[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a missing cache must be built"
+# Apps only: every listed mode starts before rofi's first frame.
+[[ $launcher_args == *'-show drun -modes drun '* ]] || fail "the launcher must start drun alone: $launcher_args"
+if [[ ! -e /usr/share/icons/Tela-circle-dracula && ! -e /usr/share/icons/Papirus-Dark ]]; then
+    [[ $launcher_args != *-icon-theme* ]] || fail "a missing icon theme must not be forced"
+fi
+mkdir -p "$tmp/data/icons/Papirus-Dark"
+: > "$tmp/data/icons/Papirus-Dark/index.theme"
+launch_launcher
+[[ $launcher_args == *'-icon-theme Papirus-Dark'* ]] || fail "the installed icon theme must be used: $launcher_args"
+rm -rf "$tmp/data/icons"
 touch -d '2001-01-01' "$tmp/data/applications" "$tmp/sysdata/applications" \
     "$tmp/sysdata/applications/sub"
 : > "$tmp/cache/rofi-drun-desktop.cache"
