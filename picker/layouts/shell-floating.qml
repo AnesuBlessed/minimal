@@ -81,13 +81,21 @@ PanelWindow {
         id: folderModel
         folder: Zn.wallpaperFolder
         showDirs: false
-        nameFilters: ["png", "jpg", "jpeg"].concat(main.videoExtensions)
-            .map(function(ext) { return "*." + ext })
+        // Pictures or videos, never both (Zn.shownKind).
+        nameFilters: Zn.shownFilters
         sortField: FolderListModel.Name
         onCountChanged: {
             if (count > 0 && main.selectedIndex >= count)
                 main.selectedIndex = 0
             initTimer.restart()
+        }
+    }
+
+    // Switching between pictures and videos starts at the first item.
+    Connections {
+        target: Zn
+        function onShownKindChanged(): void {
+            main.selectedIndex = 0
         }
     }
 
@@ -420,6 +428,11 @@ PanelWindow {
             }
 
             Keys.onPressed: function (event) {
+                if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                    Zn.toggleKind()
+                    event.accepted = true
+                    return
+                }
                 const big = configs.number_of_pictures > 0 ? configs.number_of_pictures : 5
                 if (event.key === Qt.Key_L || event.key === Qt.Key_Right)
                     main.step(1)
@@ -437,6 +450,17 @@ PanelWindow {
                     return
                 event.accepted = true
             }
+        }
+
+        // Pictures | Videos (Tab switches).
+        KindSwitch {
+            objectName: "picker-kind-switch"
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: Math.round(32 * main.uiScale)
+            anchors.rightMargin: Math.round(32 * main.uiScale)
+            uiScale: main.uiScale
+            z: 300
         }
 
         // Frosted date pill, top centre.
@@ -509,7 +533,7 @@ PanelWindow {
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
-                text: "Press Esc to close"
+                text: "Add pictures or videos to ~/Pictures/Wallpapers  ·  Esc to close"
                 color: Zn.muted
                 font.family: Zn.fontSoft
                 font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))

@@ -1986,10 +1986,26 @@ section "self-check"
 # The one-command device check runs end to end against stand-ins.
 sc=$tmp/selfcheck
 mkdir -p "$sc/bin" "$sc/home" "$sc/run" "$sc/state/minimal"
+export MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args"
 cat > "$sc/bin/hyprctl" <<'MOCK'
 #!/usr/bin/env bash
 [[ "$*" == *getoption* ]] && echo '{"option": "decoration:blur:enabled", "int": 1, "set": true}'
+[[ "$*" == 'monitors -j' ]] && echo '[{"name":"eDP-1","focused":true,"x":0,"y":0,"scale":1}]'
 exit 0
+MOCK
+# Capture stand-ins: grim writes a picture, wf-recorder writes its file when
+# stopped (the real one finalises on SIGTERM and SIGINT), pactl names the sink.
+printf '#!/bin/sh\nfor last; do :; done\nprintf image > "$last"\n' > "$sc/bin/grim"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/slurp"
+printf '#!/bin/sh\ncat >/dev/null\n' > "$sc/bin/wl-copy"
+printf '#!/bin/sh\necho speakers\n' > "$sc/bin/pactl"
+cat > "$sc/bin/wf-recorder" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WF_ARGS"
+while [[ $1 != -f ]]; do shift; done
+out=$2
+trap 'head -c 4096 /dev/zero > "$out"; exit 0' TERM
+while :; do sleep 0.1; done
 MOCK
 cat > "$sc/bin/pgrep" <<'MOCK'
 #!/usr/bin/env bash
@@ -2015,7 +2031,10 @@ printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/stat
 : > "$sc/home/rofi-drun-desktop.cache"
 out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
-    QUICK=1 bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
+    QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
+[[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
+grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
 [[ $out == *'power modes from tuned-ppd: balanced,performance'* ]] || fail "self-check power modes: $out"
 printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"

@@ -48,16 +48,12 @@ pub struct WallpaperItem {
     pub stem: String,
 }
 
-/// Folders that hold wallpapers, and only those. ~/Pictures as a whole is
-/// deliberately not one: it holds screenshots, camera photos and videos, and
-/// none of them belong in the picker.
+/// The one wallpaper folder: ~/Pictures/Wallpapers, which the installer
+/// creates and seeds with the bundled wallpapers (scripts/wallpaper-library.sh).
+/// Nothing outside it reaches the picker: not ~/Pictures as a whole (camera
+/// photos, screenshots), not the checkout, not other folders.
 pub fn roots() -> Vec<PathBuf> {
-    vec![
-        root().join("wallpapers"),
-        xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
-        home().join("Pictures/Wallpapers"),
-        home().join("Pictures/wallpapers"),
-    ]
+    vec![home().join("Pictures/Wallpapers")]
 }
 
 pub fn discover() -> Vec<WallpaperItem> {
@@ -746,9 +742,7 @@ fn lower_priority() {
 pub fn apply_random() -> Result {
     let all = discover();
     if all.is_empty() {
-        return Err(error(
-            "No wallpapers found in ~/Pictures/Wallpapers or Minimal's wallpapers folder",
-        ));
+        return Err(error("No wallpapers found in ~/Pictures/Wallpapers"));
     }
     // A fresh install may not have mpvpaper; never pick a video that cannot
     // be shown in that case.

@@ -1,3 +1,4 @@
 module Minimal.PickerTheme
 singleton Zn 1.0 Zn.qml
 Backdrop 1.0 Backdrop.qml
+KindSwitch 1.0 KindSwitch.qml

@@ -9,7 +9,15 @@
 #      output: save | copy | both
 #      -> PATH= SAVED=true|false COPIED=true|false  (exit 2 when cancelled)
 #    prepare-recording <monitor|region> <monitor>
-#      -> PATH= TARGET= [REGION=]                   (exit 2 when cancelled)
+#      -> PATH= TARGET= REGION= AUDIO=              (exit 2 when cancelled)
+#      AUDIO is the system-audio source: the default output's monitor.
+#    check-recording <path>
+#      -> SIZE=<bytes>; exit 1 (and the empty file removed) when nothing
+#      was recorded, so an empty file is never reported as saved
+#    doctor [monitor]
+#      Takes real captures and a 3 s recording, printing OK/FAIL/INFO lines
+#      with each tool's own error (used by scripts/self-check.sh).
+#  Errors go to stderr as "capturectl: <what failed>: <the tool's message>".
 # =============================================================================
 set -euo pipefail
 
@@ -19,6 +27,84 @@ recs_dir="${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings"
 stamp="$(date +%Y-%m-%d_%H-%M-%S)"
 
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# The last non-empty line a tool printed, for error messages.
+last_line() { sed '/^[[:space:]]*$/d' <<< "$1" | tail -n 1; }
+
+# grim into $2 with the arguments in the rest; on failure print grim's own
+# message. $1 names the capture for the message.
+run_grim() {
+    local what=$1 file=$2 err
+    shift 2
+    if ! err=$(grim "$@" "$file" 2>&1 >/dev/null) || [[ ! -s $file ]]; then
+        rm -f -- "$file"
+        printf 'capturectl: %s failed: %s\n' "$what" "$(last_line "${err:-grim wrote no image}")" >&2
+        return 1
+    fi
+}
+
+# System audio is what the speakers play: the default output's monitor
+# source. "default" is not a PulseAudio/PipeWire source name.
+audio_source() {
+    local sink=""
+    if have pactl; then sink=$(pactl get-default-sink 2>/dev/null || true); fi
+    if [[ -n $sink ]]; then printf '%s.monitor\n' "$sink"; else printf '@DEFAULT_MONITOR@\n'; fi
+}
+
+# A selection from slurp, or exit 2 when it was cancelled (Esc or a click
+# without a drag). Any other slurp failure is an error with slurp's message.
+select_region() {
+    local out err rc=0
+    err=$(mktemp)
+    out=$(slurp 2> "$err") || rc=$?
+    if (( rc != 0 )) || [[ -z $out ]]; then
+        local message
+        message=$(last_line "$(cat -- "$err")")
+        rm -f -- "$err"
+        if [[ -z $message || $message == *[Cc]ancel* ]]; then exit 2; fi
+        printf 'capturectl: region selection failed: %s\n' "$message" >&2
+        exit 1
+    fi
+    rm -f -- "$err"
+    printf '%s\n' "$out"
+}
+
+# "x,y WxH" -> four integers, or nothing when the geometry is malformed.
+parse_geometry() {
+    [[ $1 =~ ^(-?[0-9]+),(-?[0-9]+)\ ([0-9]+)x([0-9]+)$ ]] || return 1
+    printf '%s %s %s %s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
+}
+
+# Region screenshot. grim crops itself; when that fails, take every display
+# and crop the region out of it with ImageMagick, so a region works wherever
+# a full screenshot does. Coordinates come from hyprctl in the same logical
+# space slurp uses, scaled like grim's full capture (highest output scale).
+grim_region() {
+    local file=$1 geometry=$2 err gx gy gw gh layout ox oy scale
+    if err=$(grim -g "$geometry" "$file" 2>&1 >/dev/null) && [[ -s $file ]]; then return 0; fi
+    rm -f -- "$file"
+    if have magick && read -r gx gy gw gh < <(parse_geometry "$geometry") \
+            && layout=$(hyprctl monitors -j 2>/dev/null | jq -r '
+                [.[] | select(.disabled != true)] | select(length > 0) |
+                "\(map(.x) | min) \(map(.y) | min) \(map(.scale) | max)"' 2>/dev/null) \
+            && read -r ox oy scale <<< "$layout" \
+            && grim "$file.full.png" 2>/dev/null \
+            && magick "$file.full.png" -crop "$(awk -v x="$gx" -v y="$gy" -v w="$gw" -v h="$gh" \
+                -v ox="$ox" -v oy="$oy" -v s="$scale" 'BEGIN {
+                    printf "%dx%d+%d+%d", w * s + 0.5, h * s + 0.5, (x - ox) * s + 0.5, (y - oy) * s + 0.5 }')" \
+                +repage "png:$file" 2>/dev/null \
+            && [[ -s $file ]]; then
+        rm -f -- "$file.full.png"
+        return 0
+    fi
+    rm -f -- "$file" "$file.full.png"
+    printf 'capturectl: region screenshot failed: %s\n' "$(last_line "${err:-grim wrote no image}")" >&2
+    return 1
+}
+
+focused_monitor() {
+    hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)] + .)[0].name // empty' 2>/dev/null || true
+}
 
 # Fire and forget: the shell waits for this helper to exit, so a slow
 # notification daemon must never keep the Capture page busy.
@@ -43,8 +129,7 @@ case "$cmd" in
         args=()
         case "$mode" in
             region)
-                geometry="$(slurp 2>/dev/null || true)"
-                if [[ -z "$geometry" ]]; then exit 2; fi
+                geometry="$(select_region)" || exit $?
                 args=(-g "$geometry")
                 ;;
             monitor)
@@ -69,13 +154,14 @@ case "$cmd" in
             mkdir -p "$cache_root"
             tmp="$cache_root/last-screenshot.png"
         else
-            # Reserve the destination atomically, including for simultaneous captures.
-            tmp="$(mktemp "$shots_dir/Screenshot_${stamp}_XXXXXXXX.png")"
+            # Reserve the destination atomically, including for simultaneous
+            # captures. --suffix keeps the X's last, which every mktemp accepts.
+            tmp="$(mktemp --suffix=.png "$shots_dir/Screenshot_${stamp}_XXXXXXXX")"
         fi
-        if ! grim "${args[@]}" "$tmp" 2>/dev/null; then
-            rm -f "$tmp"
-            echo "capturectl: screenshot capture failed" >&2
-            exit 1
+        if [[ $mode == region ]]; then
+            grim_region "$tmp" "$geometry" || exit 1
+        else
+            run_grim "screenshot" "$tmp" "${args[@]}" || exit 1
         fi
         saved=false
         copied=false
@@ -83,7 +169,9 @@ case "$cmd" in
             saved=true
         fi
         if [[ "$output" == "copy" || "$output" == "both" ]]; then
-            if wl-copy < "$tmp" 2>/dev/null; then copied=true; fi
+            # wl-copy stays in the background serving the clipboard; it must
+            # not hold on to this helper's output pipes.
+            if wl-copy --type image/png < "$tmp" >/dev/null 2>&1; then copied=true; fi
         fi
         if [[ "$output" == "copy" && "$copied" != true ]]; then
             echo "capturectl: could not copy screenshot to clipboard" >&2
@@ -104,10 +192,16 @@ case "$cmd" in
         target="$monitor"
         region=""
         if [[ "$mode" == "region" ]]; then
-            region="$(slurp 2>/dev/null || true)"
-            if [[ -z "$region" ]]; then exit 2; fi
+            region="$(select_region)" || exit $?
+            # libx264 encodes yuv420p, which needs an even width and height;
+            # an odd selection made every region recording fail.
+            if read -r gx gy gw gh < <(parse_geometry "$region"); then
+                gw=$(( gw - gw % 2 )); gh=$(( gh - gh % 2 ))
+                if (( gw < 2 || gh < 2 )); then exit 2; fi
+                region="$gx,$gy ${gw}x${gh}"
+            fi
             if [[ -z "$target" ]]; then
-                target="$(hyprctl monitors -j 2>/dev/null | sed -n 's/.*"name": "\([^"]*\)".*/\1/p' | head -1)"
+                target="$(focused_monitor)"
             fi
         fi
         if [[ -z "$target" ]]; then
@@ -115,8 +209,73 @@ case "$cmd" in
             exit 1
         fi
         # Reserve a unique pathname before returning it to wf-recorder.
-        file="$(mktemp "$recs_dir/Recording_${stamp}_XXXXXXXX.mp4")"
-        printf 'PATH=%s\nTARGET=%s\nREGION=%s\n' "$file" "$target" "$region"
+        file="$(mktemp --suffix=.mp4 "$recs_dir/Recording_${stamp}_XXXXXXXX")"
+        printf 'PATH=%s\nTARGET=%s\nREGION=%s\nAUDIO=%s\n' "$file" "$target" "$region" "$(audio_source)"
+        ;;
+
+    check-recording)
+        file="${2:-}"
+        size=0
+        if [[ -n $file && -f $file ]]; then size=$(stat -c %s -- "$file" 2>/dev/null || echo 0); fi
+        printf 'SIZE=%s\n' "$size"
+        # Under 1 KB holds no video frame: wf-recorder captured nothing.
+        if (( size < 1024 )); then
+            [[ -n $file && -f $file ]] && rm -f -- "$file"
+            echo "capturectl: the recording is empty, no frames were captured" >&2
+            exit 1
+        fi
+        ;;
+
+    doctor)
+        monitor="${2:-$(focused_monitor)}"
+        work=$(mktemp -d)
+        trap 'rm -rf -- "$work"' EXIT
+        for tool in grim slurp wl-copy wf-recorder pactl; do
+            if have "$tool"; then echo "INFO $tool installed"; else echo "FAIL $tool is not installed"; fi
+        done
+        [[ -n $monitor ]] && echo "INFO focused display: $monitor" || echo "FAIL no display reported by hyprctl"
+        if have grim; then
+            run_grim "all displays" "$work/full.png" 2> "$work/err" \
+                && echo "OK screenshot of all displays" || echo "FAIL $(cat "$work/err")"
+            if [[ -n $monitor ]]; then
+                run_grim "this display" "$work/monitor.png" -o "$monitor" 2> "$work/err" \
+                    && echo "OK screenshot of $monitor" || echo "FAIL $(cat "$work/err")"
+            fi
+            origin=$(hyprctl monitors -j 2>/dev/null | jq -r --arg m "$monitor" \
+                '.[] | select(.name == $m) | "\(.x),\(.y)"' 2>/dev/null || true)
+            grim_region "$work/region.png" "${origin:-0,0} 64x64" 2> "$work/err" \
+                && echo "OK screenshot of a region" || echo "FAIL $(cat "$work/err")"
+        fi
+        if have wf-recorder && [[ -n $monitor ]]; then
+            # The same command the Capture page runs, for three seconds.
+            record_test() {
+                local name=$1 file=$work/$1.mp4 pid rc=0 waited=0
+                shift
+                wf-recorder -y -f "$file" -c libx264 -p preset=veryfast -p crf=20 -o "$monitor" "$@" \
+                    > "$work/$name.log" 2>&1 < /dev/null &
+                pid=$!
+                sleep "${MINIMAL_CAPTURE_TEST_SECONDS:-3}"
+                # SIGTERM: wf-recorder finalises the file on it (as on Ctrl+C),
+                # and a background job here starts with SIGINT ignored.
+                kill -TERM "$pid" 2>/dev/null || true
+                while kill -0 "$pid" 2>/dev/null && (( waited < 50 )); do sleep 0.1; waited=$((waited + 1)); done
+                if kill -0 "$pid" 2>/dev/null; then
+                    kill -KILL "$pid" 2>/dev/null || true
+                    echo "FAIL recording ($name): wf-recorder did not stop within 5 s"
+                    return
+                fi
+                wait "$pid" || rc=$?
+                if (( rc == 0 )) && [[ -s $file ]]; then
+                    echo "OK recording ($name): $(du -k -- "$file" | cut -f1) KB in 3 s"
+                else
+                    echo "FAIL recording ($name): exit $rc: $(last_line "$(grep -Eiv 'frame=|^\s*$' "$work/$name.log" || true)")"
+                fi
+            }
+            record_test video
+            source=$(audio_source)
+            echo "INFO system audio source: $source"
+            record_test audio "--audio=$source"
+        fi
         ;;
 
     open-screenshots)
@@ -125,7 +284,7 @@ case "$cmd" in
         ;;
 
     *)
-        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|open-screenshots}" >&2
+        echo "Usage: capturectl.sh {probe|screenshot|prepare-recording|check-recording|open-screenshots|doctor}" >&2
         exit 1
         ;;
 esac

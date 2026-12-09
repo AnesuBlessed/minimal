@@ -37,8 +37,6 @@ Item {
             return "Screenshots are paused while recording"
         if (noticeIsError)
             return CaptureService.errorMessage
-        if (CaptureService.statusMessage === "Checking capture tools…")
-            return CaptureService.statusMessage
         if (!CaptureService.screenshotAvailable && !CaptureService.recordingAvailable)
             return "Install grim, slurp, wl-clipboard and wf-recorder to capture"
         if (!CaptureService.screenshotAvailable)

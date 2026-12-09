@@ -392,11 +392,8 @@ QtObject {
             return SettingsStore.validSchemes.indexOf(candidate) >= 0
                 ? candidate : "scheme-content"
         }
-        readonly property var directories: [
-            "wallpapers",
-            "Pictures/Wallpapers",
-            "Pictures/wallpapers"
-        ]
+        // The only wallpaper folder (native wallpaper::roots).
+        readonly property var directories: ["Pictures/Wallpapers"]
         readonly property string transition: {
             const candidate = SettingsStore.value("wallpaper", "transition", "random")
             return SettingsStore.validWallpaperTransitions.indexOf(candidate) >= 0

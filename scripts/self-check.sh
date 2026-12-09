@@ -171,11 +171,8 @@ printf '\nNew wallpapers\n'
 if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
     pass 'library watcher is running'
     library=""
-    for dir in "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers" \
-            "${XDG_DATA_HOME:-$HOME/.local/share}/minimal/wallpapers"; do
-        [[ -d $dir && -w $dir ]] && { library=$dir; break; }
-    done
-    sample=$(find "$ROOT_DIR/wallpapers" "$library" -maxdepth 2 -type f \
+    [[ -d $HOME/Pictures/Wallpapers && -w $HOME/Pictures/Wallpapers ]] && library=$HOME/Pictures/Wallpapers
+    sample=$(find "$library" "$ROOT_DIR/wallpapers" -maxdepth 2 -type f \
         \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) 2>/dev/null | head -n 1)
     if [[ -n $library && -n $sample ]]; then
         ext=${sample##*.}
@@ -202,6 +199,23 @@ if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
 else
     fail 'library watcher is not running (restart the shell or log out and in)'
 fi
+
+printf '\nScreen capture (real screenshots and a 3 s recording, then deleted)\n'
+while IFS= read -r line; do
+    case $line in
+        OK\ *) pass "${line#OK }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+        INFO\ *installed) ;;
+        INFO\ *) note "${line#INFO }" ;;
+    esac
+done < <(bash "$ROOT_DIR/scripts/capturectl.sh" doctor 2>&1)
+# The pickers list ~/Pictures/Wallpapers only.
+# (Listed paths are resolved, so compare against the resolved folder.)
+library_root=$(realpath -- "$HOME/Pictures/Wallpapers" 2>/dev/null || echo "$HOME/Pictures/Wallpapers")
+outside=$("$ROOT_DIR/build/minimal-native" wallpaper list 2>/dev/null \
+    | cut -f1 | grep -vF "$library_root/" | head -n 1)
+if [[ -z $outside ]]; then pass 'the pickers list ~/Pictures/Wallpapers only'
+else fail "the picker lists a file outside ~/Pictures/Wallpapers: $outside"; fi
 
 if [[ -z ${QUICK:-} ]]; then
     printf '\nLaunch timings (opens and closes each surface)\n'

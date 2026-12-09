@@ -76,6 +76,59 @@ assert "currentImagePath = fullPath" in text, "apply path lost its full-quality 
 print("grid previews decode thumbnails, not 4K originals")
 PY
 
+section "pickers keep pictures and videos apart"
+python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+
+
+def squash(path):
+    return re.sub(r"\s+", " ", (root / path).read_text())
+
+
+for layout in ("shell-floating", "shell-grid-view", "shell-coverflow"):
+    text = squash(f"picker/layouts/{layout}.qml")
+    # One kind at a time: the folder model lists only the shown kind.
+    assert text.count("nameFilters:") == 1 and "nameFilters: Zn.shownFilters" in text, layout
+    assert "KindSwitch {" in text, f"{layout}: no Pictures | Videos switch"
+    assert "Zn.toggleKind()" in text and "Qt.Key_Backtab" in text, (
+        f"{layout}: Tab must switch pictures and videos"
+    )
+    assert "function onShownKindChanged()" in text, f"{layout}: switching must reset the selection"
+zn = squash("picker/theme/Zn.qml")
+assert 'shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)' in zn
+
+
+def extensions(name):
+    found = re.search(name + r": \[([^]]*)\]", zn).group(1)
+    return {part.strip().strip('"') for part in found.split(",") if part.strip()}
+
+
+images, videos = extensions("imageExtensions"), extensions("videoExtensions")
+assert images and videos and not images & videos, (images, videos)
+print("each picker shows pictures or videos, never both")
+PY
+
+section "capture service"
+python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+text = re.sub(r"\s+", " ", (Path(sys.argv[1]) / "services" / "CaptureService.qml").read_text())
+# "default" is not an audio source name; system audio is the sink monitor.
+assert '"--audio=default"' not in text
+assert 'command.push(audioSource ? "--audio=" + audioSource : "--audio")' in text
+# Controls never wait for the tool probe.
+for tool in ("screenshot", "clipboard", "recording", "region"):
+    assert f"property bool {tool}Available: true" in text, tool
+assert "queuedRequests" not in text
+# A saved recording is checked before it is called saved.
+assert '"check-recording"' in text and "function finishRecording(" in text
+print("capture: real audio source, no probe wait, recordings verified")
+PY
+
 section "notification countdown accessibility cadence"
 python3 - "$ROOT" <<'PY'
 import re
