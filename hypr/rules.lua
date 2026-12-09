@@ -77,6 +77,17 @@ hl.layer_rule({
     ignore_alpha = 0.5,
 })
 
+-- slurp (region selection for screenshots and recordings): appear at once,
+-- and vanish at once so its dimming never lands in the capture taken right
+-- after the selection.
+hl.layer_rule({
+    name  = "slurp_selection_no_anim",
+    match = {
+        namespace = "^(selection)$",
+    },
+    no_anim = true,
+})
+
 -- Power menu: the whole screen frosts behind the keys. ignore_alpha 0 blurs
 -- under the faint tint too, so the desktop melts rather than just dims.
 hl.layer_rule({
