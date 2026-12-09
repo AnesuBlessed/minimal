@@ -210,6 +210,7 @@ log_info() { echo "$*"; }
 pacman() { :; }
 skip_upgrade=false
 minimal_resolve_repo_packages() { sleep 1; echo RESOLVED; }
+minimal_intel_video_driver() { :; }
 eval "$PREFLIGHT"
 '''
     master, slave = pty.openpty()
