@@ -149,11 +149,16 @@ update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1
 [[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
 # Inside Hyprland the shell is restarted, and the update waits until the new
 # shell owns the notification service again (fish's `done` plugin notifies
-# the moment the command ends). Mocks: the bus reports no owner twice.
+# the moment the command ends). Mocks: the old shell takes two polls to exit,
+# and the bus then reports no owner twice.
 mkdir -p "$mu/hyprbin"
-for tool in pkill setsid; do
-    printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/$tool"
-done
+printf '#!/bin/sh\necho pkill >> "$MU_ORDER_LOG"\nexit 0\n' > "$mu/hyprbin/pkill"
+printf '#!/bin/sh\necho setsid >> "$MU_ORDER_LOG"\nexit 0\n' > "$mu/hyprbin/setsid"
+cat > "$mu/hyprbin/pgrep" <<'MOCK'
+#!/bin/sh
+echo pgrep >> "$MU_ORDER_LOG"
+[ "$(grep -c pgrep "$MU_ORDER_LOG")" -le 2 ]
+MOCK
 printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/quickshell"
 cat > "$mu/hyprbin/busctl" <<'MOCK'
 #!/bin/sh
@@ -163,8 +168,13 @@ MOCK
 chmod +x "$mu/hyprbin/"*
 update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
     HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
-    MU_BUS_LOG="$mu/bus-log" bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
+    MU_BUS_LOG="$mu/bus-log" MU_ORDER_LOG="$mu/order-log" \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
     || fail "update inside Hyprland failed: $update_log"
+# The new shell starts only after the old one has exited (third poll), and
+# without being force-killed.
+[[ $(tr '\n' ' ' < "$mu/order-log") == 'pkill pgrep pgrep pgrep setsid ' ]] \
+    || fail "new shell started before the old one exited: $(tr '\n' ' ' < "$mu/order-log")"
 [[ $(wc -l < "$mu/bus-log") -eq 3 ]] || fail "update did not wait for the notification service"
 if grep -q 'still starting' <<< "$update_log"; then fail "waited the full 15 s"; fi
 # A local commit on main is not protected by `git stash`. The updater must

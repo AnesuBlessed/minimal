@@ -41,6 +41,22 @@ main() {
         done
         note "the shell is still starting; notifications are back in a moment"
     }
+    # The old shell keeps the notification service until its process is gone,
+    # and on a slow CPU that takes longer than any fixed pause. Starting the
+    # new shell earlier lets wait_for_notifications see the *old* owner and
+    # return at once; the old shell then exits and the name is briefly free,
+    # which is exactly when fish's `done` notification arrives. So wait for
+    # the old process to end (5 s at most, then force it) before starting.
+    stop_old_shell() {
+        pkill -x quickshell >/dev/null 2>&1 || return 0
+        local i
+        for ((i = 0; i < 50; i++)); do
+            pgrep -x quickshell >/dev/null 2>&1 || return 0
+            sleep 0.1
+        done
+        pkill -KILL -x quickshell >/dev/null 2>&1 || true
+        sleep 0.2
+    }
 
     local config="${XDG_CONFIG_HOME:-$HOME/.config}"
     local root="" file self candidate
@@ -143,8 +159,7 @@ main() {
 
     # Load the new shell. Only inside a running Hyprland session.
     if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v quickshell >/dev/null 2>&1; then
-        pkill -x quickshell >/dev/null 2>&1 || true
-        sleep 1
+        stop_old_shell
         if setsid -f quickshell -p "$root" >/dev/null 2>&1; then
             wait_for_notifications
         else
