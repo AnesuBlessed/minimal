@@ -66,10 +66,16 @@ def run_fixture(mode, width=100, height=32, locale="C.UTF-8"):
         sudo = tmp / "bin/sudo"
         sudo.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$SUDO_TRACE"\nexit 0\n')
         sudo.chmod(0o755)
+        # A silent "package manager": a copy of sleep, so the process is
+        # really named pacman for the still-working notice.
+        sleep_bin = subprocess.run(["bash", "-c", "command -v sleep"], capture_output=True,
+                                   text=True, check=True).stdout.strip()
+        (tmp / "bin/pacman").write_bytes(Path(sleep_bin).read_bytes())
+        (tmp / "bin/pacman").chmod(0o755)
         env = os.environ.copy()
         env.update(HOME=str(tmp), XDG_STATE_HOME=str(tmp / "state"), TERM="xterm-256color",
                    LANG=locale, LC_ALL=locale, SUDO_TRACE=str(tmp / "sudo-trace"),
-                   PATH=str(tmp / "bin") + ":" + env["PATH"])
+                   PATH=str(tmp / "bin") + ":" + env["PATH"], MINIMAL_UI_QUIET_AFTER="2")
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
         before = termios.tcgetattr(slave)
@@ -90,9 +96,16 @@ echo 'fixture output only in private log'
 printf '\033]0;unsafe-title\007\n'
 sudo -v
 sleep 1.3
+if [[ $MODE == replaced ]]; then
+    # sed -i swaps the log for a new file, as an old migration step did.
+    sed -i 's/no-such-text/x/' "$MINIMAL_UI_LOG"
+    echo 'output after the log was replaced'
+    sleep 2.5
+fi
+if [[ $MODE == quiet ]]; then pacman 4.5; fi
 minimal_ui_stage 7
 FASTFETCH_NOTICE=1
-if [[ $MODE == success ]]; then SDDM_DEPLOYED=1; fi
+if [[ $MODE != failure && $MODE != interrupt ]]; then SDDM_DEPLOYED=1; fi
 echo '[WARN] fixture warning'
 if [[ $MODE == failure ]]; then echo '[ERROR] fixture failure'; exit 23; fi
 if [[ $MODE == interrupt ]]; then sleep 10; fi
@@ -143,9 +156,19 @@ sleep .4
         logs = list((tmp / "state/minimal/install-logs").glob("*.log"))
         assert len(logs) == 1 and logs[0].stat().st_mode & 0o777 == 0o600
         assert "fixture output only in private log" in logs[0].read_text()
+        # The newest output is always on screen, without pressing L.
+        assert "Now: " in clean, "no live activity line"
+        assert "[32m" not in clean and "[0m" not in clean, "colour remnants on screen"
+        if mode == "replaced":
+            assert "Now: output after the log was replaced" in clean, "view froze when the log file was replaced"
+            assert "output after the log was replaced" in logs[0].read_text(), "full log lost later output"
+        if mode == "quiet":
+            assert "Still working (pacman); no new output for 0:0" in clean, "quiet spell not explained"
+            assert "Upgrades and downloads can take a while." in clean
         assert "Full log:" in text
         assert "\x1b]0;unsafe-title" not in text, "log injected terminal control sequence"
-        if mode == "success":
+        assert "]0;unsafe-title" not in clean, "title sequence remnants on screen"
+        if mode in ("success", "replaced", "quiet"):
             assert rc == 0 and "Minimal is installed." in text and "1 warning(s)" in text
             assert "NOT UPDATED" not in text, "a deployed login screen must not be reported missing"
             assert "Fastfetch configuration was preserved" in text
@@ -202,7 +225,7 @@ eval "$PREFLIGHT"
 test_preflight_feedback()
 
 
-for mode in ("success", "failure", "interrupt"):
+for mode in ("success", "failure", "interrupt", "replaced", "quiet"):
     run_fixture(mode)
 run_fixture("success", 50, 20)
 run_fixture("success", 40, 15)
@@ -211,4 +234,4 @@ run_fixture("success", 40, 15, "C")
 result = subprocess.run(["bash", "-c", 'eval "$UI_SOURCE"; minimal_ui_start || echo plain-fallback'],
                         env={**os.environ, "UI_SOURCE": UI_SOURCE}, capture_output=True, text=True)
 assert result.returncode == 0 and result.stdout.strip() == "plain-fallback"
-print("Installer presentation tests passed (success, failure, interrupt, compact and non-TTY).")
+print("Installer presentation tests passed (success, failure, interrupt, replaced log, quiet step, compact and non-TTY).")
