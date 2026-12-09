@@ -97,6 +97,12 @@ for layout in ("shell-floating", "shell-grid-view", "shell-coverflow"):
         f"{layout}: Tab must switch pictures and videos"
     )
     assert "function onShownKindChanged()" in text, f"{layout}: switching must reset the selection"
+# The Tab shortcut explains itself: a keycap on the switch (every layout) and
+# the key hints of the layouts that print them.
+kind_switch = squash("picker/theme/KindSwitch.qml")
+assert 'objectName: "picker-kind-tab"' in kind_switch and "Zn.toggleKind()" in kind_switch, "KindSwitch: Tab keycap"
+for layout in ("shell-grid-view", "shell-coverflow"):
+    assert "Tab for pictures / videos" in squash(f"picker/layouts/{layout}.qml"), f"{layout}: Tab hint"
 zn = squash("picker/theme/Zn.qml")
 assert 'shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)' in zn
 

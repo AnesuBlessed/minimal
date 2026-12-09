@@ -39,7 +39,7 @@ cd ~/minimal
 Keep the checkout: Minimal's configuration refers to it. When the installation
 is complete the installer reboots into SDDM with **Hyprland** and your user
 already selected, so the machine comes back as a desktop instead of a console.
-Pass `--no-reboot` to stay on the console. The project is under active
+Every install and every update ends with this reboot. The project is under active
 development; hardware and compositor compatibility can vary.
 
 ## Update
@@ -62,8 +62,9 @@ Here is what it does, step by step:
    When every package is already installed it skips the system upgrade, so
    the update takes seconds; upgrade the system with `sudo pacman -Syu`, or
    run `minimal-update --full` to do both.
-5. Restarts the shell, so the changes show up straight away without logging
-   out.
+5. Reboots the machine after a 10-second countdown, so every change
+   (packages, drivers, services, keybinds and the shell) starts fresh. Save
+   open work first.
 
 **Coming from Zenith?** The project was renamed. Your install predates the
 `minimal-update` command, so run it once straight from GitHub. This works from
@@ -74,8 +75,7 @@ bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minima
 ```
 
 It moves the checkout from `~/zenith` to `~/minimal`, and the installer moves
-your settings, wallpapers and login theme to the new names. Log out and back
-in once afterwards.
+your settings, wallpapers and login theme to the new names, then reboots.
 
 ## First steps
 

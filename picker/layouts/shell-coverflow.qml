@@ -568,7 +568,9 @@ PanelWindow {
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: "Arrows or H / L to browse  ·  Enter to apply  ·  Esc to close"
+            text: "Arrows or H / L to browse  ·  "
+                + (Zn.pictureCount > 0 && Zn.videoCount > 0 ? "Tab for pictures / videos  ·  " : "")
+                + "Enter to apply  ·  Esc to close"
             color: Qt.alpha(Zn.text, 0.62)
             font.family: Zn.fontSoft
             font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))

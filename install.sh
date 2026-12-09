@@ -311,7 +311,7 @@ minimal_ui_finish() {
         if ${reboot_now:-true}; then
             printf '  Rebooting to the SDDM login screen (Hyprland is preselected).\n' >&"$MINIMAL_UI_TTY"
         else
-            printf '  Log out and select Hyprland in SDDM, or start Hyprland.\n' >&"$MINIMAL_UI_TTY"
+            printf '  The machine reboots once the update has finished.\n' >&"$MINIMAL_UI_TTY"
         fi
         printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$MINIMAL_UI_TTY"
         printf '  Settings: Super+,   Power: Super+Esc\n' >&"$MINIMAL_UI_TTY"
@@ -677,19 +677,22 @@ replace_dm=false
 # and skip the package stage. Anything missing still gets the full
 # sync-upgrade-install, because Arch does not support partial upgrades.
 skip_upgrade=false
-# A console install finishes by rebooting into SDDM: that is the point where
-# the machine stops being a TTY and starts being the desktop. --no-reboot is
-# for scripted installs and for minimal-update, which restarts the shell in
-# place instead of taking the machine down.
+# Every successful install reboots, so the machine comes up on exactly what
+# was installed (packages, drivers, services, keybinds, the shell). There is
+# no opt-out. minimal-update reboots by itself after its summary and tells
+# the installer so through MINIMAL_REBOOT_BY_CALLER=1. --no-reboot is still
+# accepted, and ignored, because minimal-update from before this rule (the
+# copy already running during an update) passes it.
 reboot_now=true
-usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--no-reboot]"
+[[ ${MINIMAL_REBOOT_BY_CALLER:-0} == 1 ]] && reboot_now=false
+usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade]"
 for arg in "$@"; do
     case "$arg" in
         --yes) assume_yes=true ;;
         --skip-upgrade) skip_upgrade=true ;;
         --plain) plain=true ;;
         --replace-display-manager) replace_dm=true ;;
-        --no-reboot) reboot_now=false ;;
+        --no-reboot) ;;
         -h|--help) printf '%s\n' "$usage"; exit 0 ;;
         *) die "$usage" ;;
     esac
@@ -1569,11 +1572,7 @@ else
     minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
     minimal_ui_rule "$brand_unicode"
     printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
-    if $reboot_now; then
-        printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots)\n" "$bold$blue" "$reset"
-    else
-        printf "  • Start:      %bHyprland%b (or log out and pick it in SDDM)\n" "$bold$blue" "$reset"
-    fi
+    printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots)\n" "$bold$blue" "$reset"
     printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
     printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
     printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
@@ -1585,35 +1584,9 @@ else
     printf "    ./scripts/backup.sh restore %s config/hypr --replace\n\n" "${backup##*/}"
 fi
 
+# Every successful install ends with a reboot (scripts/reboot-after.sh; no
+# opt-out). minimal-update sets MINIMAL_REBOOT_BY_CALLER and reboots itself
+# once it has printed its summary.
 if $reboot_now; then
-    if [[ ! -d /run/systemd/system ]]; then
-        log_warn "systemd is not running here; reboot manually to start SDDM."
-    elif [[ -t 0 ]]; then
-        printf '%b  Rebooting in 10 seconds to start the SDDM login screen.%b\n' "$bold" "$reset"
-        printf '  Hyprland and your user are preselected. Press Ctrl+C to cancel.\n'
-        reboot_cancelled=false
-        trap 'reboot_cancelled=true' INT
-        for ((reboot_left = 10; reboot_left > 0; reboot_left--)); do
-            if $reboot_cancelled; then
-                break
-            fi
-            printf '\r  Rebooting in %2d s ' "$reboot_left"
-            sleep 1 || true
-        done
-        trap - INT
-        printf '\n'
-        if $reboot_cancelled; then
-            log_info "Reboot cancelled; run 'systemctl reboot' when you are ready."
-        else
-            printf '  Rebooting...\n'
-            sudo systemctl reboot --no-block \
-                || log_warn "Could not reboot; run 'sudo systemctl reboot'."
-        fi
-    else
-        # No terminal to show a countdown in: never reboot a machine from a
-        # scripted, non-interactive install. Tell the user what to do instead.
-        log_info "Reboot when convenient to reach the SDDM login screen (Hyprland is preselected)."
-    fi
-else
-    log_info "Skipped the reboot (--no-reboot); log out and pick Hyprland in SDDM when ready."
+    bash "$ROOT_DIR/scripts/reboot-after.sh" install || true
 fi

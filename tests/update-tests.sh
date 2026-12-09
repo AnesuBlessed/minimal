@@ -97,11 +97,11 @@ if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'diverged tree up
 # install.sh gets the arguments, and a failed install moves the folder back.
 mu="$tmp/mu"
 mkdir -p "$mu/seed/scripts" "$mu/seed/picker" "$mu/home/.config/zenith"
-cp "$ROOT/scripts/minimal-update.sh" "$mu/seed/scripts/"
+cp "$ROOT/scripts/minimal-update.sh" "$ROOT/scripts/reboot-after.sh" "$mu/seed/scripts/"
 printf '{"active_layout":"default"}\n' > "$mu/seed/picker/config.json"
 cat > "$mu/seed/install.sh" <<'MOCK'
 #!/usr/bin/env bash
-printf '%s\n' "$PWD" "$*" > "$MU_LOG"
+printf '%s\n' "$PWD" "$*" "reboot-by-caller=${MINIMAL_REBOOT_BY_CALLER:-0}" > "$MU_LOG"
 [[ ${MU_INSTALL_FAIL:-0} != 1 ]] || exit 3
 [[ ${MU_INSTALL_DEPLOY:-1} != 1 ]] || { mkdir -p "$XDG_CONFIG_HOME/minimal"; printf '%s\n' "$PWD" > "$XDG_CONFIG_HOME/minimal/root"; }
 MOCK
@@ -118,12 +118,13 @@ printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
 printf 'my notes\n' > "$mu/home/zenith/notes.txt"
 run_update() {
     ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
-        MU_LOG="$mu/log" bash "$1" --yes --plain "${@:2}" )
+        MU_LOG="$mu/log" MINIMAL_NO_REBOOT=1 bash "$1" --yes --plain "${@:2}" )
 }
 # Fail before deploying: the checkout returns to ~/zenith, untouched otherwise.
-if MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 run_update "$mu/home/zenith/scripts/minimal-update.sh" >/dev/null 2>&1; then
+if MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 run_update "$mu/home/zenith/scripts/minimal-update.sh" > "$mu/fail-out" 2>&1; then
     fail "a failed install must fail the update"
 fi
+if grep -q 'Reboot' "$mu/fail-out"; then fail "a failed update must not reboot (its error stays readable)"; fi
 [[ -d $mu/home/zenith/.git && ! -e $mu/home/minimal ]] || fail "failed install must move the checkout back"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] || fail "install.sh must run from the moved checkout"
 git -C "$mu/home/zenith" stash pop -q
@@ -138,45 +139,50 @@ update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fai
 git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
 # The system upgrade is skipped by default (install.sh decides whether it is
 # safe); the user's arguments follow.
-[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --no-reboot --yes --plain' ]] || fail "install.sh arguments not passed through"
+[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain' ]] || fail "install.sh arguments not passed through"
+# minimal-update reboots itself after its summary, so install.sh must not.
+[[ $(sed -n 3p "$mu/log") == 'reboot-by-caller=1' ]] || fail "install.sh was not told that the update reboots"
 grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
+grep -q 'Reboot skipped' <<< "$update_log" || fail "a successful update must end in the reboot step"
 # Already renamed: runs in place from the new root file.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
     || fail "an already renamed checkout must stay put"
 # --full asks for the whole system upgrade and is not passed on itself.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
-[[ $(sed -n 2p "$mu/log") == '--no-reboot --yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
-# Inside Hyprland the shell is restarted, and the update waits until the new
-# shell owns the notification service again (fish's `done` plugin notifies
-# the moment the command ends). Mocks: the old shell takes two polls to exit,
-# and the bus then reports no owner twice.
-mkdir -p "$mu/hyprbin"
-printf '#!/bin/sh\necho pkill >> "$MU_ORDER_LOG"\nexit 0\n' > "$mu/hyprbin/pkill"
-printf '#!/bin/sh\necho setsid >> "$MU_ORDER_LOG"\nexit 0\n' > "$mu/hyprbin/setsid"
-cat > "$mu/hyprbin/pgrep" <<'MOCK'
-#!/bin/sh
-echo pgrep >> "$MU_ORDER_LOG"
-[ "$(grep -c pgrep "$MU_ORDER_LOG")" -le 2 ]
-MOCK
+[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
+# Every update reboots the machine, also inside Hyprland: the shell is not
+# restarted in place, and Ctrl+C does not stop the countdown. Mocks stand in
+# for systemctl, sudo and the shell tools.
+mkdir -p "$mu/hyprbin" "$mu/systemd"
+for tool in pkill setsid systemctl sudo; do
+    printf '#!/bin/sh\necho "%s $*" >> "$MU_ORDER_LOG"\nexit 0\n' "$tool" > "$mu/hyprbin/$tool"
+done
 printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/quickshell"
-cat > "$mu/hyprbin/busctl" <<'MOCK'
-#!/bin/sh
-echo call >> "$MU_BUS_LOG"
-[ "$(wc -l < "$MU_BUS_LOG")" -ge 3 ] && echo 'b true' || echo 'b false'
-MOCK
 chmod +x "$mu/hyprbin/"*
 update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
     HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
-    MU_BUS_LOG="$mu/bus-log" MU_ORDER_LOG="$mu/order-log" \
+    MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
     bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
     || fail "update inside Hyprland failed: $update_log"
-# The new shell starts only after the old one has exited (third poll), and
-# without being force-killed.
-[[ $(tr '\n' ' ' < "$mu/order-log") == 'pkill pgrep pgrep pgrep setsid ' ]] \
-    || fail "new shell started before the old one exited: $(tr '\n' ' ' < "$mu/order-log")"
-[[ $(wc -l < "$mu/bus-log") -eq 3 ]] || fail "update did not wait for the notification service"
-if grep -q 'still starting' <<< "$update_log"; then fail "waited the full 15 s"; fi
+[[ $(cat "$mu/order-log") == 'systemctl reboot --no-block' ]] \
+    || fail "update must reboot (and only reboot): $(tr '\n' ' ' < "$mu/order-log")"
+grep -q 'Rebooting to load the update' <<< "$update_log" || fail "no reboot notice: $update_log"
+# Without the logind permission it falls back to sudo.
+: > "$mu/order-log"
+printf '#!/bin/sh\necho "systemctl $*" >> "$MU_ORDER_LOG"\nexit 1\n' > "$mu/hyprbin/systemctl"
+( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" bash "$ROOT/scripts/reboot-after.sh" install ) > /dev/null \
+    || fail "reboot via sudo failed"
+[[ $(tr '\n' ' ' < "$mu/order-log") == 'systemctl reboot --no-block sudo -n systemctl reboot --no-block ' ]] \
+    || fail "sudo fallback: $(tr '\n' ' ' < "$mu/order-log")"
+# No systemd (a chroot): nothing is run, and the step still succeeds.
+: > "$mu/order-log"
+( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/no-systemd" bash "$ROOT/scripts/reboot-after.sh" install ) > /dev/null \
+    || fail "chroot reboot step failed"
+[[ ! -s $mu/order-log ]] || fail "rebooted without systemd"
 # A local commit on main is not protected by `git stash`. The updater must
 # refuse instead of deleting it with `git reset --hard`.
 printf 'my own commit\n' > "$mu/home/minimal/local-only.txt"
