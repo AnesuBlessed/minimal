@@ -292,14 +292,6 @@ Singleton {
         markClosed(entry.id, entry.timestamp)
     }
 
-    function dismissCurrent(): void {
-        dismiss(current)
-    }
-
-    function invokePrimaryAction(): void {
-        activate(current)
-    }
-
     function visibleActions(entry): var {
         return (entry?.actions || []).filter(action =>
             plainText(action?.text || "").length > 0)
@@ -395,10 +387,6 @@ Singleton {
             if (!current)
                 presentationDismissRequested()
         }
-    }
-
-    function dismissTransient(): void {
-        requestTransientDismiss(current)
     }
 
     function requestTransientDismiss(entry): void {

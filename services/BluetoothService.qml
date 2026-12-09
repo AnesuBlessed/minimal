@@ -146,14 +146,6 @@ QtObject {
             Qt.callLater(() => root.setDiscovering(true))
     }
 
-    function startDiscovery(): void {
-        setDiscovering(true)
-    }
-
-    function stopDiscovery(): void {
-        setDiscovering(false)
-    }
-
     function deviceBusy(device): bool {
         return !!device && (operationDevice === device || device.pairing
             || device.state === BluetoothDeviceState.Connecting

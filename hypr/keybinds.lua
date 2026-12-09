@@ -176,12 +176,20 @@ hl.bind(mainMod .. " + minus",     hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AU
 hl.bind(mainMod .. " + backslash", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
 
 -- Screen Brightness
+-- Down stops at 1%, like the Island slider: at 0 many panels switch the
+-- backlight off and the screen looks dead. (brightnessctl 0.5.1 takes the
+-- minimum as a raw value, so work it out from the maximum.)
 hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set 5%+"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(shell(
+    "max=$(brightnessctl max) || exit; brightnessctl --min-value=$(( max >= 100 ? max / 100 : 1 )) set 5%-")),
+    { locked = true, repeating = true })
 
 -- Media Playback
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd("playerctl play-pause"))
 hl.bind("XF86AudioPlay",       hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+-- Some keyboards send a separate Pause key, or Pause and Stop.
+hl.bind("XF86AudioPause",      hl.dsp.exec_cmd("playerctl pause"),      { locked = true })
+hl.bind("XF86AudioStop",       hl.dsp.exec_cmd("playerctl stop"),       { locked = true })
 hl.bind("XF86AudioNext",       hl.dsp.exec_cmd("playerctl next"),       { locked = true })
 hl.bind("XF86AudioPrev",       hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
 -- Managed by Settings > Shortcuts (scripts/shortcutctl.sh). Missing file is fine.

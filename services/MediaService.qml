@@ -73,13 +73,6 @@ Singleton {
             ? pool.find(player => player.isPlaying) : null) || pool[0] || null
     }
 
-    function selectPlayer(player: MprisPlayer): void {
-        if (player && players.indexOf(player) >= 0) {
-            selectionPinned = true
-            activePlayer = player
-        }
-    }
-
     function selectNextPlayer(): void {
         if (players.length < 2)
             return

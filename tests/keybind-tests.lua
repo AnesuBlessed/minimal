@@ -74,4 +74,8 @@ for i = 1, 9 do
 end
 assert(binds["XF86AudioMute"].options.locked)
 assert(binds["XF86MonBrightnessUp"].options.repeating)
+-- Brightness down never reaches 0 (a dark, seemingly dead panel).
+command("XF86MonBrightnessDown", "--min-value=")
+assert(binds["XF86MonBrightnessDown"].options.locked and binds["XF86MonBrightnessDown"].options.repeating)
+command("XF86AudioPause", "playerctl pause")
 print("Hyprland default and managed shortcut wiring passed (mock API).")

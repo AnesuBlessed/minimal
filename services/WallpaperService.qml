@@ -57,13 +57,6 @@ QtObject {
             .join("/") : ""
     }
 
-    function filterWallpapers(query: string): var {
-        const normalized = query.trim().toLowerCase()
-        return !normalized ? wallpapers : wallpapers.filter(item =>
-            item.name.toLowerCase().includes(normalized)
-                || item.path.toLowerCase().includes(normalized))
-    }
-
     function setTarget(target: string): bool {
         return SettingsStore.setWallpaperTarget(target)
     }
@@ -185,23 +178,6 @@ QtObject {
 
     function retry(): void {
         bootstrap(true)
-    }
-
-    function applyWallpaper(path: string, monitorName: string): bool {
-        if (busy || applying || !wallpapers.some(item => item.path === path))
-            return false
-        if (Config.wallpaper.target === "all")
-            monitorName = "all"
-        pendingWallpaper = path
-        applying = true
-        errorMessage = ""
-        operationState = "applying"
-        return beginOperation("apply", [helperPath, "wallpaper", "set", path,
-            "--transition", Config.wallpaper.transition,
-            "--duration", String(Config.wallpaper.transitionDuration),
-            "--monitor", monitorName || "",
-            Config.appearance.reducedMotion ? "--reduced-motion" : ""].filter(
-                argument => argument.length > 0))
     }
 
     function changeScheme(scheme: string): void {

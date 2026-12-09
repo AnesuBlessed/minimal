@@ -7,14 +7,15 @@ hl.on("hyprland.start", function()
     -- Apply the XCursor to the compositor; sync_gsettings_theme also updates GTK.
     hl.exec_cmd("hyprctl setcursor Bibata-Modern-Ice 24")
 
-    -- 1. Sub-millisecond Terminal Client-Server Daemon
-    hl.exec_cmd("foot --server")
+    -- 1. No foot server: Super+T opens a standalone foot so every new
+    --    terminal reads the current wallpaper colours (a server keeps the
+    --    ones it started with), and nothing sits in memory unused.
 
     -- 2. Quickshell Dynamic Island (using repo path for clean relative imports).
     --    shell-run.sh brings it back if it ever stops on its own.
     hl.exec_cmd("bash " .. paths.script("shell-run.sh"))
 
-    -- 3. Wallpaper + palette transaction (swww, Hyprland colors, foot, rofi)
+    -- 3. Wallpaper + palette transaction (awww, Hyprland colors, foot, rofi)
     --    `ensure` re-applies the last wallpaper or picks the first one, and
     --    fills in the palette on a fresh install.
     local ensure = "sleep 1.5 && " .. paths.quote(paths.root .. "/build/minimal-native") .. " wallpaper ensure"
