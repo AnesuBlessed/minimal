@@ -73,7 +73,7 @@ grep -Fq $'\033[38;2;255;17;34m'"▰▰▰▰▰▰▰▰▰▰▰▰▰" "$tmp/
 MEM_USED=85 DISK_USED=50 COLUMNS=100 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/warning"
 grep -Fq $'\033[38;2;171;205;239m'"▰▰▰▰▰▰▰▰▰▰▰▰" "$tmp/warning"
 NO_COLOR=1 COLUMNS=45 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/narrow"
-! grep -Fq $'\033' "$tmp/narrow"
+if grep -Fq $'\033' "$tmp/narrow"; then fail 'narrow terminal output contains escape codes'; fi
 # Compact art must remain within the terminal in stacked and side-by-side mode.
 for width in 30 45 76 100; do
     NO_COLOR=1 COLUMNS=$width bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/width-$width"
@@ -97,7 +97,7 @@ for width in 30 45 76 100; do
     while IFS= read -r row; do (( ${#row} <= width )) || fail "color output overflows width $width"; done < "$tmp/color-width-$width"
 done
 TERM=dumb COLUMNS=100 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/dumb"
-! grep -Fq $'\033' "$tmp/dumb"
+if grep -Fq $'\033' "$tmp/dumb"; then fail 'dumb terminal output contains escape codes'; fi
 grep -Fq "$first_art" "$tmp/dumb"
 # A light Minimal palette still yields a dark application accent unless disabled.
 cat > "$tmp/state/minimal/palette.json" <<'JSON'
@@ -119,7 +119,7 @@ grep -q 'Disk /    Unavailable' "$tmp/missing"
 NO_COLOR=1 COLUMNS=12 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/tiny"
 while IFS= read -r row; do (( ${#row} <= 12 )) || exit 1; done < "$tmp/tiny"
 TERM_NAME=fastfetch TERM_PROGRAM=$'evil\033[31m' NO_COLOR=1 COLUMNS=100 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/untrusted"
-! grep -Fq $'\033' "$tmp/untrusted"
+if grep -Fq $'\033' "$tmp/untrusted"; then fail 'untrusted terminal output contains escape codes'; fi
 MEM_USED=35 DISK_USED=96 COLUMNS=100 bash "$root/scripts/minimal-fastfetch.sh" >/dev/null
 # Mock encoders verify the image path, success/failure handling and TTY guards
 # through a real pseudo-terminal. The ordinary mock data path stays unchanged.

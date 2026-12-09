@@ -152,7 +152,9 @@ hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' c
 hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot full '' both"))
 hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture screenshot region copy")))
 hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture record region")))
-hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | tesseract - - | wl-copy")))
+-- OCR: copy only when a region was chosen and text was found, so pressing
+-- Escape at the selection never replaces the clipboard with nothing.
+hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && text=$(grim -g \"$geometry\" - | tesseract - - 2>/dev/null) && [ -n \"$text\" ] && printf '%s' \"$text\" | wl-copy")))
 
 -- Audio Hardware Controls
 -- `-l 1.0` caps raising at 100%: past that PipeWire amplifies in software and
