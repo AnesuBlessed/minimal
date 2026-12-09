@@ -215,11 +215,97 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
     let scaled_h = (img_h as f64 * s).round() as u32;
 
     // Rescale source image to fill monitor viewport
-    let screen = img.resize_to_fill(scaled_w, scaled_h, FilterType::Lanczos3);
+    let screen = fill_screen(img, scaled_w, scaled_h);
 
     // Center offset inside the aspect-filled canvas
     let delta_x = (scaled_w.saturating_sub(mon.width)) / 2;
     let delta_y = (scaled_h.saturating_sub(mon.height)) / 2;
+
+    // The lock background is the largest image (tinted and encoded at full
+    // monitor size), so it is built on a second core while this one makes
+    // the launcher, clipboard and avatar images.
+    std::thread::scope(|scope| -> Result {
+        let lock_job = scope.spawn(|| lock_background_png(&screen, mon));
+        let staged = stage_small_images(tx, img, &screen, mon, delta_x, delta_y);
+        let lock_png = lock_job
+            .join()
+            .map_err(|_| error("The lock background worker stopped"))?
+            .map_err(error)?;
+        staged?;
+        // Encoded once; the SDDM greeter gets the same bytes.
+        tx.stage(&cache_dir.join("wall.lock.png"), &lock_png)?;
+        let shared_dir = shared();
+        if shared_dir.is_dir() {
+            tx.stage(&shared_dir.join("lock-bg.png"), &lock_png)?;
+        }
+        Ok(())
+    })
+}
+
+/// The wallpaper scaled to cover the monitor. Lanczos over a full 4K image
+/// costs most of a change on the N4000; a large picture is first shrunk to
+/// twice the target with a cheap area filter, then Lanczos does the last
+/// halving, which looks the same.
+fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    let (img_w, img_h) = img.dimensions();
+    if img_w > width * 2 && img_h > height * 2 {
+        img.thumbnail_exact(width * 2, height * 2)
+            .resize_exact(width, height, FilterType::Lanczos3)
+    } else {
+        img.resize_to_fill(width, height, FilterType::Lanczos3)
+    }
+}
+
+/// Lock screen background: the full monitor, sharp, tinted like the
+/// terminal's glass and vignetted, as PNG bytes. Hyprlock needs a real image
+/// file — pointing it at a state text file renders as a black screen. The
+/// whole treatment is baked in here so the lock screen and the SDDM greeter
+/// (which reads the same bytes) cannot drift apart, and so hyprlock only has
+/// to draw one texture: blur_passes = 0 in hyprlock.conf.
+fn lock_background_png(
+    screen: &DynamicImage,
+    mon: MonitorGeometry,
+) -> std::result::Result<Vec<u8>, String> {
+    let lock_bg = screen.crop_imm(
+        0,
+        0,
+        mon.width.min(screen.width()),
+        mon.height.min(screen.height()),
+    );
+    let mut lock_tinted = lock_bg.to_rgba8();
+    tint_lock_background(&mut lock_tinted);
+    // Stored without the (always opaque) alpha channel: hyprlock decodes this
+    // file on the lock's critical path, and RGB is a quarter fewer bytes.
+    let lock_image = DynamicImage::ImageRgba8(lock_tinted).into_rgb8();
+    let mut png = Vec::new();
+    lock_image
+        .write_with_encoder(png_encoder(&mut png))
+        .map_err(|err| err.to_string())?;
+    Ok(png)
+}
+
+/// PNG with one fixed row filter instead of the default adaptive choice,
+/// which tries every filter on every row: several times faster on the
+/// N4000 for photographs, at a slightly larger file that decodes as fast.
+fn png_encoder<W: std::io::Write>(writer: W) -> image::codecs::png::PngEncoder<W> {
+    image::codecs::png::PngEncoder::new_with_quality(
+        writer,
+        image::codecs::png::CompressionType::Fast,
+        image::codecs::png::FilterType::Up,
+    )
+}
+
+/// The clipboard tile, the launcher slices and the avatar.
+fn stage_small_images(
+    tx: &mut FileTransaction,
+    img: &DynamicImage,
+    screen: &DynamicImage,
+    mon: MonitorGeometry,
+    delta_x: u32,
+    delta_y: u32,
+) -> Result {
+    let cache_dir = cache();
+    let (img_w, img_h) = img.dimensions();
 
     // -------------------------------------------------------------------------
     // 2. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
@@ -305,34 +391,6 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
         &launcher_blur_path,
     )?;
 
-    // -------------------------------------------------------------------------
-    // 5. Lock screen background: the full monitor, sharp, tinted like the
-    //    terminal's glass and vignetted. Hyprlock needs a real image file —
-    //    pointing it at a state text file renders as a black screen. The
-    //    whole treatment is baked in here so the lock screen and the SDDM
-    //    greeter (which reads the same bytes) cannot drift apart, and so
-    //    hyprlock only has to draw one texture: blur_passes = 0 in
-    //    hyprlock.conf.
-    let lock_bg = screen.crop_imm(
-        0,
-        0,
-        mon.width.min(screen.width()),
-        mon.height.min(screen.height()),
-    );
-    let mut lock_tinted = lock_bg.to_rgba8();
-    tint_lock_background(&mut lock_tinted);
-    // Stored without the (always opaque) alpha channel: hyprlock decodes this
-    // file on the lock's critical path, and RGB is a quarter fewer bytes.
-    let lock_image = DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(lock_tinted).into_rgb8());
-    stage_image(tx, &lock_image, &cache_dir.join("wall.lock.png"))?;
-
-    // SDDM greeter runs as its own user and cannot read $HOME, so mirror the
-    // exact same processed background and avatar into a world-readable path.
-    let shared_dir = shared();
-    if shared_dir.is_dir() {
-        stage_image(tx, &lock_image, &shared_dir.join("lock-bg.png"))?;
-    }
-
     // A user avatar override at ~/.config/minimal/avatar.png wins over the
     // wallpaper crop, so a custom face survives every wallpaper transaction.
     // The lock screen reads ~/.cache/minimal/avatar.png; lock-avatar.sh applies
@@ -359,6 +417,9 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
     };
     let avatar_path = cache_dir.join("avatar.png");
     stage_image(tx, &avatar, &avatar_path)?;
+    // SDDM's greeter runs as its own user and cannot read $HOME, so the
+    // avatar (like the lock background) is mirrored into a shared path.
+    let shared_dir = shared();
     if shared_dir.is_dir() {
         stage_image(tx, &avatar, &shared_dir.join("avatar.png"))?;
     }
@@ -369,7 +430,9 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
 /// Encode into private staging; publication happens only after all outputs exist.
 fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> Result {
     let staged = tx.stage_path(path)?;
-    image.save_with_format(staged, image::ImageFormat::Png)?;
+    let mut file = std::io::BufWriter::new(fs::File::create(staged)?);
+    image.write_with_encoder(png_encoder(&mut file))?;
+    std::io::Write::flush(&mut file)?;
     Ok(())
 }
 

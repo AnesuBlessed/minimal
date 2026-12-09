@@ -2,6 +2,7 @@ mod clipboard;
 mod config;
 mod daemon_watch;
 mod library_watch;
+mod lock_date;
 mod notify;
 mod palette;
 mod theme;
@@ -180,6 +181,11 @@ fn dispatch(args: &[String]) -> Result {
                 _ => Err(error(format!("Unknown theme subcommand: {sub}"))),
             }
         }
+        "lock-date" => {
+            let _lock = MutationLock::acquire()?;
+            wallpaper::recover_pending()?;
+            lock_date::refresh()
+        }
         "help" | "--help" | "-h" => {
             println!("Minimal Native Engine\n");
             println!("Usage: minimal-native <subcommand> [args]\n");
@@ -201,6 +207,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper library-watch         Thumbnail new library files as they land");
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");
             println!("  align                           Regenerate launcher/clipboard crops");
+            println!("  lock-date                       Paint the lock screen date in the palette colours");
             println!("  notify daemon                   Run the notification presentation engine");
             println!("  notify snapshot                 Print the current notification snapshot");
             Ok(())

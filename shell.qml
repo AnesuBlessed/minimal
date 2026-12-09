@@ -38,6 +38,7 @@ ShellRoot {
         blurMarker.update()
         AlertService.start()
         NightLightService.start()
+        SoundService.start()
     }
 
     // Restarts awww-daemon (and repaints) if it aborts; its panic message is

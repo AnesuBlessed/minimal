@@ -21,11 +21,6 @@ can_sleep() {
     [[ "$reply" == 's "yes"' || "$reply" == 's "challenge"' ]]
 }
 
-play_sound() {
-    local helper="${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/power-sound.sh"
-    if [[ -x "$helper" ]]; then "$helper" "$1" >/dev/null 2>&1 || true; fi
-}
-
 # awww-daemon panics (BrokenPipe, then abort() and a core dump) when Hyprland
 # closes the Wayland socket under it. On SIGTERM it exits cleanly and removes
 # its own socket, so stop it before the session ends. hypridle aborts the
@@ -78,23 +73,19 @@ case "$cmd" in
         ;;
 
     suspend)
-        play_sound disconnected
         systemctl suspend
         ;;
 
     hibernate)
-        play_sound disconnected
         systemctl hibernate
         ;;
 
     reboot)
-        play_sound disconnected
         stop_wallpaper_daemon
         systemctl reboot
         ;;
 
     shutdown)
-        play_sound disconnected
         stop_wallpaper_daemon
         systemctl poweroff
         ;;

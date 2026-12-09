@@ -17,6 +17,7 @@ PALETTE="$STATE_HOME/minimal/palette.json"
 BEGIN="# >>> MINIMAL PALETTE"
 END="# <<< MINIMAL PALETTE"
 MARKER="$STATE_HOME/minimal/hyprlock-managed"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 [[ "$target" == "hyprlock" ]] || { echo "manage-theme-integration: unsupported target '$target'" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "manage-theme-integration: jq is required" >&2; exit 1; }
@@ -67,6 +68,14 @@ replace_block() {
     ' "$HYPRLOCK" > "$HYPRLOCK.tmp" && mv "$HYPRLOCK.tmp" "$HYPRLOCK"
 }
 
+# The lock screen's weekday is painted in Hyprlock's text colour, which is
+# the palette's onSurface only while Minimal manages Hyprlock's colours.
+repaint_lock_date() {
+    local native="$ROOT_DIR/build/minimal-native"
+    [[ -x "$native" ]] || return 0
+    "$native" lock-date >/dev/null 2>&1 </dev/null &
+}
+
 case "$action" in
     enable)
         [[ -f "$HYPRLOCK" ]] || { echo "manage-theme-integration: hyprlock.conf not found" >&2; exit 1; }
@@ -76,6 +85,7 @@ case "$action" in
         palette_block > "$STATE_HOME/minimal/hyprlock-palette.conf"
         replace_block "$STATE_HOME/minimal/hyprlock-palette.conf"
         : > "$MARKER"
+        repaint_lock_date
         echo "MANAGED=true"
         ;;
 
@@ -93,6 +103,7 @@ case "$action" in
             rm -f "$BACKUP"
         fi
         rm -f "$MARKER" "$STATE_HOME/minimal/hyprlock-palette.conf"
+        repaint_lock_date
         echo "MANAGED=false"
         ;;
 

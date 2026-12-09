@@ -114,7 +114,15 @@ fn notify_copied(row: &[u8]) {
     let (id, preview) = row.split_once('\t').unwrap_or(("", row.as_str()));
     let (id, preview) = (id.trim(), preview.trim());
     let mut command = Command::new("notify-send");
-    command.args(["-a", "Minimal", "-t", "2500"]);
+    // A copy is something you just did: the card confirms it silently.
+    command.args([
+        "-a",
+        "Minimal",
+        "-t",
+        "2500",
+        "-h",
+        "boolean:suppress-sound:true",
+    ]);
     if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
         if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir)) {
             command.arg("-i").arg(icon);

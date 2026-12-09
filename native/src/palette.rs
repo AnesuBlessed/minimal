@@ -297,6 +297,8 @@ pub fn write_palette(
     // target must never leave SDDM with stale colors.
     write_sddm_palette(tx, &document)?;
     write_consumers(tx, &document)?;
+    // The lock screen's date in the new accent, published with the palette.
+    crate::lock_date::stage(tx, &document)?;
     Ok(document)
 }
 

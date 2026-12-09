@@ -92,10 +92,13 @@ Item {
             keywords: "monitor scale resolution refresh rate orientation rotate arrange position coordinates mirror disable restore profile layout island placement night light warm blue light sunset hyprsunset" },
         { id: "idle", icon: Icons.coffee, label: "Power & Idle", group: "System",
             subtitle: "Power modes, battery, and sleep",
-            keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power sound chime power mode profile performance balanced saver battery charge limit threshold conservation care tlp" },
+            keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power mode profile performance balanced saver battery charge limit threshold conservation care tlp" },
         { id: "notifications", icon: Icons.bell, label: "Notifications", group: "System",
             subtitle: "Alerts and history",
             keywords: "do not disturb dnd banners critical alerts timeout time history" },
+        { id: "sounds", icon: Icons.volume, label: "Sounds", group: "System",
+            subtitle: "Event sounds and their level",
+            keywords: "sound chime tone beep volume keys tick notification critical screenshot shutter recording charger power battery lock unlock login usb bluetooth device error silent mute" },
         { id: "media", icon: Icons.music, label: "Media", group: "System",
             subtitle: "Now playing in the Island",
             keywords: "track change presentation hover artwork player priority playing" },
@@ -795,7 +798,7 @@ Item {
                                     SettingsAdvanced {
                                         open: root.advancedOpen
                                         onToggled: root.advancedOpen = !root.advancedOpen
-                                        summary: "Hibernate, dim level, power sound"
+                                        summary: "Hibernate, dim level"
                                         SettingsGroup {
                                             StepRow {
                                                 divider: false
@@ -810,14 +813,6 @@ Item {
                                                 value: Config.idle.dimPercent
                                                 from: 5; to: 90; suffix: "%"
                                                 onAdjusted: value => IdleService.setMetric("dimPercent", value)
-                                            }
-                                            ToggleRow {
-                                                title: "Power connection sound"
-                                                detail: Config.idle.powerSoundsEnabled
-                                                    ? "Play a chime when external power changes"
-                                                    : "Off · power changes stay visual only"
-                                                checked: Config.idle.powerSoundsEnabled
-                                                onToggled: enabled => SettingsStore.setPowerSoundsEnabled(enabled)
                                             }
                                         }
                                         ResetRow { onReset: IdleService.resetPolicy() }
@@ -1000,6 +995,82 @@ Item {
                                         }
                                         ResetRow { onReset: NotificationService.resetPreferences() }
                                     }
+                                }
+                            }
+                        }
+
+                        Loader {
+                            active: root.section === "sounds"
+                            visible: root.section === "sounds"
+                            Layout.fillWidth: true
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
+
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Event sounds"
+                                            detail: Config.sounds.enabled
+                                                ? "Soft tones for the events below"
+                                                : "Off · everything stays silent"
+                                            checked: Config.sounds.enabled
+                                            onToggled: enabled => {
+                                                SettingsStore.setSoundToggle("enabled", enabled)
+                                                if (enabled)
+                                                    SoundService.preview("notification")
+                                            }
+                                        }
+                                        SliderRow {
+                                            title: "Sound level"
+                                            detail: "On top of the output volume; muting the output silences them"
+                                            from: 0.1
+                                            to: 1
+                                            stepSize: 0.05
+                                            displayScale: 100
+                                            suffix: "%"
+                                            applyOnRelease: true
+                                            available: Config.sounds.enabled
+                                            value: Config.sounds.volume
+                                            onAdjusted: value => {
+                                                SettingsStore.setSoundVolume(value)
+                                                SoundService.preview("notification")
+                                            }
+                                        }
+                                    }
+
+                                    SettingsGroup {
+                                        Repeater {
+                                            model: [
+                                                { key: "notifications", sample: "notification", title: "Notifications", detail: "A light tick; silent in Do not disturb" },
+                                                { key: "critical", sample: "critical", title: "Critical alerts", detail: "A distinct tone that always plays" },
+                                                { key: "capture", sample: "shutter", title: "Screenshots and recording", detail: "Shutter, recording start and stop" },
+                                                { key: "charger", sample: "charger-in", title: "Charger", detail: "Plugged in and unplugged" },
+                                                { key: "battery", sample: "battery-low", title: "Battery warnings", detail: "Low and very low, even in Do not disturb" },
+                                                { key: "volumeKeys", sample: "volume", title: "Volume changes", detail: "One tick at the new level" },
+                                                { key: "lock", sample: "unlock", title: "Lock and unlock", detail: "A soft close and open" },
+                                                { key: "login", sample: "login", title: "Login", detail: "A short chime when the session starts" },
+                                                { key: "devices", sample: "device-in", title: "Devices", detail: "USB and Bluetooth connected or removed" },
+                                                { key: "errors", sample: "error", title: "Failures", detail: "A low tone when a capture fails" }
+                                            ]
+                                            delegate: ToggleRow {
+                                                required property var modelData
+                                                required property int index
+                                                divider: index > 0
+                                                available: Config.sounds.enabled
+                                                title: modelData.title
+                                                detail: modelData.detail
+                                                checked: Config.sounds[modelData.key] === true
+                                                onToggled: enabled => {
+                                                    SettingsStore.setSoundToggle(modelData.key, enabled)
+                                                    if (enabled)
+                                                        SoundService.preview(modelData.sample)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    ResetRow { onReset: SettingsStore.resetSounds() }
                                 }
                             }
                         }

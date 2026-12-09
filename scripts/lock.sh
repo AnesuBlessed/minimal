@@ -114,17 +114,26 @@ EOF
     fi
 fi
 export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
-# The day number's image: point Hyprlock's first path at today's image (or a
-# transparent pixel while it is missing; no stale number from another day or
-# accent), then build it in the background if needed. Both use the accent
-# exported above, so neither starts jq. The link is a stat and an ln; the
-# timeout only guards the lock against a broken helper.
+# The date images: point Hyprlock's first paths at today's day number and
+# weekday. minimal-native paints every day with the palette, so they are
+# normally there and this is a read and two links. Only when the set has
+# never been painted (the first lock after an update) is it painted here,
+# before Hyprlock starts: painting it after would show the plain number
+# first and swap in the faded one seconds later. The timeouts only guard
+# the lock against a broken helper.
 if command -v timeout >/dev/null 2>&1; then
-    timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+    day_status=0
+    timeout 0.5 "$SCRIPT_DIR/lock-day.sh" fresh 9>&- >/dev/null 2>&1 || day_status=$?
+    # 1 is "not painted"; a helper that hangs (124) is not waited for again.
+    if [ "$day_status" -eq 1 ]; then
+        timeout 3 "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 \
+            || timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+    else
+        timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+    fi
 else
-    "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
+    "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1
 fi
-$LOW "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 &
 runtime_ok=false
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
         && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
@@ -225,6 +234,11 @@ rm -f -- "$MINIMAL_LOCK_ARM"
 "$SCRIPT_DIR/lock-hover.sh" watch 9>&- >/dev/null 2>&1 &
 HOVER_PID=$!
 
+# A soft close as the lock appears and an open when it goes (Settings →
+# Sounds). sound.sh returns at once; in the background it never delays
+# the lock. Hyprlock itself cannot play sounds.
+[ -x "$SCRIPT_DIR/sound.sh" ] && "$SCRIPT_DIR/sound.sh" lock 9>&- >/dev/null 2>&1 &
+
 # Not exec: the shell must survive so it can release the stack on unlock.
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
 # the guard held by a surviving locker.
@@ -234,6 +248,9 @@ else
     hyprlock 9>&-
 fi
 LOCK_STATUS=$?
+if [ "$LOCK_STATUS" -eq 0 ] && [ -x "$SCRIPT_DIR/sound.sh" ]; then
+    "$SCRIPT_DIR/sound.sh" unlock 9>&- >/dev/null 2>&1 &
+fi
 rm -f -- "$MINIMAL_LOCK_ARM"
 
 kill "$HOVER_PID" 2>/dev/null || true

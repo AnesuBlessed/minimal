@@ -368,10 +368,6 @@ QtObject {
         return true
     }
 
-    function setPowerSoundsEnabled(enabled: bool): void {
-        setValue("idle", "powerSoundsEnabled", enabled)
-    }
-
     function setSaverEffects(enabled: bool): void {
         setValue("idle", "saverEffects", enabled)
     }
@@ -430,6 +426,30 @@ QtObject {
 
     function resetNotifications(): void {
         resetSection("notifications")
+    }
+
+    readonly property var soundToggles: ["enabled", "notifications", "critical",
+        "capture", "charger", "battery", "volumeKeys", "lock", "login",
+        "devices", "errors"]
+
+    function setSoundToggle(key: string, enabled: bool): bool {
+        if (soundToggles.indexOf(key) < 0)
+            return false
+        setValue("sounds", key, enabled)
+        return true
+    }
+
+    function setSoundVolume(level: real): bool {
+        const numeric = Number(level)
+        if (!Number.isFinite(numeric))
+            return false
+        setValue("sounds", "volume",
+            Math.round(Math.max(0.1, Math.min(1, numeric)) * 20) / 20)
+        return true
+    }
+
+    function resetSounds(): void {
+        resetSection("sounds")
     }
 
     function setMediaToggle(key: string, enabled: bool): bool {

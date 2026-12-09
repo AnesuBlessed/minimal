@@ -1209,7 +1209,8 @@ if command -v fc-cache >/dev/null 2>&1; then
     fc-cache -f "$DATA_HOME/fonts" >/dev/null 2>&1 \
         || log_warn "Could not refresh the font cache; the lock screen may use fallback fonts until next login."
 fi
-# Draw the lock screen's faded day number ahead of the first lock.
+# Paint the lock screen's date images (every day and weekday in the current
+# palette) ahead of the first lock.
 "$ROOT_DIR/scripts/lock-day.sh" >/dev/null 2>&1 || true
 
 # Create a discoverable personal wallpaper library without replacing anything.

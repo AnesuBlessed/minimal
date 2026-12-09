@@ -285,11 +285,7 @@ QtObject {
         previousOnBattery = onBattery
         console.info("Minimal power source:", onBattery
             ? "battery" : "external power")
-        if (Config.idle.powerSoundsEnabled) {
-            Quickshell.execDetached([Quickshell.shellDir
-                + "/scripts/power-sound.sh",
-                onBattery ? "disconnected" : "connected"])
-        }
+        // SoundService plays the charger sounds on these signals.
         if (onBattery)
             powerDisconnected()
         else

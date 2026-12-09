@@ -32,14 +32,6 @@ QtObject {
 
     signal exported(string directory, string mode)
 
-    // The lock screen's faded day number is one image per day; draw the new
-    // one as soon as the date turns, so it is ready before the next lock.
-    readonly property string today: Qt.formatDate(ShellState.now, "yyyy-MM-dd")
-    onTodayChanged: {
-        if (Config.externalThemes.hyprlockEnabled)
-            Quickshell.execDetached([Quickshell.shellDir + "/scripts/lock-day.sh"])
-    }
-
     function refresh(): void {
         if (!Config.externalThemes.exportEnabled)
             return

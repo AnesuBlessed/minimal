@@ -204,12 +204,60 @@ sensors=$("$ROOT/scripts/system-sensor-paths.sh")
 printf '%s\n' "$sensors" | jq -e 'has("thermal") and has("battery")' >/dev/null \
     || fail "system-sensor-paths output is not the documented JSON: $sensors"
 
-section "power-sound is silent for unknown arguments"
-# An AC/battery chime with no matching sound theme must be a no-op, never an error.
-"$ROOT/scripts/power-sound.sh" connected >/dev/null 2>&1
-"$ROOT/scripts/power-sound.sh" disconnected >/dev/null 2>&1
-"$ROOT/scripts/power-sound.sh" bogus >/dev/null 2>&1
-"$ROOT/scripts/power-sound.sh" >/dev/null 2>&1
+section "sound.sh plays only allowed events and never fails"
+sound_tmp=$(mktemp -d)
+mkdir -p "$sound_tmp/bin" "$sound_tmp/config/minimal" "$sound_tmp/run"
+cat > "$sound_tmp/bin/pw-play" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$sound_tmp/played"
+STUB
+chmod +x "$sound_tmp/bin/pw-play"
+sound() {
+    PATH="$sound_tmp/bin:$PATH" XDG_CONFIG_HOME="$sound_tmp/config" \
+        XDG_RUNTIME_DIR="$sound_tmp/run" HYPRLAND_INSTANCE_SIGNATURE=test \
+        "$ROOT/scripts/sound.sh" "$@" >/dev/null 2>&1 || fail "sound.sh $* failed"
+}
+sound_played() {
+    local _
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [[ -s $sound_tmp/played ]] && break
+        sleep 0.1
+    done
+    sleep 0.2
+    cat "$sound_tmp/played" 2>/dev/null || true
+    rm -f "$sound_tmp/played"
+}
+for wav in notification critical shutter record-start record-stop charger-in \
+        charger-out battery-low battery-critical volume lock unlock login \
+        device-in device-out error; do
+    [[ -s $ROOT/assets/sounds/$wav.wav ]] || fail "assets/sounds/$wav.wav is missing"
+done
+# No settings file: every event is on, at the default level.
+sound shutter
+[[ $(sound_played) == *"--volume=0.6 $ROOT/assets/sounds/shutter.wav"* ]] \
+    || fail "sound.sh did not play the shutter by default"
+sound bogus
+sound
+[[ -z $(sound_played) ]] || fail "sound.sh played an unknown event"
+printf '%s\n' '{"sounds":{"volume":0.3,"capture":false,"lock":"no"}}' \
+    > "$sound_tmp/config/minimal/settings.json"
+sound shutter
+[[ -z $(sound_played) ]] || fail "sound.sh ignored a switched-off event"
+# A malformed switch counts as its default (on), as in core/Config.qml.
+sound lock
+[[ $(sound_played) == *"--volume=0.3 "*"/lock.wav"* ]] \
+    || fail "sound.sh did not use the configured level"
+printf '%s\n' '{"sounds":{"enabled":false}}' > "$sound_tmp/config/minimal/settings.json"
+sound unlock
+[[ -z $(sound_played) ]] || fail "sound.sh played with sounds switched off"
+sound --play volume 0.45
+[[ $(sound_played) == *"--volume=0.45 "*"/volume.wav"* ]] \
+    || fail "sound.sh --play did not play at the given level"
+sound --login 0.5
+sound --login 0.5
+[[ $(sound_played | grep -c login.wav) == 1 ]] \
+    || fail "the login chime did not play exactly once per session"
+rm -rf "$sound_tmp"
 
 section "terminal-integrations refuses to theme without a palette"
 rm -f "$palette"
