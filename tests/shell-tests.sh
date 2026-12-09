@@ -1848,7 +1848,15 @@ run_migration() {
     env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u XDG_DATA_HOME \
         HOME="$mh" MINIMAL_ROOT="$mroot" bash "$ROOT/scripts/migrate-legacy.sh"
 }
+# install.sh writes its live log under the new state folder while this runs.
+mkdir -p "$mh/.local/state/minimal/install-logs"
+live_log="$mh/.local/state/minimal/install-logs/install-test.log"
+printf 'migrate: merged %s into x\n' "$mh/.local/state/zenith" > "$live_log"
+live_inode=$(stat -c %i "$live_log")
 migration_log=$(run_migration)
+[[ $(stat -c %i "$live_log") == "$live_inode" ]] \
+    || fail "the live install log must keep its file (the progress view stops otherwise)"
+grep -qF "$mh/.local/state/zenith into" "$live_log" || fail "the install log must not be rewritten"
 [[ ! -e $mh/.config/zenith && -f $mh/.config/minimal/settings.json ]] || fail "config folder not moved"
 grep -qF "$mh/.local/share/minimal/wallpapers/a.jpg" "$mh/.config/minimal/settings.json" \
     || fail "stored wallpaper path not rewritten"
@@ -1877,8 +1885,12 @@ grep -qxF "include $mh/.config/kitty/minimal-theme.conf" "$mh/.config/kitty/kitt
     || fail "only links into the checkout may be removed"
 [[ ! -e $mroot/build/zenith-native ]] || fail "old binary kept"
 [[ $(git -C "$mroot" remote get-url origin) == https://github.com/AnesuBlessed/minimal.git ]] || fail "remote"
+# Leftovers that clash stay behind; later runs neither repeat the note nor
+# rewrite anything.
+[[ -d $mh/.local/state/zenith-backups/clash ]] || fail "the clashing leftover must still exist"
+printf '%s\n' "$mroot" > "$mh/.config/minimal/root"  # install.sh records the checkout
 before=$(cd "$mh" && find . -printf '%p %l\n' | sort)
-run_migration >/dev/null
+repeat_log=$(run_migration); [[ -z $repeat_log ]] || fail "a repeat run with only clashing leftovers must be silent: $repeat_log"
 [[ $(cd "$mh" && find . -printf '%p %l\n' | sort) == "$before" ]] || fail "a second migration must change nothing"
 printf 'Legacy name migration tests passed.\n'
 
