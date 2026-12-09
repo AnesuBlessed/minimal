@@ -33,33 +33,45 @@ fi
 
 # BEGIN INSTALLER PRESENTATION
 # Full-screen mode starts only after confirmation and sudo authentication.
-# A compact, original block-letter wordmark. Plain ASCII is used when UTF-8
-# or a suitably wide terminal is unavailable.
+# An original block-letter wordmark in a single light grey: six rows tall
+# where the terminal has room (60 columns, 26 rows), the compact five-row one on narrower
+# terminals, and plain spaced letters without UTF-8 or room for either.
 minimal_ui_brand() {
-    local cols=$1 rows=$2 unicode=$3 i
-    # Each row of the wordmark steps one shade from lilac to periwinkle.
-    local -a shades=(225 219 183 147 111) art=(
+    local cols=$1 rows=$2 unicode=$3 line
+    local grey='\033[1;38;5;250m' reset='\033[0m'
+    local -a art large=(
+        '█     █  █████  █    █  █████  █     █   ████   █'
+        '██   ██    █    ██   █    █    ██   ██  █    █  █'
+        '█ █ █ █    █    █ █  █    █    █ █ █ █  █    █  █'
+        '█  █  █    █    █  █ █    █    █  █  █  ██████  █'
+        '█     █    █    █   ██    █    █     █  █    █  █'
+        '█     █  █████  █    █  █████  █     █  █    █  ██████'
+    ) compact=(
         '█   █ █████ █   █ █████ █   █  ███  █'
         '██ ██   █   ██  █   █   ██ ██ █   █ █'
         '█ █ █   █   █ █ █   █   █ █ █ █████ █'
         '█   █   █   █  ██   █   █   █ █   █ █'
         '█   █ █████ █   █ █████ █   █ █   █ █████')
-    if (( cols >= 44 && rows >= 20 )) && [[ $unicode == 1 ]]; then
-        printf '\n'
-        for i in "${!art[@]}"; do
-            printf '  \033[1;38;5;%sm%s\033[0m\n' "${shades[i]}" "${art[i]}"
-        done
+    if [[ $unicode == 1 ]] && (( cols >= 60 && rows >= 26 )); then
+        art=("${large[@]}")
+    elif [[ $unicode == 1 ]] && (( cols >= 44 && rows >= 20 )); then
+        art=("${compact[@]}")
     else
-        printf '\033[1;35m\n  M I N I M A L\033[0m\n'
+        printf '%b\n  M I N I M A L%b\n' "$grey" "$reset"
+        return 0
     fi
+    printf '\n'
+    for line in "${art[@]}"; do
+        printf '  %b%s%b\n' "$grey" "$line" "$reset"
+    done
 }
 
-# A thin rule under the wordmark, as wide as the art.
+# A thin grey rule under the wordmark.
 minimal_ui_rule() {
     if [[ $1 == 1 ]]; then
-        printf '  \033[38;5;60m─────────────────────────────────────────\033[0m\n'
+        printf '  \033[38;5;240m───────────────────────────────────────────────────────\033[0m\n'
     else
-        printf '  \033[2m-----------------------------------------\033[0m\n'
+        printf '  \033[2m-------------------------------------------------------\033[0m\n'
     fi
 }
 
@@ -204,7 +216,7 @@ minimal_ui_render() {
             line="$hint Please keep this window open."
             printf '  \033[2m%s\033[0m\n' "${line:0:$((cols - 4))}" >&"$MINIMAL_UI_TTY"
         fi
-        if (( show_log )) && (( rows >= 31 )); then
+        if (( show_log )) && (( rows >= 32 )); then
             printf '\n  Recent output (full log is saved):\n' >&"$MINIMAL_UI_TTY"
             # Untrusted command output: control characters are already
             # stripped; each line is limited to the terminal width.
@@ -305,7 +317,7 @@ minimal_ui_finish() {
     warning_count=$(grep -c '\[WARN\]' "$(minimal_ui_source)" 2>/dev/null) || true
     printf '\n' >&"$MINIMAL_UI_TTY"
     if (( rc == 0 )); then
-        minimal_ui_brand 80 24 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
+        minimal_ui_brand 80 30 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         printf '\033[1;38;5;151m  Minimal is installed.\033[0m\n' >&"$MINIMAL_UI_TTY"
         if ${reboot_now:-true}; then
@@ -664,7 +676,7 @@ fi
 brand_unicode=0
 brand_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
 [[ ${brand_locale,,} == *utf-8* || ${brand_locale,,} == *utf8* ]] && brand_unicode=1
-minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+minimal_ui_brand "${brand_cols:-0}" 30 "$brand_unicode"
 printf "%b\n" "$dim  The Zero-Bloat, Event-Driven Desktop for Hyprland$reset\n"
 
 # -----------------------------------------------------------------------------
@@ -1691,7 +1703,7 @@ if [[ -n ${MINIMAL_UI_RENDER_PID:-} ]]; then
     trap - EXIT
     exec <&"$MINIMAL_UI_TTY" >&"$MINIMAL_UI_TTY" 2>&1
 else
-    minimal_ui_brand "${brand_cols:-0}" 24 "$brand_unicode"
+    minimal_ui_brand "${brand_cols:-0}" 30 "$brand_unicode"
     minimal_ui_rule "$brand_unicode"
     printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
     printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots)\n" "$bold$blue" "$reset"
