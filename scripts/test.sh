@@ -59,6 +59,9 @@ fi
 
 strict=${MINIMAL_TEST_STRICT:-0}
 export MINIMAL_TEST_STRICT=$strict
+# install.sh and minimal-update always reboot when they finish; the suites
+# run them against mocks and must never take the machine (or CI) down.
+export MINIMAL_NO_REBOOT=1
 passed=() failed=() skipped=()
 
 # Suites run in a pipeline subshell; the runner collects SKIP lines from

@@ -3,7 +3,9 @@ import QtQuick
 // Pictures | Videos, shared by every picker layout. Each segment shows how
 // many of that kind the wallpaper folder holds; a click (or Tab, handled by
 // the layouts) switches. A kind with nothing in it is dimmed and inert, and
-// the switch hides when the folder holds neither.
+// the switch hides when the folder holds neither. While both kinds exist a
+// small Tab keycap leads the pill, so the shortcut explains itself; the
+// keycap flips the kind when clicked, too.
 Rectangle {
     id: root
 
@@ -18,11 +20,66 @@ Rectangle {
     border.color: Qt.alpha(Zn.text, 0.12)
 
     readonly property int pad: Math.max(3, Math.round(4 * uiScale))
+    readonly property bool switchable: Zn.pictureCount > 0 && Zn.videoCount > 0
 
     Row {
         id: row
         anchors.centerIn: parent
         spacing: root.pad
+
+        // Tab keycap: an outlined key in the muted text colour, the same
+        // language as a printed shortcut, sitting just inside the pill.
+        Item {
+            id: keycapSlot
+            objectName: "picker-kind-tab"
+            visible: root.switchable
+            width: keycap.width + Math.round(6 * root.uiScale)
+            height: root.height - root.pad * 2
+
+            Rectangle {
+                id: keycap
+                anchors.centerIn: parent
+                width: keyLabel.implicitWidth + Math.round(14 * root.uiScale)
+                height: Math.round(parent.height * 0.62)
+                radius: Math.round(5 * root.uiScale)
+                color: keyHover.hovered ? Qt.alpha(Zn.text, 0.10) : "transparent"
+                border.width: 1
+                border.color: Qt.alpha(Zn.text, keyHover.hovered ? 0.42 : 0.26)
+
+                // The key's lower lip, like a real keycap.
+                Rectangle {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.margins: 1
+                    height: Math.max(1, Math.round(2 * root.uiScale))
+                    radius: height / 2
+                    color: Qt.alpha(Zn.text, 0.10)
+                }
+
+                Text {
+                    id: keyLabel
+                    anchors.centerIn: parent
+                    anchors.verticalCenterOffset: -Math.round(0.5 * root.uiScale)
+                    text: "Tab"
+                    color: Qt.alpha(Zn.text, keyHover.hovered ? 0.9 : 0.62)
+                    font.family: Zn.fontSoft
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.5
+                    font.pixelSize: Math.max(9, Math.round(11 * root.uiScale))
+                }
+
+                Behavior on color { ColorAnimation { duration: 140 } }
+            }
+
+            HoverHandler {
+                id: keyHover
+                cursorShape: Qt.PointingHandCursor
+            }
+            TapHandler {
+                onTapped: Zn.toggleKind()
+            }
+        }
 
         Repeater {
             model: [

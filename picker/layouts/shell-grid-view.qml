@@ -589,7 +589,8 @@ PanelWindow {
                         Text {
                             anchors.right: parent.right
                             id: hintText
-                            text: "Enter to apply  ·  Esc to close"
+                            text: (Zn.pictureCount > 0 && Zn.videoCount > 0 ? "Tab for pictures / videos  ·  " : "")
+                                + "Enter to apply  ·  Esc to close"
                             color: Zn.muted
                             font.family: Zn.fontSoft
                             font.pixelSize: Math.max(10, Math.round(12 * main.uiScale))

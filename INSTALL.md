@@ -46,14 +46,17 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 | `--plain` | Plain log output instead of the full-screen progress view |
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
 | `--skip-upgrade` | Install only what is missing instead of running the full `pacman -Syu` (`minimal-update` passes this) |
-| `--no-reboot` | Do not reboot when the install finishes; stay on the console |
 
-When the installer finishes it reboots after a short, cancelable countdown.
-The machine comes back on the SDDM login screen with **Hyprland** and your user
-already selected, so even a console-only install ends in the desktop after one
-login. Pass `--no-reboot` to skip the reboot and start Hyprland yourself. A
-scripted run without a terminal (stdin is not a TTY) never reboots on its own;
-run `sudo systemctl reboot` when it finishes.
+**Every install and every update ends with a reboot.** After a 10-second
+countdown (save open work in other windows; Ctrl+C does not stop it) the
+machine restarts, so it always comes up on exactly what was installed: new
+packages, the kernel and drivers of a system upgrade, services, keybinds,
+autostart and the shell. It comes back on the SDDM login screen with
+**Hyprland** and your user already selected, so even a console-only install
+ends in the desktop after one login. There is no option to skip it. Only a
+failed install does not reboot, so its error stays on the screen; inside a
+chroot (archinstall's custom commands) the reboot happens when the live
+installer finishes.
 
 ### What the installer changes
 
@@ -199,8 +202,8 @@ writing new settings.
 
 `minimal-update` does the whole update: it sets local edits aside with
 `git stash`, moves the checkout to the latest `main`, runs `./install.sh`
-(which backs up first; `minimal-update --yes` skips its prompt) and restarts
-the shell. It skips the system upgrade when every package is already
+(which backs up first; `minimal-update --yes` skips its prompt) and then
+reboots the machine after a 10-second countdown. It skips the system upgrade when every package is already
 installed (`install.sh --skip-upgrade`); a missing package still gets the
 full `pacman -Syu`, because Arch does not support partial upgrades.
 `minimal-update --full` always upgrades the system too. The installer links it into `~/.local/bin`; it is also

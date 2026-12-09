@@ -14,7 +14,7 @@ mkdir -p "$tmp/bin" "$tmp/home" "$tmp/config" "$tmp/data/applications" "$tmp/sta
 export MOCK_LOG=$tmp/log MOCK_DIR=$tmp HOME=$tmp/home XDG_CONFIG_HOME=$tmp/config \
     XDG_DATA_HOME=$tmp/none XDG_DATA_DIRS=$tmp/data XDG_STATE_HOME=$tmp/state \
     XDG_RUNTIME_DIR=$tmp/run PATH="$tmp/bin:$PATH" \
-    MINIMAL_EARLYOOM_DROPIN=$tmp/earlyoom.d/minimal.conf
+    MINIMAL_EARLYOOM_DROPIN=$tmp/earlyoom.d/minimal.conf MINIMAL_SDDM_PAM=$tmp/sddm.pam
 : > "$MOCK_LOG"
 
 # --- system-care.sh ---------------------------------------------------------------
@@ -95,6 +95,21 @@ out=$(bash "$ROOT/scripts/system-care.sh" check)
     && $out == *'OK the clock is synced'* && $out == *'OK low-memory guard: earlyoom'* \
     && $out == *'NOTE the keyring starts with the next login'* ]] || fail "healthy check: $out"
 [[ $out != *FAIL* ]] || fail "a healthy system must not fail: $out"
+# SDDM's PAM file unlocks the keyring: missing lines are added once, and an
+# Arch file that already has them is left byte for byte alone.
+printf '#%%PAM-1.0\nauth include system-login\nsession include system-login\n' > "$tmp/sddm.pam"
+[[ $(bash "$ROOT/scripts/system-care.sh" check) == *'FAIL the login does not unlock the keyring'* ]] \
+    || fail "a PAM file without the keyring must fail the check"
+: > "$MOCK_LOG"
+bash "$ROOT/scripts/system-care.sh" apply | grep -q 'OK the login password now unlocks the keyring' || fail "keyring PAM not added"
+grep -q "sudo install -m 0644 .* $tmp/sddm.pam" "$MOCK_LOG" || fail "the PAM file must be written with sudo"
+grep -qx -- '-auth       optional    pam_gnome_keyring.so' "$tmp/sddm.pam" \
+    && grep -qx -- '-session    optional    pam_gnome_keyring.so auto_start' "$tmp/sddm.pam" \
+    && grep -qx 'auth include system-login' "$tmp/sddm.pam" || fail "PAM lines: $(cat "$tmp/sddm.pam")"
+cp "$tmp/sddm.pam" "$tmp/sddm.before"
+bash "$ROOT/scripts/system-care.sh" apply | grep -q 'OK the login password unlocks the keyring' || fail "second apply"
+cmp -s "$tmp/sddm.pam" "$tmp/sddm.before" || fail "a second apply must not add the lines again"
+[[ $(bash "$ROOT/scripts/system-care.sh" check) == *'NOTE the keyring starts with the next login'* ]] || fail "keyring check after apply"
 # A big disk warns at 10 GiB, not at 10%.
 echo '21474836480 1000204886016' > "$tmp/df"
 [[ $(bash "$ROOT/scripts/system-care.sh" check) == *'OK 20 GiB free on /'* ]] || fail "big disk threshold"
@@ -209,8 +224,6 @@ grep -q '^open' "$MOCK_LOG" && fail "an ignored card must open nothing"
 section "wiring"
 grep -q 'paths.script("shell-run.sh")' "$ROOT/hypr/autostart.lua" || fail "Hyprland must start the shell through shell-run.sh"
 grep -q 'udiskie --automount --notify --no-tray' "$ROOT/hypr/autostart.lua" || fail "udiskie autostart"
-grep -q 'setsid -f bash "$root/scripts/shell-run.sh"' "$ROOT/scripts/minimal-update.sh" \
-    || fail "minimal-update must restart the shell through shell-run.sh"
 for package in xdg-utils ristretto mpv xarchiver unzip udiskie gnome-keyring pacman-contrib earlyoom hyprsunset; do
     grep -qE "^    (.* )?$package( |\$)" "$ROOT/install.sh" || fail "install.sh must install $package"
 done

@@ -12,14 +12,18 @@
 #   memory  a low-memory guard (earlyoom) closes the biggest browser tab
 #           before the whole desktop freezes, unless systemd-oomd or nohang
 #           already guards memory.
-#   keyring gnome-keyring keeps app logins (VSCodium, Electron apps); SDDM's
-#           PAM file unlocks it with the login password.
+#   keyring gnome-keyring keeps app logins (VSCodium, Electron apps, Wi-Fi
+#           secrets). SDDM's PAM file must unlock it with the login password;
+#           Arch's sddm package does, other builds may not, so the lines are
+#           added when they are missing (otherwise every app asks for a
+#           keyring password after each boot).
 #
 #   system-care.sh apply   set up whatever is missing (asks for sudo)
 #   system-care.sh check   one line per item: OK|FAIL|NOTE <text>
 set -uo pipefail
 
 EARLYOOM_DROPIN=${MINIMAL_EARLYOOM_DROPIN:-/etc/systemd/system/earlyoom.service.d/minimal.conf}
+SDDM_PAM=${MINIMAL_SDDM_PAM:-/etc/pam.d/sddm}
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -130,6 +134,38 @@ UNIT
     fi
 }
 
+# pam_gnome_keyring in SDDM's PAM stack: `auth` receives the login password,
+# `session ... auto_start` starts the daemon and unlocks the login keyring.
+# The leading `-` makes PAM skip the line quietly if the module is missing.
+pam_has() { grep -Eq "^[[:space:]]*-?$1[[:space:]].*pam_gnome_keyring\.so" "$SDDM_PAM" 2>/dev/null; }
+
+apply_keyring() {
+    local tmp
+    if ! have gnome-keyring-daemon; then
+        echo "NOTE gnome-keyring is not installed; apps cannot keep their logins"
+        return 0
+    fi
+    if [[ ! -f $SDDM_PAM ]]; then
+        echo "NOTE $SDDM_PAM is missing; the keyring is not unlocked at login"
+        return 0
+    fi
+    if pam_has auth && pam_has session; then
+        echo "OK the login password unlocks the keyring"
+        return 0
+    fi
+    tmp=$(mktemp) || return 0
+    cat -- "$SDDM_PAM" > "$tmp"
+    printf '\n# Added by Minimal (scripts/system-care.sh): unlock gnome-keyring at login.\n' >> "$tmp"
+    pam_has auth || printf -- '-auth       optional    pam_gnome_keyring.so\n' >> "$tmp"
+    pam_has session || printf -- '-session    optional    pam_gnome_keyring.so auto_start\n' >> "$tmp"
+    if sudo install -m 0644 "$tmp" "$SDDM_PAM" >/dev/null 2>&1; then
+        echo "OK the login password now unlocks the keyring"
+    else
+        echo "NOTE could not add the keyring to $SDDM_PAM; apps may ask for a keyring password"
+    fi
+    rm -f -- "$tmp"
+}
+
 check_cache() {
     if ! systemctl cat paccache.timer >/dev/null 2>&1; then
         echo "FAIL the package cache is never cleaned: pacman-contrib is missing (run minimal-update)"
@@ -177,6 +213,8 @@ check_memory() {
 check_keyring() {
     if ! have gnome-keyring-daemon; then
         echo "FAIL no keyring: apps cannot keep their logins (run minimal-update)"
+    elif [[ -f $SDDM_PAM ]] && ! { pam_has auth && pam_has session; }; then
+        echo "FAIL the login does not unlock the keyring: apps ask for its password (run minimal-update)"
     elif pgrep -x gnome-keyring-d >/dev/null 2>&1 || pgrep -x gnome-keyring-daemon >/dev/null 2>&1; then
         echo "OK the keyring keeps app logins"
     else
@@ -189,6 +227,7 @@ case "${1:-}" in
         apply_cache
         apply_clock
         apply_memory
+        apply_keyring
         ;;
     check)
         if have systemctl; then

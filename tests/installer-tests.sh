@@ -113,15 +113,25 @@ mkdir -p "$tmp/custom/wayland-sessions"
     || fail "pacman -Qlq fallback must find a custom SessionDir"
 ! MINIMAL_WAYLAND_SESSION_DIRS="$tmp/empty" minimal_hyprland_session >/dev/null \
     || fail "missing Hyprland session must be reported"
-# The installer acts on that choice and reboots; scripts can opt out.
+# The installer acts on that choice and reboots.
 grep -q 'preselect_sddm_session' "$ROOT/install.sh" \
     || fail "installer must preselect the Hyprland session"
-grep -q 'systemctl reboot' "$ROOT/install.sh" \
+grep -q 'systemctl reboot' "$ROOT/scripts/reboot-after.sh" \
     || fail "installer must reboot when it finishes"
-grep -q -- '--no-reboot' "$ROOT/install.sh" \
-    || fail "installer must offer --no-reboot"
-grep -q -- '--no-reboot' "$ROOT/scripts/minimal-update.sh" \
-    || fail "minimal-update must not reboot the desktop it is updating"
+# Rebooting after every install and update is mandatory: no opt-out flag,
+# no Ctrl+C escape, and minimal-update reboots once install.sh succeeded.
+grep -q 'scripts/reboot-after.sh" install' "$ROOT/install.sh" \
+    || fail "installer must reboot through reboot-after.sh"
+if grep -q -- '--no-reboot) reboot_now=false' "$ROOT/install.sh"; then
+    fail "install.sh must not offer a way to skip the reboot"
+fi
+if grep -q -- '--no-reboot' "$ROOT/scripts/minimal-update.sh"; then
+    fail "minimal-update must let the machine reboot"
+fi
+grep -q 'exec bash "$root/scripts/reboot-after.sh" update' "$ROOT/scripts/minimal-update.sh" \
+    || fail "minimal-update must reboot after a successful update"
+grep -q "trap '' INT QUIT TSTP" "$ROOT/scripts/reboot-after.sh" \
+    || fail "Ctrl+C must not cancel the reboot"
 
 section "alternatives and missing packages"
 [[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"
