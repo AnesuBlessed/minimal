@@ -657,10 +657,14 @@ fn minimal_lock_held() -> Option<bool> {
         fn flock(fd: i32, operation: i32) -> i32;
     }
     let uid = unsafe { geteuid() };
+    // The same directory lock.sh picks: the runtime directory when it is a
+    // real directory, otherwise the user's own cache (never world-writable
+    // /tmp).
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
+        .filter(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()))
+        .unwrap_or_else(cache);
     let path = runtime.join(format!("minimal-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,

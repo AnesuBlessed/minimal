@@ -625,7 +625,7 @@ grep -Fxq 'bind("SUPER + comma", paths.script("qs-ipc.sh") .. " call settings op
 bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
 grep -Fxq 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-! grep -q 'hl.dsp.global("minimal:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+if grep -q 'hl.dsp.global("minimal:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"; then fail 'shortcuts.lua still binds the old minimal:launcher global'; fi
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 section "lock shortcut"
@@ -639,7 +639,11 @@ grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XD
 [[ -x "$ROOT/scripts/qs-ipc.sh" ]]
 grep -Fq 'quickshell -p "$root" ipc' "$ROOT/scripts/qs-ipc.sh"
 grep -Fq 'paths.script("qs-ipc.sh") .. " call settings open"' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-! grep -Rqs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts"
+# The one allowed mention is shortcutctl.sh's migration, which rewrites old
+# "quickshell ipc call" bindings into the qs-ipc.sh form.
+stray_ipc=$(grep -Rs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts" \
+    | grep -v '^[^:]*scripts/shortcutctl.sh:.*sed -i ' || true)
+[[ -z $stray_ipc ]] || fail "hypr/ or scripts/ still call quickshell ipc directly: $stray_ipc"
 # Validate every default registration and the generated managed overrides using
 # the actual Lua module with a fake Hyprland API (not a real compositor).
 lua_bin=""
@@ -668,7 +672,7 @@ awk '/namespace = "\^\(minimal:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$t
 grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
 grep -Fq 'PowerOverlay {' "$ROOT/shell.qml"
 
-! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+if grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"; then fail 'shortcuts.lua still lists ALT + L'; fi
 printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
@@ -701,7 +705,13 @@ grep -Eq '^    location:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    anchor:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
-! grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
+if grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"; then fail 'keybinds.lua still binds minimal:launcher or SUPER + SHIFT + A'; fi
+# OCR must not wipe the clipboard when the selection is cancelled or no text
+# is found: wl-copy only runs after both checks.
+ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
+[[ $ocr_bind == *'geometry=$(slurp) && [ -n'* && $ocr_bind == *'[ -n \"$text\" ] && printf'* ]] \
+    || fail 'OCR binding can replace the clipboard with nothing'
+
 for layout in grid-view coverflow; do
     grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
 done
@@ -709,7 +719,7 @@ done
 # the gallery layout keeps its real mirror reflection and date pill.
 for layout in floating coverflow grid-view; do
     grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-$layout.qml"
-    ! grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"
+    if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"; then fail "picker layout $layout falls back to sans-serif"; fi
 done
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"

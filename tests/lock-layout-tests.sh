@@ -89,7 +89,7 @@ cp "$tmp/old-config" "$tmp/old-before"
 grep -Fxq '# MINIMAL-RESPONSIVE-LAYOUT-V2' "$tmp/upgraded"
 grep -Fxq '$accent   = rgb(1, 2, 3)' "$tmp/upgraded"
 grep -Fxq '# >>> MINIMAL PALETTE' "$tmp/upgraded" && grep -Fxq '# <<< MINIMAL PALETTE' "$tmp/upgraded"
-! grep -q 'ZENITH' "$tmp/upgraded"
+if grep -q 'ZENITH' "$tmp/upgraded"; then fail 'upgraded lock layout still mentions ZENITH'; fi
 grep -Fq "$HOME/.cache/minimal/wall.lock.png" "$tmp/upgraded"
 cmp "$tmp/old-config" "$tmp/old-before"
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$tmp/upgraded" true > "$tmp/upgraded-scaled"

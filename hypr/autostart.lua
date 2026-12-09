@@ -26,6 +26,15 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
-    -- 6. Polkit Authentication Agent
-    hl.exec_cmd("bash -c '/usr/lib/polkit-kde-authentication-agent-1 || /usr/lib/hyprpolkitagent'")
+    -- 6. Polkit Authentication Agent (password prompts for pkexec and the
+    --    like). hyprpolkitagent installs into the distribution's libexec
+    --    directory, which differs between builds, so try each known location
+    --    and fall back to the package's own systemd user service.
+    local polkit = [[for agent in /usr/lib/polkit-kde-authentication-agent-1 \
+        /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
+        /usr/libexec/hyprpolkitagent; do
+    [ -f "$agent" ] && [ -x "$agent" ] && exec "$agent"
+done
+exec systemctl --user start hyprpolkitagent.service]]
+    hl.exec_cmd("bash -c " .. paths.quote(polkit))
 end)

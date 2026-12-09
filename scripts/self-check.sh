@@ -121,7 +121,9 @@ elif have ffprobe; then
         fail "login video is not fitted yet (${info% }); run minimal-update"
     fi
 fi
-vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f ' 2>/dev/null || true)
+# /usr/lib64 is a symlink to /usr/lib on Arch: list each driver once.
+vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f\n' 2>/dev/null \
+    | sort -u | tr '\n' ' ' || true)
 if [[ -n $vaapi ]]; then
     pass "hardware video decoding available (${vaapi% })"
 else
