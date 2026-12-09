@@ -124,10 +124,26 @@ fi
 # /usr/lib64 is a symlink to /usr/lib on Arch: list each driver once.
 vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f\n' 2>/dev/null \
     | sort -u | tr '\n' ' ' || true)
-if [[ -n $vaapi ]]; then
-    pass "hardware video decoding available (${vaapi% })"
+# Intel needs the driver for its generation (the installer's own rule):
+# iHD for Broadwell and newer, i965 for Haswell and older.
+intel_driver=""
+if have lspci; then
+    eval "$(sed -n '/^minimal_intel_video_driver() {$/,/^}$/p' "$ROOT_DIR/install.sh")"
+    if declare -F minimal_intel_video_driver >/dev/null; then
+        intel_driver=$(minimal_intel_video_driver "$(lspci -nn 2>/dev/null)")
+    fi
+fi
+case $intel_driver in
+    libva-intel-driver) intel_file=i965_drv_video.so ;;
+    intel-media-driver) intel_file=iHD_drv_video.so ;;
+    *) intel_file="" ;;
+esac
+if [[ -n $intel_file && " $vaapi" != *" $intel_file "* ]]; then
+    note "this Intel GPU needs $intel_driver for hardware video decoding: the login video is decoded on the CPU (run minimal-update)"
+elif [[ -n $vaapi ]]; then
+    pass "hardware video decoding available${intel_file:+ ($intel_file for this Intel GPU)}"
 else
-    note 'no VA-API driver: the login video is decoded on the CPU (Intel: sudo pacman -S intel-media-driver)'
+    note 'no VA-API driver: the login video is decoded on the CPU'
 fi
 
 printf '\nPower modes and battery history\n'
