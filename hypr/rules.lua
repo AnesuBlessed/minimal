@@ -92,6 +92,18 @@ hl.layer_rule({
 -- namespaces are frosted: Solid's translucent parts (the dormant pill is 88 %
 -- opaque) are blurred too, so nothing behind the Island is ever readable.
 -- `quickshell` is the default namespace of the in-shell picker layouts.
+-- The Island is mapped once per shell start and animates itself in QML.
+-- Hyprland's layer fade only ever showed as a ghost: on every restart the
+-- old shell's Island faded out over the new one (and a Solid/Glass switch
+-- cross-faded two Islands).
+hl.layer_rule({
+    name  = "minimal_island_no_fade",
+    match = {
+        namespace = "^(minimal:island|minimal:island:glass)$",
+    },
+    no_anim = true,
+})
+
 hl.layer_rule({
     name  = "quickshell_island",
     match = {

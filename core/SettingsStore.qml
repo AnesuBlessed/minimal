@@ -644,6 +644,18 @@ QtObject {
         onTriggered: root.flush()
     }
 
+    // Read the file before anything binds to the store. FileView otherwise
+    // reads it in the background, so the shell's first frames ran on the
+    // defaults: the Island was built as Solid and rebuilt as Glass a moment
+    // later, and Hyprland faded the discarded one out, a ghost Island at
+    // every shell start (sizes and the reserved space jumped too). With
+    // blockLoading, text() reads at once and emits loaded/loadFailed itself.
+    Component.onCompleted: {
+        const raw = settingsFile.text()
+        if (!loaded && raw.length > 0)
+            load(raw)
+    }
+
     Component.onDestruction: flush()
 
     property Process backupProcess: Process {
