@@ -237,7 +237,20 @@ HOVER_PID=$!
 # A soft close as the lock appears and an open when it goes (Settings →
 # Sounds). sound.sh returns at once; in the background it never delays
 # the lock. Hyprlock itself cannot play sounds.
-[ -x "$SCRIPT_DIR/sound.sh" ] && "$SCRIPT_DIR/sound.sh" lock 9>&- >/dev/null 2>&1 &
+# A lock on the way to sleep or from the lid stays quiet (awayctl.sh marks
+# those): the tone would be cut off by the suspend.
+quiet_lock=false
+for mark in "${XDG_RUNTIME_DIR:-/nonexistent}/minimal/quiet-lock" \
+        "${XDG_CACHE_HOME:-$HOME/.cache}/minimal/away/quiet-lock"; do
+    [ -f "$mark" ] && [ ! -L "$mark" ] || continue
+    marked=$(cat -- "$mark" 2>/dev/null)
+    rm -f -- "$mark"
+    case "$marked" in ''|*[!0-9]*) continue ;; esac
+    [ $(( $(date +%s) - marked )) -le 15 ] && quiet_lock=true
+done
+if ! $quiet_lock && [ -x "$SCRIPT_DIR/sound.sh" ]; then
+    "$SCRIPT_DIR/sound.sh" lock 9>&- >/dev/null 2>&1 &
+fi
 
 # Not exec: the shell must survive so it can release the stack on unlock.
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave

@@ -182,6 +182,14 @@ distort. Controls → Output or Microphone → **Mixer** opens `pavucontrol` for
 per-app volume. If something is silent, `bash ~/minimal/scripts/self-check.sh`
 names the broken link (sound card, server, output, realtime) and its fix.
 
+**Event sounds.** Soft, quiet tones (`assets/sounds`, made by
+`tools/render-sounds.py`) for notifications (silent in Do not disturb),
+critical alerts, screenshots and recordings, the charger, battery warnings,
+volume changes (one tick at the new level), locking and unlocking, login,
+USB and Bluetooth devices, and failed captures. Settings → **Sounds** has a
+master switch, their level and a switch per event; muting the output
+silences them all.
+
 **Locking, idle and sleep.** Locking with `Super + L`, closing the lid or
 going to sleep pauses whatever is playing (Firefox, Spotify, mpv) and stops
 a screen recording so it is saved; media stays paused when you unlock. The
@@ -201,9 +209,13 @@ a sign-in page (with a **Sign in** button) are announced too. If the shell
 ever stops on its own it comes back within a second (`scripts/shell-run.sh`;
 restarts are logged in `~/.local/state/minimal/shell-restarts.log`). USB
 sticks and SD cards mount when plugged in, with a notification to open them.
-The installer adds a picture viewer (Ristretto), a video player (mpv) and an
-archive tool (Xarchiver, so Thunar's **Extract here** works) as defaults for
-file types you have not chosen an app for; `gnome-keyring` keeps app logins;
+Double clicks open the right app: pictures in Ristretto, videos and music in
+mpv (which shows up in the Island's media controls), text and code in
+Mousepad, PDFs and links in Firefox, archives in Xarchiver (so Thunar's
+**Extract here** works). These fill in only file types you have not chosen
+an app for. Shell scripts **run** in a terminal window that stays open with
+the result, and AppImages start directly (`scripts/run-file.sh`); to edit a
+script, right click → **Open With** → Mousepad. `gnome-keyring` keeps app logins;
 old packages are cleaned from pacman's cache every week; network time sync
 is turned on; and `earlyoom` closes the biggest browser tab before a full
 memory freezes the desktop (an existing chronyd, systemd-oomd or nohang

@@ -7,6 +7,7 @@
 #                                  its settings (services/SoundService.qml)
 #   sound.sh --login VOLUME        the login chime, once per Hyprland session
 #                                  (a restarted shell does not play it again)
+#   sound.sh --check               OK|FAIL|NOTE lines for scripts/self-check.sh
 #
 # Returns at once: the sound plays in the background. The sounds go to the
 # default output like any other stream, so muting the output silences them
@@ -59,6 +60,30 @@ play() {
     ) </dev/null >/dev/null 2>&1 &
 }
 
+if [ "${1:-}" = --check ]; then
+    missing=""
+    for event in notification critical shutter record-start record-stop charger-in \
+            charger-out battery-low battery-critical volume lock unlock login \
+            device-in device-out error; do
+        [ -s "$ROOT/assets/sounds/$event.wav" ] || missing="$missing $event"
+    done
+    if [ -z "$missing" ]; then
+        echo "OK event sounds are installed"
+    else
+        echo "FAIL event sounds are missing:$missing (run minimal-update)"
+    fi
+    if command -v pw-play >/dev/null 2>&1 || command -v paplay >/dev/null 2>&1; then
+        echo "OK event sounds have a player (PipeWire)"
+    else
+        echo "FAIL nothing can play event sounds: pw-play is missing (pipewire)"
+    fi
+    if command -v jq >/dev/null 2>&1 && [ -r "$SETTINGS" ] \
+            && [ "$(jq -r '((if (.settings | type) == "object" then .settings else . end).sounds.enabled) == false' "$SETTINGS" 2>/dev/null)" = true ]; then
+        echo "NOTE event sounds are switched off (Settings > Sounds)"
+    fi
+    exit 0
+fi
+
 if [ "${1:-}" = --login ]; then
     runtime=${XDG_RUNTIME_DIR:-}
     [ -n "$runtime" ] && [ -d "$runtime" ] || exit 0
@@ -80,9 +105,10 @@ event=${1:-}
 key=$(setting_for "$event") || exit 0
 enabled=true allowed=true volume=0.6
 if command -v jq >/dev/null 2>&1 && [ -r "$SETTINGS" ]; then
-    # Booleans only count when they are booleans, as in core/Config.qml.
+    # Booleans only count when they are booleans, as in core/Config.qml;
+    # old releases wrapped the sections in { "settings": … }.
     read -r enabled allowed volume <<EOF
-$(jq -r --arg key "$key" '(.sounds // {}) as $s
+$(jq -r --arg key "$key" '((if (.settings | type) == "object" then .settings else . end).sounds // {}) as $s
     | [ (if ($s.enabled | type) == "boolean" then $s.enabled else true end),
         (if ($s[$key] | type) == "boolean" then $s[$key] else true end),
         (if ($s.volume | type) == "number" then ([[$s.volume, 0.1] | max, 1] | min) else 0.6 end)

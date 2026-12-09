@@ -2,9 +2,9 @@ import QtQuick
 import "../core"
 
 // The poster day number shared by the Calendar card and the Dashboard date
-// card, matching the lock screen's (scripts/lock-day.sh): Bebas Neue in one
-// colour, optionally stretched taller, solid at the top and fading out
-// towards the bottom. The item's box is exactly the digits' ink height
+// card, matching the lock screen's (tools/render-lock-date-masks.py): Bebas
+// Neue in one colour, optionally stretched taller, solid at the top and
+// fading out towards the bottom. The item's box is exactly the digits' ink height
 // (times the stretch), so callers can place it without font metrics.
 // Drawn on a Canvas: a gradient text fill needs no shader effect, so it
 // renders the same on every scene-graph backend.

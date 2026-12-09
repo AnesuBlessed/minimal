@@ -444,10 +444,12 @@ fn start_video(path: &Path, monitor: &str) -> Result {
     // -p pauses the video whenever the wallpaper is not being drawn (lock
     // screen, a fullscreen app, the screen off), so it costs nothing then.
     // hwdec: decode on the GPU (VA-API) instead of the CPU when it can.
+    // load-scripts=no: mpv's system scripts (mpv-mpris) would make the
+    // wallpaper a media player, shown in the Island and paused on lock.
     let mut child = Command::new("mpvpaper")
         .arg("-p")
         .arg("-o")
-        .arg("no-audio loop hwdec=auto-safe")
+        .arg("no-audio loop hwdec=auto-safe load-scripts=no")
         .arg(monitor)
         .arg(path)
         .stdin(Stdio::null())

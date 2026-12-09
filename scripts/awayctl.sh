@@ -43,6 +43,10 @@ else
 fi
 ensure_state() { (umask 077; mkdir -p -- "$STATE_DIR") 2>/dev/null; }
 IDLE_MARK=$STATE_DIR/idle-lock
+# A lock on the way to sleep or a closed lid makes no sound (lock.sh reads
+# it): the tone would be cut off by the suspend, or play into a shut laptop.
+QUIET_MARK=$STATE_DIR/quiet-lock
+mark_quiet_lock() { ensure_state && date +%s > "$QUIET_MARK" 2>/dev/null; }
 PANEL_STATE=$STATE_DIR/lid-panel.json
 POLL=${MINIMAL_AWAY_POLL:-20}
 
@@ -152,6 +156,7 @@ lid_close() {
             rm -f -- "$PANEL_STATE"
         fi
     fi
+    mark_quiet_lock
     exec "$SCRIPT_DIR/lock.sh"
 }
 
@@ -230,6 +235,7 @@ case "${1:-}" in
         ;;
     before-sleep)
         rm -f -- "$IDLE_MARK"
+        mark_quiet_lock
         pause_media
         stop_recording &
         lock_session

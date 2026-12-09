@@ -45,11 +45,23 @@ hl.window_rule({
 hl.window_rule({
     name  = "floating_utilities",
     match = {
-        class = "^(pavucontrol|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|file-roller|org\\.gnome\\.FileRoller|hyprpolkitagent)$",
+        class = "^(pavucontrol|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|file-roller|org\\.gnome\\.FileRoller|hyprpolkitagent|xarchiver|[Xx]archiver)$",
     },
     float  = true,
     center = true,
     size   = "760 520",
+})
+
+-- Scripts run from Thunar (scripts/run-file.sh): a terminal over the
+-- folder they came from, not a new tile.
+hl.window_rule({
+    name  = "script_runner",
+    match = {
+        class = "^(minimal-run)$",
+    },
+    float  = true,
+    center = true,
+    size   = "860 540",
 })
 
 -- File Pickers

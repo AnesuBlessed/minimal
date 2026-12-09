@@ -94,14 +94,12 @@ mkdir -p "$fake_root/scripts"
 cp "$ROOT/scripts/export-theme.sh" "$fake_root/scripts/"
 printf '#!/usr/bin/env bash\nprintf "refresh %%s\\n" "$*" >> "%s/helpers.log"\n' "$tmp" \
     > "$fake_root/scripts/manage-theme-integration.sh"
-printf '#!/usr/bin/env bash\nprintf "day %%s\\n" "$*" >> "%s/helpers.log"\n' "$tmp" \
-    > "$fake_root/scripts/lock-day.sh"
 chmod +x "$fake_root/scripts/"*.sh
 cat > "$palette" <<'JSON'
 { "mode": "dark", "dark": { "primary": "#7c3aed" } }
 JSON
 "$fake_root/scripts/export-theme.sh" "$palette" dark "$export_dir" true >/dev/null
-# lock-day.sh is started in the background; give it a moment to run.
+# The helper may be started in the background; give it a moment to run.
 for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -f "$tmp/helpers.log" ]] && break; sleep 0.1; done
 [[ -f "$tmp/helpers.log" ]] || fail 'export-theme.sh did not reach the checkout helpers'
 grep -q '^refresh hyprlock refresh$' "$tmp/helpers.log" \

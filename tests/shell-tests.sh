@@ -2409,7 +2409,7 @@ echo '     Avail      1B-blocks'
 echo '64424509440 128849018880'
 MOCK
 printf '#!/bin/sh\necho org.xfce.ristretto.desktop\n' > "$sc/bin/xdg-mime"
-for tool in xdg-open gnome-keyring-daemon udiskie hyprsunset; do
+for tool in xdg-open gnome-keyring-daemon udiskie hyprsunset pw-play; do
     printf '#!/bin/sh\nexit 0\n' > "$sc/bin/$tool"
 done
 chmod +x "$sc/bin/"*
@@ -2420,7 +2420,8 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
     bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
 [[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
-[[ $out == *'sound server: PulseAudio (on PipeWire'* && $out == *'realtime priority'* ]] \
+[[ $out == *'sound server: PulseAudio (on PipeWire'* && $out == *'realtime priority'* \
+    && $out == *'event sounds are installed'* && $out == *'event sounds have a player'* ]] \
     || fail "self-check sound: $out"
 [[ $out == *'Lock and sleep'* && $out == *'locking pauses media players'* ]] \
     || fail "self-check lock and sleep: $out"
