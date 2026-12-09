@@ -104,8 +104,10 @@ enable() {
         units=(tlp.service tlp-pd.service)
         # Services the switch to TLP just replaced keep running (and holding
         # the bus name or the CPU settings) until they are stopped; their unit
-        # files may be gone already, so errors here are expected.
-        for unit in power-profiles-daemon.service tuned-ppd.service tuned.service; do
+        # files may be gone already, so errors here are expected. cpupower
+        # (offered by distribution installers such as CachyOS's) would set
+        # the CPU governor at boot behind TLP's back, so it goes too.
+        for unit in power-profiles-daemon.service tuned-ppd.service tuned.service cpupower.service; do
             if systemctl is-active --quiet "$unit" 2>/dev/null \
                     || [[ $(unit_state "$unit") == enabled ]]; then
                 sudo systemctl disable --now "$unit" >/dev/null 2>&1 \
