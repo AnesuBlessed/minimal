@@ -1,4 +1,5 @@
 pragma Singleton
+import QtCore
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -115,9 +116,18 @@ QtObject {
         onTriggered: root.eventsEnabled = true
     }
 
+    // idlectl.sh publishes the managed-brightness marker in the private
+    // runtime directory. Without one, use the user's own cache directory:
+    // /tmp is world-writable, so another user could create the file the shell
+    // then follows. With neither, the marker simply never appears.
+    readonly property string runtimeRoot: {
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR") || ""
+        return runtime.length > 0 ? runtime
+            : StandardPaths.writableLocation(StandardPaths.CacheLocation)
+    }
+
     property FileView managedOperationFile: FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp")
-            + "/minimal/idle-brightness"
+        path: root.runtimeRoot + "/minimal/idle-brightness"
         watchChanges: true
         blockLoading: true
         preload: true

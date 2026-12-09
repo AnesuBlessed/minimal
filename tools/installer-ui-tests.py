@@ -6,7 +6,6 @@ are touched. This is a development test, not an installer runtime dependency.
 """
 import fcntl
 import os
-from pathlib import Path
 import pty
 import re
 import select
@@ -16,6 +15,7 @@ import subprocess
 import tempfile
 import termios
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install.sh"
@@ -31,9 +31,17 @@ assert 'Wallpapers: %bSUPER + W%b\\n' in installer
 assert "(standalone picker)" not in installer
 # The exit notice is armed before the first prompt and cleared only once the
 # greeter is copied, so a cancelled [y/N] still warns about the login screen.
-notice_trap = "trap 'rc=$?; (( rc == 0 )) || minimal_sddm_notice >&2' EXIT"
+notice_trap = (
+    "trap 'rc=$?; if (( rc != 0 && INSTALL_ATTEMPTED == 1 )); then "
+    "minimal_sddm_notice >&2; fi' EXIT"
+)
+assert installer.count(notice_trap) == 1
 assert installer.index(notice_trap) < installer.index('die "Run the installer as your desktop user')
-assert installer.index(notice_trap) < installer.index("Back up existing configuration and continue?")
+# Armed before the first prompt, so a cancelled [y/N] still warns; and only
+# after a real attempt, so a usage error does not.
+assert installer.index("INSTALL_ATTEMPTED=1") < installer.index("Back up existing configuration and continue?")
+assert installer.index(notice_trap) < installer.index("INSTALL_ATTEMPTED=1")
+assert installer.index("<<'JSON'") > installer.index("INSTALL_ATTEMPTED=1")
 assert installer.index("SDDM_DEPLOYED=1") > installer.index('sudo cp -r "$ROOT_DIR/sddm/silent/." /usr/share/sddm/themes/minimal/')
 assert 'hl.env("XCURSOR_THEME", "Bibata-Modern-Ice")' in (ROOT / "hypr/hardware.lua").read_text()
 look = (ROOT / "hypr/looknfeel.lua").read_text()

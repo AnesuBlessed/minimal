@@ -26,6 +26,38 @@ fn flag(args: &[String], name: &str) -> Option<String> {
     args.get(index + 1).cloned()
 }
 
+/// Value-taking options of `wallpaper set`. Their values are never taken for
+/// the wallpaper path.
+const SET_VALUE_FLAGS: [&str; 3] = ["--transition", "--duration", "--monitor"];
+
+/// Positional arguments with the value options above removed. `--` ends option
+/// parsing, so a file whose name starts with a dash can be passed after it.
+/// Without this, `wallpaper set --transition fade wall.png` (the option order
+/// the help text invites) treated `--transition` as the wallpaper path.
+fn positionals<'a>(args: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut iter = args.iter();
+    let mut literal = false;
+    // A `for` loop borrows the iterator for the whole body, so the value of a
+    // value option could not be consumed here.
+    while let Some(arg) = iter.next() {
+        if !literal && arg == "--" {
+            literal = true;
+            continue;
+        }
+        if !literal && value_flags.contains(&arg.as_str()) {
+            // Drop the option's value, whether or not it is present.
+            let _ = iter.next();
+            continue;
+        }
+        if !literal && arg.starts_with("--") {
+            continue;
+        }
+        out.push(arg.as_str());
+    }
+    out
+}
+
 fn dispatch(args: &[String]) -> Result {
     let (cmd, rest) = args
         .split_first()
@@ -40,8 +72,12 @@ fn dispatch(args: &[String]) -> Result {
                 "list" => {
                     // `path<TAB>thumb`: the island gallery decodes the shared
                     // 500px JPEG thumbnails instead of the full originals.
-                    let names = thumbs::unique_names_public();
+                    // One discovery feeds both columns: a second walk cost a
+                    // full library scan on every picker refresh, and a file
+                    // that appeared between the two walks could pair an entry
+                    // with the wrong thumbnail name.
                     let items = wallpaper::discover();
+                    let names = thumbs::unique_names_for(&items);
                     for (item, name) in items.iter().zip(names.iter()) {
                         let thumb = if wallpaper::is_video(&item.path) {
                             let stem = Path::new(name)
@@ -67,7 +103,10 @@ fn dispatch(args: &[String]) -> Result {
                     Ok(())
                 }
                 "set" | "apply" => {
-                    let path = rest.get(1).ok_or("Expected wallpaper path")?;
+                    let path = positionals(&rest[1..], &SET_VALUE_FLAGS)
+                        .first()
+                        .copied()
+                        .ok_or("Expected wallpaper path")?;
                     let transition = flag(rest, "--transition").unwrap_or_else(|| "random".into());
                     let duration = flag(rest, "--duration").unwrap_or_else(|| "1.0".into());
                     let monitor = flag(rest, "--monitor").unwrap_or_default();
@@ -167,5 +206,50 @@ fn dispatch(args: &[String]) -> Result {
             Ok(())
         }
         _ => Err(error(format!("Unknown command: {cmd}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn the_documented_path_first_form_parses() {
+        let values = args(&["wall.png", "--transition", "fade"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
+        assert_eq!(flag(&values, "--transition").as_deref(), Some("fade"));
+    }
+
+    #[test]
+    fn options_before_the_path_do_not_become_the_path() {
+        let values = args(&["--transition", "fade", "--duration", "0.4", "wall.png"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
+        assert_eq!(flag(&values, "--monitor"), None);
+    }
+
+    #[test]
+    fn a_value_option_at_the_end_is_not_a_path() {
+        let values = args(&["--transition"]);
+        assert!(positionals(&values, &SET_VALUE_FLAGS).is_empty());
+        assert_eq!(flag(&values, "--transition"), None);
+    }
+
+    #[test]
+    fn a_path_starting_with_a_dash_needs_the_terminator() {
+        let values = args(&["--", "--odd-name.png"]);
+        assert_eq!(
+            positionals(&values, &SET_VALUE_FLAGS).first().copied(),
+            Some("--odd-name.png")
+        );
+    }
+
+    #[test]
+    fn boolean_options_do_not_shift_the_path() {
+        let values = args(&["--reduced-motion", "wall.png"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
     }
 }

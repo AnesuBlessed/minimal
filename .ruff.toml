@@ -1,0 +1,11 @@
+# Lint for the developer-only Python in tools/ (installer and QML test
+# harnesses). The desktop runtime stays Python-free; scripts/check.sh enforces
+# that. This file is also what CI and `./scripts/test.sh` run.
+
+target-version = "py312"
+line-length = 100
+
+[lint]
+# Ruff's mistake-finding defaults plus import ordering. Deliberately small so
+# the check stays about real errors in test tooling instead of style churn.
+select = ["E4", "E7", "E9", "F", "I"]

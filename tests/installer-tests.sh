@@ -18,6 +18,33 @@ grep -q 'if \$skip_upgrade && minimal_packages_installed' "$ROOT/install.sh" \
 ! grep -q 'pacman -S --needed --noconfirm --ask 4 "${PACKAGES\[@\]}"' "$ROOT/install.sh" \
     || fail "installer must not auto-remove conflicts without listing them"
 
+section "core command lists do not drift"
+# scripts/check.sh decides whether an install counts as successful. Its
+# "required" list must stay inside install.sh's CORE_COMMANDS, or the installer
+# aborts (and minimal-update reports a failure) over a command it never checked.
+python3 - "$ROOT" <<'PY_CHECK'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+check_text = (root / "scripts" / "check.sh").read_text()
+install_text = (root / "install.sh").read_text()
+
+core_block = re.search(r"^core_commands=\((.*?)\)", check_text, re.S | re.M)
+assert core_block, "check.sh has no core_commands list"
+core = core_block.group(1).split()
+
+install_block = re.search(r"^CORE_COMMANDS=\((.*?)\n\)", install_text, re.S | re.M)
+assert install_block, "install.sh has no CORE_COMMANDS list"
+installed = {
+    entry.split(":")[0].strip('"') for entry in install_block.group(1).split()
+}
+missing = [name for name in core if name not in installed]
+assert not missing, f"check.sh requires commands install.sh never verifies: {missing}"
+print("check.sh core commands are all verified by install.sh")
+PY_CHECK
+
 mkdir -p "$tmp/bin" "$tmp/systemd"
 # Mock pacman: a tiny repository where `rofi` provides `rofi-wayland`,
 # `awww` is missing, and pipewire-pulse conflicts with installed pulseaudio.

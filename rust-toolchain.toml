@@ -1,0 +1,17 @@
+# Pin the toolchain every build is expected to work with.
+#
+# Without this file a floating "stable" means a future clippy can start
+# warning (or a future rustfmt can reformat) in CI while nothing in the code
+# changed, and a contributor cannot reproduce the failure locally. The pin is
+# the newest released stable, so it matches what Arch's `rust` package and CI
+# resolve today; bump it deliberately.
+#
+# `rust-version = "1.88"` in native/Cargo.toml is the separate MSRV that keeps
+# the engine buildable on older distributions.
+#
+# Arch's `rust` package ignores this file; rustup users and CI do not, so
+# `cargo build`, `cargo test`, `cargo fmt` and `cargo clippy` agree.
+[toolchain]
+channel = "1.100.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

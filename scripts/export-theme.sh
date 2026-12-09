@@ -7,6 +7,8 @@
 # =============================================================================
 set -euo pipefail
 
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+
 palette="${1:-}"
 mode="${2:-dark}"
 export_dir="${3:-}"
@@ -18,6 +20,21 @@ command -v jq >/dev/null 2>&1 || { echo "export-theme: jq is required" >&2; exit
 [[ "$mode" == "light" ]] || mode="dark"
 
 mkdir -p "$export_dir"
+
+# Publish through a sibling temporary file and rename it into place: foot,
+# Rofi, the lock screen and the Settings page read these files while the
+# export runs, and must never see a half-written one. Same rule as the Rust
+# writers in native/src (config.rs, transaction.rs).
+write_atomic() {
+    local target=$1 tmp
+    tmp=$(mktemp "$target.XXXXXXXX") || return 1
+    if cat > "$tmp"; then
+        chmod 644 "$tmp" 2>/dev/null || true
+        if mv -f -- "$tmp" "$target"; then return 0; fi
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
 
 group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$palette")"
 token() { printf '%s' "$group" | jq -r --arg k "$1" '.[$k] // "#a899e6"'; }
@@ -34,7 +51,7 @@ text="$(token onSurface)"
 container="$(token surfaceContainer)"
 outline="$(token outline)"
 
-cat > "$export_dir/colors.conf" <<EOF
+write_atomic "$export_dir/colors.conf" <<EOF
 # Minimal theme export (mode: $mode) — generated, do not edit.
 \$accent = $(hex_rgb "$accent")
 \$base   = $(hex_rgb "$surface")
@@ -43,7 +60,7 @@ cat > "$export_dir/colors.conf" <<EOF
 \$muted  = $(hex_rgb "$outline")
 EOF
 
-cat > "$export_dir/hyprland-colors.lua" <<EOF
+write_atomic "$export_dir/hyprland-colors.lua" <<EOF
 return {
     accent        = "0xff${accent#\#}",
     bg            = "0xff${surface#\#}",
@@ -52,14 +69,27 @@ return {
 }
 EOF
 
-jq -S . "$palette" > "$export_dir/palette.json"
-printf '%s\n' "$mode" > "$export_dir/mode"
+# jq writes through the same temporary-then-rename path, so a failed export
+# cannot leave an empty palette.json behind.
+palette_tmp=$(mktemp "$export_dir/.palette.json.XXXXXXXX") || exit 1
+if jq -S . "$palette" > "$palette_tmp"; then
+    chmod 644 "$palette_tmp" 2>/dev/null || true
+    mv -f -- "$palette_tmp" "$export_dir/palette.json" || { rm -f -- "$palette_tmp"; exit 1; }
+else
+    rm -f -- "$palette_tmp"
+    echo "export-theme: could not rewrite palette.json" >&2
+    exit 1
+fi
+printf '%s\n' "$mode" | write_atomic "$export_dir/mode" || exit 1
 
 if [[ "$hyprlock" == "true" ]]; then
-    "${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
+    # This script sits in the checkout's scripts/ directory, so the root is
+    # known here; do not guess ~/.config/minimal (it ignores XDG_CONFIG_HOME
+    # and silently stopped refreshing the lock screen palette).
+    "$ROOT_DIR/scripts/manage-theme-integration.sh" hyprlock refresh >/dev/null 2>&1 || true
     # Redraw the lock screen's faded day number in the new accent now, so
     # the next lock does not have to.
-    "${MINIMAL_ROOT:-$HOME/.config/minimal}/scripts/lock-day.sh" >/dev/null 2>&1 &
+    "$ROOT_DIR/scripts/lock-day.sh" >/dev/null 2>&1 &
 fi
 
 echo "EXPORTED=$export_dir"

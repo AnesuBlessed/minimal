@@ -644,6 +644,12 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     // The transition is drawn by the daemon; let it have the CPU first.
     lower_priority();
 
+    // Hyprland needs a reload to pick up the regenerated palette, but a reload
+    // re-applies monitor and workspace rules and discards any `hyprctl keyword`
+    // state the user set at runtime. Keep the previous palette so the reload
+    // only happens when the colours actually change.
+    let palette_path = state().join("palette.json");
+    let palette_before = std::fs::read(&palette_path).ok();
     let result = stage_derivatives(&wall, &wall_str, &previous, monitor);
     if let Err(err) = result {
         // Not published: the journal (if prepared) restores files and screen.
@@ -663,7 +669,7 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
         remember_varied(index);
     }
 
-    if exists("hyprctl") {
+    if std::fs::read(&palette_path).ok() != palette_before && exists("hyprctl") {
         let _ = run("hyprctl", &["reload"]);
     }
 

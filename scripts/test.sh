@@ -13,8 +13,21 @@ set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
 cd "$ROOT" || exit 1
 
+# The suites compare UTF-8 glyphs (Lucide codepoints, Pango markup). Bash only
+# expands $'\U000F0425' when LC_CTYPE is UTF-8, so a POSIX locale turns those
+# comparisons into literal backslashes and fails shell-tests for no real
+# reason. CI sets LC_ALL=C.UTF-8; pin the same here so a local run matches CI.
+if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
+    for candidate in C.UTF-8 C.utf8 en_US.UTF-8 en_US.utf8; do
+        if [[ $(LC_ALL=$candidate locale charmap 2>/dev/null) == UTF-8 ]]; then
+            export LC_ALL=$candidate
+            break
+        fi
+    done
+fi
+
 suites=(lint rust native-clients qml installer app-theme avatar backup bench display
-    lock-layout lock-runtime terminal update idle wallpaper-library shell)
+    lock-layout lock-runtime terminal theme-integration update idle wallpaper-library shell)
 slow=(display)
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -66,6 +79,14 @@ suite_lint() {
     else
         skip_suite "shellcheck not installed (pip install shellcheck-py)" || status=1
     fi
+    # tools/ is developer-only Python; the runtime stays Python-free.
+    if command -v ruff >/dev/null 2>&1; then
+        ruff check tools/ || status=1
+    elif [[ -x .venv/bin/ruff ]]; then
+        .venv/bin/ruff check tools/ || status=1
+    else
+        skip_suite "ruff not installed (pip install -r tools/requirements-dev.txt)" || status=1
+    fi
     bash scripts/check.sh --source >/dev/null || { bash scripts/check.sh --source; status=1; }
     return $status
 }
@@ -93,6 +114,7 @@ suite_lock-runtime() { bash tests/lock-runtime-tests.sh; }
 suite_terminal() {
     bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py && python3 tools/fish-prompt-tests.py
 }
+suite_theme-integration() { bash tests/theme-integration-tests.sh; }
 suite_update() { bash tests/update-tests.sh; }
 suite_idle() { bash tests/idle-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }

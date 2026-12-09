@@ -1,0 +1,11 @@
+# Developer-only Python tooling: the installer and QML test harnesses plus the
+# linters the suites expect. Nothing here is used by the installed desktop.
+#
+#   python3 -m pip install -r tools/requirements-dev.txt
+#
+# PySide6-Essentials provides pyside6-qmlformat and the Qt bindings the QML
+# tests load; it needs the system GL/EGL libraries (mesa on Arch,
+# libgl1 libegl1 on Debian/Ubuntu).
+PySide6-Essentials==6.12.1
+ruff==0.17.6
+shellcheck-py==0.11.0.1

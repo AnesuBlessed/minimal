@@ -292,7 +292,7 @@ pub fn clipboard_mode() -> Result {
 // Simple hex encoder/decoder avoiding heavy base64 dependency
 mod hex {
     pub fn encode(data: &[u8]) -> String {
-        data.iter().map(|b| format!("{:02x}", b)).collect()
+        data.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// Decode lowercase or uppercase hex. Works on bytes, so non-ASCII input

@@ -66,4 +66,34 @@ if "$helper" preview "$id" >/dev/null 2>&1; then echo 'symlinked snapshot direct
 rm "$snap/config"; mv "$snap/config-real" "$snap/config"
 mv "$XDG_STATE_HOME/minimal" "$XDG_STATE_HOME/minimal-real"; ln -s "$XDG_STATE_HOME/minimal-real" "$XDG_STATE_HOME/minimal"
 if "$helper" restore "$id" state/monitors.lua --replace --yes >/dev/null 2>&1; then echo 'symlinked state directory accepted' >&2; exit 1; fi
+
+section "prune keeps the newest snapshots and nothing else"
+prune_state="$tmp/prune-state"
+prune_store="$prune_state/minimal-backups"
+mkdir -p "$prune_store"
+for n in 1 2 3 4 5 6 7; do
+    dir="$prune_store/snapshot-2026010$n-000000-AbCdEfGh"
+    mkdir -p "$dir/config" "$dir/state"
+    printf 'minimal-config-snapshot-v1\n' > "$dir/format"
+    printf 'snapshot %s\n' "$n" > "$dir/config/marker"
+done
+# Entries the tool does not manage must survive a prune untouched.
+printf 'notes\n' > "$prune_store/notes.txt"
+mkdir -p "$prune_store/snapshot-not-a-snapshot"
+printf 'unrelated\n' > "$prune_store/snapshot-not-a-snapshot/marker"
+if XDG_STATE_HOME="$prune_state" "$helper" prune --keep 0 >/dev/null 2>&1; then
+    fail 'prune accepted --keep 0'
+fi
+out=$(XDG_STATE_HOME="$prune_state" "$helper" prune --keep 3) || fail 'prune failed'
+left=$(printf '%s\n' "$out" | sed -n 's/^Removed //p' | sort | tr '\n' ' ')
+[[ $left == 'snapshot-20260101-000000-AbCdEfGh snapshot-20260102-000000-AbCdEfGh snapshot-20260103-000000-AbCdEfGh snapshot-20260104-000000-AbCdEfGh ' ]] \
+    || fail "prune removed the wrong snapshots: $left"
+[[ -f $prune_store/notes.txt && -d $prune_store/snapshot-not-a-snapshot ]] \
+    || fail 'prune removed entries it does not manage'
+[[ -f $prune_store/snapshot-20260107-000000-AbCdEfGh/format && ! -e $prune_store/snapshot-20260101-000000-AbCdEfGh ]] \
+    || fail 'prune kept the wrong end of the history'
+XDG_STATE_HOME="$prune_state" "$helper" prune --keep 5 >"$tmp/prune-out" 2>&1 \
+    || fail 'prune failed when nothing had to be removed'
+grep -q 'Nothing to prune' "$tmp/prune-out" || fail 'prune did not report that nothing was removed'
+
 printf 'Backup and restore tests passed.\n'

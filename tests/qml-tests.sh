@@ -18,8 +18,15 @@ import re, sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-# Directories imported as modules: only types listed in qmldir exist.
-modules = ["components", "core", "island", "panels", "services", "picker/theme"]
+# Directories imported as modules: only types listed in qmldir exist. Derive
+# them from the qmldir files so a new module cannot hide from this check; the
+# vendored SDDM greeter in sddm/ and the repository root are not Minimal
+# modules the shell imports.
+modules = sorted(
+    str(path.parent.relative_to(root))
+    for path in root.rglob("qmldir")
+    if path.parent != root and "sddm" not in path.parts
+)
 problems = []
 for module in modules:
     directory = root / module
@@ -52,9 +59,12 @@ PY
 
 section "grid picker decodes previews at panel size"
 python3 - "$ROOT" <<'PY'
+import re
 import sys
 from pathlib import Path
-text = (Path(sys.argv[1]) / "picker" / "layouts" / "shell-grid-view.qml").read_text()
+# Compare on squashed whitespace: these are source-level invariants, and a run
+# of `qmlformat` (which the suite also requires) must not turn them red.
+text = re.sub(r"\s+", " ", (Path(sys.argv[1]) / "picker" / "layouts" / "shell-grid-view.qml").read_text())
 assert "const previewPath = isVideoFile(fileName)" in text, "preview source not chosen"
 assert "? getVideoPreviewSource(fileName) : getThumbnailSource(fileName)" in text, (
     "previews still use the full-resolution wallpaper"
@@ -68,14 +78,15 @@ PY
 
 section "notification countdown accessibility cadence"
 python3 - "$ROOT" <<'PY'
+import re
 import sys
 from pathlib import Path
-text = (Path(sys.argv[1]) / "island" / "NotifyCard.qml").read_text()
+text = re.sub(r"\s+", " ", (Path(sys.argv[1]) / "island" / "NotifyCard.qml").read_text())
 assert "readonly property int announcedSeconds" in text, "no quantized a11y seconds"
 assert "Accessible.name: announcedSeconds" in text, "a11y name still uses raw fraction"
-assert "Math.ceil(fraction\n                    * root.timeoutMs / 1000)" in text or (
-    "Math.ceil(fraction" in text and "root.timeoutMs / 1000" in text
-), "a11y seconds are not derived from the ring fraction"
+assert "Math.ceil(fraction * root.timeoutMs / 1000)" in text, (
+    "a11y seconds are not derived from the ring fraction"
+)
 print("notification a11y name updates once per second, not per ring tick")
 PY
 
