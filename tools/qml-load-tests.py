@@ -8,6 +8,10 @@ type, a handler for a signal that does not exist, a property assigned twice.
 #111 shipped `function escape()` in PolkitService.qml and the Island did not
 load after the update.
 
+Then every other QML file is compiled (types resolved, nothing created):
+shell.qml reaches the Island, panels and pickers, and the dynamically loaded
+picker layouts are compiled one by one.
+
 Quickshell itself is not installable here, so its modules are stubbed with
 the properties, signals and methods of Quickshell 0.3.2 that this shell uses.
 The real repository files are loaded in place; the stubs never run anything.
@@ -21,9 +25,12 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QUICK_BACKEND", "software")
 
-from PySide6.QtCore import QTimer, QUrl  # noqa: E402
+import subprocess  # noqa: E402
+from enum import IntEnum  # noqa: E402
+
+from PySide6.QtCore import Property, QEnum, QObject, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
-from PySide6.QtQml import QQmlComponent, QQmlEngine  # noqa: E402
+from PySide6.QtQml import QmlAttached, QmlElement, QmlUncreatable, QQmlComponent, QQmlEngine  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -74,6 +81,51 @@ MODULES = {
             signal reloadFailed(string errorString)
         """),
         "Variants": obj("property var model; property list<QtObject> instances; default property Component delegate"),
+        "ShellRoot": obj("property var settings; default property list<QtObject> children"),
+        "Scope": obj("default property list<QtObject> children"),
+        "PanelAnchors": obj("property bool left; property bool right; property bool top; property bool bottom"),
+        "PanelMargins": obj("property int left; property int right; property int top; property int bottom"),
+        "Region": obj("""
+            property Item item; property int x; property int y; property int width; property int height
+            property int shape; property int intersection; property list<Region> regions
+            default property list<Region> children
+        """),
+        "RegionShape": ENUM.format("Rect, Ellipse"),
+        "Intersection": ENUM.format("Combine, Subtract, Intersect, Xor"),
+        "ExclusionMode": ENUM.format("Normal, Ignore, Auto"),
+        "SystemClock": obj("""
+            property int precision; property bool enabled: true; property date date
+            property int hours; property int minutes; property int seconds
+        """),
+        "SystemClockPrecision": ENUM.format("Hours, Minutes, Seconds"),
+        # A window is not an Item: children go to its content item.
+        "PanelWindow": obj("""
+            id: window
+            property PanelAnchors anchors: PanelAnchors {}
+            property PanelMargins margins: PanelMargins {}
+            property QtObject screen; property color color; property bool visible: true
+            property real implicitWidth; property real implicitHeight; property real width; property real height
+            property int exclusiveZone; property bool focusable
+            // A C++ enum property: the shell also assigns enum names ("Ignore").
+            property var exclusionMode
+            property bool aboveWindows: true; property Region mask; property Item contentItem: Item {}
+            property var surfaceFormat; property var windowTransform
+            property list<QtObject> data
+            default property alias children: window.data
+        """),
+    },
+    "Quickshell.Widgets": {
+        "ClippingRectangle": QS + "Rectangle { property Item contentItem; property real contentInsideBorder }\n",
+        "IconImage": QS + "Image { property bool implicitSize; property string backer }\n",
+    },
+    # The picker layouts use Qt5Compat, which PySide6-Essentials lacks.
+    "Qt5Compat.GraphicalEffects": {
+        "OpacityMask": QS + "Item { property var source; property var maskSource; property bool cached; property bool invert }\n",
+        "RadialGradient": QS + """Item {
+            property var gradient; property real horizontalRadius; property real verticalRadius
+            property real horizontalOffset; property real verticalOffset; property real angle
+            property var source; property bool cached
+        }\n""",
     },
     "Quickshell.Io": {
         "DataStreamParser": obj(PARSER),
@@ -164,6 +216,11 @@ MODULES = {
             function dispatch(request) {} function refreshToplevels() {} function refreshMonitors() {}
             function refreshWorkspaces() {} function monitorFor(screen) { return null }
         """),
+        "HyprlandFocusGrab": obj("property bool active; property list<QtObject> windows; signal cleared()"),
+        "GlobalShortcut": obj("""
+            property string name; property string description; property string appid
+            signal pressed(); signal released()
+        """),
     },
     "Quickshell.Bluetooth": {
         "Bluetooth!": obj("""
@@ -188,6 +245,65 @@ MODULES = {
         "ConnectionState": ENUM.format("Unknown, Connecting, Connected, Disconnecting, Disconnected"),
     },
 }
+
+
+# Quickshell.Wayland: WlrLayershell is an attached object (WlrLayershell.layer
+# on a PanelWindow), which a QML file cannot provide.
+QML_IMPORT_NAME = "Quickshell.Wayland"
+QML_IMPORT_MAJOR_VERSION = 1
+
+
+def _prop(kind, name, default):
+    def get(self):
+        return getattr(self, "_" + name, default)
+
+    def put(self, value):
+        setattr(self, "_" + name, value)
+    return Property(kind, get, put)
+
+
+class LayershellAttached(QObject):
+    layer = _prop(int, "layer", 2)
+    keyboardFocus = _prop(int, "keyboardFocus", 0)
+    namespace = _prop(str, "namespace", "")
+    exclusiveZone = _prop(int, "exclusiveZone", 0)
+
+
+@QmlElement
+@QmlUncreatable("attached only")
+@QmlAttached(LayershellAttached)
+class WlrLayershell(QObject):
+    @staticmethod
+    def qmlAttachedProperties(self, target):
+        return LayershellAttached(target)
+
+
+@QmlElement
+@QmlUncreatable("enum")
+class WlrLayer(QObject):
+    @QEnum
+    class Enum(IntEnum):
+        Background = 0
+        Bottom = 1
+        Top = 2
+        Overlay = 3
+
+
+@QmlElement
+@QmlUncreatable("enum")
+class WlrKeyboardFocus(QObject):
+    @QEnum
+    class Enum(IntEnum):
+        None_ = 0
+        Exclusive = 1
+        OnDemand = 2
+
+
+@QmlElement
+class IdleInhibitor(QObject):
+    changed = Signal()
+    enabled = _prop(bool, "enabled", False)
+    window = _prop(QObject, "window", None)
 
 
 def write_stubs(base: Path) -> None:
@@ -277,6 +393,16 @@ QtObject {{
         want = "true|Mount \tUSB\n|anesu|Password: |false|true#RESPOND\t7\ta\\tb\\\\c\n"
         if got != want:
             problems.append(f"PolkitService round trip: got {got!r}, want {want!r}")
+    # Compile every other QML file (the vendored SDDM greeter runs elsewhere).
+    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
+                           capture_output=True, text=True, check=True).stdout.split()
+    files = ["shell.qml"] + [f for f in files if not f.startswith("sddm/") and f != "shell.qml"]
+    for name in files:
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / name)))
+        if component.status() != QQmlComponent.Status.Ready:
+            errors = [e.toString() for e in component.errors()]
+            causes = [e for e in errors if " unavailable" not in e] or errors
+            problems.append(f"{name} does not compile: " + "; ".join(causes))
     # Let Component.onCompleted handlers and zero-interval timers run once.
     QTimer.singleShot(200, app.quit)
     app.exec()
@@ -287,7 +413,7 @@ QtObject {{
         print("\n".join("  " + p for p in problems), file=sys.stderr)
         return 1
     total = sum(len(v) for v in modules.values())
-    print(f"All {total} core/services singletons load in a QML engine.")
+    print(f"All {total} core/services singletons load and {len(files)} QML files compile.")
     return 0
 
 
