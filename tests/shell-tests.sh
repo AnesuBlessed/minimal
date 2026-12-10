@@ -1603,6 +1603,48 @@ picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'round'}, wallpaper:
 assert.equal(picker.settingsCornerStyle, 'round'); assert.equal(picker.settingsTransition, 'slide');
 picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'unexpected'}}));
 assert.equal(picker.settingsCornerStyle, 'balanced');
+// Battery health: the fuel gauge's figure swings between days (re-learns,
+// charge limits); the shown figure is a slow, stable 30-day median.
+const health = {};
+vm.createContext(health);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/services/BatteryHealth.js', 'utf8')
+  .replace(/^\.pragma library\s*/, ''), health);
+const healthDay = n => new Date(2026, 0, 1 + n, 12);
+const healthRun = (state, key, days, reading, perDay = 4, start = 0) => {
+  const shown = [];
+  for (let d = start; d < start + days; d++) {
+    for (let i = 0; i < perDay; i++) state = health.record(state, key, reading(d, i), healthDay(d));
+    const p = health.present(state, healthDay(d)); state = p.state; shown.push(p.shown);
+  }
+  return {state, shown};
+};
+// Readings jumping 81..93 around 87: after the first week it sits still.
+let jitter = healthRun({}, 'DELL|BAT0', 40, (d, i) => 87 + [6, -6, 3, -4, 5, -2][(d * 4 + i) % 6]
+  + (d % 5 === 0 ? -9 : 0));
+const settled = jitter.shown.slice(7);
+assert.ok(Math.max(...settled) - Math.min(...settled) <= 1, 'jittery gauge must not move the figure: ' + settled);
+assert.ok(settled.every(v => v >= 85 && v <= 88), 'jittery gauge: figure near 87: ' + settled);
+let changes = 0;
+for (let i = 1; i < settled.length; i++) if (settled[i] !== settled[i - 1]) changes++;
+assert.ok(changes <= 2, 'the figure must not flicker: ' + settled);
+// Real wear (90 -> 84 over 90 days) still shows, a little behind.
+let wear = healthRun({}, 'DELL|BAT0', 90, d => 90 - d * 6 / 90);
+assert.ok(wear.shown[89] <= 86 && wear.shown[89] >= 84, 'wear must show: ' + wear.shown[89]);
+for (let i = 1; i < wear.shown.length; i++)
+  assert.ok(wear.shown[i] <= wear.shown[i - 1], 'slow wear never goes up: ' + wear.shown);
+// Only 90 days are kept, one entry per day.
+assert.ok(wear.state.days.length <= 90 && new Set(wear.state.days.map(e => e.d)).size === wear.state.days.length);
+// A new battery of the same model: three days far above, then it follows.
+let swap = healthRun(wear.state, 'DELL|BAT0', 4, () => 99, 4, 90);
+assert.ok(swap.shown[3] >= 98, 'a replaced battery must show its own health: ' + swap.shown);
+// A different battery starts over; over-design readings are 100 %.
+let other = healthRun(wear.state, 'LGC|BAT1', 1, () => 104, 1, 90);
+assert.equal(other.shown[0], 100); assert.equal(other.state.days.length, 1);
+// Junk in the file or readings is ignored.
+let junk = health.record({key: 'DELL|BAT0', shown: 'x', days: [{d: 'bad', v: 50, n: 1}, null, {d: '2026-01-01', v: NaN, n: 1}]},
+  'DELL|BAT0', 0, healthDay(0));
+assert.equal(junk.days.length, 0);
+assert.equal(health.present(junk, healthDay(0)).shown, 0);
 // Display map: physical modes, negative positions, scale and rotation are
 // normalized without applying any compositor changes.
 const displayModel = {};
