@@ -94,6 +94,17 @@ if $notify_ok; then
 else
     if pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1; then
         fail 'the shell is running but has not taken the notification service after 20 s'
+        # Usually the configuration failed to load (Quickshell keeps running
+        # and loads no shell at all): show why.
+        if have quickshell; then
+            reasons=$(timeout 5 quickshell log -p "$ROOT_DIR" -t 400 --no-color 2>/dev/null \
+                | grep -E 'ERROR|Failed to load|failed to load|is not a type|Illegal|unavailable' \
+                | tail -n 6 || true)
+            if [[ -n $reasons ]]; then
+                note 'the shell log says:'
+                while IFS= read -r line; do printf '        %s\n' "$line"; done <<< "$reasons"
+            fi
+        fi
     else
         fail 'the shell is not running: start it with  setsid -f bash ~/minimal/scripts/shell-run.sh'
     fi
