@@ -376,7 +376,7 @@ trap 'rc=$?; if (( rc != 0 && INSTALL_ATTEMPTED == 1 )); then minimal_sddm_notic
 # be provided by `rofi` on current systems.
 PACKAGES=(
     # Compositor and Wayland stack
-    hyprland hyprlock hypridle hyprpolkitagent
+    hyprland hyprlock hypridle
     xorg-xwayland wayland-protocols
     xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
 
@@ -389,8 +389,10 @@ PACKAGES=(
     # needs (scripts/default-apps.sh makes them the defaults where none is
     # set; scripts and AppImages run through scripts/run-file.sh).
     xdg-utils ristretto mpv mpv-mpris mousepad xarchiver unzip '7zip|p7zip'
-    # USB sticks and SD cards mount on plug-in, with a notification.
-    udiskie
+    # USB sticks and SD cards mount on plug-in, with a notification
+    # (build/minimal-usbd talks to UDisks2; polkit asks through the shell's
+    # dialog, build/minimal-polkit).
+    udisks2
     # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
     gnome-keyring
     # Everyday care (scripts/system-care.sh): weekly package-cache cleaning
@@ -1122,6 +1124,17 @@ chmod +x "$ROOT_DIR/build/minimal-ctl"
 log_info "  • minimal-notifyctl (C notification bridge client)"
 gcc -O3 -Wall -Wextra "$ROOT_DIR/native/minimal-notifyctl.c" -o "$ROOT_DIR/build/minimal-notifyctl"
 chmod +x "$ROOT_DIR/build/minimal-notifyctl"
+
+# The session agents speak D-Bus through libsystemd (systemd-libs ships the
+# headers and pkg-config file).
+read -r -a sdbus <<< "$(pkg-config --cflags --libs libsystemd 2>/dev/null || echo -lsystemd)"
+log_info "  • minimal-usbd (C: USB drives mount on plug-in, Open/Eject card)"
+gcc -O2 -Wall -Wextra "$ROOT_DIR/native/minimal-usbd.c" -o "$ROOT_DIR/build/minimal-usbd" "${sdbus[@]}"
+chmod +x "$ROOT_DIR/build/minimal-usbd"
+
+log_info "  • minimal-polkit (C polkit agent; the shell shows the password dialog)"
+gcc -O2 -Wall -Wextra "$ROOT_DIR/native/minimal-polkit.c" -o "$ROOT_DIR/build/minimal-polkit" "${sdbus[@]}"
+chmod +x "$ROOT_DIR/build/minimal-polkit"
 
 log_info "  • minimal-native (Rust wallpaper/theme/notification engine)"
 (cd "$ROOT_DIR/native" && cargo build --release --locked)

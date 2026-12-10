@@ -28,20 +28,27 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("wl-paste --type text --watch cliphist store")
     hl.exec_cmd("wl-paste --type image --watch cliphist store")
 
-    -- 6. Polkit Authentication Agent (password prompts for pkexec and the
-    --    like). hyprpolkitagent installs into the distribution's libexec
-    --    directory, which differs between builds, so try each known location
-    --    and fall back to the package's own systemd user service.
-    local polkit = [[for agent in /usr/lib/polkit-kde-authentication-agent-1 \
-        /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
-        /usr/libexec/hyprpolkitagent; do
+    -- 6. Polkit authentication agent (password prompts for pkexec, mounting
+    --    and the like): build/minimal-polkit, a small C agent whose dialog
+    --    is the shell (panels/PolkitDialog.qml), with rofi asking while the
+    --    shell restarts. A build that failed falls back to hyprpolkitagent,
+    --    which installs into a libexec directory that differs between builds.
+    local polkit = [[agent=]] .. paths.quote(paths.root .. "/build/minimal-polkit") .. [[
+
+[ -x "$agent" ] && exec "$agent"
+for agent in /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
+    /usr/libexec/hyprpolkitagent /usr/lib/polkit-kde-authentication-agent-1; do
     [ -f "$agent" ] && [ -x "$agent" ] && exec "$agent"
 done
 exec systemctl --user start hyprpolkitagent.service]]
     hl.exec_cmd("bash -c " .. paths.quote(polkit))
 
-    -- 7. Removable drives: USB sticks and SD cards mount when plugged in,
-    --    with a notification whose Browse button opens them in Thunar.
-    local drives = "command -v udiskie >/dev/null && exec udiskie --automount --notify --no-tray --file-manager thunar"
+    -- 7. Removable drives: build/minimal-usbd mounts USB sticks and SD cards
+    --    when they are plugged in and shows one card with Open (Thunar) and
+    --    Eject. udiskie is only the fallback for a failed build.
+    local drives = [[usbd=]] .. paths.quote(paths.root .. "/build/minimal-usbd") .. [[
+
+[ -x "$usbd" ] && exec "$usbd" --file-manager thunar
+command -v udiskie >/dev/null && exec udiskie --automount --notify --no-tray --file-manager thunar]]
     hl.exec_cmd("bash -c " .. paths.quote(drives))
 end)

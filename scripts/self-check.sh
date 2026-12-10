@@ -262,12 +262,19 @@ if pgrep -f 'scripts/shell-run\.sh' >/dev/null 2>&1; then
 else
     note 'the shell restarts itself after a crash from the next login (or minimal-update)'
 fi
-if ! command -v udiskie >/dev/null 2>&1; then
-    fail 'USB drives do not mount on plug-in: udiskie is missing (run minimal-update)'
-elif pgrep -x udiskie >/dev/null 2>&1 || pgrep -f 'bin/udiskie' >/dev/null 2>&1; then
-    pass 'USB drives mount on plug-in, with a notification'
+if pgrep -x minimal-usbd >/dev/null 2>&1; then
+    pass 'USB drives mount on plug-in, with an Open/Eject card'
+elif [[ ! -x $ROOT_DIR/build/minimal-usbd ]]; then
+    fail 'USB drives do not mount on plug-in: build/minimal-usbd is missing (run minimal-update)'
 else
     note 'USB drives mount on plug-in from the next login'
+fi
+if pgrep -x minimal-polkit >/dev/null 2>&1; then
+    pass 'password prompts (polkit) appear in the shell'
+elif [[ ! -x $ROOT_DIR/build/minimal-polkit ]]; then
+    fail 'password prompts (polkit) use the fallback agent: build/minimal-polkit is missing (run minimal-update)'
+else
+    note 'password prompts (polkit) move into the shell from the next login'
 fi
 if command -v hyprsunset >/dev/null 2>&1; then
     pass 'night light available (Control Center chip, Settings > Displays)'

@@ -56,7 +56,8 @@ jobs:
           sudo apt-get update -q
           # jq, Lua and ImageMagick for the scripts; GL/EGL/xkb/fontconfig for offscreen Qt.
           sudo apt-get install -y -q --no-install-recommends \
-            jq fish lua5.4 ffmpeg imagemagick libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+            jq fish lua5.4 ffmpeg imagemagick libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
+            libsystemd-dev dbus-daemon pkg-config
       - name: Python tools
         # Pinned in tools/requirements-dev.txt so dependabot can update them.
         run: pip install -r tools/requirements-dev.txt
