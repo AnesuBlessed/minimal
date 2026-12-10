@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
                 "components/ControlTile.qml",
-                "panels/InsightCenter.qml", "panels/SessionPage.qml",
+                "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
                 "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
     with (base / "core" / "qmldir").open("a") as f:
@@ -348,8 +348,10 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     session.setParentItem(window.contentItem())
     QTest.qWait(50)
     assert session.property("currentIndex") == -1, "session page must not arm an action on open"
-    # The greeting follows the clock and the user name; details show the uptime.
-    assert session.property("greeting") == "Good evening, Anesu", session.property("greeting")
+    # The greeting follows the clock and the user name (services/Greetings.js:
+    # Wednesday 30 December, 19:05 is evening line (364 + 21) % 9 = 7);
+    # details show the uptime.
+    assert session.property("greeting") == "The day is done, Anesu", session.property("greeting")
     assert session.property("sessionDetails").startswith("Up 3h 12m"), session.property("sessionDetails")
     session.setAvailable(False)
     session.requestAction(0)

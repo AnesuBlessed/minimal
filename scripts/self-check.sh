@@ -280,7 +280,13 @@ elif [[ ! -x $ROOT_DIR/build/minimal-usbd ]]; then
 else
     note 'USB drives mount on plug-in from the next login'
 fi
-if pgrep -x minimal-polkit >/dev/null 2>&1; then
+# polkitd takes one agent per session: another one running beside ours
+# gets every password prompt (or ours never registers).
+other_polkit=$(pgrep -l -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit' 2>/dev/null \
+    | awk '{ print $2 }' | sort -u | paste -sd, -) || true
+if pgrep -x minimal-polkit >/dev/null 2>&1 && [[ -n $other_polkit ]]; then
+    fail "password prompts (polkit) may go to another agent ($other_polkit); it stops at the next login"
+elif pgrep -x minimal-polkit >/dev/null 2>&1; then
     pass 'password prompts (polkit) appear in the shell'
 elif [[ ! -x $ROOT_DIR/build/minimal-polkit ]]; then
     fail 'password prompts (polkit) use the fallback agent: build/minimal-polkit is missing (run minimal-update)'

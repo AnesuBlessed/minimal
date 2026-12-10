@@ -33,9 +33,20 @@ hl.on("hyprland.start", function()
     --    is the shell (panels/PolkitDialog.qml), with rofi asking while the
     --    shell restarts. A build that failed falls back to hyprpolkitagent,
     --    which installs into a libexec directory that differs between builds.
+    --    polkitd takes one agent per session and refuses the rest, so any
+    --    other agent (a hyprpolkitagent or Plasma unit a package enabled, an
+    --    XDG autostart one) is stopped first; minimal-polkit retries its
+    --    registration until the other is gone.
     local polkit = [[agent=]] .. paths.quote(paths.root .. "/build/minimal-polkit") .. [[
 
-[ -x "$agent" ] && exec "$agent"
+if [ -x "$agent" ]; then
+    systemctl --user stop hyprpolkitagent.service plasma-polkit-agent.service \
+        polkit-gnome-authentication-agent-1.service >/dev/null 2>&1
+    # Process names (cut at 15 characters), never command lines: this
+    # script's own command line names the fallback agents below.
+    pkill -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit'
+    exec "$agent"
+fi
 for agent in /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
     /usr/libexec/hyprpolkitagent /usr/lib/polkit-kde-authentication-agent-1; do
     [ -f "$agent" ] && [ -x "$agent" ] && exec "$agent"

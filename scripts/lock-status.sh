@@ -17,6 +17,104 @@ xml_escape() {
     printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
 }
 
+# The greeting line for this moment, with "{name}" still in it: the same
+# lines and the same choice as services/Greetings.js (the power menu), so the
+# lock and the power menu agree; tests/shell-tests.sh compares the two. One
+# line per part of the day, chosen by the date: it holds still for the whole
+# morning and is a different one tomorrow. Sets G_LINE; one fork (date).
+# The lines hold no markup characters, so they need no escaping.
+greeting_line() {
+  # shellcheck disable=SC2046 # the date fields split into $1..$4 on purpose
+  set -- $(date '+%H %j %u %m%d')
+  G_HOUR=${1#0}; G_DAY=$2; G_WEEKDAY=${3:-1}; G_MD=${4:-0000}
+  case $G_HOUR in ''|*[!0-9]*) G_HOUR=0 ;; esac
+  while [ "${G_DAY#0}" != "$G_DAY" ]; do G_DAY=${G_DAY#0}; done
+  case $G_DAY in ''|*[!0-9]*) G_DAY=1 ;; esac
+  if [ "$G_HOUR" -lt 5 ]; then G_PART=0
+  elif [ "$G_HOUR" -lt 12 ]; then G_PART=1
+  elif [ "$G_HOUR" -lt 17 ]; then G_PART=2
+  elif [ "$G_HOUR" -lt 21 ]; then G_PART=3
+  else G_PART=4
+  fi
+  case $G_MD in
+    0101) G_LINE='Happy New Year, {name}'; return ;;
+    1225) G_LINE='Merry Christmas, {name}'; return ;;
+    1231) [ "$G_PART" -ge 3 ] && { G_LINE='Last night of the year, {name}'; return; } ;;
+  esac
+  case $G_PART in
+    0) G_POOL='Still up, {name}
+Burning the midnight oil, {name}
+The night is yours, {name}
+Quiet hours, {name}
+Night owl mode, {name}
+The stars are out, {name}
+Just you and the moon, {name}
+Don'"'"'t forget to sleep, {name}
+The world'"'"'s asleep, {name}' ;;
+    1) G_POOL='Good morning, {name}
+Rise and shine, {name}
+Up with the sun, {name}
+A fresh page, {name}
+Coffee first, {name}
+The day is young, {name}
+Make it a good one, {name}
+Top of the morning, {name}
+Bright and early, {name}
+Morning light suits you, {name}' ;;
+    2) G_POOL='Good afternoon, {name}
+Keep it rolling, {name}
+Halfway there, {name}
+Steady does it, {name}
+Hope the day is kind, {name}
+Time for a stretch, {name}
+Still going strong, {name}
+Stay in the flow, {name}
+A good time for tea, {name}' ;;
+    3) G_POOL='Good evening, {name}
+Winding down, {name}
+Golden hour, {name}
+Slow it down, {name}
+Well played today, {name}
+Lights low, {name}
+Easy evening, {name}
+The day is done, {name}
+Time to unwind, {name}' ;;
+    *) G_POOL='Good night, {name}
+Sweet dreams soon, {name}
+Time to rest, {name}
+Moonlit hours, {name}
+Almost bedtime, {name}
+A calm night, {name}
+Rest easy, {name}
+Tomorrow can wait, {name}
+Stars on, screens off, {name}' ;;
+  esac
+  # A few lines join on particular weekdays (1 = Monday).
+  case $G_WEEKDAY.$G_PART in
+    1.1) G_POOL="$G_POOL
+Fresh week, {name}
+New week, clean slate, {name}" ;;
+    5.2|5.3) G_POOL="$G_POOL
+Happy Friday, {name}
+The weekend is close, {name}" ;;
+    6.1|7.1) G_POOL="$G_POOL
+Slow weekend morning, {name}
+Happy weekend, {name}" ;;
+    7.3) G_POOL="$G_POOL
+Sunday wind-down, {name}" ;;
+  esac
+  G_OLDIFS=$IFS
+  IFS='
+'
+  set -f
+  # shellcheck disable=SC2086 # split the pool into lines on purpose
+  set -- $G_POOL
+  set +f
+  IFS=$G_OLDIFS
+  G_INDEX=$(( (G_DAY + 7 * G_PART) % $# + 1 ))
+  eval "G_LINE=\${$G_INDEX}"
+}
+
 # The wallpaper accent, as used by the lock screen's day number. Sets ACCENT.
 accent() {
     # lock.sh reads the palette once per lock and exports the accent; the
@@ -238,17 +336,11 @@ case "$1" in
     fi
     ;;
   hello)
-    # One quiet line above the lock screen date: "Good evening, Anesu".
+    # One quiet line above the lock screen date: "Golden hour, Anesu", from
+    # the pool above (the power menu shows the same line).
     # Two forks (date, getent): this runs before the lock's first frame.
-    HOUR=$(date +%H)
-    HOUR=${HOUR#0}
-    case $HOUR in ''|*[!0-9]*) HOUR=0 ;; esac
-    if [ "$HOUR" -lt 5 ]; then MSG="Still up"
-    elif [ "$HOUR" -lt 12 ]; then MSG="Good morning"
-    elif [ "$HOUR" -lt 17 ]; then MSG="Good afternoon"
-    elif [ "$HOUR" -lt 21 ]; then MSG="Good evening"
-    else MSG="Good night"
-    fi
+    greeting_line
+    MSG=$G_LINE
     # The first word of the GECOS full name (field 5, before any comma).
     NAME=$(getent passwd "$USER" 2>/dev/null)
     case $NAME in
@@ -256,7 +348,8 @@ case "$1" in
       *) NAME= ;;
     esac
     [ -n "$NAME" ] || NAME=$(printf '%s' "$USER" | awk '{ print toupper(substr($0,1,1)) substr($0,2) }')
-    printf '%s, <span weight="semibold">%s</span>' "$MSG" "$(xml_escape "$NAME")"
+    NAME_MARKUP="<span weight=\"semibold\">$(xml_escape "$NAME")</span>"
+    printf '%s%s%s' "${MSG%%\{name\}*}" "$NAME_MARKUP" "${MSG#*\{name\}}"
     ;;
   power)
     # Legacy V1 layout (hypr/legacy/hyprlock-v1.conf) kept for customised
@@ -390,26 +483,13 @@ case "$1" in
     fi
     ;;
   greeting)
-    # Strip leading zeros so "08" doesn't trip POSIX test (octal) on /bin/sh.
-    HOUR=$(date +%H | sed 's/^0*//')
-    [ -z "$HOUR" ] && HOUR=0
-    if [ "$HOUR" -ge 22 ] || [ "$HOUR" -lt 4 ]; then
-      MSG="Burning the midnight oil"
-    elif [ "$HOUR" -ge 4 ] && [ "$HOUR" -lt 6 ]; then
-      MSG="Early bird"
-    elif [ "$HOUR" -ge 6 ] && [ "$HOUR" -lt 12 ]; then
-      MSG="Good morning"
-    elif [ "$HOUR" -ge 12 ] && [ "$HOUR" -lt 14 ]; then
-      MSG="Good day"
-    elif [ "$HOUR" -ge 14 ] && [ "$HOUR" -lt 17 ]; then
-      MSG="Good afternoon"
-    elif [ "$HOUR" -ge 17 ] && [ "$HOUR" -lt 20 ]; then
-      MSG="Good evening"
-    else
-      MSG="Good night"
-    fi
-    printf '<span font_family="JetBrainsMono Nerd Font">󰌾</span> <span font_family="Noto Sans">%s, %s</span>' \
-      "$MSG" "$(xml_escape "$USER")"
+    # Legacy V1 layout: the same lines as hello, with the login name.
+    greeting_line
+    MSG=$G_LINE
+    USER_ESCAPED=$(xml_escape "$USER")
+    MSG="${MSG%%\{name\}*}$USER_ESCAPED${MSG#*\{name\}}"
+    printf '<span font_family="JetBrainsMono Nerd Font">󰌾</span> <span font_family="Noto Sans">%s</span>' \
+      "$MSG"
     ;;
   media)
     # Requires playerctl

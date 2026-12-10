@@ -2,9 +2,10 @@ import QtQuick
 import QtQuick.Layouts
 import "../core"
 import "../services"
+import "../services/Greetings.js" as Greetings
 
 // The power menu's content: a greeting with the uptime and battery, then
-// one row of glass keys over the blurred desktop.
+// one row of glass keys over the wallpaper (panels/PowerOverlay.qml).
 //
 //        ┌────┐   ┌────┐   ┌────┐   ┌────┐   ┌────┐
 //        │lock│   │moon│   │exit│   │ ↻  │   │ ⏻  │
@@ -67,13 +68,12 @@ FocusScope {
 
     signal dismissRequested()
 
-    // "Good evening, Anesu", from the clock and $USER.
+    // "Golden hour, Anesu": a line for this part of the day, the same one
+    // the lock screen shows (services/Greetings.js), with $USER.
     readonly property string greeting: {
-        const hour = ShellState.now.getHours()
-        const part = hour < 5 ? "Still up" : hour < 12 ? "Good morning"
-            : hour < 18 ? "Good afternoon" : "Good evening"
         const user = SystemService.userName
-        return user.length > 0 ? part + ", " + user.charAt(0).toUpperCase() + user.slice(1) : part
+        return Greetings.greet(ShellState.now,
+            user.length > 0 ? user.charAt(0).toUpperCase() + user.slice(1) : "")
     }
     readonly property string sessionDetails: {
         const parts = []

@@ -450,7 +450,7 @@ printf 'hunter2\\n'
     env = {k: v for k, v in env.items() if k not in ("LC_ALL", "LC_MESSAGES")}
     agent_env = dict(env, XDG_RUNTIME_DIR=str(runtime), XDG_SESSION_ID="7", LANG="en_GB.UTF-8",
                      MINIMAL_POLKIT_HELPER=str(helper), MINIMAL_POLKIT_HELPER_SOCKET=str(tmp / "no-socket"),
-                     MINIMAL_POLKIT_ROFI=str(rofi), MINIMAL_POLKIT_TRUST_ANY="1")
+                     MINIMAL_POLKIT_ROFI=str(rofi))
     agent_proc = subprocess.Popen([str(build / "minimal-polkit")], env=agent_env)
     sock = runtime / "minimal" / "polkit.sock"
     try:
@@ -614,17 +614,32 @@ printf 'hunter2\\n'
         await stop(agent_proc)
         server.close()
 
-    # Only polkitd (root) may start a dialog.
+    # Only polkitd may start or cancel a dialog. Real polkitd runs as its own
+    # unprivileged user (User=polkitd), like the fake one above: what counts
+    # is owning org.freedesktop.PolicyKit1, not uid 0. Everything above ran
+    # with the agent's real check, so a non-root polkitd is accepted; another
+    # connection on the same bus is not.
     world.agents.clear()
-    strict_env = {k: v for k, v in agent_env.items() if k != "MINIMAL_POLKIT_TRUST_ANY"}
-    agent_proc = subprocess.Popen([str(build / "minimal-polkit")], env=strict_env, stderr=subprocess.PIPE,
+    agent_proc = subprocess.Popen([str(build / "minimal-polkit")], env=agent_env, stderr=subprocess.PIPE,
                                   text=True)
+    stranger = await MessageBus(bus_address=env["DBUS_SYSTEM_BUS_ADDRESS"]).connect()
     try:
-        await until(lambda: world.agents)
-        reply = await asyncio.wait_for(begin(bus, world.agents[0], "cookie-x"), 5)
-        check(os.getuid() == 0 or reply.error_name == "org.freedesktop.DBus.Error.AccessDenied",
-              "polkit: a non-root caller cannot start a dialog")
+        check(await until(lambda: world.agents), "polkit: the agent registers again")
+        reply = await asyncio.wait_for(begin(stranger, world.agents[0], "cookie-x"), 5)
+        check(reply.error_name == "org.freedesktop.DBus.Error.AccessDenied",
+              "polkit: a caller that is not polkitd cannot start a dialog")
+        reply = await asyncio.wait_for(stranger.call(Message(
+            destination=world.agents[0]["sender"], path=world.agents[0]["path"],
+            interface="org.freedesktop.PolicyKit1.AuthenticationAgent", member="CancelAuthentication",
+            signature="s", body=["cookie-x"])), 5)
+        check(reply.error_name == "org.freedesktop.DBus.Error.AccessDenied",
+              "polkit: a caller that is not polkitd cannot cancel a dialog")
+        call = asyncio.ensure_future(begin(bus, world.agents[0], "cookie-y"))
+        await asyncio.sleep(0.3)
+        check(not call.done(), "polkit: a non-root polkitd (owner of the bus name) starts a dialog")
+        call.cancel()
     finally:
+        stranger.disconnect()
         await stop(agent_proc)
     bus.disconnect()
 

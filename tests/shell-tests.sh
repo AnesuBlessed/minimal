@@ -461,11 +461,48 @@ touch -d '2099-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
 # The greeting's first name comes from GECOS without cut pipelines.
 mkdir -p "$tmp/hellobin"
 printf '#!/bin/sh\necho "anesu:x:1000:1000:Anesu Blessed,,,:/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
-printf '#!/bin/sh\necho 08\n' > "$tmp/hellobin/date"
+# date prints the fields lock-status.sh asks for: "%H %j %u %m%d".
+printf '#!/bin/sh\nprintf "%%s\\n" "${FAKE_DATE:-08 336 2 1202}"\n' > "$tmp/hellobin/date"
 chmod +x "$tmp/hellobin/getent" "$tmp/hellobin/date"
-[[ $(PATH="$tmp/hellobin:$PATH" USER=anesu sh "$ROOT/scripts/lock-status.sh" hello) == 'Good morning, <span weight="semibold">Anesu</span>' ]]
+hello() { PATH="$tmp/hellobin:$PATH" USER=anesu FAKE_DATE=$1 sh "$ROOT/scripts/lock-status.sh" "${2:-hello}"; }
+[[ $(hello '08 001 4 0101') == 'Happy New Year, <span weight="semibold">Anesu</span>' ]] || fail "hello: $(hello '08 001 4 0101')"
+# Tuesday 1 December, 08:00: morning line (335 + 7) % 10 = 2.
+[[ $(hello '08 335 2 1201') == 'Up with the sun, <span weight="semibold">Anesu</span>' ]] || fail "hello: $(hello '08 335 2 1201')"
 printf '#!/bin/sh\necho "anesu:x:1000:1000::/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
-[[ $(PATH="$tmp/hellobin:$PATH" USER=anesu sh "$ROOT/scripts/lock-status.sh" hello) == *'>Anesu</span>' ]]
+[[ $(hello '08 335 2 1201') == *'>Anesu</span>' ]]
+[[ $(hello '20 364 3 1230' greeting) == *'>The day is done, anesu</span>' ]] || fail "legacy greeting: $(hello '20 364 3 1230' greeting)"
+# The lock (lock-status.sh hello) and the power menu (services/Greetings.js)
+# pick the same line at every moment: each hour, every weekday, the dates
+# with their own line and both ends of the year.
+node -e '
+const fs = require("fs"), vm = require("vm");
+const g = {}; vm.createContext(g);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8").replace(/^\.pragma library\s*/, ""), g);
+const pad = (n, w) => String(n).padStart(w, "0");
+const seen = new Set();
+const out = [];
+const add = d => {
+  const start = new Date(d.getFullYear(), 0, 1);
+  const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 864e5) + 1;
+  const fields = [pad(d.getHours(), 2), pad(day, 3), d.getDay() || 7,
+    pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2)].join(" ");
+  const line = g.greet(d, "{N}");
+  seen.add(g.pickForDate(d));
+  out.push(fields + "|" + line);
+};
+for (let i = 0; i < 160; i++) add(new Date(2026, 0, 1, 0, 0, 0, i * 53 * 3600e3));
+for (const [m, dd] of [[0, 1], [11, 25], [11, 31], [11, 30], [1, 29]])
+  for (const h of [3, 9, 14, 19, 23]) add(new Date(m === 1 ? 2028 : 2026, m, dd, h));
+const total = g.pools.reduce((n, p) => n + p.length, 0);
+if (seen.size < total * 0.6) throw new Error("too few distinct greetings: " + seen.size);
+console.log(out.join("\n"));
+' "$ROOT/services/Greetings.js" > "$tmp/greetings.expected"
+while IFS='|' read -r fields expected; do
+    got=$(hello "$fields")
+    want=${expected/\{N\}/<span weight=\"semibold\">Anesu</span>}
+    [[ $got == "$want" ]] || fail "greeting at $fields: lock '$got', power menu '$want'"
+done < "$tmp/greetings.expected"
+[[ $(wc -l < "$tmp/greetings.expected") -ge 180 ]]
 # fontconfig's answer from lock.sh wins over the font file being present.
 [[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LOCK_LUCIDE=false MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 

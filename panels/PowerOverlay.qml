@@ -1,14 +1,18 @@
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "../core"
 import "../services"
 
-// Full-screen power menu. The layer namespace `minimal:power` is blurred by
-// Hyprland (hypr/rules.lua), so the desktop melts into a soft frosted glass
-// behind one row of keys (panels/SessionPage.qml). Super+Escape, the
-// Island's power icon and `qs ipc call session-page toggle` all open it.
+// Full-screen power menu. Like the lock screen, it shows the wallpaper
+// itself behind one row of keys (panels/SessionPage.qml): sharp, under the
+// lock's dark glass tint and vignette, with the windows hidden. While the
+// wallpaper decodes (the first opening) or when there is none, the layer
+// namespace `minimal:power` is blurred by Hyprland (hypr/rules.lua), so the
+// desktop melts into frosted glass instead. Super+Escape, the Island's power
+// icon and `qs ipc call session-page toggle` all open it.
 PanelWindow {
     id: overlay
 
@@ -16,10 +20,17 @@ PanelWindow {
     readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor)
     property bool open: false
     property real reveal: open ? 1 : 0
+    // The wallpaper is decoded on the first opening and then kept (one
+    // screen-sized texture), so later openings show it at once.
+    property bool wallpaperWanted: false
+    readonly property bool wallpaperShown: wallpaper.status === Image.Ready
+    readonly property real pixelRatio: screen && screen.devicePixelRatio > 0 ? screen.devicePixelRatio : 1
 
     function show(): void {
-        if (presentationTarget)
+        if (presentationTarget) {
+            wallpaperWanted = true
             open = true
+        }
     }
 
     function hide(): void {
@@ -72,23 +83,75 @@ PanelWindow {
         }
     }
 
-    // Tint over the compositor blur. Without blur (battery saver, or the
-    // hardware profile turned it off) the tint must hide the windows behind
+    // The wallpaper, as on the lock screen: cropped to fill the screen the
+    // way awww shows it, decoded at screen size rather than the file's own
+    // (a 4K image would be four times the memory). It covers the windows
+    // completely, so nothing behind it can be read.
+    Image {
+        id: wallpaper
+        objectName: "power-wallpaper"
+        anchors.fill: parent
+        source: overlay.wallpaperWanted ? WallpaperService.imageSource(WallpaperService.currentWallpaper) : ""
+        sourceSize: Qt.size(Math.ceil(overlay.width * overlay.pixelRatio),
+            Math.ceil(overlay.height * overlay.pixelRatio))
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
+        opacity: overlay.wallpaperShown ? overlay.reveal : 0
+        visible: opacity > 0.002
+    }
+
+    // Tint. Over the wallpaper it is the lock's dark glass (the picture keeps
+    // its colour, the keys stay readable). Over the compositor blur (no
+    // wallpaper yet) it is lighter; without blur (battery saver, or the
+    // hardware profile turned it off) it must hide the windows behind
     // completely, or their text would be readable through it.
     Rectangle {
+        objectName: "power-tint"
         anchors.fill: parent
         opacity: overlay.reveal
         gradient: Gradient {
             GradientStop {
                 position: 0
-                color: Qt.alpha("#06060a", !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
+                color: Qt.alpha(overlay.wallpaperShown ? "#0a0a10" : "#06060a",
+                    overlay.wallpaperShown ? 0.42
+                    : !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
                     : SurfaceMaterial.glass ? 0.34 : 0.80)
             }
             GradientStop {
                 position: 1
-                color: Qt.alpha("#06060a", !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
+                color: Qt.alpha(overlay.wallpaperShown ? "#0a0a10" : "#06060a",
+                    overlay.wallpaperShown ? 0.62
+                    : !SurfaceMaterial.backdropBlur ? SurfaceMaterial.unblurredOpacity
                     : SurfaceMaterial.glass ? 0.52 : 0.90)
             }
+        }
+    }
+
+    // The lock's soft vignette: the corners about 16% darker than the
+    // centre, where the keys are.
+    Shape {
+        anchors.fill: parent
+        visible: overlay.wallpaperShown
+        opacity: overlay.reveal
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: overlay.width / 2
+                centerY: overlay.height / 2
+                centerRadius: Math.hypot(overlay.width, overlay.height) / 2
+                focalX: centerX
+                focalY: centerY
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 0.55; color: Qt.alpha("#000000", 0.05) }
+                GradientStop { position: 1; color: Qt.alpha("#000000", 0.18) }
+            }
+            startX: 0
+            startY: 0
+            PathLine { x: overlay.width; y: 0 }
+            PathLine { x: overlay.width; y: overlay.height }
+            PathLine { x: 0; y: overlay.height }
+            PathLine { x: 0; y: 0 }
         }
     }
 
