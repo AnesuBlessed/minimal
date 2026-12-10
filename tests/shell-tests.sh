@@ -2372,7 +2372,8 @@ case "$*" in
     *library-watch*) echo 43 ;;
     *-x\ pipewire*) echo 44 ;;
     *-x\ hypridle*) echo 45 ;;
-    *-x\ udiskie*) echo 46 ;;
+    *-x\ minimal-usbd*) echo 46 ;;
+    *-x\ minimal-polkit*) echo 49 ;;
     *-x\ gnome-keyring-d*) echo 47 ;;
     *shell-run*) echo 48 ;;
     *) exit 1 ;;
@@ -2391,7 +2392,7 @@ printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
 printf '#!/bin/sh\nexit 0\n' > "$sc/bin/playerctl"
 # Everyday care stand-ins: cache timer on, clock synced, earlyoom running,
-# plenty of disk, keyring, udiskie and hyprsunset installed, apps for files.
+# plenty of disk, keyring and hyprsunset installed, apps for files.
 cat > "$sc/bin/systemctl" <<'MOCK'
 #!/usr/bin/env bash
 case "$*" in
@@ -2409,7 +2410,7 @@ echo '     Avail      1B-blocks'
 echo '64424509440 128849018880'
 MOCK
 printf '#!/bin/sh\necho org.xfce.ristretto.desktop\n' > "$sc/bin/xdg-mime"
-for tool in xdg-open gnome-keyring-daemon udiskie hyprsunset pw-play; do
+for tool in xdg-open gnome-keyring-daemon hyprsunset pw-play; do
     printf '#!/bin/sh\nexit 0\n' > "$sc/bin/$tool"
 done
 chmod +x "$sc/bin/"*
@@ -2429,6 +2430,7 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     && $out == *'low-memory guard: earlyoom'* && $out == *'the clock is synced over the network'* \
     && $out == *'60 GiB free on /'* && $out == *'pictures open with org.xfce.ristretto.desktop'* \
     && $out == *'the shell comes back by itself'* && $out == *'USB drives mount on plug-in, with'* \
+    && $out == *'password prompts (polkit) appear in the shell'* \
     && $out == *'night light available'* && $out == *'the keyring keeps app logins'* ]] \
     || fail "self-check everyday care: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"

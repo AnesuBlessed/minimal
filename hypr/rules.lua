@@ -122,6 +122,16 @@ hl.layer_rule({
     ignore_alpha = 0,
 })
 
+-- Password dialog (polkit): frosted like the power menu.
+hl.layer_rule({
+    name  = "minimal_polkit_dialog",
+    match = {
+        namespace = "^(minimal:polkit)$",
+    },
+    blur         = true,
+    ignore_alpha = 0,
+})
+
 -- Quickshell Dynamic Island & Overlays: Frosted Glass. Both Island
 -- namespaces are frosted: Solid's translucent parts (the dormant pill is 88 %
 -- opaque) are blurred too, so nothing behind the Island is ever readable.

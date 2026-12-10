@@ -27,6 +27,12 @@ Item {
     readonly property string actionLabelsKey: JSON.stringify(
         (modelData?.actionLabels || []).slice(0, 3))
     readonly property var actionLabels: JSON.parse(actionLabelsKey)
+    // Buttons share what the title and body do not need (160 px kept for
+    // them), so a label like "Browse directory" is not cut to "Browse di…"
+    // while the text beside it still reads.
+    readonly property real actionMaxWidth: actionLabels.length === 0 ? 0
+        : Math.max(56, Math.min(112, (width - Theme.space3 * 3 - (showsIcon ? 44 + Theme.space3 : 0)
+            - 160) / actionLabels.length - Theme.space1))
     Accessible.role: Accessible.Button
     Accessible.name: root.cardApp + ": " + root.cardTitle
     property bool hostHasDrip: false
@@ -343,7 +349,7 @@ Item {
                         required property string modelData
                         required property int index
                         Layout.alignment: Qt.AlignVCenter
-                        width: Math.min(76, actionText.implicitWidth + Theme.space4)
+                        width: Math.min(root.actionMaxWidth, actionText.implicitWidth + Theme.space4)
                         height: 28
                         radius: height / 2
                         Accessible.role: Accessible.Button

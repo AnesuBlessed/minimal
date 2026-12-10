@@ -26,7 +26,7 @@ if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
     done
 fi
 
-suites=(lint rust native-clients qml installer app-theme avatar backup bench display
+suites=(lint rust native-clients agents qml installer app-theme avatar backup bench display
     lock-layout lock-runtime terminal theme-integration update idle power audio away care wallpaper-library shell)
 slow=(display)
 
@@ -103,6 +103,30 @@ suite_rust() {
 }
 
 suite_native-clients() { bash tests/native-client-tests.sh; }
+# The C session agents (USB drives, polkit) against fake UDisks2, notification
+# server and polkitd on a private bus. Needs libsystemd headers
+# (libsystemd-dev / systemd-libs), dbus-daemon and dbus-next.
+suite_agents() {
+    local flags out
+    if ! flags=$(pkg-config --cflags --libs libsystemd 2>/dev/null) && [[ -z ${MINIMAL_SDBUS_FLAGS:-} ]]; then
+        skip_suite "libsystemd headers not installed (libsystemd-dev): session agent tests"
+        return
+    fi
+    flags=${MINIMAL_SDBUS_FLAGS:-$flags}
+    if ! command -v dbus-daemon >/dev/null 2>&1 || ! python3 -c 'import dbus_next' 2>/dev/null; then
+        skip_suite "dbus-daemon or dbus-next missing: session agent tests"
+        return
+    fi
+    out=$(mktemp -d) || return 1
+    local agent status=0
+    for agent in minimal-usbd minimal-polkit; do
+        # shellcheck disable=SC2086 # pkg-config output is a word list
+        gcc -O2 -Wall -Wextra -Werror "native/$agent.c" -o "$out/$agent" $flags || status=1
+    done
+    (( status == 0 )) && { python3 tools/session-agents-tests.py "$out" || status=1; }
+    rm -rf -- "$out"
+    return $status
+}
 suite_qml() { bash tests/qml-tests.sh; }
 suite_installer() {
     bash tests/installer-tests.sh && python3 tools/installer-ui-tests.py

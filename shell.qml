@@ -241,6 +241,17 @@ ShellRoot {
         }
     }
 
+    // Password dialog for polkit (native/minimal-polkit.c asks, the
+    // dialog shows on the monitor the Island presents on).
+    Variants {
+        model: Quickshell.screens
+
+        PolkitDialog {
+            required property var modelData
+            screen: modelData
+        }
+    }
+
     // Area selector for the capture keys and the Capture page.
     Variants {
         model: Quickshell.screens

@@ -287,8 +287,9 @@ grep -q '^open' "$MOCK_LOG" && fail "an ignored card must open nothing"
 # --- wiring -----------------------------------------------------------------------
 section "wiring"
 grep -q 'paths.script("shell-run.sh")' "$ROOT/hypr/autostart.lua" || fail "Hyprland must start the shell through shell-run.sh"
-grep -q 'udiskie --automount --notify --no-tray' "$ROOT/hypr/autostart.lua" || fail "udiskie autostart"
-for package in xdg-utils ristretto mpv xarchiver unzip udiskie gnome-keyring pacman-contrib earlyoom hyprsunset; do
+grep -q 'build/minimal-usbd' "$ROOT/hypr/autostart.lua" || fail "USB drive watcher autostart"
+grep -q 'build/minimal-polkit' "$ROOT/hypr/autostart.lua" || fail "polkit agent autostart"
+for package in xdg-utils ristretto mpv xarchiver unzip udisks2 gnome-keyring pacman-contrib earlyoom hyprsunset; do
     grep -qE "^    (.* )?$package( |\$)" "$ROOT/install.sh" || fail "install.sh must install $package"
 done
 grep -qF "'7zip|p7zip'" "$ROOT/install.sh" || fail "install.sh must install 7zip"

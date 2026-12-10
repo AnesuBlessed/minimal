@@ -70,6 +70,11 @@ git archive "$target" 9>&- | tar -xf - -C "$tmp/source" 9>&- || fail 'Could not 
 printf 'Building update before applying it...\n'
 gcc -O3 -Wall -Wextra "$tmp/source/native/minimal-ctl.c" -o "$tmp/output/minimal-ctl" 9>&-
 gcc -O3 -Wall -Wextra "$tmp/source/native/minimal-notifyctl.c" -o "$tmp/output/minimal-notifyctl" 9>&-
+# Session agents (USB drives, polkit) speak D-Bus through libsystemd.
+read -r -a sdbus <<< "$(pkg-config --cflags --libs libsystemd 2>/dev/null || echo -lsystemd)"
+for agent in minimal-usbd minimal-polkit; do
+    gcc -O2 -Wall -Wextra "$tmp/source/native/$agent.c" -o "$tmp/output/$agent" "${sdbus[@]}" 9>&-
+done
 cargo build --release --locked --manifest-path "$tmp/source/native/Cargo.toml" --target-dir "$tmp/cargo-target" 9>&-
 cp -- "$tmp/cargo-target/release/minimal-native" "$tmp/output/minimal-native"
 chmod 755 "$tmp/output/"*
@@ -80,7 +85,7 @@ chmod 755 "$tmp/output/"*
 current_worktree=$(worktree_state) || fail 'Checkout changed while building; nothing was updated.'
 [[ $current_worktree == "$initial_worktree" ]] || fail 'Checkout changed while building; nothing was updated.'
 [[ ! -L build && ( ! -e build || -d build ) ]] || fail 'Unsafe build directory; nothing was updated.'
-for name in minimal-ctl minimal-notifyctl minimal-native; do
+for name in minimal-ctl minimal-notifyctl minimal-native minimal-usbd minimal-polkit; do
     [[ ! -L build/$name && ( ! -e build/$name || -f build/$name ) ]] || fail "Unsafe build/$name; nothing was updated."
 done
 state=${XDG_STATE_HOME:-$HOME/.local/state}
@@ -92,7 +97,7 @@ backup=$(mktemp -d "$state/minimal-backups/update-$(date +%Y%m%d-%H%M%S)-XXXXXXX
 mkdir -p "$backup/build"
 printf '%s\n' "$old" > "$backup/previous-commit"
 printf '%s\n' "$target" > "$backup/new-commit"
-for name in minimal-ctl minimal-notifyctl minimal-native; do
+for name in minimal-ctl minimal-notifyctl minimal-native minimal-usbd minimal-polkit; do
     if [[ -e build/$name ]]; then cp -p -- "build/$name" "$backup/build/$name"; fi
 done
 printf 'Previous binaries and commit recorded in %s\n' "$backup"
@@ -103,7 +108,7 @@ if [[ $old != "$target" ]]; then
 fi
 trap 'rc=$?; rm -rf -- "$tmp"; if (( rc != 0 )); then printf "Update stopped during publication; see %s and run --rebuild after review.\n" "$backup" >&2; fi' EXIT
 mkdir -p build
-for name in minimal-ctl minimal-notifyctl minimal-native; do
+for name in minimal-ctl minimal-notifyctl minimal-native minimal-usbd minimal-polkit; do
     [[ ! -L build/$name && ( ! -e build/$name || -f build/$name ) ]] || fail "Unsafe build/$name after checkout update; review $backup."
     stage=$(mktemp "build/.${name}.XXXXXXXX")
     cp -- "$tmp/output/$name" "$stage"

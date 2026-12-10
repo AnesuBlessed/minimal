@@ -7,5 +7,8 @@
 # tests load; it needs the system GL/EGL libraries (mesa on Arch,
 # libgl1 libegl1 on Debian/Ubuntu).
 PySide6-Essentials==6.12.1
+# Fake UDisks2, notification server and polkitd for the C session agents
+# (tools/session-agents-tests.py).
+dbus-next==0.2.3
 ruff==0.17.6
 shellcheck-py==0.11.0.1

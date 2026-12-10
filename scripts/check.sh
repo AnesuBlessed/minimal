@@ -73,6 +73,8 @@ fi
 log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-ctl.c" ]] || log_fail "Missing native/minimal-ctl.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-notifyctl.c" ]] || log_fail "Missing native/minimal-notifyctl.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
 [[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
 [[ -f "$MINIMAL_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
 [[ -f "$MINIMAL_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
@@ -232,6 +234,10 @@ if [[ -x "$MINIMAL_ROOT/build/minimal-ctl" ]]; then log_ok "build/minimal-ctl pr
 else log_warn "build/minimal-ctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 if [[ -x "$MINIMAL_ROOT/build/minimal-notifyctl" ]]; then log_ok "build/minimal-notifyctl present"
 else log_warn "build/minimal-notifyctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+for agent in minimal-usbd minimal-polkit; do
+    if [[ -x "$MINIMAL_ROOT/build/$agent" ]]; then log_ok "build/$agent present"
+    else log_warn "build/$agent missing; run minimal-update"; required_failures=$((required_failures + 1)); fi
+done
 
 # A source/build check alone cannot prove which files the desktop uses. This
 # audit is informational: customized configs are valid and never overwritten.
