@@ -763,14 +763,19 @@ static int pick_user(sd_bus_message *m, char **user) {
     return 0;
 }
 
+/* Only polkitd may start or cancel a dialog. polkitd runs as its own
+ * unprivileged user (User=polkitd), not root, so the test is that the caller
+ * owns polkit's bus name right now; the bus lets nobody else take it. */
 static bool from_authority(sd_bus_message *m) {
-    /* Tests run their own fake authority; real polkitd is always root. */
-    if (getenv("MINIMAL_POLKIT_TRUST_ANY")) return true;
+    const char *sender = sd_bus_message_get_sender(m);
+    if (!sender) return false;
     sd_bus_creds *creds = NULL;
-    uid_t uid = (uid_t)-1;
-    if (sd_bus_query_sender_creds(m, SD_BUS_CREDS_EUID, &creds) >= 0) sd_bus_creds_get_euid(creds, &uid);
+    const char *owner = NULL;
+    bool ok = sd_bus_get_name_creds(bus, AUTHORITY_NAME, SD_BUS_CREDS_UNIQUE_NAME, &creds) >= 0 &&
+              sd_bus_creds_get_unique_name(creds, &owner) >= 0 && owner && strcmp(owner, sender) == 0;
+    if (!ok) logf_("refused %s from %s: it is not polkitd", sd_bus_message_get_member(m), sender);
     sd_bus_creds_unref(creds);
-    return uid == 0;
+    return ok;
 }
 
 static int method_begin(sd_bus_message *m, void *data, sd_bus_error *error) {

@@ -81,11 +81,19 @@ Item {
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                     }
                     Kicker {
-                        Layout.fillWidth: true
                         objectName: "battery-source"
                         text: BatteryService.charging ? "Charging"
                             : BatteryService.onBattery ? "On battery" : "On AC power"
                         color: Theme.surfaceText
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: BatteryService.modelLabel
+                        horizontalAlignment: Text.AlignRight
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        elide: Text.ElideRight
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: root.px(Theme.textCaption)
                     }
                 }
 
@@ -134,8 +142,6 @@ Item {
                     font.pixelSize: root.px(Theme.textSmall)
                 }
 
-                Item { Layout.preferredHeight: Theme.space2 }
-
                 BatteryGauge {
                     Layout.fillWidth: true
                     Layout.preferredHeight: Math.max(34, Math.min(46, nowCard.height * 0.13))
@@ -145,24 +151,12 @@ Item {
                     charging: BatteryService.charging
                 }
 
-                Text {
-                    Layout.fillWidth: true
+                // Choose the limit right here (also in Settings, Power & Idle).
+                ChargeLimitChooser {
                     objectName: "battery-limit"
-                    visible: BatteryCareService.limitActive
-                    text: "Charge limit " + BatteryCareService.limitLabel
-                        + " · Settings, Power & Idle"
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: root.px(Theme.textCaption)
-                }
-                Text {
                     Layout.fillWidth: true
-                    text: BatteryService.modelLabel
-                    color: Qt.alpha(Theme.surfaceVariantText, 0.8)
-                    elide: Text.ElideRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: root.px(Theme.textCaption)
+                    visible: BatteryService.available
+                    px: size => root.px(size)
                 }
             }
         }
