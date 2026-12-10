@@ -3,7 +3,9 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
+import QtCore
 import "../core"
+import "BatteryHealth.js" as BatteryHealth
 
 QtObject {
     id: root
@@ -71,7 +73,9 @@ QtObject {
 
     readonly property bool healthAvailable: available && batteries.some(battery =>
         battery.healthSupported && battery.healthPercentage > 0)
-    readonly property real healthPercentage: {
+    // The fuel gauge's live figure (full capacity / design capacity). It
+    // swings with every re-learn, so it is not what the pages show.
+    readonly property real rawHealthPercentage: {
         const healthyBatteries = batteries.filter(battery =>
             battery.healthSupported && battery.healthPercentage > 0)
         if (healthyBatteries.length === 0)
@@ -79,11 +83,74 @@ QtObject {
         return healthyBatteries.reduce((total, battery) =>
             total + battery.healthPercentage, 0) / healthyBatteries.length
     }
+    // What the pages show: a 30-day median of daily averages, kept in
+    // ~/.local/state/minimal/battery-health.json (services/BatteryHealth.js).
+    property int stableHealth: 0
+    readonly property real healthPercentage: stableHealth > 0 ? stableHealth : rawHealthPercentage
     readonly property int healthPercentageInt: Math.round(healthPercentage)
     readonly property string healthLabel: !healthAvailable ? "Unavailable"
         : healthPercentageInt >= 90 ? "Excellent"
         : healthPercentageInt >= 80 ? "Good"
         : healthPercentageInt >= 65 ? "Reduced" : "Service recommended"
+
+    // --- Stable health ------------------------------------------------------
+    readonly property string healthKey: device
+        ? String(device.model || "battery") + "|" + String(device.nativePath || "") : ""
+    property var healthState: ({})
+    property bool healthLoaded: false
+
+    function loadHealth(): void {
+        if (healthLoaded)
+            return
+        healthLoaded = true
+        let parsed = {}
+        try {
+            parsed = JSON.parse(healthFile.text() || "{}")
+        } catch (error) {
+            parsed = {}
+        }
+        healthState = parsed
+        sampleHealth()
+    }
+
+    function sampleHealth(): void {
+        if (!healthLoaded || !healthAvailable || healthKey === "")
+            return
+        const now = new Date()
+        const recorded = BatteryHealth.record(healthState, healthKey, rawHealthPercentage, now)
+        const presented = BatteryHealth.present(recorded, now)
+        healthState = presented.state
+        stableHealth = Math.round(presented.shown)
+        healthFile.setText(JSON.stringify(healthState) + "\n")
+    }
+
+    onHealthAvailableChanged: if (healthAvailable) loadHealth()
+    onHealthKeyChanged: if (healthLoaded) sampleHealth()
+    // A new gauge figure counts once it has held for a minute.
+    onRawHealthPercentageChanged: if (healthLoaded) healthSettle.restart()
+
+    property Timer healthSettle: Timer {
+        interval: 60000
+        onTriggered: root.sampleHealth()
+    }
+    // One reading every half hour: the day's average is weighted by time,
+    // not by how often the gauge happened to change.
+    property Timer healthTick: Timer {
+        interval: 30 * 60 * 1000
+        repeat: true
+        running: root.healthAvailable
+        onTriggered: root.sampleHealth()
+    }
+    property FileView healthFile: FileView {
+        path: StandardPaths.writableLocation(StandardPaths.GenericStateLocation)
+            + "/minimal/battery-health.json"
+        watchChanges: false
+        blockLoading: true
+        blockWrites: false
+        atomicWrites: true
+        printErrors: false
+    }
+    Component.onCompleted: if (healthAvailable) loadHealth()
 
     readonly property real chargeRate: available
         ? batteries.reduce((total, battery) =>
