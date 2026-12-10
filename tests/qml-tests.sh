@@ -149,6 +149,50 @@ assert "Math.ceil(fraction * root.timeoutMs / 1000)" in text, (
 print("notification a11y name updates once per second, not per ring tick")
 PY
 
+section "no QML declaration named after a JavaScript global"
+# Quickshell refuses to compile a function, signal or property named after a
+# JavaScript global ("Illegal method name") and then loads no shell at all.
+# qmllint and qmlformat accept it: #111 shipped `function escape()` in
+# PolkitService.qml and the Island did not load after the update. The list is
+# every global of the Qt 6 QML engine (Object.getOwnPropertyNames(this)).
+python3 - "$ROOT" <<'PY'
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+illegal = set("""
+Array ArrayBuffer Atomics Boolean DOMException DataView Date Error EvalError
+Float32Array Float64Array Function Infinity Int16Array Int32Array Int8Array
+JSON Map Math NaN Number Object Promise Proxy QT_TRANSLATE_NOOP QT_TRID_NOOP
+QT_TR_NOOP Qt RangeError ReferenceError Reflect RegExp SQLException Set
+SharedArrayBuffer String Symbol SyntaxError TypeError URIError URL
+URLSearchParams Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap
+WeakSet XMLHttpRequest console decodeURI decodeURIComponent encodeURI
+encodeURIComponent escape eval gc isFinite isNaN parseFloat parseInt print
+qsTr qsTrId qsTranslate undefined unescape
+""".split())
+declaration = re.compile(
+    r"^\s*(?:function\s+(\w+)\s*\(|signal\s+(\w+)\b"
+    r"|(?:(?:readonly|required|default)\s+)*property\s+[\w<>.]+\s+(\w+)\b)", re.M)
+files = subprocess.run(["git", "-C", str(root), "ls-files", "*.qml"],
+                       capture_output=True, text=True, check=True).stdout.split()
+assert len(files) > 50, files
+problems = []
+for name in files:
+    text = (root / name).read_text()
+    for match in declaration.finditer(text):
+        word = next(group for group in match.groups() if group)
+        if word in illegal:
+            line = text.count("\n", 0, match.start()) + 1
+            problems.append(f"{name}:{line}: '{word}' is a JavaScript global; Quickshell will not load")
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print(f"{len(files)} QML files: no declaration shadows a JavaScript global")
+PY
+
 section "QML syntax"
 qmlformat=""
 for candidate in qmlformat /usr/lib/qt6/bin/qmlformat pyside6-qmlformat; do
@@ -173,11 +217,12 @@ if python3 -c 'import PySide6.QtQml' >/dev/null 2>&1; then
     LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-settings-tests.py"
     if python3 -c 'import PySide6.QtGui' >/dev/null 2>&1; then
         LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-island-tests.py"
+        LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-load-tests.py"
     else
-        skip "PySide6.QtGui unavailable (libGL/libEGL missing): tools/qml-island-tests.py"
+        skip "PySide6.QtGui unavailable (libGL/libEGL missing): tools/qml-island-tests.py, tools/qml-load-tests.py"
     fi
 else
-    skip "PySide6 not installed: tools/qml-settings-tests.py and tools/qml-island-tests.py"
+    skip "PySide6 not installed: tools/qml-settings-tests.py, tools/qml-island-tests.py, tools/qml-load-tests.py"
 fi
 
 echo "QML tests passed."

@@ -35,12 +35,12 @@ Singleton {
     signal rejected()
     signal finished(string result)
 
-    function unescape(text: string): string {
+    function decodeField(text: string): string {
         return String(text).replace(/\\(.)/g, (match, c) =>
             c === "t" ? "\t" : c === "n" ? "\n" : c)
     }
 
-    function escape(text: string): string {
+    function encodeField(text: string): string {
         return String(text).replace(/\\/g, "\\\\").replace(/\t/g, "\\t")
             .replace(/\n/g, "\\n")
     }
@@ -61,7 +61,7 @@ Singleton {
     }
 
     function handleLine(line: string): void {
-        const fields = String(line).split("\t").map(root.unescape)
+        const fields = String(line).split("\t").map(root.decodeField)
         const kind = fields[0]
         const id = fields[1] || ""
         if (kind === "BEGIN") {
@@ -108,7 +108,7 @@ Singleton {
         responseRequired = false
         waiting = true
         errorText = ""
-        send("RESPOND\t" + requestId + "\t" + escape(secret))
+        send("RESPOND\t" + requestId + "\t" + encodeField(secret))
     }
 
     function cancel(): void {
