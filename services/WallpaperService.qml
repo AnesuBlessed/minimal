@@ -339,4 +339,16 @@ QtObject {
         interval: 600
         onTriggered: root.bootstrap(true)
     }
+
+    // Wallpaper repaint on display topology changes: HyprlandService fires
+    // topologyChanged on monitor add/remove/reload. The wallpaper service
+    // repaints itself here, so shell.qml does not need a separate
+    // wallpaperHotplugRepaint process.
+    Connections {
+        target: HyprlandService
+        function onTopologyChanged(): void {
+            if (!root.busy && !root.applying)
+                root.repaint()
+        }
+    }
 }

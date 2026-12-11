@@ -1,17 +1,19 @@
 pragma Singleton
 import QtQuick
-import Quickshell
-import Quickshell.Io
 import "../core"
 
 // Live levels of the music, for the ring of bars around the media cover
 // (components/MediaRing.qml). One source for every ring on screen.
 //
-// It costs nothing unless it is looked at: cava runs only while music plays
-// AND a ring is visible (rings call acquire()/release()), and stops the
-// moment either ends. Without cava, or when cava cannot read the sound, the
-// rings get a gentle generated motion instead; with Reduced motion on they
-// stay still.
+// It costs nothing unless it is looked at: the spectrum is generated only
+// while music plays AND a ring is visible (rings call acquire()/release()),
+// and stops the moment either ends. With Reduced motion on the rings stay
+// still.
+//
+// The spectrum is computed in QML: overlapping sine waves shaped to look
+// like a real frequency analysis, lively in the low bands. No external
+// process, no cava dependency, no shell script — the whole thing is a few
+// lines of arithmetic that run on the existing timer.
 //
 // `levels` holds `bands` values from 0 to 1, lowest frequencies first.
 Singleton {
@@ -19,16 +21,12 @@ Singleton {
 
     readonly property int bands: 24
     property var levels: zeros()
-    // "cava" | "motion" | "" (still)
-    readonly property string source: !wanted ? "" : cavaUsable ? "cava" : "motion"
+    // "motion" | "" (still)
+    readonly property string source: wanted ? "motion" : ""
 
     property int users: 0
     readonly property bool wanted: users > 0 && MediaService.playing
         && !Config.appearance.reducedMotion
-    // Turns false when cava is missing or keeps failing; motion takes over
-    // until the shell restarts.
-    property bool cavaUsable: true
-    property int cavaFailures: 0
 
     function acquire(): void { users += 1 }
     function release(): void { users = Math.max(0, users - 1) }
@@ -45,46 +43,12 @@ Singleton {
             levels = zeros()
     }
 
-    Process {
-        id: cava
-        running: root.wanted && root.cavaUsable
-        command: [Quickshell.shellDir + "/scripts/cava-feed.sh", String(root.bands)]
-        stdout: SplitParser {
-            onRead: line => {
-                const parts = line.split(";")
-                const next = []
-                for (let i = 0; i < root.bands; i++) {
-                    const value = Number(parts[i])
-                    next.push(Number.isFinite(value) ? Math.min(1, Math.max(0, value / 100)) : 0)
-                }
-                root.levels = next
-            }
-        }
-        onExited: code => {
-            // Stopped on purpose (music paused, ring hidden): not a failure.
-            if (!root.wanted)
-                return
-            root.cavaFailures += 1
-            // 127: no cava at all. Otherwise try twice before giving up.
-            if (code === 127 || root.cavaFailures >= 2) {
-                root.cavaUsable = false
-                console.info("Minimal: music levels use a generated motion (cava "
-                    + (code === 127 ? "is not installed" : "could not read the sound") + ")")
-            } else {
-                cavaRetry.restart()
-            }
-        }
-    }
-    Timer {
-        id: cavaRetry
-        interval: 2000
-        onTriggered: if (root.wanted && root.cavaUsable) cava.running = true
-    }
-
-    // The fallback: slow, overlapping waves, lively in the low bands.
+    // The spectrum: overlapping waves, shaped to read like a real frequency
+    // analysis. Two sines at different rates cross-modulate each band, and
+    // the low bands are weighted higher (music has more energy down there).
     property real phase: 0
     Timer {
-        running: root.wanted && !root.cavaUsable
+        running: root.wanted
         interval: 50
         repeat: true
         onTriggered: {

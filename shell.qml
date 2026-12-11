@@ -190,22 +190,11 @@ ShellRoot {
         onRunningChanged: if (!running && shellRoot.hotplugPending) displayHotplugTimer.restart()
         onExited: code => {
             if (code !== 0) shellRoot.retryHotplugRestore()
-            else {
-                shellRoot.hotplugAttempts = 0
-                wallpaperHotplugRepaint.running = true
-            }
+            else shellRoot.hotplugAttempts = 0
         }
     }
-    // awww only knows the outputs that existed when it started; name every
-    // current output again after a hotplug so the new screen is not black.
-    Process {
-        id: wallpaperHotplugRepaint
-        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "repaint"]
-        onExited: code => {
-            if (code !== 0)
-                console.warn("Minimal: could not repaint wallpaper on the new display")
-        }
-    }
+    // Wallpaper repaint on topology changes is handled by WallpaperService
+    // listening to HyprlandService.topologyChanged — no separate process.
     Connections {
         target: HyprlandService
         function onDisplayHotplugged(): void { shellRoot.queueHotplugRestore() }

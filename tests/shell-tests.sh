@@ -1003,11 +1003,12 @@ grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
     "$ROOT/island/NotifyCard.qml"
 grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
     "$ROOT/island/Island.qml"
-# A hotplugged output must be named explicitly to the wallpaper daemon, or
-# the new screen stays black until the user re-applies the wallpaper.
+# A hotplugged output must trigger a wallpaper repaint. HyprlandService
+# emits topologyChanged on monitor add/remove/reload, and WallpaperService
+# listens to it and calls repaint() directly — no separate process needed.
 section "hotplug wallpaper repaint"
-grep -Fq 'wallpaperHotplugRepaint.running = true' "$ROOT/shell.qml"
-grep -Fq '"wallpaper", "repaint"' "$ROOT/shell.qml"
+grep -Fq 'onTopologyChanged' "$ROOT/services/WallpaperService.qml"
+grep -Fq 'root.repaint()' "$ROOT/services/WallpaperService.qml"
 grep -Fq '"repaint" => wallpaper::repaint()' "$ROOT/native/src/main.rs"
 grep -Fq 'fn connected_outputs()' "$ROOT/native/src/wallpaper.rs"
 grep -Fq 'outputs.join(",")' "$ROOT/native/src/wallpaper.rs"
