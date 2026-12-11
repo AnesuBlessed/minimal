@@ -19,7 +19,7 @@ use std::{
 /// Hyprland session (or when hyprctl is unavailable), leaving the old
 /// unqualified behaviour as fallback.
 fn connected_outputs() -> Vec<String> {
-    let Ok(output) = run("hyprctl", &["monitors", "-j"]) else {
+    let output = match run("hyprctl", &["monitors", "-j"]) else {
         return Vec::new();
     };
     if !output.status.success() {
@@ -29,8 +29,11 @@ fn connected_outputs() -> Vec<String> {
 }
 
 fn parse_output_names(raw: &[u8]) -> Vec<String> {
-    let Ok(serde_json::Value::Array(monitors)) = serde_json::from_slice(raw) else {
-        return Vec::new();
+    let monitors = match serde_json::from_slice::<serde_json::Value>(raw) {
+        Ok(serde_json::Value::Array(monitors)) => monitors,
+        _ => {
+            return Vec::new();
+        }
     };
     monitors
         .iter()
@@ -86,7 +89,7 @@ pub fn library() -> Result {
         xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
     ];
     for source in sources {
-        let Ok(entries) = std::fs::read_dir(&source) else { continue };
+        let Ok(entries) = std::fs::read_dir(&source) { Ok(v) => v, _ => { continue } };
         for entry in entries.flatten() {
             let from = entry.path();
             if !from.is_file() {
@@ -133,7 +136,7 @@ pub fn discover() -> Vec<WallpaperItem> {
             if is_video(&path) && !videos_supported {
                 continue;
             }
-            if let Ok(canonical) = path.canonicalize() {
+            if let canonical = match path.canonicalize() {
                 if !seen.insert(canonical.clone()) {
                     continue;
                 }
@@ -190,8 +193,11 @@ pub fn is_video(path: &Path) -> bool {
 fn url_to_path(path: &Path) -> PathBuf {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
     let raw = path.as_os_str().as_bytes();
-    let Some(rest) = raw.strip_prefix(b"file://") else {
+    let rest = match raw.strip_prefix(b"file://") {
+        Some(v) => v,
+        None => {
         return path.to_path_buf();
+        }
     };
     let encoded = rest.split(|b| *b == b'?').next().unwrap_or(rest);
     let mut out = Vec::with_capacity(encoded.len());
@@ -485,7 +491,7 @@ fn curated_flags(transition: &Transition, duration: &str) -> Vec<String> {
     // Frame rate is the main transition cost on weak GPUs. Long transitions
     // are imperceptibly smoother at 60fps, so drop to 30 for them to halve
     // the redraw load.
-    let fps = if seconds >= 1.6 { "30" } else { "60" };
+    let fps = if seconds >= 1.6 { "30" } { Ok(v) => v, _ => { "60" } };
     flags.push(fps.into());
     flags
 }
@@ -615,7 +621,7 @@ fn parse_previous_image(query: &str, monitor: &str) -> Option<String> {
         if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
             return None;
         }
-        if result.as_deref().is_some_and(|previous| previous != path) {
+        if result.as_deref().map_or(false, |previous| previous != path) {
             return None;
         }
         result = Some(path.to_string());

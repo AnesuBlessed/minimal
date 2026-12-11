@@ -71,7 +71,7 @@ fn open_log(path: &Path) -> Option<fs::File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).ok()?;
     }
-    if fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
+    if fs::metadata(path).map_or(false, |meta| meta.len() > LOG_LIMIT) {
         let mut rotated = path.as_os_str().to_owned();
         rotated.push(".1");
         let _ = fs::rename(path, rotated);
@@ -119,11 +119,17 @@ pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
     let mut found: Option<i32> = None;
     for entry in fs::read_dir("/proc").ok()?.flatten() {
         let file_name = entry.file_name();
-        let Some(pid) = file_name.to_str().and_then(|s| s.parse::<i32>().ok()) else {
+        let pid = match file_name.to_str().and_then(|s| s.parse::<i32>().ok()) {
+            Some(v) => v,
+            None => {
             continue;
+            }
         };
-        let Ok(comm) = fs::read_to_string(entry.path().join("comm")) else {
+        let comm = match fs::read_to_string(entry.path().join("comm")) {
+            Ok(v) => v,
+            _ => {
             continue;
+            }
         };
         let owner = entry.metadata().map(|meta| meta.uid()).ok();
         if comm.trim_end() != name || owner != Some(uid) {
@@ -176,7 +182,7 @@ fn session_gone(parent: u32) -> bool {
 fn session_ending(runtime_dir: &Path, signature: &str) -> bool {
     !signature.is_empty()
         && fs::read_to_string(runtime_dir.join("minimal-session-ending"))
-            .is_ok_and(|marker| marker.trim() == signature)
+            .map_or(false, |marker| marker.trim() == signature)
 }
 
 #[derive(Debug, PartialEq)]
@@ -282,7 +288,9 @@ pub fn watch() -> Result {
         if session_gone(parent) {
             return Ok(());
         }
-        let Some(pid) = daemon_pid(daemon) else {
+        let pid = match daemon_pid(daemon) {
+            Some(v) => v,
+            None => {
             // At login the shell starts the daemon itself; give it time
             // before starting one here.
             thread::sleep(Duration::from_secs(10));
@@ -293,6 +301,7 @@ pub fn watch() -> Result {
                 }
             }
             continue;
+            }
         };
         let waited = wait_for_exit(pid, parent);
         // Reap it if this watcher started it; otherwise this does nothing.

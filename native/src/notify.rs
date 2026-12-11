@@ -335,7 +335,7 @@ impl Engine {
     /// Nothing can move: no cards, or the whole stack is frozen by the lock
     /// or a hidden surface (a hover hold still lets the cards move).
     fn resting(&self) -> bool {
-        self.cards.is_empty() || self.holds.iter().any(|source| source != "hover")
+        self.cards.is_empty() || self.holds.iter().any(|source| source.as_str() != "hover")
     }
 
     /// Something on screen is animating: a card dropping in or out, or the
@@ -388,7 +388,7 @@ impl Engine {
     fn tick(&mut self, dt: f64) {
         // Hover pauses the clock, not the liquid movement: a user may close a
         // hovered card. Lock/hidden-surface holds pause the entire presentation.
-        if self.holds.iter().any(|source| source != "hover") {
+        if self.holds.iter().any(|source| source.as_str() != "hover") {
             return;
         }
         let clock_held = !self.holds.is_empty();
@@ -432,7 +432,7 @@ impl Engine {
                 card.entrance_ms += portion;
                 elapsed -= portion;
             }
-            if let Some(exit) = card.exit_ms.as_mut() {
+            if let exit = match card.exit_ms.as_mut() {
                 *exit += elapsed;
                 if *exit >= drop_out {
                     expired_keys.push((card.id, card.timestamp, card.finish_reason));
@@ -488,7 +488,7 @@ impl Engine {
                     "width": card.width,
                     "height": card.height,
                     "morph": match card.exit_ms {
-                        Some(exit) => (1.0 - exit / if card.reduced_motion { 1.0 } else { DROP_OUT_MS }).clamp(0.0, 1.0),
+                        Some(exit) => (1.0 - exit / if card.reduced_motion { 1.0 } { Some(v) => v, None => { DROP_OUT_MS }).clamp(0.0, 1.0),
                         None => (card.entrance_ms / if card.reduced_motion { 1.0 } else { DROP_IN_MS }).clamp(0.0, 1.0),
                     },
                     "remaining": (1.0 - card.age_ms / card.timeout_ms as f64).clamp(0.0, 1.0),
@@ -656,14 +656,14 @@ fn minimal_lock_held() -> Option<bool> {
         fn geteuid() -> u32;
         fn flock(fd: i32, operation: i32) -> i32;
     }
-    let uid = unsafe { geteuid() };
+    let uid = unsafe { geteuid() } };
     // The same directory lock.sh picks: the runtime directory when it is a
     // real directory, otherwise the user's own cache (never world-writable
     // /tmp).
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .filter(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()))
+        .filter(|dir| fs::symlink_metadata(dir).map_or(false, |m| m.file_type().is_dir()))
         .unwrap_or_else(cache);
     let path = runtime.join(format!("minimal-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {

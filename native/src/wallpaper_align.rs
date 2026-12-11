@@ -38,15 +38,21 @@ impl MonitorGeometry {
 /// rotation, so odd Wayland transforms (90°/270°, flipped or not) swap the
 /// axes; otherwise a portrait monitor would get a landscape lock background.
 pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
-    let Some(list) = monitors.as_array() else {
+    let list = match monitors.as_array() {
+        Some(v) => v,
+        None => {
         return FALLBACK;
+        }
     };
-    let Some(monitor) = list
+    let monitor = match list
         .iter()
         .find(|m| m["focused"].as_bool() == Some(true))
         .or_else(|| list.first())
-    else {
-        return FALLBACK;
+    {
+        Some(v) => v,
+        None => {
+            return FALLBACK;
+        }
     };
     let dimension = |key: &str, fallback: u32| {
         monitor[key]
@@ -61,7 +67,7 @@ pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
         .as_f64()
         .filter(|value| value.is_finite() && (0.25..=8.0).contains(value))
         .unwrap_or(1.0);
-    let rotated = monitor["transform"].as_u64().is_some_and(|t| t % 2 == 1);
+    let rotated = monitor["transform"].as_u64().map_or(false, |t| t % 2 == 1);
     if rotated {
         MonitorGeometry {
             width: height,

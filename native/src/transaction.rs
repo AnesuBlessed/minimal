@@ -275,13 +275,13 @@ pub fn recover(base: &Path) -> Result<Option<Option<(String, String)>>> {
             .ok_or_else(|| error("Invalid transaction backup"))?;
         let already_old = match kind {
             "absent" => metadata.is_none(),
-            "file" if metadata.as_ref().is_some_and(|m| m.is_file()) => {
+            "file" if metadata.as_ref().map_or(false, |m| m.is_file()) => {
                 fs::read(&target)? == fs::read(dir.join(format!("old-{i}")))?
             }
             "symlink"
                 if metadata
                     .as_ref()
-                    .is_some_and(|m| m.file_type().is_symlink()) =>
+                    .map_or(false, |m| m.file_type().is_symlink()) =>
             {
                 fs::read_link(&target)?
                     == decode_path(
@@ -295,7 +295,7 @@ pub fn recover(base: &Path) -> Result<Option<Option<(String, String)>>> {
         if already_old {
             continue;
         }
-        let is_our_new_file = metadata.as_ref().is_some_and(|m| m.is_file())
+        let is_our_new_file = metadata.as_ref().map_or(false, |m| m.is_file())
             && fs::read(&target)? == fs::read(dir.join(format!("new-{i}")))?;
         if !is_our_new_file {
             return Err(error(format!("Recovery conflict: {} was changed outside Minimal; preserve it and resolve the pending journal manually", target.display())));

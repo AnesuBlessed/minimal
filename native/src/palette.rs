@@ -201,9 +201,9 @@ fn palette_for(seed: (u8, u8, u8), scheme: &str, light_mode: bool) -> Value {
 /// dark choice survives palette regeneration.
 pub fn preferred_mode() -> String {
     let path = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
-    if let Ok(raw) = fs::read_to_string(path) {
+    if let raw = match fs::read_to_string(path) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
-            if let Some(mode) = value["appearance"]["mode"].as_str() {
+            if let mode = match value["appearance"]["mode"].as_str() {
                 if mode == "light" {
                     return "light".into();
                 }
@@ -282,7 +282,7 @@ pub fn write_palette(
     let seed =
         parse_hex(seed_hex).ok_or_else(|| error(format!("Invalid seed colour: {seed_hex}")))?;
     let document = json!({
-        "mode": if mode == "light" { "light" } else { "dark" },
+        "mode": if mode == "light" { "light" } { Ok(v) => v, _ => { "dark" },
         "seed": format!("#{:02x}{:02x}{:02x}", seed.0, seed.1, seed.2),
         "scheme": scheme,
         "dark": palette_for(seed, scheme, false),
@@ -316,7 +316,7 @@ fn app_palette_group(group: &str, enabled: bool) -> &str {
 
 fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let mode = document["mode"].as_str().unwrap_or("dark");
-    let group = if mode == "light" { "light" } else { "dark" };
+    let group = if mode == "light" { "light" } { Some(v) => v, None => { "dark" } } };
     let accent = token(document, group, "primary");
     let accent_soft = token(document, group, "primaryContainer");
     let bg = token(document, group, "surface");
@@ -456,7 +456,7 @@ fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
         token(document, group, "outlineVariant"),
     );
     let path = shared.join("palette.qml");
-    if fs::read_to_string(&path).is_ok_and(|existing| existing == qml) {
+    if fs::read_to_string(&path).map_or(false, |existing| existing == qml) {
         return Ok(());
     }
     tx.stage(&path, qml)

@@ -183,8 +183,11 @@ fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
 /// Drop thumbnails whose entries are no longer in the history, plus any
 /// temporary file left behind by an interrupted render.
 fn prune_thumbnails(dir: &Path, keep: &HashSet<String>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(v) => v,
+        _ => {
         return;
+        }
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -234,7 +237,7 @@ pub fn clipboard_mode() -> Result {
                 if let Some(mut stdin) = wl.stdin.take() {
                     stdin.write_all(&output.stdout)?;
                 }
-                if wl.wait().is_ok_and(|status| status.success()) {
+                if wl.wait().map_or(false, |status| status.success()) {
                     notify_copied(&raw);
                 }
             }

@@ -41,8 +41,11 @@ pub fn current_scheme() -> String {
 /// section map and the legacy `{ "version", "settings": { ... } }` wrapper
 /// (see `core/SettingsStore.qml`). Unknown shapes use the default scheme.
 pub fn scheme_from_settings(raw: &str) -> String {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else {
+    let value = match serde_json::from_str::<serde_json::Value>(raw) {
+        Ok(v) => v,
+        _ => {
         return DEFAULT_SCHEME.into();
+        }
     };
     let sections = if value["settings"].is_object() {
         &value["settings"]

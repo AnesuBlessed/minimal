@@ -57,7 +57,7 @@ fn main() {
     }
 
     // Archive into a static library.
-    let ar_cmd = Command::new("ar");
+    let mut ar_cmd = Command::new("ar");
     ar_cmd.arg("rcs")
         .arg(&lib_path)
         .args(&objects);

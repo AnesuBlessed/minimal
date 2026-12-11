@@ -98,7 +98,11 @@ fn pointer() -> PathBuf {
 fn published() -> Option<PathBuf> {
     let raw = fs::read_to_string(pointer()).ok()?;
     let path = PathBuf::from(raw.trim());
-    path.is_absolute().then_some(path)
+    if path.is_absolute() {
+        Some(path)
+    } else {
+        None
+    }
 }
 
 fn hex(value: Option<&str>) -> Option<[u8; 3]> {
@@ -224,8 +228,11 @@ fn build(root: &Path, dir: &Path, accent: [u8; 3], text: [u8; 3]) -> Result {
 /// lock screen reads until the transaction publishes the new one). Callers
 /// hold the mutation lock, so no other build is running.
 fn prune(root: &Path, keep: &[&Path]) {
-    let Ok(entries) = fs::read_dir(root) else {
+    let entries = match fs::read_dir(root) {
+        Ok(v) => v,
+        _ => {
         return;
+        }
     };
     for entry in entries.flatten() {
         let path = entry.path();

@@ -76,7 +76,7 @@ fn positionals<'a>(args: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
     // A `for` loop borrows the iterator for the whole body, so the value of a
     // value option could not be consumed here.
     while let Some(arg) = iter.next() {
-        if !literal && arg == "--" {
+        if !literal && arg.as_str() == "--" {
             literal = true;
             continue;
         }

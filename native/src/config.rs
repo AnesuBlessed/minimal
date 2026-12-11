@@ -187,7 +187,7 @@ pub fn exists(cmd: &str) -> bool {
     if cmd.contains('/') {
         return is_executable(Path::new(cmd));
     }
-    env::var_os("PATH").is_some_and(|paths| {
+    env::var_os("PATH").map_or(false, |paths| {
         env::split_paths(&paths)
             .filter(|dir| !dir.as_os_str().is_empty())
             .any(|dir| is_executable(&dir.join(cmd)))
@@ -196,15 +196,18 @@ pub fn exists(cmd: &str) -> bool {
 
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    fs::metadata(path).map_or(false, |meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// Walk ordinary directories only. Symlinked files are allowed, but symlinked
 /// directories are not followed: wallpaper libraries can contain cycles.
 pub fn walk(dir: &Path) -> Vec<PathBuf> {
     fn visit(dir: &Path, seen: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
-        let Ok(canonical) = dir.canonicalize() else {
+        let canonical = match dir.canonicalize() {
+            Ok(v) => v,
+            _ => {
             return;
+            }
         };
         if !seen.insert(canonical) {
             return;
@@ -212,8 +215,11 @@ pub fn walk(dir: &Path) -> Vec<PathBuf> {
         if let Ok(entries) = fs::read_dir(dir) {
             for entry in entries.flatten() {
                 let path = entry.path();
-                let Ok(kind) = entry.file_type() else {
+                let kind = match entry.file_type() {
+                    Ok(v) => v,
+                    _ => {
                     continue;
+                    }
                 };
                 if kind.is_dir() {
                     visit(&path, seen, files);
