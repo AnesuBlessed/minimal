@@ -16,7 +16,7 @@ PanelWindow {
     id: dialog
 
     readonly property var monitor: Hyprland.monitorFor(screen)
-    readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor)
+    readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor, screen)
     readonly property bool open: PolkitService.active && presentationTarget
     property real reveal: open ? 1 : 0
     readonly property int padding: 28

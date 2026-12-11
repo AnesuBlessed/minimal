@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import "../core"
@@ -216,15 +217,34 @@ QtObject {
     // (Island.qml parks the others, keeping their space so windows never
     // resize when you change display).
     // primary: one Island, always on the primary display.
-    function islandEnabledFor(monitor): bool {
+    //
+    // Until Hyprland reports a focused monitor (Hyprland not answering yet,
+    // or another compositor, as in the CI smoke test) the first screen stands
+    // in as both focused and primary. Otherwise the Island, the password
+    // dialog and the power menu would have nowhere to appear. (The monitor
+    // list itself is no sign: Quickshell's monitorFor() adds a placeholder
+    // per screen before Hyprland has answered.)
+    readonly property bool monitorsKnown: focusedMonitor !== null && focusedMonitor !== undefined
+    function isFallbackScreen(screen): bool {
+        const first = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        return !!screen && !!first && screen.name === first.name
+    }
+
+    function islandEnabledFor(monitor, screen): bool {
+        if (!monitorsKnown)
+            return Config.displays.islandPolicy !== "primary" || isFallbackScreen(screen)
         return Config.displays.islandPolicy !== "primary" || monitorIsPrimary(monitor)
     }
 
-    function islandParkedOn(monitor): bool {
+    function islandParkedOn(monitor, screen): bool {
+        if (!monitorsKnown)
+            return Config.displays.islandPolicy === "focused" && !isFallbackScreen(screen)
         return Config.displays.islandPolicy === "focused" && !monitorIsFocused(monitor)
     }
 
-    function shouldPresentOn(monitor): bool {
+    function shouldPresentOn(monitor, screen): bool {
+        if (!monitorsKnown)
+            return isFallbackScreen(screen)
         return Config.displays.islandPolicy === "primary"
             ? monitorIsPrimary(monitor) : monitorIsFocused(monitor)
     }

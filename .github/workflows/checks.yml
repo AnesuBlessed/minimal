@@ -63,3 +63,42 @@ jobs:
         run: pip install -r tools/requirements-dev.txt
       - name: Run scripts/test.sh
         run: bash scripts/test.sh
+
+  smoke:
+    name: Real shell (headless)
+    # The actual Quickshell shell on Arch, in a headless Wayland session:
+    # every page opened, screenshots, idle-cost budget and safe mode.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Arch packages
+        run: |
+          pacman -Syu --noconfirm --needed git quickshell sway grim imagemagick jq \
+            rust gcc pkgconf systemd-libs dbus procps-ng which \
+            qt6-declarative qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats \
+            inter-font ttf-jetbrains-mono-nerd noto-fonts
+          # Arch ships sway with cap_sys_nice (to raise its own priority);
+          # an unprivileged container cannot exec a binary that asks for it.
+          setcap -r "$(command -v sway)" 2>/dev/null || true
+          quickshell --version || true
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: native/target
+          key: smoke-native-${{ hashFiles('native/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Build native components
+        run: bash scripts/build-native.sh "$PWD" "$PWD/build"
+      - name: Run the real shell
+        run: |
+          # As an ordinary user, like a real session.
+          useradd -m tester
+          chown -R tester: "$PWD"
+          runuser -u tester -- env GITHUB_ACTIONS=true bash tests/smoke/run.sh
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-shell-smoke
+          path: build/smoke
+          if-no-files-found: ignore
