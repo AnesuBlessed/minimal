@@ -18,6 +18,7 @@ MediaTransport 1.0 MediaTransport.qml
 RecordingDot 1.0 RecordingDot.qml
 RingGauge 1.0 RingGauge.qml
 UsageRing 1.0 UsageRing.qml
+UsageBar 1.0 UsageBar.qml
 PowerProfileChooser 1.0 PowerProfileChooser.qml
 ChargeLimitChooser 1.0 ChargeLimitChooser.qml
 SettingsChoice 1.0 SettingsChoice.qml

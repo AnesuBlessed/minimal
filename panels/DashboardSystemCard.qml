@@ -61,12 +61,9 @@ DashboardCard {
                 detail: SystemService.temperatureAvailable
                     ? SystemService.temperatureInt + "°C" : ""
             }
-            UsageRing {
+            UsageBar {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                maximumRingSize: 76
-                minimumRingSize: 36
                 label: "Memory"
                 icon: Icons.memory
                 available: SystemService.memoryAvailable
@@ -74,12 +71,9 @@ DashboardCard {
                 detail: SystemService.memoryAvailable
                     ? SystemService.formatBytes(SystemService.memoryUsedBytes) : ""
             }
-            UsageRing {
+            UsageBar {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                Layout.preferredWidth: 1
-                maximumRingSize: 76
-                minimumRingSize: 36
                 label: "Disk"
                 icon: Icons.hardDrive
                 available: SystemService.storageAvailable

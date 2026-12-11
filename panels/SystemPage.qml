@@ -146,24 +146,20 @@ Item {
                     Layout.fillHeight: true
                     spacing: Theme.space3
 
-                    UsageRing {
+                    UsageBar {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.preferredWidth: 1
                         label: "Memory"
                         icon: Icons.memory
-                        figureSize: 24
                         available: SystemService.memoryAvailable
                         level: SystemService.memoryUsage
                         detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
                     }
-                    UsageRing {
+                    UsageBar {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.preferredWidth: 1
                         label: "Storage"
                         icon: Icons.hardDrive
-                        figureSize: 24
                         available: SystemService.storageAvailable
                         level: SystemService.diskUsage
                         detail: SystemService.diskLabel
