@@ -75,6 +75,8 @@ cleanup() {
             printf '::notice title=screenshot %s::%s\n' "$f" \
                 "$(magick "$OUT/$f.png" -resize 640x -colors 48 -strip png8:- | base64 -w0)"
         done
+        [[ -s $OUT/ipc.log ]] && annotate warning "ipc.log" "$(head -n 20 "$OUT/ipc.log")"
+        [[ -s $OUT/ipc-targets.txt ]] && annotate warning "ipc targets" "$(head -n 30 "$OUT/ipc-targets.txt")"
         for log in sway shell safe; do
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
@@ -101,7 +103,12 @@ fi
 export WAYLAND_DISPLAY=$socket
 pass "headless Wayland session ($socket)"
 
-ipc() { timeout 10 quickshell ipc -p "$ROOT" call "$@" >/dev/null 2>&1; }
+ipc() { # target function; succeeds only when the shell answers
+    local reply status=0
+    reply=$(timeout 10 quickshell ipc -p "$ROOT" call "$@" 2>&1) || status=$?
+    printf '%s -> [%s] %s\n' "$*" "$status" "$reply" >> "$OUT/ipc.log"
+    (( status == 0 )) && [[ $reply == *SUCCESS* ]]
+}
 alive() { kill -0 "$shell_pid" 2>/dev/null; }
 shot() { grim "$OUT/$1.png" 2>/dev/null; }
 # Pixels that differ from the resting screen (fuzz ignores antialiasing).
@@ -128,6 +135,7 @@ if [[ -z $ready ]]; then
     exit 1
 fi
 pass "shell answers IPC after ${startup}s"
+timeout 10 quickshell ipc -p "$ROOT" show > "$OUT/ipc-targets.txt" 2>&1 || true
 awk -v s="$startup" -v max="$STARTUP_MAX_SECONDS" 'BEGIN { exit !(s <= max) }' \
     || fail "startup took ${startup}s (budget ${STARTUP_MAX_SECONDS}s)"
 # The deferred login chores run 4 s in; let them finish.
