@@ -13,6 +13,7 @@ mod transaction;
 mod wallpaper;
 mod wallpaper_align;
 
+use std::os::unix::ffi::OsStringExt;
 use config::*;
 use std::path::{Path, PathBuf};
 
@@ -31,16 +32,15 @@ extern "C" {
 /// through so it sees the correct binary name and subcommand structure.
 fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i32) -> Result {
     use std::ffi::CString;
-    use std::os::unix::ffi::OsStringExt;
 
     let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let c_argv: Vec<CString> = argv
         .iter()
         .map(|s| CString::new(s.as_bytes().to_vec()).unwrap())
         .collect();
-    let c_ptrs: Vec<*mut std::ffi::c_char> =
+    let mut c_ptrs: Vec<*mut std::ffi::c_char> =
         c_argv.iter().map(|s| s.as_ptr() as *mut std::ffi::c_char).collect();
-    let code = unsafe { c_main(c_ptrs.len() as i32, c_ptrs.as_ptr()) };
+    let code = unsafe { c_main(c_ptrs.len() as i32, c_ptrs.as_mut_ptr()) };
     if code == 0 {
         Ok(())
     } else {
@@ -212,7 +212,7 @@ fn dispatch(args: &[String]) -> Result {
         }
         "blur" => {
             let sub = rest.first().map(String::as_str).unwrap_or("");
-            blur::blur(sub)
+            blur::blur(sub).map_err(|e| -> Box<dyn std::error::Error> { e.into() })
         }
         "sensors" => sensors::sensors(),
         "theme" => {

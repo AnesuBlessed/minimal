@@ -26,7 +26,7 @@ fn hyprctl(args: &[&str]) -> Option<String> {
 fn set_blur(enabled: bool) -> bool {
     let blur_val = if enabled { "true" } else { "false" };
     let eval = format!(
-        "hl.config({{ decoration = {{ blur = {{ enabled = {blur_val} }} }} })"
+        "hl.config({{ decoration = {{ blur = {{ enabled = {blur_val} }} }} }})"
     );
     match hyprctl(&["eval", &eval]) {
         Some(out) if out == "ok" => {}

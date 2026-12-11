@@ -104,7 +104,7 @@ pub fn library() -> Result {
                     return Err(format!(
                         "Wallpaper library: could not copy {}",
                         from.display()
-                    ));
+                    ).into());
                 }
             }
         }
