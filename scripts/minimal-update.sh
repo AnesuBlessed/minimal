@@ -34,6 +34,28 @@ set -euo pipefail
 main() {
     note() { printf 'minimal-update: %s\n' "$*"; }
     fail() { printf 'minimal-update: %s\n' "$*" >&2; exit 1; }
+    # Leave a what's-new notice for the shell to show once after the reboot:
+    # the commits between the old and new version, newest first.
+    write_whats_new() { # old_commit
+        local old="$1" state_dir changes body title
+        state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/minimal"
+        if [[ -z $old || $old == "$(git rev-parse HEAD)" ]]; then
+            return
+        fi
+        mkdir -p -- "$state_dir"
+        changes=$(git log --pretty='%s' "$old"..HEAD 2>/dev/null | head -20)
+        if [[ -z $changes ]]; then
+            return
+        fi
+        # JSON-encode the lines (quotes, backslashes and control chars).
+        body=$(printf '%s' "$changes" \
+            | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/  /g' \
+            | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/\\n/g')
+        title="Minimal updated to $(git log --oneline -1 | cut -d' ' -f1)"
+        printf '{"title":%s,"body":%s,"urgent":false}\n' \
+            "\"$title\"" "\"$body\"" > "$state_dir/whats-new.json" 2>/dev/null \
+            || note "could not write the what's-new notice; the shell will not show it."
+    }
     local config="${XDG_CONFIG_HOME:-$HOME/.config}"
     local root="" file self candidate
     for file in "$config/minimal/root" "$config/zenith/root"; do
@@ -181,6 +203,7 @@ main() {
     if [[ -n $moved_from ]]; then
         printf 'The checkout now lives in %s.\n' "$root"
     fi
+    write_whats_new "$before_full"
     # Always reboot after an update: new packages, drivers, services,
     # keybinds, autostart and the shell all start fresh (C cancels the countdown).
     exec bash "$root/scripts/reboot-after.sh" update

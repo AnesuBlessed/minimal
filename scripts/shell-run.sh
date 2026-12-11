@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — run the shell and bring it back if it dies
 # =============================================================================
@@ -56,7 +61,6 @@ note() {
         tail -n 200 -- "$log" > "$log.tmp" 2>/dev/null && mv -f -- "$log.tmp" "$log"
     fi
 }
-have() { command -v "$1" >/dev/null 2>&1; }
 notify() { # urgency, title, body
     notify-send -a Minimal -u "$1" -i dialog-warning "$2" "$3" >/dev/null 2>&1 || true
 }

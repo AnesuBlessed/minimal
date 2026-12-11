@@ -11,6 +11,11 @@
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal"
 CACHE="${XDG_CACHE_HOME:-$HOME/.cache}"
 RUNTIME="${XDG_RUNTIME_DIR:-}"
@@ -19,7 +24,6 @@ passed=0 failed=0 notes=0
 pass() { printf '  \033[32mPASS\033[0m  %s\n' "$1"; passed=$((passed + 1)); }
 fail() { printf '  \033[31mFAIL\033[0m  %s\n' "$1"; failed=$((failed + 1)); }
 note() { printf '  \033[33mNOTE\033[0m  %s\n' "$1"; notes=$((notes + 1)); }
-have() { command -v "$1" >/dev/null 2>&1; }
 
 if [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || ! have hyprctl; then
     echo 'self-check: run this inside your Hyprland session' >&2

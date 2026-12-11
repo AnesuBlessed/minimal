@@ -7,7 +7,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/root/scripts" "$tmp/root/build" "$tmp/bin"
-cp "$ROOT/scripts/bench.sh" "$tmp/root/scripts/bench.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/bench.sh" "$tmp/root/scripts/"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/root/build/minimal-ctl"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/hyprctl"
 printf '#!/bin/sh\nprintf "250\\n"\n' > "$tmp/bin/getconf"

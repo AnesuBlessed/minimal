@@ -19,16 +19,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER = ROOT / "install.sh"
-# Extract only the presentation block: never execute the real installer here.
+# The presentation lives in scripts/installer-ui.sh (sourced by install.sh);
+# read it from there. Never execute the real installer here.
 installer = INSTALLER.read_text()
-start = "# BEGIN INSTALLER PRESENTATION\n"
-end = "# END INSTALLER PRESENTATION"
-assert installer.count(start) == installer.count(end) == 1
-UI_SOURCE = installer.split(start, 1)[1].split(end, 1)[0]
+UI_FILE = ROOT / "scripts" / "installer-ui.sh"
+assert UI_FILE.is_file(), "scripts/installer-ui.sh missing"
+ui_text = UI_FILE.read_text()
+UI_SOURCE = ui_text
 assert "source \"$ROOT_DIR/scripts/install-ui.sh\"" not in installer
-assert "bibata-cursor-theme-bin" in installer
+assert "bibata-cursor-theme-bin" in (ROOT / "scripts" / "installer-packages.sh").read_text()
 assert 'Wallpapers: %bSUPER + W%b\\n' in installer
-assert "(standalone picker)" not in installer
+assert "(standalone picker)" not in ui_text
 # The exit notice is armed before the first prompt and cleared only once the
 # greeter is copied, so a cancelled [y/N] still warns about the login screen.
 notice_trap = (
@@ -55,7 +56,7 @@ assert 'hl.env("PATH", user_bin .. ":" .. path)' in (ROOT / "hypr/hardware.lua")
 assert "Add ~/.local/bin to PATH" not in (ROOT / "install.sh").read_text()
 assert "minimal-update, minimal-doctor, minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland" \
     in (ROOT / "install.sh").read_text()
-assert "gsettings-desktop-schemas" in installer
+assert "gsettings-desktop-schemas" in (ROOT / "scripts" / "installer-packages.sh").read_text()
 assert "hyprctl setcursor Bibata-Modern-Ice 24" in (ROOT / "hypr/autostart.lua").read_text()
 
 

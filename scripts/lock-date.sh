@@ -11,17 +11,17 @@
 #                  (older layouts; the current one shows lock-day.sh's
 #                  sideways weekday image)
 # Colours come from the wallpaper palette; defaults apply when it is missing.
+
+# shellcheck source=scripts/lib-common.sh
+if [ -f "${0%/*}/lib-common.sh" ]; then
+    . "${0%/*}/lib-common.sh"
+else
+    . "$(dirname -- "$(readlink -f -- "$0")")/lib-common.sh"
+fi
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 ACCENT="#a5d8c8"
 
 # Palette values are interpolated into Pango markup; accept only hex colors.
-valid_color() {
-    case "$1" in
-        \#??????) case "${1#\#}" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
-        *) return 1 ;;
-    esac
-}
-
 upper() { awk '{ print toupper($0) }'; }
 
 case "${1:-}" in

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — everyday system care
 # =============================================================================
@@ -25,7 +30,6 @@ set -uo pipefail
 EARLYOOM_DROPIN=${MINIMAL_EARLYOOM_DROPIN:-/etc/systemd/system/earlyoom.service.d/minimal.conf}
 SDDM_PAM=${MINIMAL_SDDM_PAM:-/etc/pam.d/sddm}
 
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # Bytes free on / and the warning threshold: 10% of the disk, but at least
 # 2 GiB and never more than 10 GiB (a big disk does not warn at 50 GiB free).

@@ -9,8 +9,10 @@ source "$ROOT/tests/lib.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-helpers=$(sed -n '/^# BEGIN INSTALLER PACKAGE HELPERS$/,/^# END INSTALLER PACKAGE HELPERS$/p' "$ROOT/install.sh")
-[[ -n $helpers ]] || fail "installer helper block not found"
+# The package lists and helpers live in scripts/installer-packages.sh
+# (sourced by install.sh); evaluate that file directly.
+helpers=$(cat "$ROOT/scripts/installer-packages.sh")
+[[ -n $helpers ]] || fail "installer helper file not found"
 grep -q 'sudo pacman -Syu --needed' "$ROOT/install.sh" || fail "installer must sync and upgrade before installing"
 # The upgrade may only be skipped when nothing has to be installed.
 grep -q 'if \$skip_upgrade && minimal_packages_installed' "$ROOT/install.sh" \
@@ -29,7 +31,7 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 check_text = (root / "scripts" / "check.sh").read_text()
-install_text = (root / "install.sh").read_text()
+install_text = (root / "scripts" / "installer-packages.sh").read_text()
 
 core_block = re.search(r"^core_commands=\((.*?)\)", check_text, re.S | re.M)
 assert core_block, "check.sh has no core_commands list"
@@ -287,14 +289,13 @@ grep -qx 'custom fastfetch' "$config/fastfetch/config.jsonc" || fail 'audit must
 # A fresh install must reach the desktop without anyone typing
 # start-hyprland: SDDM on X11 with its X server, and a tty1 login as the
 # safety net (scripts/tty-session.sh hooked into the login shell).
-grep -qE '^    sddm xorg-server ' "$ROOT/install.sh" || fail "the X11 greeter needs xorg-server"
+grep -qE '^    sddm xorg-server ' "$ROOT/scripts/installer-packages.sh" || fail "the X11 greeter needs xorg-server"
 grep -qx 'DisplayServer=x11' "$ROOT/install.sh" || fail "SDDM must run its greeter on X11"
 grep -q 'log_ok "Login screen ready' "$ROOT/install.sh" || fail "the installer must verify the login path"
-sed -n '/^# BEGIN TTY SESSION DEPLOYMENT$/,/^# END TTY SESSION DEPLOYMENT$/p' "$ROOT/install.sh" > "$tmp/tty-block.sh"
-[[ -s $tmp/tty-block.sh ]] || fail "TTY SESSION DEPLOYMENT block missing"
+[[ -f "$ROOT/scripts/installer-tty.sh" ]] || fail "installer-tty.sh missing"
 run_tty_block() {
     HOME=$1 CONFIG_HOME=$1/.config ROOT_DIR=/opt/my\ minimal MINIMAL_LOGIN_SHELL=$2 \
-        bash -c 'log_info() { :; }; set -euo pipefail; source "$1"' _ "$tmp/tty-block.sh"
+        bash "$ROOT/scripts/installer-tty.sh"
 }
 mkdir -p "$tmp/tty-fish" "$tmp/tty-bash" "$tmp/tty-profile" "$tmp/tty-zsh"
 run_tty_block "$tmp/tty-fish" /usr/bin/fish

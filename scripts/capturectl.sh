@@ -35,12 +35,16 @@
 # =============================================================================
 set -euo pipefail
 
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 cmd="${1:-}"
 shots_dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
 recs_dir="${XDG_VIDEOS_DIR:-$HOME/Videos}/Recordings"
 stamp="$(date +%Y-%m-%d_%H-%M-%S)"
 
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # The shutter and the failure tone (Settings → Sounds); returns at once.
 sound() {

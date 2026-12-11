@@ -319,7 +319,7 @@ printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
 # The no-argument form asks minimal-native to paint a missing set.
 day_root=$tmp/dayroot
 mkdir -p "$day_root/scripts" "$day_root/build"
-cp "$ROOT/scripts/lock-day.sh" "$day_root/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock-day.sh" "$day_root/scripts/"
 cat > "$day_root/build/minimal-native" <<MOCK
 #!/bin/sh
 [ "\$1" = lock-date ] || exit 1
@@ -661,7 +661,7 @@ grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 # single-instance flock alive after a lock exits.
 section "lock starts without waiting for status helpers"
 mkdir -p "$tmp/asynclock/scripts" "$tmp/asyncruntime" "$tmp/asyncbin"
-cp "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/lock.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/"
 for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     cat > "$tmp/asynclock/scripts/$script" <<'MOCK'
 #!/bin/sh
@@ -689,7 +689,7 @@ unset ASYNC_PIDS ASYNC_LOG
 # A failed locker is not hidden by cleanup; notification holds are released.
 section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
-cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/"
 for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
@@ -711,7 +711,7 @@ section "lock layout env cache"
 mkdir -p "$tmp/cachelock/scripts" "$tmp/cachelock/build" "$tmp/cachelock/bin" \
     "$tmp/cachelock/config/minimal" "$tmp/cachelock/config/hypr" \
     "$tmp/cachelock/state/minimal" "$tmp/cachelock/run"
-cp "$ROOT/scripts/lock.sh" "$tmp/cachelock/scripts/lock.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/cachelock/scripts/"
 cat > "$tmp/cachelock/scripts/lock-layout.sh" <<'MOCK'
 #!/bin/sh
 printf 'env\n' >> "$ENV_CALLS"

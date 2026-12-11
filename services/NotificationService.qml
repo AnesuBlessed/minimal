@@ -209,6 +209,45 @@ Singleton {
         persistHistory()
     }
 
+    // Post a card straight from the shell, without a D-Bus sender: the
+    // what's-new notice after an update. It becomes a normal history entry
+    // (and pops up when popups are on), exactly like a real notification.
+    function showCard(title: string, body: string, appName: string, urgency): void {
+        const critical = urgency === NotificationUrgency.Critical
+        const shouldPresent = critical ? Config.notifications.allowCriticalAlerts
+            : Config.notifications.showPopups && !doNotDisturb
+        const entry = {
+            id: -1, // shell-generated: never coalesces with a D-Bus id
+            source: null,
+            appName: String(appName || "Minimal").slice(0, 200),
+            appIcon: "",
+            desktopEntry: "",
+            image: "",
+            title: String(title || "Minimal").slice(0, 4096),
+            body: String(body || "").slice(0, 4096),
+            urgency: urgency,
+            critical: critical,
+            expireTimeout: -1,
+            popupEligible: shouldPresent,
+            timestamp: Date.now(),
+            actions: [],
+            active: true,
+            unread: true
+        }
+        entry.key = "shell:" + String(entry.timestamp)
+        entry.provenance = HyprlandService.identityProvenance(
+            entry.desktopEntry, entry.appName)
+        history = [entry].concat(history)
+        history = history.slice(0, Config.notifications.historyLimit)
+        unread = history.filter(item => item.unread).length
+        persistHistory()
+        SoundService.notificationArrived(critical, null)
+        if (shouldPresent) {
+            current = entry
+            presentationRequested(entry.critical)
+        }
+    }
+
     function serializeEntry(entry): var {
         // Live D-Bus objects cannot cross a reload; keep plain data only.
         return {
@@ -479,7 +518,10 @@ Singleton {
         preferencesChanged()
     }
 
-    Component.onCompleted: loadHistory()
+    Component.onCompleted: {
+        loadHistory()
+        loadWhatsNew()
+    }
 
     property Timer exactFocusTimer: Timer {
         // IslandController releases HyprlandFocusGrab after Animations.fast.
@@ -503,6 +545,39 @@ Singleton {
         printErrors: false
         onSaveFailed: error => console.warn("Minimal notification history:",
             FileViewError.toString(error))
+    }
+
+    // The what's-new notice left by an update (minimal-update writes
+    // whats-new.json). Read once at startup; posted as a card and removed so
+    // it shows exactly once, on the first login after the update.
+    property FileView whatsNewFile: FileView {
+        path: StandardPaths.writableLocation(
+            StandardPaths.GenericStateLocation) + "/minimal/whats-new.json"
+        watchChanges: false
+        blockLoading: true
+        blockWrites: false
+        atomicWrites: false
+        printErrors: false
+    }
+
+    function loadWhatsNew(): void {
+        let parsed = null
+        try {
+            parsed = JSON.parse(whatsNewFile.text() || "")
+        } catch (error) {
+            parsed = null
+        }
+        if (parsed && typeof parsed.title === "string" && typeof parsed.body === "string") {
+            showCard(parsed.title, parsed.body, "Minimal",
+                parsed.urgent ? NotificationUrgency.Critical : NotificationUrgency.Normal)
+            // Remove the file so the notice is shown only once.
+            whatsNewRemove.command = ["rm", "-f", whatsNewFile.path]
+            whatsNewRemove.running = true
+        }
+    }
+
+    property Process whatsNewRemove: Process {
+        running: false
     }
 
     Instantiator {

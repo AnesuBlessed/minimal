@@ -134,7 +134,7 @@ grep -q '^FAIL no sound server answers' <<< "$out" || fail "no server: $out"
 
 section "installer: sound packages and setup"
 for pkg in pipewire pipewire-pulse pipewire-alsa wireplumber alsa-ucm-conf sof-firmware rtkit pavucontrol; do
-    grep -Eq "^[[:space:]]+[^#]*\\b$pkg\\b" "$ROOT/install.sh" || fail "install.sh must install $pkg"
+    grep -Eq "^[[:space:]]+[^#]*\\b$pkg\\b" "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install $pkg"
 done
 grep -q 'scripts/audio-setup.sh" apply' "$ROOT/install.sh" || fail "install.sh must apply the sound setup"
 grep -q 'scripts/audio-setup.sh" check' "$ROOT/scripts/self-check.sh" || fail "self-check must check sound"
@@ -163,6 +163,6 @@ if command -v cava >/dev/null 2>&1 && [[ $(command -v cava) == /usr/bin/* ]]; th
     (( status == 127 )) || fail "without cava the feed exits 127 (motion fallback), got $status"
 fi
 rm -rf "$feed"
-grep -qE '^ +cava$' "$ROOT/install.sh" || fail "install.sh must install cava for the media ring"
+grep -qE '^ +cava$' "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install cava for the media ring"
 
 printf 'Audio tests passed.\n'
