@@ -111,7 +111,7 @@ main() {
             || fail "install.sh stopped (see above). The checkout is already back; run ./install.sh in $root to finish."
         printf '\nMinimal went back to %s. minimal-update skips the version you left until a newer one is out.\n' \
             "$(git log --oneline -1)"
-        exec bash "$root/scripts/reboot-after.sh" update
+        exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
     fi
 
     local before before_full
@@ -206,7 +206,7 @@ main() {
     write_whats_new "$before_full"
     # Always reboot after an update: new packages, drivers, services,
     # keybinds, autostart and the shell all start fresh (C cancels the countdown).
-    exec bash "$root/scripts/reboot-after.sh" update
+    exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
 }
 
 main "$@"

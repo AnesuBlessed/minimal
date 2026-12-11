@@ -2,7 +2,10 @@
 # =============================================================================
 #  MINIMAL — reboot after an install or update (always)
 # =============================================================================
-#   reboot-after.sh install|update
+#   reboot-after.sh install|update [delay-seconds]
+#
+# The delay defaults to $MINIMAL_REBOOT_DELAY or 10. Pass a second argument
+# to override it (e.g. reboot-after.sh update 30 for a slower countdown).
 #
 # Every successful install and update ends with a reboot, so the machine
 # comes up on exactly what was installed: new packages, the kernel and
@@ -21,7 +24,7 @@
 set -uo pipefail
 
 what=${1:-install}
-delay=${MINIMAL_REBOOT_DELAY:-10}
+delay=${2:-${MINIMAL_REBOOT_DELAY:-10}}
 [[ $delay =~ ^[0-9]+$ ]] || delay=10
 
 if [[ ${MINIMAL_NO_REBOOT:-0} == 1 ]]; then
@@ -90,6 +93,9 @@ if $cancelled; then
     exit 0
 fi
 printf '\r  Rebooting now...      \n'
+
+# Flush filesystem writes so nothing is lost across the reboot.
+sync 2>/dev/null || true
 
 # The active local session may reboot without a password (logind policy);
 # otherwise sudo, whose ticket is usually still fresh from the install.

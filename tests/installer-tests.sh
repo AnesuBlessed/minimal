@@ -135,6 +135,18 @@ grep -q 'exec bash "$root/scripts/reboot-after.sh" update' "$ROOT/scripts/minima
     || fail "minimal-update must reboot after a successful update"
 grep -q "trap '' INT QUIT TSTP" "$ROOT/scripts/reboot-after.sh" \
     || fail "Ctrl+C must not cancel the reboot after an install"
+# The reboot delay is configurable: --reboot-delay N on install.sh, the
+# second argument to reboot-after.sh, and MINIMAL_REBOOT_DELAY as fallback.
+grep -q -- '--reboot-delay' "$ROOT/install.sh" \
+    || fail "install.sh must accept --reboot-delay"
+grep -q 'reboot-after.sh" install "${MINIMAL_REBOOT_DELAY:-10}"' "$ROOT/install.sh" \
+    || fail "install.sh must pass the delay to reboot-after.sh"
+grep -q 'reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"' "$ROOT/scripts/minimal-update.sh" \
+    || fail "minimal-update must pass the delay to reboot-after.sh"
+grep -q 'delay=${2:-' "$ROOT/scripts/reboot-after.sh" \
+    || fail "reboot-after.sh must accept a delay argument"
+grep -q '^sync 2>/dev/null || true$' "$ROOT/scripts/reboot-after.sh" \
+    || fail "reboot-after.sh must flush filesystem writes before rebooting"
 
 section "alternatives and missing packages"
 [[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"

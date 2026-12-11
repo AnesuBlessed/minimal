@@ -298,7 +298,8 @@ minimal_ui_finish() {
         minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
         printf '\033[1;38;5;151m  Minimal is installed.\033[0m\n' >&"$MINIMAL_UI_TTY"
         if ${reboot_now:-true}; then
-            printf '  Rebooting to the SDDM login screen (Hyprland is preselected).\n' >&"$MINIMAL_UI_TTY"
+            printf '  Rebooting in %ss to the SDDM login screen (Hyprland is preselected).\n' \
+                "${MINIMAL_REBOOT_DELAY:-10}" >&"$MINIMAL_UI_TTY"
         else
             printf '  The machine reboots once the update has finished.\n' >&"$MINIMAL_UI_TTY"
         fi

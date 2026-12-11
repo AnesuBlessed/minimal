@@ -91,13 +91,16 @@ skip_upgrade=false
 # copy already running during an update) passes it.
 reboot_now=true
 [[ ${MINIMAL_REBOOT_BY_CALLER:-0} == 1 ]] && reboot_now=false
-usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade]"
+usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
 for arg in "$@"; do
     case "$arg" in
         --yes) assume_yes=true ;;
         --skip-upgrade) skip_upgrade=true ;;
         --plain) plain=true ;;
         --replace-display-manager) replace_dm=true ;;
+        --reboot-delay) shift; [[ $# -gt 0 && $1 =~ ^[0-9]+$ ]] \
+            || die "Usage: ./install.sh --reboot-delay N"; MINIMAL_REBOOT_DELAY=$1 ;;
+        --reboot-delay=*) MINIMAL_REBOOT_DELAY=${arg#*=} ;;
         --no-reboot) ;;
         -h|--help) printf '%s\n' "$usage"; exit 0 ;;
         *) die "$usage" ;;
@@ -1034,7 +1037,8 @@ else
     minimal_ui_brand "${brand_cols:-0}" 30 "$brand_unicode"
     minimal_ui_rule "$brand_unicode"
     printf "%b  Minimal is installed.%b\n\n" "$bold$green" "$reset"
-    printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots)\n" "$bold$blue" "$reset"
+    printf "  • Start:      %bSDDM, then Hyprland%b (preselected; the machine reboots in %ss)\n" \
+        "$bold$blue" "$reset" "${MINIMAL_REBOOT_DELAY:-10}"
     printf "  • Launcher:   %bSUPER + A%b\n" "$bold$green" "$reset"
     printf "  • Clipboard:  %bSUPER + V%b\n" "$bold$green" "$reset"
     printf "  • Wallpapers: %bSUPER + W%b\n" "$bold$green" "$reset"
@@ -1050,5 +1054,5 @@ fi
 # opt-out). minimal-update sets MINIMAL_REBOOT_BY_CALLER and reboots itself
 # once it has printed its summary.
 if $reboot_now; then
-    bash "$ROOT_DIR/scripts/reboot-after.sh" install || true
+    bash "$ROOT_DIR/scripts/reboot-after.sh" install "${MINIMAL_REBOOT_DELAY:-10}" || true
 fi
