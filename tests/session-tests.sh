@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 # A copy of the scripts with its own build/ folder, so the helpers it finds
 # are the fakes below.
 mkdir -p "$tmp/root/scripts" "$tmp/root/build" "$tmp/bin" "$tmp/units" "$tmp/home"
-cp "$ROOT/scripts/session-services.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/self-check.sh" "$ROOT/scripts/rollback.sh" "$tmp/root/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/session-services.sh" "$ROOT/scripts/doctor.sh" "$ROOT/scripts/self-check.sh" "$ROOT/scripts/rollback.sh" "$tmp/root/scripts/"
 script=$tmp/root/scripts/session-services.sh
 log=$tmp/calls.log
 export MINIMAL_SYSTEMD_USER_DIR=$tmp/units HOME=$tmp/home PATH="$tmp/bin:$PATH"
@@ -130,7 +130,7 @@ ls "$tmp/home"/minimal-report-*.txt >/dev/null 2>&1 || fail "doctor must write i
 section "rollback: record, status, undo"
 repo=$tmp/repo
 mkdir -p "$repo/scripts" "$repo/build" "$repo/picker"
-cp "$ROOT/scripts/rollback.sh" "$ROOT/scripts/shell-run.sh" "$repo/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/rollback.sh" "$ROOT/scripts/shell-run.sh" "$repo/scripts/"
 export XDG_STATE_HOME=$tmp/state
 rb() { bash "$repo/scripts/rollback.sh" "$@"; }
 (

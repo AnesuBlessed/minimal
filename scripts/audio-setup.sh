@@ -20,12 +20,16 @@
 set -uo pipefail
 
 ROOT_DIR=${MINIMAL_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)}
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 CONFIG_HOME=${XDG_CONFIG_HOME:-$HOME/.config}
 UNITS=(pipewire.socket pipewire-pulse.socket wireplumber.service)
 CONFIGS=(pipewire.conf.d pipewire-pulse.conf.d)
 ASOUND_CARDS=${MINIMAL_ASOUND_CARDS:-/proc/asound/cards}
 
-have() { command -v "$1" >/dev/null 2>&1; }
 
 user_bus() { have systemctl && systemctl --user show-environment >/dev/null 2>&1; }
 

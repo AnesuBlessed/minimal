@@ -91,7 +91,7 @@ section "export-theme uses its own checkout, not ~/.config/minimal"
 # old ${MINIMAL_ROOT:-$HOME/.config/minimal} fallback could never find them.
 fake_root="$tmp/fake-root"
 mkdir -p "$fake_root/scripts"
-cp "$ROOT/scripts/export-theme.sh" "$fake_root/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/export-theme.sh" "$fake_root/scripts/"
 printf '#!/usr/bin/env bash\nprintf "refresh %%s\\n" "$*" >> "%s/helpers.log"\n' "$tmp" \
     > "$fake_root/scripts/manage-theme-integration.sh"
 chmod +x "$fake_root/scripts/"*.sh

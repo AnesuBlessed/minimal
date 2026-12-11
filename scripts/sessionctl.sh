@@ -8,8 +8,12 @@
 # =============================================================================
 set -euo pipefail
 
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 cmd="${1:-}"
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # logind returns yes, no, challenge or na; challenge means the action can
 # succeed after interactive authorization, so it should remain available.

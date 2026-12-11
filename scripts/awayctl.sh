@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — Stepping away: lock, idle, sleep and the lid
 # =============================================================================
@@ -26,7 +31,6 @@ set -uo pipefail
 
 SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # Bounded so a hung player, PulseAudio or compositor can never stall a lock or
 # use up logind's few seconds before sleep.

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — Clear the clipboard history (Super+Shift+C), after asking
 # =============================================================================
@@ -8,7 +13,6 @@
 # =============================================================================
 set -uo pipefail
 
-have() { command -v "$1" >/dev/null 2>&1; }
 notify() { have notify-send && notify-send -a Minimal -t 2500 "Clipboard" "$1" >/dev/null 2>&1; }
 
 have cliphist || exit 0

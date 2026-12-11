@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — session helpers as systemd user services
 # =============================================================================
@@ -35,7 +40,6 @@ SERVICES=(minimal-polkit minimal-usbd minimal-clipboard-text minimal-clipboard-i
 SESSION_VARS=(WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_ID
     XDG_SESSION_DESKTOP HYPRLAND_INSTANCE_SIGNATURE PATH LANG LANGUAGE LC_MESSAGES)
 
-have() { command -v "$1" >/dev/null 2>&1; }
 
 # systemd quotes: a path with spaces works as one argument.
 unit_quote() { printf '"%s"' "${1//\"/\\\"}"; }

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — battery charge limit (through TLP)
 # =============================================================================
@@ -58,7 +63,6 @@ ACTION=io.github.anesublessed.minimal.battery-care
 POLICY=$POLKIT_DIR/$ACTION.policy
 SELF=$(readlink -f -- "${BASH_SOURCE[0]}")
 
-have() { command -v "$1" >/dev/null 2>&1; }
 is_root() { [[ $EUID -eq 0 || ${MINIMAL_BATTERY_FAKE_ROOT:-} == 1 ]]; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
 

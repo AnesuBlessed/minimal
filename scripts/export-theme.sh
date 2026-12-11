@@ -7,6 +7,11 @@
 # =============================================================================
 set -euo pipefail
 
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 palette="${1:-}"
@@ -36,8 +41,8 @@ write_atomic() {
     return 1
 }
 
+# shellcheck disable=SC2034 # used by token() in lib-common.sh
 group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$palette")"
-token() { printf '%s' "$group" | jq -r --arg k "$1" '.[$k] // "#a899e6"'; }
 
 hex_rgb() {
     local hex="${1#\#}"

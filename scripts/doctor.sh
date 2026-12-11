@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
 # =============================================================================
 #  MINIMAL — minimal-doctor: one report with everything needed to debug
 # =============================================================================
@@ -18,7 +23,6 @@ set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/.." && pwd -P)
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/minimal
 
-have() { command -v "$1" >/dev/null 2>&1; }
 section() { printf '\n===== %s =====\n' "$1"; }
 # Run with a time limit, so one stuck tool cannot hang the report.
 run() { if have timeout; then timeout 20 "$@" 2>&1; else "$@" 2>&1; fi; }

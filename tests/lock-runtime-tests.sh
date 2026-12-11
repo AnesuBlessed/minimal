@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 section "Super+L single-instance guard"
 mkdir -p "$tmp/scripts" "$tmp/build" "$tmp/bin" "$tmp/run" "$tmp/empty-state/minimal" \
     "$tmp/empty-cache/minimal" "$tmp/empty-run"
-cp "$ROOT/scripts/lock.sh" "$tmp/scripts/lock.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/scripts/"
 for script in lock-avatar.sh lock-status.sh lock-day.sh lock-hover.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/scripts/$script"
 done

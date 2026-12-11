@@ -20,7 +20,11 @@
 # =============================================================================
 set -euo pipefail
 
-have() { command -v "$1" >/dev/null 2>&1; }
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 
 # Card profiles are an object keyed by name in pactl's JSON; accept arrays too.
 # "available" is a boolean in current pactl and "yes"/"no" in older ones.

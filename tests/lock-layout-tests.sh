@@ -114,7 +114,7 @@ export MOCK_MONITORS='[{"name":"one","width":1920,"height":1080,"scale":1,"trans
 export MOCK_MONITORS='[{"name":"valid","width":800,"height":500,"scale":1,"transform":0},{"name":"bad","width":800,"height":500,"scale":0,"transform":0}]'
 if "$ROOT/scripts/lock-layout.sh" scale >/dev/null 2>&1; then echo 'invalid monitor data accepted' >&2; exit 1; fi
 export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"scale":1,"transform":0}]'
-cp "$ROOT/scripts/lock.sh" "$ROOT/scripts/lock-layout.sh" "$tmp/wrapper/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$ROOT/scripts/lock-layout.sh" "$tmp/wrapper/scripts/"
 mkdir -p "$tmp/wrapper/hypr/legacy"
 cp "$ROOT/hypr/hyprlock.conf" "$tmp/wrapper/hypr/"
 cp "$legacy" "$tmp/wrapper/hypr/legacy/"

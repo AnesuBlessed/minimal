@@ -312,9 +312,9 @@ grep -q 'paths.script("session-services.sh") .. " start"' "$ROOT/hypr/autostart.
 grep -q 'cliphist store' "$ROOT/hypr/autostart.lua" && fail "clipboard watchers run as user services, not from autostart"
 grep -q 'scripts/session-services.sh" install' "$ROOT/install.sh" || fail "install.sh must write the session helper units"
 for package in xdg-utils ristretto mpv xarchiver unzip udisks2 gnome-keyring pacman-contrib earlyoom hyprsunset; do
-    grep -qE "^    (.* )?$package( |\$)" "$ROOT/install.sh" || fail "install.sh must install $package"
+    grep -qE "^    (.* )?$package( |\$)" "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install $package"
 done
-grep -qF "'7zip|p7zip'" "$ROOT/install.sh" || fail "install.sh must install 7zip"
+grep -qF "'7zip|p7zip'" "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install 7zip"
 grep -q 'scripts/system-care.sh" apply' "$ROOT/install.sh" || fail "install.sh must run system-care apply"
 grep -q 'scripts/default-apps.sh" apply' "$ROOT/install.sh" || fail "install.sh must run default-apps apply"
 grep -q 'AlertService.start()' "$ROOT/shell.qml" && grep -q 'NightLightService.start()' "$ROOT/shell.qml" \

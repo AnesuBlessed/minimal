@@ -3,18 +3,19 @@
 # Pass "compact" for a plain single-colour time.
 # The hour follows onSurface, with a quieter separator and accented minutes.
 # Defaults are used when the wallpaper palette is unavailable or invalid.
+
+# shellcheck source=scripts/lib-common.sh
+if [ -f "${0%/*}/lib-common.sh" ]; then
+    . "${0%/*}/lib-common.sh"
+else
+    . "$(dirname -- "$(readlink -f -- "$0")")/lib-common.sh"
+fi
 PALETTE="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json"
 FG="#e4ebf5"
 ACCENT="#a5d8c8"
 MUTED="#9aa7b8"
 
 # Palette values are interpolated into Pango markup; accept only hex colors.
-valid_color() {
-    case "$1" in
-        \#??????) case "${1#\#}" in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
-        *) return 1 ;;
-    esac
-}
 # The compact clock is one colour (set by hyprlock.conf); only the full
 # two-tone clock reads the palette, in a single jq pass.
 if [ "${1:-}" != compact ] && command -v jq >/dev/null 2>&1 && [ -r "$PALETTE" ]; then

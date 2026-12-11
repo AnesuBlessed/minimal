@@ -31,331 +31,14 @@ if [[ -z ${MINIMAL_INHIBITED:-} ]] && command -v systemd-inhibit >/dev/null 2>&1
         --why="Installing or updating Minimal" --mode=block bash "${BASH_SOURCE[0]}" "$@"
 fi
 
-# BEGIN INSTALLER PRESENTATION
-# Full-screen mode starts only after confirmation and sudo authentication.
-# An original block-letter wordmark in a single light grey: six rows tall
-# where the terminal has room (60 columns, 26 rows), the compact five-row one on narrower
-# terminals, and plain spaced letters without UTF-8 or room for either.
-minimal_ui_brand() {
-    local cols=$1 rows=$2 unicode=$3 line
-    local grey='\033[1;38;5;250m' reset='\033[0m'
-    local -a art large=(
-        '█     █  █████  █    █  █████  █     █   ████   █'
-        '██   ██    █    ██   █    █    ██   ██  █    █  █'
-        '█ █ █ █    █    █ █  █    █    █ █ █ █  █    █  █'
-        '█  █  █    █    █  █ █    █    █  █  █  ██████  █'
-        '█     █    █    █   ██    █    █     █  █    █  █'
-        '█     █  █████  █    █  █████  █     █  █    █  ██████'
-    ) compact=(
-        '█   █ █████ █   █ █████ █   █  ███  █'
-        '██ ██   █   ██  █   █   ██ ██ █   █ █'
-        '█ █ █   █   █ █ █   █   █ █ █ █████ █'
-        '█   █   █   █  ██   █   █   █ █   █ █'
-        '█   █ █████ █   █ █████ █   █ █   █ █████')
-    if [[ $unicode == 1 ]] && (( cols >= 60 && rows >= 26 )); then
-        art=("${large[@]}")
-    elif [[ $unicode == 1 ]] && (( cols >= 44 && rows >= 20 )); then
-        art=("${compact[@]}")
-    else
-        printf '%b\n  M I N I M A L%b\n' "$grey" "$reset"
-        return 0
-    fi
-    printf '\n'
-    for line in "${art[@]}"; do
-        printf '  %b%s%b\n' "$grey" "$line" "$reset"
-    done
-}
-
-# A thin grey rule under the wordmark.
-minimal_ui_rule() {
-    if [[ $1 == 1 ]]; then
-        printf '  \033[38;5;240m───────────────────────────────────────────────────────\033[0m\n'
-    else
-        printf '  \033[2m-------------------------------------------------------\033[0m\n'
-    fi
-}
-
-# Shown whenever the installer ends before the login screen was copied, so
-# a cancelled prompt or an early failure can never pass as a full update.
-minimal_sddm_notice() {
-    [[ ${SDDM_DEPLOYED:-0} == 1 ]] && return 0
-    printf '\n\033[1;33m  ============================================================\033[0m\n'
-    printf '\033[1;33m    !!  THE LOGIN SCREEN WAS NOT UPDATED\033[0m\n'
-    printf '\033[1;33m  ============================================================\033[0m\n'
-    printf '  The installer stopped before it copied the SDDM theme, so the\n'
-    printf '  login screen still shows the previous version (or none).\n'
-    printf '  Fix the cause above and run \033[1m./install.sh\033[0m again;\n'
-    printf '  answer \033[1my\033[0m at the prompts (Enter alone means "no").\n\n'
-}
-
-MINIMAL_UI_STAGES=("Backing up your configuration" "Preparing the AUR helper"
-    "Installing desktop packages" "Enabling system services"
-    "Building native components" "Setting up your desktop" "Verifying installation")
-
-# The installer's own log. Reading its open descriptor rather than the
-# log's path keeps the view live even if the file is renamed, rewritten or
-# deleted underneath it; the path is the fallback outside Linux.
-# A dedicated descriptor (not fd 1, which a command may briefly point at the
-# terminal) so reading it can never wait for keyboard input.
-minimal_ui_source() {
-    local fd=/proc/${MINIMAL_UI_PID:-0}/fd/${MINIMAL_UI_LOG_FD:-none}
-    if [[ -n ${MINIMAL_UI_PID:-} && -n ${MINIMAL_UI_LOG_FD:-} && -r $fd ]]; then
-        printf '%s' "$fd"
-    else
-        printf '%s' "$MINIMAL_UI_LOG"
-    fi
-}
-
-# Printable recent output: carriage returns become lines and control
-# characters (escape included) are dropped before reaching the terminal.
-# Colour and title sequences are removed whole so no "[32m" remnants show.
-minimal_ui_tail() {
-    { tr '\r' '\n' < "$(minimal_ui_source)"; } 2>/dev/null | tail -n "$1" \
-        | LC_ALL=C sed -e 's/\x1b\[[0-9;?]*[A-Za-z]//g' -e 's/\x1b\][^\x07\x1b]*\(\x07\|\x1b\\\)//g' | LC_ALL=C tr -d '\000-\010\013-\037\177' || true
-}
-
-# The program doing the work right now: the deepest process under the
-# installer, skipping shells and wrappers and this view itself ($2).
-minimal_ui_busy() {
-    command -v ps >/dev/null 2>&1 || return 0
-    ps -e -o pid=,ppid=,comm= 2>/dev/null | awk -v root="$1" -v skip="$2" '
-        { kids[$2] = kids[$2] " " $1; name[$1] = $3 }
-        function walk(pid, depth,   list, n, i) {
-            if (pid == skip) return
-            if (depth > 0 && name[pid] !~ /^(bash|sh|sudo|sleep|timeout|env|tee|cat|tail|tr|awk|ps)$/ && depth >= best_depth) {
-                best = name[pid]; best_depth = depth
-            }
-            n = split(kids[pid], list, " ")
-            for (i = 1; i <= n; i++) walk(list[i], depth + 1)
-        }
-        END { best_depth = 0; walk(root, 0); if (best != "") print best }'
-}
-
-minimal_ui_render() {
-    # Best effort: a command that fails to start (pacman replacing glibc)
-    # skips one refresh instead of ending the view.
-    set +e +o pipefail
-    local current=1 show_log=0 tick=0 key size rows cols line mark color i completed
-    local done_mark pending_mark bar_width filled elapsed started=$SECONDS
-    local now_line='' busy='' log_size=-1 size_now quiet changed=$SECONDS hint
-    local quiet_after=${MINIMAL_UI_QUIET_AFTER:-20}
-    local -a spin=('|' '/' '-' '\')
-    if [[ $MINIMAL_UI_UNICODE == 1 ]]; then spin=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏'); fi
-    while :; do
-        IFS= read -r current < "$MINIMAL_UI_STATE" || current=1
-        [[ $current =~ ^[1-7]$ ]] || current=1
-        size=$(stty size <&"$MINIMAL_UI_TTY" 2>/dev/null) || size='24 80'
-        read -r rows cols <<< "$size"
-        [[ $cols =~ ^[0-9]+$ ]] && (( cols > 0 )) || cols=80
-        [[ $rows =~ ^[0-9]+$ ]] && (( rows > 0 )) || rows=24
-        printf '\033[H\033[2J' >&"$MINIMAL_UI_TTY"
-        minimal_ui_brand "$cols" "$rows" "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
-        minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
-        elapsed=$((SECONDS - started))
-        printf '  \033[3;38;5;189mYour desktop, taking shape.\033[0m   \033[2m%d:%02d\033[0m\n\n' \
-            $((elapsed / 60)) $((elapsed % 60)) >&"$MINIMAL_UI_TTY"
-        completed=$((current - 1))
-        done_mark='='; pending_mark='-'
-        if [[ $MINIMAL_UI_UNICODE == 1 ]]; then done_mark='━'; pending_mark='─'; fi
-        # A 28-cell bar; the filled part fades from lilac to periwinkle.
-        bar_width=28
-        filled=$((completed * bar_width / 7))
-        printf '  ' >&"$MINIMAL_UI_TTY"
-        for (( i=0; i<bar_width; i++ )); do
-            if (( i < filled )); then
-                printf '\033[38;5;%sm%s' $(( i < bar_width / 2 ? 183 : 147 )) "$done_mark" >&"$MINIMAL_UI_TTY"
-            else
-                printf '\033[38;5;238m%s' "$pending_mark" >&"$MINIMAL_UI_TTY"
-            fi
-        done
-        printf '\033[0m  \033[1m%s\033[0m\033[2m / 7\033[0m\n\n' "$completed" >&"$MINIMAL_UI_TTY"
-        for i in "${!MINIMAL_UI_STAGES[@]}"; do
-            # A short console shows only the active row, without overflowing.
-            if (( rows < 20 && i + 1 != current )); then continue; fi
-            if (( i + 1 < current )); then
-                mark='+'; [[ $MINIMAL_UI_UNICODE == 1 ]] && mark='✓'
-                color='\033[38;5;151m'
-            elif (( i + 1 == current )); then
-                mark=${spin[tick % ${#spin[@]}]}; color='\033[1;38;5;225m'
-            else
-                mark='.'; [[ $MINIMAL_UI_UNICODE == 1 ]] && mark='·'
-                color='\033[38;5;241m'
-            fi
-            printf '  %b%s  %s\033[0m\n' "$color" "$mark" "${MINIMAL_UI_STAGES[i]:0:$((cols > 6 ? cols - 6 : 1))}" >&"$MINIMAL_UI_TTY"
-        done
-        # Twice a second: has the log grown? New output updates the "Now"
-        # line; a long quiet spell names the program that is still busy
-        # (found at once, then rechecked every two seconds), so a slow upgrade or build never looks
-        # like a frozen installer.
-        if (( tick % 3 == 0 )); then
-            size_now=$(stat -L -c %s "$(minimal_ui_source)" 2>/dev/null) || size_now=0
-            if [[ $size_now != "$log_size" ]]; then
-                log_size=$size_now changed=$SECONDS busy=''
-                now_line=$(minimal_ui_tail 12 | sed '/^[[:space:]]*$/d' | tail -n 1) || now_line=''
-                now_line=${now_line#"${now_line%%[![:space:]]*}"}
-            elif (( SECONDS - changed >= quiet_after )) && [[ -z $busy ]] || (( tick % 12 == 0 && SECONDS - changed >= quiet_after )); then
-                busy=$(minimal_ui_busy "$MINIMAL_UI_PID" "$BASHPID") || busy=''
-            fi
-        fi
-        quiet=$((SECONDS - changed))
-        case $current in
-            3) hint='Upgrades and downloads can take a while.' ;;
-            5) hint='Compiling can take several minutes.' ;;
-            *) hint='Progress counts stages, not time.' ;;
-        esac
-        printf '\n' >&"$MINIMAL_UI_TTY"
-        if [[ -n $now_line ]]; then
-            printf '  \033[38;5;189mNow:\033[0m \033[2m%s\033[0m\n' "${now_line:0:$((cols > 10 ? cols - 10 : 1))}" >&"$MINIMAL_UI_TTY"
-        fi
-        if (( quiet >= quiet_after )); then
-            line="Still working${busy:+ ($busy)}; no new output for $((quiet / 60)):$(printf '%02d' $((quiet % 60))). Please wait."
-            printf '  \033[38;5;222m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$MINIMAL_UI_TTY"
-        elif (( cols < 70 )); then
-            printf '  \033[2mPlease keep this window open.\033[0m\n' >&"$MINIMAL_UI_TTY"
-        else
-            line="$hint Please keep this window open."
-            printf '  \033[2m%s\033[0m\n' "${line:0:$((cols - 4))}" >&"$MINIMAL_UI_TTY"
-        fi
-        if (( show_log )) && (( rows >= 32 )); then
-            printf '\n  Recent output (full log is saved):\n' >&"$MINIMAL_UI_TTY"
-            # Untrusted command output: control characters are already
-            # stripped; each line is limited to the terminal width.
-            while IFS= read -r line; do
-                printf '  \033[2m%s\033[0m\n' "${line:0:$((cols > 4 ? cols - 4 : 1))}" >&"$MINIMAL_UI_TTY"
-            done < <(minimal_ui_tail 4)
-        elif (( show_log )); then
-            printf '  Enlarge the terminal to see recent output.\n' >&"$MINIMAL_UI_TTY"
-        fi
-        printf '\n  \033[2m[L] %s log   ·   Ctrl+C to interrupt\033[0m\n' "$([[ $show_log == 1 ]] && printf 'Hide' || printf 'Show')" >&"$MINIMAL_UI_TTY"
-        tick=$((tick + 1))
-        if (( tick % 120 == 0 )); then
-            "$MINIMAL_REAL_SUDO" -n -v </dev/null >/dev/null 2>&1 || true
-        fi
-        key=''
-        if IFS= read -r -s -n 1 -t 0.16 -u "$MINIMAL_UI_TTY" key; then
-            if [[ $key == [lL] ]]; then show_log=$((1 - show_log)); fi
-        fi
-    done
-}
-
-minimal_ui_start() {
-    local state_home=${XDG_STATE_HOME:-$HOME/.local/state} locale_value
-    [[ -t 0 && -t 1 && ${TERM:-dumb} != dumb ]] || return 1
-    command -v stty >/dev/null 2>&1 || return 1
-    MINIMAL_REAL_SUDO=$(command -v sudo) || return 1
-    [[ $MINIMAL_REAL_SUDO == /* ]] || return 1
-    MINIMAL_UI_SAVED_TTY=$(stty -g </dev/tty 2>/dev/null) || return 1
-    (umask 077; mkdir -p "$state_home/minimal/install-logs") || return 1
-    MINIMAL_UI_LOG=$(umask 077; mktemp "$state_home/minimal/install-logs/install-XXXXXXXX.log") || return 1
-    MINIMAL_UI_TMP=$(mktemp -d) || return 1
-    MINIMAL_UI_STATE="$MINIMAL_UI_TMP/stage"
-    if ! printf '1\n' > "$MINIMAL_UI_STATE"; then
-        rm -rf -- "$MINIMAL_UI_TMP"
-        return 1
-    fi
-    # Prevent the installer and nested AUR tools from competing with the UI
-    # for terminal input. If authentication expires, sudo fails clearly instead
-    # of waiting for a password behind the full-screen display.
-    if ! mkdir -p "$MINIMAL_UI_TMP/bin"; then
-        rm -rf -- "$MINIMAL_UI_TMP"
-        return 1
-    fi
-    if ! cat > "$MINIMAL_UI_TMP/bin/sudo" <<'SHIM'
-#!/usr/bin/env bash
-exec "$MINIMAL_REAL_SUDO" -n "$@"
-SHIM
-    then
-        rm -rf -- "$MINIMAL_UI_TMP"
-        return 1
-    fi
-    if ! chmod 700 "$MINIMAL_UI_TMP/bin/sudo" || ! exec {MINIMAL_UI_TTY}<>/dev/tty; then
-        rm -rf -- "$MINIMAL_UI_TMP"
-        return 1
-    fi
-    export MINIMAL_REAL_SUDO
-    MINIMAL_UI_PID=$$
-    PATH="$MINIMAL_UI_TMP/bin:$PATH"
-    export PATH
-    locale_value=${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}
-    MINIMAL_UI_UNICODE=0
-    [[ ${locale_value,,} == *utf-8* || ${locale_value,,} == *utf8* ]] && MINIMAL_UI_UNICODE=1
-    # The alternate screen preserves the user's earlier confirmation and prompt.
-    printf '\033[?1049h\033[?25l' >&"$MINIMAL_UI_TTY"
-    exec > "$MINIMAL_UI_LOG" 2>&1 < /dev/null
-    exec {MINIMAL_UI_LOG_FD}>&1
-    printf 'Minimal installation log\n'
-    # The view never writes into the log: during a glibc upgrade even sed or
-    # tail can fail to start for a moment, and that must stay invisible.
-    minimal_ui_render 2>/dev/null &
-    MINIMAL_UI_RENDER_PID=$!
-    return 0
-}
-
-minimal_ui_stage() {
-    local stage=$1
-    if [[ -n ${MINIMAL_UI_STATE:-} ]]; then
-        printf '%s\n' "$stage" > "$MINIMAL_UI_STATE"
-    fi
-}
-
-minimal_ui_finish() {
-    local rc=$1 warning_count=0 failed_stage=1
-    trap - INT TERM
-    if [[ -n ${MINIMAL_UI_RENDER_PID:-} ]]; then
-        kill "$MINIMAL_UI_RENDER_PID" 2>/dev/null || true
-        wait "$MINIMAL_UI_RENDER_PID" 2>/dev/null || true
-    fi
-    stty "$MINIMAL_UI_SAVED_TTY" <&"$MINIMAL_UI_TTY" 2>/dev/null || true
-    printf '\033[?25h\033[?1049l' >&"$MINIMAL_UI_TTY"
-    # If something replaced the log file during the run, the installer kept
-    # writing to the original: save that, so "Full log" holds everything.
-    local log_source
-    log_source=$(minimal_ui_source)
-    if [[ $log_source != "$MINIMAL_UI_LOG" && ! $log_source -ef $MINIMAL_UI_LOG ]]; then
-        (umask 077; cat "$log_source" > "$MINIMAL_UI_LOG.saved" && mv -f -- "$MINIMAL_UI_LOG.saved" "$MINIMAL_UI_LOG") 2>/dev/null || true
-    fi
-    warning_count=$(grep -c '\[WARN\]' "$(minimal_ui_source)" 2>/dev/null) || true
-    printf '\n' >&"$MINIMAL_UI_TTY"
-    if (( rc == 0 )); then
-        minimal_ui_brand 80 30 "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
-        minimal_ui_rule "$MINIMAL_UI_UNICODE" >&"$MINIMAL_UI_TTY"
-        printf '\033[1;38;5;151m  Minimal is installed.\033[0m\n' >&"$MINIMAL_UI_TTY"
-        if ${reboot_now:-true}; then
-            printf '  Rebooting to the SDDM login screen (Hyprland is preselected).\n' >&"$MINIMAL_UI_TTY"
-        else
-            printf '  The machine reboots once the update has finished.\n' >&"$MINIMAL_UI_TTY"
-        fi
-        printf '  Launcher: Super+A   Clipboard: Super+V   Wallpapers: Super+W\n' >&"$MINIMAL_UI_TTY"
-        printf '  Settings: Super+,   Power: Super+Esc\n' >&"$MINIMAL_UI_TTY"
-        printf '  Preview the login screen: minimal-login-preview\n' >&"$MINIMAL_UI_TTY"
-        if (( warning_count > 0 )); then
-            printf '  %s warning(s); review the install log.\n' "$warning_count" >&"$MINIMAL_UI_TTY"
-        fi
-        if [[ ${FASTFETCH_NOTICE:-0} == 1 ]]; then
-            printf '  Fastfetch configuration was preserved; see the log and INSTALL.md.\n' >&"$MINIMAL_UI_TTY"
-        fi
-    else
-        IFS= read -r failed_stage < "$MINIMAL_UI_STATE" || failed_stage=1
-        [[ $failed_stage =~ ^[1-7]$ ]] || failed_stage=1
-        printf '\033[1;31m  Installation stopped (exit %s).\033[0m\n' "$rc" >&"$MINIMAL_UI_TTY"
-        printf '  Stage: %s\n' "${MINIMAL_UI_STAGES[failed_stage - 1]}" >&"$MINIMAL_UI_TTY"
-        printf '  Review the log and resolve the cause before retrying.\n' >&"$MINIMAL_UI_TTY"
-        printf '  If administrator authentication expired, rerun with --plain.\n' >&"$MINIMAL_UI_TTY"
-        printf '\n  Recent output:\n' >&"$MINIMAL_UI_TTY"
-        minimal_ui_tail 8 >&"$MINIMAL_UI_TTY" || true
-    fi
-    if [[ -n ${backup:-} ]]; then
-        printf '\n  Backup: %s\n' "$(printf '%s' "$backup" | LC_ALL=C tr -d '\000-\037\177')" >&"$MINIMAL_UI_TTY"
-    fi
-    printf '  Full log: %s\n\n' "$(printf '%s' "$MINIMAL_UI_LOG" | LC_ALL=C tr -d '\000-\037\177')" >&"$MINIMAL_UI_TTY"
-    minimal_sddm_notice >&"$MINIMAL_UI_TTY"
-    rm -rf -- "$MINIMAL_UI_TMP"
-}
-# END INSTALLER PRESENTATION
+# Presentation (wordmark, full-screen view): scripts/installer-ui.sh
+# shellcheck source=scripts/installer-ui.sh
+source "$ROOT_DIR/scripts/installer-ui.sh"
 
 # Every failed exit from here on reports a login screen that was not
 # copied, including a cancelled prompt. The full-screen view replaces this
 # trap and prints the notice itself.
+# shellcheck disable=SC2034 # read by installer-ui.sh
 SDDM_DEPLOYED=0
 # The login-screen warning is only meaningful once this run got as far as
 # offering to install: a usage error (not Arch, run as root, an unknown option)
@@ -366,317 +49,9 @@ export INSTALL_ATTEMPTED=0
 trap 'rc=$?; if (( rc != 0 && INSTALL_ATTEMPTED == 1 )); then minimal_sddm_notice >&2; fi' EXIT
 [[ "$EUID" -ne 0 ]] || die "Run the installer as your desktop user, not as root."
 
-# BEGIN INSTALLER PACKAGE HELPERS
-# Package lists and pure helpers. tests/installer-tests.sh extracts this block
-# and runs it against mock pacman/systemctl; it must not perform changes.
-#
-# A repository entry may list alternatives separated by `|`; the first name
-# the configured repositories can resolve (directly or as a provision) wins.
-# Upstream Rofi gained native Wayland support in 2.0, so `rofi-wayland` may
-# be provided by `rofi` on current systems.
-PACKAGES=(
-    # Compositor and Wayland stack
-    hyprland hyprlock hypridle
-    xorg-xwayland wayland-protocols
-    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
-
-    # Desktop essentials
-    foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
-    thunar-archive-plugin android-udev
-    # Opening things: xdg-open behind every "Open" button, a picture viewer,
-    # a video and music player (mpv-mpris puts it in the Island's media
-    # controls), a text editor, and the archive tool Thunar's "Extract here"
-    # needs (scripts/default-apps.sh makes them the defaults where none is
-    # set; scripts and AppImages run through scripts/run-file.sh).
-    xdg-utils ristretto mpv mpv-mpris mousepad xarchiver unzip '7zip|p7zip'
-    # USB sticks and SD cards mount on plug-in, with a notification
-    # (build/minimal-usbd talks to UDisks2; polkit asks through the shell's
-    # dialog, build/minimal-polkit).
-    udisks2
-    # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
-    gnome-keyring
-    # Everyday care (scripts/system-care.sh): weekly package-cache cleaning
-    # and a low-memory guard that closes a tab before the desktop freezes.
-    pacman-contrib earlyoom
-    # Night light (warmer colours in the evening), and the screen colour
-    # picker behind the accent colour "Pick" button in Settings.
-    hyprsunset hyprpicker
-    # Complete icon set for Thunar when the optional Tela-circle AUR build
-    # is unavailable (scripts/app-theme.sh picks whichever is whole).
-    papirus-icon-theme
-
-    # Shell, launcher, clipboard, capture
-    'rofi-wayland|rofi' cliphist wl-clipboard grim slurp swappy wf-recorder
-    # Wallpaper daemon (swww was renamed upstream to awww; identical CLI)
-    awww jq imagemagick libnotify fastfetch ffmpeg
-    qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats
-    qt5ct qt6ct gnome-themes-extra dconf
-
-    # Audio, network, hardware. Sound path: PipeWire (+ pipewire-pulse for
-    # PulseAudio apps, pipewire-alsa for ALSA apps) -> WirePlumber -> ALSA
-    # (UCM profiles from alsa-ucm-conf; Intel/AMD DSP firmware from
-    # sof-firmware, without which many laptops have no sound card at all).
-    # rtkit gives PipeWire realtime priority, so sound does not crackle while
-    # a slow CPU is busy. pavucontrol is the full mixer (per-app volume).
-    pipewire pipewire-pulse pipewire-alsa wireplumber libpulse playerctl
-    # The music ring around the media cover (scripts/cava-feed.sh); it runs
-    # only while music plays and the ring is on screen.
-    cava
-    alsa-utils alsa-ucm-conf sof-firmware rtkit pavucontrol
-    bluez bluez-utils networkmanager upower power-profiles-daemon
-    brightnessctl pciutils wireless_tools curl polkit
-
-    # Build toolchain
-    base-devel rust cargo gcc make pkg-config lua git
-
-    # Fonts
-    inter-font ttf-jetbrains-mono-nerd ttf-font-awesome noto-fonts noto-fonts-emoji
-
-    # Display manager and OCR
-    # qt6-virtualkeyboard is imported at the top of the greeter's MenuArea.qml;
-    # without it SDDM fails to build the theme and falls back to the embedded
-    # greeter. hunspell is its required runtime dependency.
-    # The greeter runs on X11 (DisplayServer=x11 below), so the X server is
-    # listed itself: without it SDDM shows a black screen and the machine
-    # looks like it booted to a console.
-    sddm xorg-server qt6-virtualkeyboard tesseract tesseract-data-eng
-)
-
-AUR_PACKAGES=(
-    quickshell
-    bibata-cursor-theme-bin
-)
-AUR_OPTIONAL=(
-    vscodium-bin
-    tela-circle-icon-theme-dracula
-)
-
-# Commands verified after installation: command:package-spec:source.
-CORE_COMMANDS=(
-    "Hyprland:hyprland:repo" "hyprctl:hyprland:repo" "hyprlock:hyprlock:repo"
-    "hypridle:hypridle:repo" "foot:foot:repo" "rofi:rofi-wayland|rofi:repo"
-    "wl-copy:wl-clipboard:repo" "cliphist:cliphist:repo" "grim:grim:repo"
-    "slurp:slurp:repo" "jq:jq:repo" "magick:imagemagick:repo" "awww:awww:repo"
-    "fastfetch:fastfetch:repo" "ffmpeg:ffmpeg:repo" "notify-send:libnotify:repo" "zenity:zenity:repo"
-    "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
-    "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
-    "wpctl:wireplumber:repo" "pactl:libpulse:repo"
-)
-
-# True when the sync databases can resolve a target (name or provision).
-minimal_repo_has() {
-    pacman -Sp --print-format '%n' -- "$1" >/dev/null 2>&1
-}
-
-# First resolvable alternative of a `a|b` spec; nonzero when none resolves.
-minimal_pick_alternative() {
-    local spec=$1 alternative
-    local -a alternatives
-    IFS='|' read -r -a alternatives <<< "$spec"
-    for alternative in "${alternatives[@]}"; do
-        if minimal_repo_has "$alternative"; then
-            printf '%s\n' "$alternative"
-            return 0
-        fi
-    done
-    return 1
-}
-
-# Split PACKAGES into REPO_TARGETS (resolvable now) and REPO_MISSING (specs
-# no repository provides; retried after the database sync, then the AUR).
-# Anything already installed is left out: `pacman -Syu` upgrades it anyway,
-# and listing it only fills the log with "is up to date -- skipping". That
-# includes a name another installed package provides (tuned-ppd provides
-# power-profiles-daemon, rustup provides rust): installing the named package
-# would ask to remove the one the user chose. For `a|b`, either counts.
-minimal_spec_installed() {
-    local alternative
-    local -a alternatives
-    IFS='|' read -r -a alternatives <<< "$1"
-    for alternative in "${alternatives[@]}"; do
-        pacman -T -- "$alternative" >/dev/null 2>&1 && return 0
-    done
-    return 1
-}
-
-minimal_resolve_repo_packages() {
-    local spec chosen
-    REPO_TARGETS=()
-    REPO_MISSING=()
-    for spec in "${PACKAGES[@]}"; do
-        minimal_spec_installed "$spec" && continue
-        if chosen=$(minimal_pick_alternative "$spec"); then
-            REPO_TARGETS+=("$chosen")
-        else
-            REPO_MISSING+=("$spec")
-        fi
-    done
-}
-
-# True when every package Minimal needs is already installed (a name or a
-# provision; for `a|b` specs, either alternative). Read from the local
-# database only: no sync, no network.
-minimal_packages_installed() {
-    local spec alternative found
-    local -a names=() alternatives
-    for spec in "${PACKAGES[@]}" "${AUR_PACKAGES[@]}"; do
-        if [[ $spec == *'|'* ]]; then
-            IFS='|' read -r -a alternatives <<< "$spec"
-            found=false
-            for alternative in "${alternatives[@]}"; do
-                if pacman -T -- "$alternative" >/dev/null 2>&1; then
-                    found=true
-                    break
-                fi
-            done
-            $found || return 1
-        else
-            names+=("$spec")
-        fi
-    done
-    (( ${#names[@]} == 0 )) || pacman -T -- "${names[@]}" >/dev/null 2>&1
-}
-
-# Installed packages that pacman would have to remove to install the given
-# targets. Only exact package names are detected; an undetected (virtual)
-# conflict makes pacman stop rather than remove anything, because conflict
-# removal is only auto-accepted after this list has been approved.
-minimal_detect_conflicts() {
-    (( $# > 0 )) || return 0
-    local name
-    local -A wanted=() reported=()
-    for name in "$@"; do wanted[$name]=1; done
-    while IFS= read -r name; do
-        [[ -n $name && $name != None ]] || continue
-        name=${name%%[<>=]*}
-        [[ -z ${wanted[$name]:-} && -z ${reported[$name]:-} ]] || continue
-        if pacman -Qq -- "$name" >/dev/null 2>&1; then
-            reported[$name]=1
-            printf '%s\n' "$name"
-        fi
-    done < <(LC_ALL=C pacman -Si -- "$@" 2>/dev/null | awk '
-        /^Conflicts With/ { field = 1; sub(/^[^:]*:/, ""); print; next }
-        /^[^ \t]/ { field = 0 }
-        field { print }' | tr -s ' \t' '\n\n')
-}
-
-# The VA-API driver for the Intel GPU in `lspci -nn` output ($1), or nothing
-# without one. intel-media-driver (iHD) supports Broadwell (5th gen) and newer
-# only; Sandy Bridge, Ivy Bridge, Haswell, Bay Trail and older (device IDs
-# below 0x1000, or 0x2axx-0x2exx for GM45/G45) need libva-intel-driver (i965).
-minimal_intel_video_driver() {
-    local id
-    id=$(grep -Ei '(VGA|3D|Display)[^:]*:.*\[8086:[0-9a-f]{4}\]' <<< "$1" | head -n 1 \
-        | grep -Eio '\[8086:[0-9a-f]{4}\]' | tail -n 1 | cut -c7-10) || true
-    [[ $id =~ ^[0-9a-fA-F]{4}$ ]] || return 0
-    if (( 16#$id < 16#1000 || (16#$id >= 16#2a00 && 16#$id <= 16#2eff) )); then
-        printf 'libva-intel-driver\n'
-    else
-        printf 'intel-media-driver\n'
-    fi
-}
-
-# The power mode service to install, as package names. TLP with tlp-pd is
-# the default: tlp-pd serves the same D-Bus API as power-profiles-daemon with
-# all three modes on any CPU (scripts/battery-care.sh gives CPUs without an
-# energy setting a performance governor for Performance), and TLP also keeps
-# the battery charge limit in Settings across boots and suspends. tlp-pd
-# conflicts with power-profiles-daemon and tuned-ppd (and tlp with tuned), so
-# pacman lists them for removal and the installer asks first.
-# Without tlp-pd in the repositories (TLP older than 1.9), the old choice:
-# power-profiles-daemon offers Performance only through a CPU energy setting
-# (Intel HWP/EPP or EPB, AMD P-State) or firmware profiles, so keep tuned-ppd
-# where it is installed and switch to it when power-profiles-daemon reports
-# no Performance mode, the CPU offers the performance governor and the
-# repositories have tuned-ppd; otherwise power-profiles-daemon.
-# $1: `scripts/power-profiles.sh status` output, $2: the CPU's governors.
-minimal_power_packages() {
-    local status=$1 governors=$2 backend profiles
-    if pacman -Qq -- tlp-pd >/dev/null 2>&1 \
-            || { minimal_repo_has tlp && minimal_repo_has tlp-pd; }; then
-        printf 'tlp\ntlp-pd\n'
-        return 0
-    fi
-    if pacman -Qq -- tuned-ppd >/dev/null 2>&1; then
-        printf 'tuned\ntuned-ppd\n'
-        return 0
-    fi
-    backend=$(sed -n 's/^backend=//p' <<< "$status")
-    profiles=$(sed -n 's/^profiles=//p' <<< "$status")
-    if [[ $backend == power-profiles-daemon && -n $profiles && ,$profiles, != *,performance,* \
-            && " $governors " == *" performance "* ]] \
-            && minimal_repo_has tuned && minimal_repo_has tuned-ppd; then
-        printf 'tuned\ntuned-ppd\n'
-        return 0
-    fi
-    printf 'power-profiles-daemon\n'
-}
-
-# The enabled display manager when it is not SDDM (for example gdm or
-# lightdm). `systemctl enable sddm` fails while another one owns the
-# display-manager.service alias.
-# Print the network manager that already owns the machine, if it is not
-# NetworkManager: enabling NetworkManager beside systemd-networkd or a
-# standalone iwd makes them fight over the same interfaces.
-minimal_other_network_manager() {
-    local unit
-    systemctl is-enabled --quiet NetworkManager.service 2>/dev/null && return 0
-    for unit in systemd-networkd iwd; do
-        if systemctl is-enabled --quiet "$unit.service" 2>/dev/null \
-            || systemctl is-active --quiet "$unit.service" 2>/dev/null; then
-            printf '%s\n' "$unit"
-            return 0
-        fi
-    done
-}
-
-minimal_other_display_manager() {
-    local alias target name
-    alias="${MINIMAL_SYSTEMD_DIR:-/etc/systemd/system}/display-manager.service"
-    [[ -L $alias ]] || return 0
-    target=$(readlink -- "$alias") || return 0
-    name=${target##*/}
-    name=${name%.service}
-    [[ -n $name && $name != sddm ]] || return 0
-    printf '%s\n' "$name"
-}
-
-# SDDM preselects the session and user recorded in its state file. Render the
-# first-install state deterministically so the greeter opens on Minimal's
-# session instead of whichever entry happens to be listed first.
-minimal_sddm_state() {
-    printf '[Last]\nSession=%s\nUser=%s\n' "$1" "$2"
-}
-
-# SDDM reads state.conf from the sddm user's home directory.
-minimal_sddm_state_path() {
-    local home
-    home=$(getent passwd sddm 2>/dev/null | cut -d: -f6) || true
-    printf '%s/state.conf' "${home:-/var/lib/sddm}"
-}
-
-# Match SDDM's own order: the first Wayland session directory that contains
-# the entry wins. The pacman fallback covers a non-default SessionDir.
-minimal_hyprland_session() {
-    local dir path
-    local -a dirs
-    read -r -a dirs <<< "${MINIMAL_WAYLAND_SESSION_DIRS:-/usr/local/share/wayland-sessions /usr/share/wayland-sessions}" || true
-    for dir in "${dirs[@]}"; do
-        path=$dir/hyprland.desktop
-        if [[ -f $path ]]; then
-            printf '%s\n' "$path"
-            return 0
-        fi
-    done
-    path=$(pacman -Qlq hyprland 2>/dev/null \
-        | awk '/\/wayland-sessions\/hyprland\.desktop$/ { print; exit }' || true)
-    if [[ -n $path && -f $path ]]; then
-        printf '%s\n' "$path"
-        return 0
-    fi
-    return 1
-}
-# END INSTALLER PACKAGE HELPERS
+# Package lists and pure helpers: scripts/installer-packages.sh
+# shellcheck source=scripts/installer-packages.sh
+source "$ROOT_DIR/scripts/installer-packages.sh"
 brand_cols=0
 if [[ -t 0 && -t 1 ]]; then
     read -r _ brand_cols < <(stty size 2>/dev/null || printf '0 0\n')
@@ -1266,7 +641,9 @@ fi
 minimal_fastfetch_config() {
     local dir=$1 file="$1/config.jsonc" legacy
     if [[ -L $file || ( -e $file && ! -f $file ) || -e $dir/config.json || -L $dir/config.json ]]; then
-        FASTFETCH_NOTICE=1
+        # shellcheck disable=SC2034 # read by installer-ui.sh
+        # shellcheck disable=SC2034 # read by installer-ui.sh
+FASTFETCH_NOTICE=1
         log_warn "Preserving Fastfetch config or symlink in $dir; see INSTALL.md to activate Minimal manually."
     elif [[ ! -e $file ]]; then
         cp -- "$ROOT_DIR/fastfetch/config.jsonc" "$file"
@@ -1280,14 +657,17 @@ minimal_fastfetch_config() {
                 return
             fi
         done
-        FASTFETCH_NOTICE=1
+        # shellcheck disable=SC2034 # read by installer-ui.sh
+FASTFETCH_NOTICE=1
         log_warn "Preserving custom Fastfetch config in $dir; see INSTALL.md to activate Minimal manually."
     fi
 }
 
+# shellcheck disable=SC2034 # read by installer-ui.sh
 FASTFETCH_NOTICE=0
 if [[ -L "$CONFIG_HOME/minimal/fastfetch" ]]; then
-    FASTFETCH_NOTICE=1
+    # shellcheck disable=SC2034 # read by installer-ui.sh
+FASTFETCH_NOTICE=1
     log_warn "Preserving your Minimal Fastfetch symlink; see INSTALL.md to activate Minimal manually."
 else
     mkdir -p "$CONFIG_HOME/minimal/fastfetch"
@@ -1295,13 +675,15 @@ else
     if [[ -L "$CONFIG_HOME/fastfetch" ]]; then
         # Never repoint a user-owned or dangling symlink.
         if [[ $(readlink -f -- "$CONFIG_HOME/fastfetch") != "$(readlink -f -- "$CONFIG_HOME/minimal/fastfetch")" ]]; then
-            FASTFETCH_NOTICE=1
+            # shellcheck disable=SC2034 # read by installer-ui.sh
+FASTFETCH_NOTICE=1
             log_warn "Preserving your Fastfetch symlink; Minimal's theme was NOT applied. See INSTALL.md."
         fi
     elif [[ -d "$CONFIG_HOME/fastfetch" ]]; then
         minimal_fastfetch_config "$CONFIG_HOME/fastfetch"
     elif [[ -e "$CONFIG_HOME/fastfetch" ]]; then
-        FASTFETCH_NOTICE=1
+        # shellcheck disable=SC2034 # read by installer-ui.sh
+FASTFETCH_NOTICE=1
         log_warn "Preserving your Fastfetch path; Minimal's theme was NOT applied. See INSTALL.md."
     else
         ln -s "$CONFIG_HOME/minimal/fastfetch" "$CONFIG_HOME/fastfetch"
@@ -1345,7 +727,8 @@ if [[ -d "$ROOT_DIR/sddm/silent" ]]; then
     [[ -f /usr/share/sddm/themes/minimal/Main.qml ]] \
         || die "SDDM theme copy is incomplete (Main.qml missing)"
     # The theme itself is in place; later steps only refresh its data.
-    SDDM_DEPLOYED=1
+    # shellcheck disable=SC2034 # read by installer-ui.sh
+SDDM_DEPLOYED=1
 
     # Older Minimal installers copied the engine to `silent/` (the repo folder
     # name). Remove that stale copy, but only if it is ours — never an
@@ -1598,74 +981,8 @@ else
 fi
 # END FISH PROMPT DEPLOYMENT
 
-# BEGIN TTY SESSION DEPLOYMENT
-# Safety net behind the SDDM login screen: a login on tty1 starts Hyprland
-# (scripts/tty-session.sh), so a machine whose greeter fails still ends in
-# the desktop without anyone typing start-hyprland. Hooked into the login
-# shell only; Minimal owns the fish drop-in and a marked block elsewhere.
-login_shell=${MINIMAL_LOGIN_SHELL:-$(getent passwd "${USER:-$(id -un)}" 2>/dev/null | cut -d: -f7)}
-tty_hook_begin='# >>> minimal tty session >>>'
-tty_hook_end='# <<< minimal tty session <<<'
-tty_session_q=$(printf '%q' "$ROOT_DIR/scripts/tty-session.sh")
-# Replace (or append) Minimal's marked block in a POSIX/bash/zsh profile.
-minimal_profile_hook() {
-    local file=$1 tmp
-    tmp=$(mktemp) || return 1
-    if [[ -f $file ]]; then
-        awk -v b="$tty_hook_begin" -v e="$tty_hook_end" '
-            $0 == b { skip = 1; next }
-            $0 == e { skip = 0; next }
-            !skip' "$file" > "$tmp"
-    fi
-    {
-        printf '%s\n' "$tty_hook_begin"
-        printf '# Start Hyprland after a login on tty1 (Minimal; the login screen is the normal way in).\n'
-        printf 'if bash %s check; then exec bash %s start; fi\n' "$tty_session_q" "$tty_session_q"
-        printf '%s\n' "$tty_hook_end"
-    } >> "$tmp"
-    if ! cmp -s "$tmp" "$file" 2>/dev/null; then
-        cat -- "$tmp" > "$file"
-    fi
-    rm -f -- "$tmp"
-}
-case ${login_shell##*/} in
-    fish)
-        mkdir -p -- "$CONFIG_HOME/fish/conf.d"
-        {
-            printf '# Written by Minimal'"'"'s installer (rewritten on every install).\n'
-            printf '# Start Hyprland after a login on tty1; the login screen is the normal way in.\n'
-            printf 'if status is-login; and bash %s check\n' "$tty_session_q"
-            printf '    exec bash %s start\n' "$tty_session_q"
-            printf 'end\n'
-        } > "$CONFIG_HOME/fish/conf.d/minimal-tty-session.fish"
-        tty_hook="$CONFIG_HOME/fish/conf.d/minimal-tty-session.fish"
-        ;;
-    bash)
-        # bash reads only the first of these; a new ~/.bash_profile would
-        # hide an existing ~/.profile, so extend whichever is in use.
-        if [[ -f $HOME/.bash_profile ]]; then tty_hook=$HOME/.bash_profile
-        elif [[ -f $HOME/.bash_login ]]; then tty_hook=$HOME/.bash_login
-        elif [[ -f $HOME/.profile ]]; then tty_hook=$HOME/.profile
-        else
-            tty_hook=$HOME/.bash_profile
-            printf '[[ -f ~/.bashrc ]] && . ~/.bashrc\n' > "$tty_hook"
-        fi
-        minimal_profile_hook "$tty_hook"
-        ;;
-    zsh)
-        tty_hook=$HOME/.zprofile
-        minimal_profile_hook "$tty_hook"
-        ;;
-    *)
-        tty_hook=""
-        ;;
-esac
-if [[ -n $tty_hook ]]; then
-    log_info "A login on tty1 starts Hyprland too (safety net behind SDDM): $tty_hook"
-else
-    log_info "Login shell ${login_shell:-unknown}: no tty1 autostart; SDDM is the way in."
-fi
-# END TTY SESSION DEPLOYMENT
+# tty1 safety-net deployment: scripts/installer-tty.sh
+bash "$ROOT_DIR/scripts/installer-tty.sh"
 
 # A running hypridle still holds the lock command under the old Zenith path,
 # which the migration moved; restart it on the new config so idle locking

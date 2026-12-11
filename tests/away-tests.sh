@@ -12,7 +12,7 @@ command -v jq >/dev/null 2>&1 || fail "jq is required"
 tmp=$(mktemp -d)
 trap 'pkill -f "$tmp/scripts/awayctl.sh" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/scripts" "$tmp/run" "$tmp/config/hypr"
-cp "$ROOT/scripts/awayctl.sh" "$tmp/scripts/awayctl.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/awayctl.sh" "$tmp/scripts/"
 export MOCK_LOG=$tmp/log MOCK_DIR=$tmp XDG_RUNTIME_DIR=$tmp/run XDG_CONFIG_HOME=$tmp/config
 export PATH="$tmp/bin:$PATH" MINIMAL_AWAY_POLL=0.1
 : > "$MOCK_LOG"
@@ -205,7 +205,7 @@ reset
 printf 'hypridle\nmpvpaper\n' > "$tmp/running"
 echo "42 mpvpaper -p -o no-audio loop hwdec=auto-safe eDP-1 /w.mp4" > "$tmp/mpvpaper-args"
 cp "$ROOT/hypr/hypridle.conf" "$XDG_CONFIG_HOME/hypr/hypridle.conf"
-cp "$ROOT/scripts/lock.sh" "$tmp/scripts/lock.sh"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/scripts/"
 out=$(away check)
 for want in "OK locking pauses media players" "OK locking stops and saves a screen recording" \
         "OK media pauses before sleep" "OK an idle lock keeps music playing" \

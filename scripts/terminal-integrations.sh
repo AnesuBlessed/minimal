@@ -10,6 +10,11 @@
 # =============================================================================
 set -euo pipefail
 
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 cmd="${1:-}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
@@ -25,10 +30,10 @@ require_palette() {
     command -v jq >/dev/null 2>&1 || { echo "terminal-integrations: jq is required" >&2; exit 1; }
     mode="$(jq -r '.mode // "dark"' "$PALETTE")"
     [[ "$mode" == "light" && -f "$STATE_HOME/minimal/app-theme/disabled" ]] || mode="dark"
-    group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$PALETTE")"
+    # shellcheck disable=SC2034 # used by token() in lib-common.sh
+group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$PALETTE")"
 }
 
-token() { printf '%s' "$group" | jq -r --arg k "$1" '.[$k] // "#a899e6"'; }
 
 write_kitty() {
     local accent surface text muted container tmp
