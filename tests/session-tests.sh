@@ -163,7 +163,7 @@ out=$(rb shell) || fail "rollback: $out"
 [[ $(cat "$repo/build/minimal-native") == A-bin ]] || fail "the binaries must be back"
 [[ -x $repo/build/minimal-native ]] || fail "restored binaries stay executable"
 git -C "$repo" stash list | grep -q "minimal rollback" || fail "local edits must be stashed, not lost"
-[[ $(cat "$repo/picker/config.json") == '{"layout":"mine"}' ]] || fail "the picker choice survives"
+[[ $(cat "$repo/picker/config.json") == '{"number_of_pictures":3}' ]] || fail "the picker settings survive"
 [[ $(rb held) == "$B" ]] || fail "the version left must be held"
 [[ $(rb status) == NONE ]] || fail "one step back only"
 status=0; rb shell >/dev/null 2>&1 || status=$?

@@ -1184,7 +1184,7 @@ Item {
                                     SettingsAdvanced {
                                         open: root.advancedOpen
                                         onToggled: root.advancedOpen = !root.advancedOpen
-                                        summary: "Duration, picker layout, login video, library"
+                                        summary: "Duration, login video, library"
                                         SettingsGroup {
                                             SliderRow {
                                                 divider: false
@@ -1194,20 +1194,6 @@ Item {
                                                 suffix: " s"
                                                 value: Config.wallpaper.transitionDuration
                                                 onAdjusted: value => WallpaperService.setTransitionDuration(value)
-                                            }
-                                            SettingsRow {
-                                                title: "Picker layout"
-                                                detail: "Used by Super + W"
-                                                Repeater {
-                                                    model: WallpaperService.pickerLayouts
-                                                    delegate: SettingsChoice {
-                                                        required property string modelData
-                                                        compact: true
-                                                        label: WallpaperService.pickerLayoutLabel(modelData)
-                                                        selected: WallpaperService.pickerLayout === modelData
-                                                        onActivated: WallpaperService.setPickerLayout(modelData)
-                                                    }
-                                                }
                                             }
                                             SettingsRow {
                                                 title: "Login screen video"

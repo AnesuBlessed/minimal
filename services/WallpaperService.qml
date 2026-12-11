@@ -65,58 +65,6 @@ QtObject {
         return SettingsStore.setWallpaperTransition(transition)
     }
 
-    // Picker layout selection lives in picker/config.json (active_layout),
-    // which the standalone picker watches, so changes apply without a restart.
-    readonly property var pickerLayouts: [
-        "shell-coverflow.qml",
-        "shell-floating.qml",
-        "shell-grid-view.qml"
-    ]
-    property string pickerLayout: "shell-floating.qml"
-
-    function pickerLayoutLabel(name: string): string {
-        return name.replace(/\\.qml$/, "").replace(/^shell-/, "")
-            .split("-")
-            .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-            .join(" ")
-    }
-
-    property FileView pickerConfigFile: FileView {
-        path: Quickshell.shellDir + "/picker/config.json"
-        blockLoading: true
-        blockWrites: true
-        atomicWrites: true
-        preload: true
-        printErrors: false
-        onLoaded: root.readPickerConfig(text())
-    }
-
-    function readPickerConfig(raw: string): void {
-        try {
-            const parsed = JSON.parse(raw || "{}")
-            const layout = String(parsed?.active_layout || "")
-            if (pickerLayouts.includes(layout))
-                pickerLayout = layout
-        } catch (error) {
-            console.warn("Minimal could not read picker config:", error)
-        }
-    }
-
-    function setPickerLayout(name: string): bool {
-        if (!pickerLayouts.includes(name) || name === pickerLayout)
-            return false
-        try {
-            const parsed = JSON.parse(pickerConfigFile.text() || "{}")
-            parsed.active_layout = name
-            pickerConfigFile.setText(JSON.stringify(parsed, null, 2) + "\n")
-            pickerLayout = name
-            return true
-        } catch (error) {
-            console.warn("Minimal could not update the picker layout:", error)
-            return false
-        }
-    }
-
     function setTransitionDuration(duration: real): bool {
         return SettingsStore.setWallpaperTransitionDuration(duration)
     }

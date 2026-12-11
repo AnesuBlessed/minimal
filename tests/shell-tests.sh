@@ -914,15 +914,10 @@ ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
 [[ $ocr_bind == *'area("ocr")'* ]] \
     || fail 'OCR binding bypasses capturectl ocr'
 
-for layout in grid-view coverflow; do
-    grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
-done
 # Every picker layout shares the quarter-resolution blurred backdrop, and
 # the gallery layout keeps its real mirror reflection and date pill.
-for layout in floating coverflow grid-view; do
-    grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-$layout.qml"
-    if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"; then fail "picker layout $layout falls back to sans-serif"; fi
-done
+grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
+if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
@@ -931,12 +926,10 @@ grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker
 # The picker lives in the desktop shell: a layout that quits, or reads its
 # config relative to the Quickshell root, would take the shell down or read
 # the wrong file once hosted there.
-for layout in floating coverflow grid-view; do
-    if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-$layout.qml"; then
-        fail "picker layout $layout quits or reads its config from the Quickshell root"
-    fi
-    grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-$layout.qml"
-done
+if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-floating.qml"; then
+    fail "picker layout floating quits or reads its config from the Quickshell root"
+fi
+grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-floating.qml"
 grep -Fq 'source: Qt.resolvedUrl("picker/PickerHost.qml")' "$ROOT/shell.qml"
 grep -q 'active: root.open$' "$ROOT/picker/PickerHost.qml"
 grep -q 'target: "picker"' "$ROOT/core/ShellActions.qml"

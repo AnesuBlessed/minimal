@@ -37,7 +37,7 @@ if [[ $mode == --check ]]; then
     exit 0
 fi
 for command in tar gcc cargo; do command -v "$command" >/dev/null || fail "Missing required command: $command"; done
-# Minimal's picker currently stores its layout in this tracked file. Permit
+# Minimal's picker stores user settings in this tracked file. Permit
 # precisely that unstaged regular-file edit only if the update does not touch
 # it; Git can fast-forward while leaving it in place. Everything else remains
 # a hard stop, including staged edits, symlinks and incoming config changes.
