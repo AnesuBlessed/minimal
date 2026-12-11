@@ -36,6 +36,10 @@ stop_wallpaper_daemon() {
         printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" \
             > "$XDG_RUNTIME_DIR/minimal-session-ending" 2>/dev/null || true
     fi
+    # The session helpers (systemd user services) end with the session too.
+    if have systemctl; then
+        systemctl --user stop minimal-session.target >/dev/null 2>&1 || true
+    fi
     have pkill || return 0
     pkill -TERM -u "$uid" -x 'awww-daemon|swww-daemon|hypridle' >/dev/null 2>&1 || return 0
     for ((i = 0; i < 20; i++)); do

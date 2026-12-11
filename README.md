@@ -90,12 +90,13 @@ your settings, wallpapers and login theme to the new names, then reboots.
 | `Print` or `Super + Shift + S` | Screenshot an area: drag, or click a window |
 | `Super + S` | Save and copy the screen you are using |
 
-Two terminal commands come with it:
+Three terminal commands come with it:
 
 | Command | Does |
 | --- | --- |
 | `minimal-login-preview` | Shows the login screen in a window for 60 seconds (`minimal-login-preview 20` for 20) |
 | `minimal-fetch` | The terminal greeting with live readings; any key stops it |
+| `minimal-doctor` | Writes one report (versions, self-check, helper and shell errors) to `~/minimal-report-*.txt` to share when something breaks |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
 updates, backups, troubleshooting and more shortcuts, see the

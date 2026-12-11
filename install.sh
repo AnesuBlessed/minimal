@@ -1199,7 +1199,7 @@ chmod +x "$ROOT_DIR/scripts/"*.sh
 # User commands. A file the user put there under the same name is kept.
 mkdir -p "$HOME/.local/bin"
 for user_cmd in minimal-update:minimal-update.sh minimal-login-preview:login-preview.sh \
-        minimal-fetch:minimal-fetch.sh; do
+        minimal-fetch:minimal-fetch.sh minimal-doctor:doctor.sh; do
     cmd_path="$HOME/.local/bin/${user_cmd%%:*}"
     if [[ -L $cmd_path || ! -e $cmd_path ]]; then
         ln -sfn "$ROOT_DIR/scripts/${user_cmd#*:}" "$cmd_path"
@@ -1211,7 +1211,16 @@ case ":$PATH:" in
     *":$HOME/.local/bin:"*) ;;
     # Hyprland puts ~/.local/bin on PATH for the session (hypr/hardware.lua),
     # so the commands work in any shell after the next Hyprland login.
-    *) log_info "minimal-update, minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland." ;;
+    *) log_info "minimal-update, minimal-doctor, minimal-login-preview and minimal-fetch work in new terminals after you log back in to Hyprland." ;;
+esac
+
+# Session helpers (polkit agent, USB drives, clipboard history) as systemd
+# user services: restarted within seconds if they crash, logged to the
+# journal. Hyprland's autostart starts them at each login.
+case $(bash "$ROOT_DIR/scripts/session-services.sh" install 2>&1) in
+    *UNITS=written*) log_info "Session helpers set up as systemd user services (they start at the next login)." ;;
+    *UNITS=current*) ;;
+    *) log_warn "Could not write the session helpers' systemd units; they start without supervision." ;;
 esac
 
 # Hyprlock reads fonts through fontconfig, not the shell's FontLoaders, so
