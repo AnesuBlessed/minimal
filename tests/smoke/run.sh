@@ -24,7 +24,11 @@ OUT=${MINIMAL_SMOKE_OUT:-$ROOT/build/smoke}
 # A private session bus, like a login session has.
 if [[ -z ${MINIMAL_SMOKE_INNER:-} ]]; then
     for tool in quickshell sway grim magick dbus-run-session; do
-        command -v "$tool" >/dev/null || { echo "smoke: $tool is not installed" >&2; exit 2; }
+        if ! command -v "$tool" >/dev/null; then
+            echo "smoke: $tool is not installed" >&2
+            [[ -n ${GITHUB_ACTIONS:-} ]] && echo "::error title=Smoke::$tool is not installed"
+            exit 2
+        fi
     done
     rm -rf -- "$OUT"; mkdir -p -- "$OUT"
     MINIMAL_SMOKE_INNER=1 exec dbus-run-session -- bash "${BASH_SOURCE[0]}" "$@"
@@ -49,10 +53,26 @@ failures=()
 fail() { failures+=("$*"); printf 'FAIL  %s\n' "$*"; }
 pass() { printf 'ok    %s\n' "$*"; }
 sway_pid="" shell_pid=""
+# CI logs are not always reachable; annotations are. On failure, the tails
+# of the logs go there too.
+annotate() { # level title text...
+    local text
+    text=$(printf '%s' "$3" | head -c 7000 | sed -E 's/\x1b\[[0-9;]*m//g' \
+        | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+    printf '::%s title=%s::%s\n' "$1" "$2" "$text"
+}
 cleanup() {
+    local status=$?
     [[ -n $shell_pid ]] && kill "$shell_pid" 2>/dev/null
     [[ -n $sway_pid ]] && kill "$sway_pid" 2>/dev/null
     wait 2>/dev/null
+    if [[ -n ${GITHUB_ACTIONS:-} ]] && (( status != 0 || ${#failures[@]} )); then
+        local f log
+        for f in "${failures[@]}"; do annotate error Smoke "$f"; done
+        for log in sway shell safe; do
+            [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
+        done
+    fi
     rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -71,7 +91,7 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if [[ -z ${socket:-} ]]; then
-    echo "smoke: sway did not start:" >&2; tail -n 30 "$OUT/sway.log" >&2; exit 1
+    fail "sway did not start"; tail -n 30 "$OUT/sway.log" >&2; exit 1
 fi
 export WAYLAND_DISPLAY=$socket
 pass "headless Wayland session ($socket)"
@@ -226,10 +246,7 @@ fi
 if [[ -n ${GITHUB_ACTIONS:-} ]]; then
     # Annotations are readable without downloading the artifact.
     printf '::notice title=Smoke summary::%s\n' "$(tr '\n' ' ' < "$OUT/summary.txt")"
-    for f in "${failures[@]}"; do printf '::error title=Smoke::%s\n' "$f"; done
-    if [[ -s $OUT/errors.txt ]]; then
-        printf '::error title=QML errors::%s\n' "$(head -c 6000 "$OUT/errors.txt" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
-    fi
+    [[ -s $OUT/errors.txt ]] && annotate error "QML errors" "$(cat "$OUT/errors.txt")"
 fi
 if (( ${#failures[@]} )); then
     printf '\n%d smoke check(s) failed. Screenshots and logs: %s\n' "${#failures[@]}" "${OUT#"$ROOT"/}"
