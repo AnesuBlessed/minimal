@@ -325,6 +325,9 @@ install_all() {
     is_root && sudo=()
     have tlp || die "TLP is not installed."
     "${sudo[@]}" install -D -m 0755 -- "$SELF" "$HELPER" || die "Cannot install $HELPER."
+    # The helper is a copy of this script; it needs the shared library too.
+    "${sudo[@]}" install -D -m 0755 -- "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+        "${HELPER%/*}/lib-common.sh" || die "Cannot install lib-common.sh next to $HELPER."
     tmp=$(mktemp) || die "mktemp failed"
     policy_xml > "$tmp"
     "${sudo[@]}" install -D -m 0644 -- "$tmp" "$POLICY" || { rm -f "$tmp"; die "Cannot install $POLICY."; }
