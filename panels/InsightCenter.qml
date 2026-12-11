@@ -125,47 +125,57 @@ Item {
                 }
             }
 
-            Loader {
-                anchors.fill: parent
+            // Each page comes from its file, so a mistake in one shows
+            // "Unable to load this page" in its place; the others still open.
+            PageLoader {
                 objectName: "page-weather"
                 active: root.selectedPage === "weather" || pageContent.visited.weather === true
                 visible: root.selectedPage === "weather"
-                sourceComponent: WeatherPage {}
+                source: Qt.resolvedUrl("WeatherPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-calendar"
                 active: root.selectedPage === "calendar" || pageContent.visited.calendar === true
                 visible: root.selectedPage === "calendar"
-                sourceComponent: CalendarPage {}
+                source: Qt.resolvedUrl("CalendarPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-media-center"
                 active: root.selectedPage === "media-center" || pageContent.visited["media-center"] === true
                 visible: root.selectedPage === "media-center"
-                sourceComponent: MediaPage {}
+                source: Qt.resolvedUrl("MediaPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-system"
                 active: root.selectedPage === "system" || pageContent.visited.system === true
                 visible: root.selectedPage === "system"
-                sourceComponent: SystemPage {}
+                source: Qt.resolvedUrl("SystemPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-battery"
                 active: root.selectedPage === "battery" || pageContent.visited.battery === true
                 visible: root.selectedPage === "battery"
-                sourceComponent: BatteryService.available ? batteryPage : powerPage
+                source: Qt.resolvedUrl(BatteryService.available ? "BatteryPage.qml" : "PowerPage.qml")
             }
-            Component { id: batteryPage; BatteryPage {} }
-            Component { id: powerPage; PowerPage {} }
+        }
+    }
+
+    // A page whose file failed to load says so in its place.
+    component PageLoader: Loader {
+        id: pageLoader
+        anchors.fill: parent
+
+        Text {
+            anchors.centerIn: parent
+            visible: pageLoader.visible && pageLoader.status === Loader.Error
+            text: "Unable to load this page"
+            color: Theme.surfaceVariantText
+            font.family: Typefaces.soft
+            font.pixelSize: Theme.textBody
         }
     }
 

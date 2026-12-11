@@ -33,6 +33,7 @@ report() {
     fi
     have quickshell && printf 'quickshell  %s\n' "$(run quickshell --version | head -n 1)"
     have hyprctl && printf 'hyprland    %s\n' "$(run hyprctl version | head -n 1)"
+    printf 'rollback    %s\n' "$(bash "$ROOT/scripts/rollback.sh" status 2>/dev/null || echo unknown)"
     printf 'kernel      %s\n' "$(uname -r)"
     [[ -r /etc/os-release ]] && printf 'system      %s\n' "$(. /etc/os-release; echo "${PRETTY_NAME:-$NAME}")"
     printf 'memory      %s\n' "$(free -h 2>/dev/null | awk '/^Mem:/ { print $2 " total, " $7 " available" }')"

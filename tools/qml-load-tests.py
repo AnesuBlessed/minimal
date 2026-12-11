@@ -377,6 +377,34 @@ QtObject {{
     }}
 }}
 ''')
+    # SafePanel (core/) builds the shell's top-level parts from their files:
+    # a broken part must cost only itself, with its error kept and a notice
+    # on its screen, while the next part still builds.
+    (base / "BrokenPart.qml").write_text("import QtQuick\nQtObject { function escape() {} }\n")
+    (base / "GoodPart.qml").write_text("import QtQuick\nQtObject { property var screen; property int answer: 42 }\n")
+    safe_qml = base / "SafeCheck.qml"
+    safe_qml.write_text(f'''import QtQuick
+import "{(ROOT / "core").as_uri()}"
+QtObject {{
+    property QtObject screen: QtObject {{ objectName: "screen-1" }}
+    property SafePanel broken: SafePanel {{
+        label: "The broken part"
+        source: "{(base / "BrokenPart.qml").as_uri()}"
+        properties: ({{ screen: screen }})
+        showOnScreen: true
+    }}
+    property SafePanel good: SafePanel {{
+        source: "{(base / "GoodPart.qml").as_uri()}"
+        properties: ({{ screen: screen }})
+        showOnScreen: true
+    }}
+    // A binding: the parts build in their own Component.onCompleted.
+    readonly property string result: [broken.object === null, broken.error.indexOf("Illegal method name") >= 0,
+        broken.notice !== null, good.object ? good.object.answer : -1,
+        good.object && good.object.screen ? good.object.screen.objectName : "",
+        good.error === "", good.notice === null].join("|")
+}}
+''')
     for module, name, main_qml in loaders:
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(main_qml)))
         instance = component.create()
@@ -393,6 +421,12 @@ QtObject {{
         want = "true|Mount \tUSB\n|anesu|Password: |false|true#RESPOND\t7\ta\\tb\\\\c\n"
         if got != want:
             problems.append(f"PolkitService round trip: got {got!r}, want {want!r}")
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(safe_qml)))
+        check = component.create()
+        got = check.property("result") if check else "; ".join(e.toString() for e in component.errors())
+        want = "true|true|true|42|screen-1|true|true"
+        if got != want:
+            problems.append(f"SafePanel isolation: got {got!r}, want {want!r}")
     # Compile every other QML file (the vendored SDDM greeter runs elsewhere).
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
                            capture_output=True, text=True, check=True).stdout.split()

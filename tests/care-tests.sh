@@ -239,6 +239,7 @@ section "shell supervisor: restarts after a crash, not after a stop"
 cat > "$tmp/bin/fakeshell" <<'MOCK'
 #!/usr/bin/env bash
 echo "start $*" >> "$MOCK_LOG"
+[[ -n ${MINIMAL_SAFE_REASON:-} ]] && echo "reason $MINIMAL_SAFE_REASON (root $MINIMAL_SAFE_ROOT)" >> "$MOCK_LOG"
 code=$(head -n 1 "$MOCK_DIR/codes"); sed -i 1d "$MOCK_DIR/codes"
 exit "${code:-0}"
 MOCK
@@ -262,8 +263,27 @@ for code in 143 130 129; do
 done
 
 : > "$MOCK_LOG"; printf '1\n1\n1\n1\n1\n1\n' > "$tmp/codes"
-if run_shell; then fail "a crash loop must give up with an error"; fi
-[[ $(grep -c '^start' "$MOCK_LOG") == 4 ]] || fail "give up after three restarts: $(cat "$MOCK_LOG")"
+# A crash loop (three restarts within two minutes) starts safe mode; its
+# "Try again" (a clean exit) gives the real shell a fresh start.
+: > "$MOCK_LOG"; printf '1\n1\n1\n1\n0\n0\n' > "$tmp/codes"
+run_shell || fail "after Try again, a clean exit ends the supervisor cleanly"
+grep '^start' "$MOCK_LOG" | sed -n 5p | grep -q -- "^start -n -p $ROOT/safe\$" \
+    || fail "safe mode must start after the fourth failure: $(cat "$MOCK_LOG")"
+grep -q "^reason It stopped 4 times within two minutes (last exit code 1). (root $ROOT)\$" "$MOCK_LOG" \
+    || fail "safe mode needs the reason and the checkout: $(cat "$MOCK_LOG")"
+grep '^start' "$MOCK_LOG" | sed -n 6p | grep -q -- "^start -n -p $ROOT\$" || fail "Try again restarts the real shell"
+[[ $(grep -c '^start' "$MOCK_LOG") == 6 ]] || fail "safe mode flow: $(cat "$MOCK_LOG")"
+grep -q 'notify' "$MOCK_LOG" && fail "safe mode is the message; no notification on top"
+grep -q 'safe mode after 3 restarts' "$XDG_STATE_HOME/minimal/shell-restarts.log" || fail "safe mode must be logged"
+
+# Safe mode stopping in the session's end (SIGTERM) is a quiet exit.
+: > "$MOCK_LOG"; printf '1\n1\n1\n1\n143\n' > "$tmp/codes"
+run_shell || fail "the session ending during safe mode is not an error"
+
+# Safe mode that fails too gives up with a notification.
+: > "$MOCK_LOG"; printf '1\n1\n1\n1\n1\n1\n1\n1\n' > "$tmp/codes"
+if run_shell; then fail "a failing safe mode must give up with an error"; fi
+[[ $(grep -c '^start' "$MOCK_LOG") == 7 ]] || fail "give up after three safe mode tries: $(cat "$MOCK_LOG")"
 grep -q 'notify .*The shell keeps stopping' "$MOCK_LOG" || fail "giving up must notify"
 
 # Hyprland gone (session ended): nothing to restart into.
