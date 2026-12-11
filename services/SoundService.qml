@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 import "../core"
 
-// Minimal's event sounds: soft generated tones (assets/sounds, made by
+// Minimal's event sounds: a small generated instrument set (assets/sounds, made by
 // tools/render-sounds.py), each allowed by its own switch in Settings →
 // Sounds under one master switch and level. They play through the default
 // output like any other sound, so a muted output silences them.
