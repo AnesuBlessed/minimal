@@ -3,16 +3,16 @@
 set -euo pipefail
 umask 077
 fail() { printf 'Backup: %s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: backup.sh create | list | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
+usage() { printf '%s\n' 'Usage: backup.sh create | list | prune [--keep N] | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
 config=${XDG_CONFIG_HOME:-${HOME:?HOME is required}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $config == /* && $state == /* ]] || fail 'XDG config and state directories must be absolute.'
-store="$state/zenith-backups"
-items=(config/hypr config/foot config/zenith config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json)
+store="$state/minimal-backups"
+items=(config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json)
 source_path() {
     case "$1" in
-        config/hypr|config/foot|config/zenith|config/fastfetch) printf '%s/%s\n' "$config" "${1#config/}" ;;
-        state/monitors.lua|state/display-profiles.json|state/display-auto.json|state/palette.json|state/notifications.json) printf '%s/zenith/%s\n' "$state" "${1#state/}" ;;
+        config/hypr|config/foot|config/minimal|config/fastfetch) printf '%s/%s\n' "$config" "${1#config/}" ;;
+        state/monitors.lua|state/display-profiles.json|state/display-auto.json|state/palette.json|state/notifications.json) printf '%s/minimal/%s\n' "$state" "${1#state/}" ;;
         *) return 1 ;;
     esac
 }
@@ -42,7 +42,8 @@ check_snapshot() {
     check_parent "$snap"
     check_parent "$snap/config"
     if [[ $id == snapshot-* ]]; then
-        [[ -f $snap/format && ! -L $snap/format && $(cat "$snap/format") == 'zenith-config-snapshot-v1' ]] || fail 'Unrecognized snapshot.'
+        [[ -f $snap/format && ! -L $snap/format && $(cat "$snap/format") == @(minimal|zenith)-config-snapshot-v1 ]] \
+            || fail 'Unrecognized snapshot.'  # zenith-: taken before the rename
         check_parent "$snap/state"
     else
         # Installer backups have no marker; require their characteristic layout.
@@ -57,7 +58,7 @@ case "${1:-}" in
         [[ $# == 1 ]] || { usage >&2; exit 1; }
         open_store
         if [[ -e $config || -L $config ]]; then check_parent "$config"; fi
-        if [[ -e $state/zenith || -L $state/zenith ]]; then check_parent "$state/zenith"; fi
+        if [[ -e $state/minimal || -L $state/minimal ]]; then check_parent "$state/minimal"; fi
         snap=$(mktemp -d "$store/snapshot-$(date +%Y%m%d-%H%M%S)-XXXXXXXX")
         # A partial snapshot is not advertised as valid.
         trap 'rm -rf -- "$snap"' EXIT
@@ -69,7 +70,7 @@ case "${1:-}" in
                 printf 'Saved %s\n' "$item"
             fi
         done
-        printf 'zenith-config-snapshot-v1\n' > "$snap/format"
+        printf 'minimal-config-snapshot-v1\n' > "$snap/format"
         trap - EXIT
         printf 'Snapshot: %s\n' "${snap##*/}"
         printf 'Private data may be included. Keep this backup secure.\n'
@@ -83,6 +84,41 @@ case "${1:-}" in
             # Validate in a subshell: malformed backup entries are skipped.
             if ( check_snapshot "$id" ) 2>/dev/null; then printf '%s\n' "$id"; fi
         done
+        ;;
+    prune)
+        # Every install.sh run and `backup.sh create` adds a snapshot and
+        # nothing ever removed one, so the store grew without limit. Keep the
+        # newest --keep entries (default 5) and delete only names that list and
+        # restore already accept: a file the user put here is never touched.
+        keep=5
+        case $# in
+            1) ;;
+            2) keep=$2 ;;
+            3) [[ $2 == --keep ]] || { usage >&2; exit 1; }; keep=$3 ;;
+            *) usage >&2; exit 1 ;;
+        esac
+        [[ $keep =~ ^[1-9][0-9]*$ ]] || fail 'Keep at least one snapshot: --keep N (N >= 1).'
+        open_store
+        shopt -s nullglob
+        entries=()
+        for candidate in "$store"/snapshot-* "$store"/install-*; do
+            id=${candidate##*/}
+            if ( check_snapshot "$id" ) 2>/dev/null; then entries+=("$id"); fi
+        done
+        total=${#entries[@]}
+        if (( total <= keep )); then
+            printf 'Nothing to prune: %d snapshot(s), keeping %d.\n' "$total" "$keep"
+            exit 0
+        fi
+        # Snapshot names are timestamped, so lexical order is age order.
+        mapfile -t sorted < <(printf '%s\n' "${entries[@]}" | sort)
+        for (( index = 0; index < total - keep; index++ )); do
+            id=${sorted[index]}
+            check_snapshot "$id" || fail "Refusing to remove unvalidated entry: $id"
+            rm -rf -- "$snap" || fail "Could not remove $id."
+            printf 'Removed %s\n' "$id"
+        done
+        printf 'Kept the newest %d snapshot(s).\n' "$keep"
         ;;
     preview|restore)
         action=$1; [[ $# -ge 2 ]] || { usage >&2; exit 1; }
@@ -115,8 +151,8 @@ case "${1:-}" in
             [[ ! -L $config ]] || fail 'Config directory is a symlink.'
             mkdir -p -- "$config"; check_parent "$config"
         else
-            [[ ! -L $state && ! -L $state/zenith ]] || fail 'State directory is a symlink.'
-            mkdir -p -- "$state/zenith"; check_parent "$state"; check_parent "$state/zenith"
+            [[ ! -L $state && ! -L $state/minimal ]] || fail 'State directory is a symlink.'
+            mkdir -p -- "$state/minimal"; check_parent "$state"; check_parent "$state/minimal"
         fi
         existing=false
         if [[ -e $dest || -L $dest ]]; then
@@ -133,13 +169,13 @@ case "${1:-}" in
             [[ $answer == [yY] || $answer == [yY][eE][sS] ]] || fail 'Cancelled.'
         fi
         # Stage on the destination filesystem, then rename. Never follow links.
-        stage=$(mktemp -d "$parent/.zenith-restore-stage-XXXXXXXX")
+        stage=$(mktemp -d "$parent/.minimal-restore-stage-XXXXXXXX")
         trap 'rc=$?; rm -rf -- "$stage"; if (( rc != 0 )) && [[ -n ${recovery:-} && ( -e $recovery/original || -L $recovery/original ) ]]; then printf "Backup: Previous item remains at %s/original\n" "$recovery" >&2; fi' EXIT
         cp -a -- "$snap/$item" "$stage/restored"
         if [[ $existing == true ]]; then
             [[ -e $dest || -L $dest ]] || fail 'Destination changed; retry after checking it.'
             [[ $(stat -c '%d:%i:%s:%y:%z' -- "$dest") == "$fingerprint" ]] || fail 'Destination changed; retry after checking it.'
-            recovery=$(mktemp -d "$parent/.zenith-before-restore-XXXXXXXX")
+            recovery=$(mktemp -d "$parent/.minimal-before-restore-XXXXXXXX")
             mv -T -n -- "$dest" "$recovery/original"
             [[ -e $recovery/original || -L $recovery/original ]] || fail "Could not move original; inspect $recovery."
             printf 'Previous item preserved at %s/original\n' "$recovery"

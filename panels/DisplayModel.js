@@ -2,11 +2,20 @@
 
 // hyprctl's width/height are physical pixels; x/y are layout coordinates.
 // Keep this independent from the visual sizing of the panel.
+function fromMonitors(monitors) {
+    if (!Array.isArray(monitors)) throw new Error("Unexpected display response")
+    return transformMonitors(monitors)
+}
+
 function read(raw) {
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) throw new Error("Unexpected display response")
+    return transformMonitors(parsed)
+}
+
+function transformMonitors(monitors) {
     const result = []
-    for (const monitor of parsed) {
+    for (const monitor of monitors) {
         if (!monitor || typeof monitor.name !== "string" || !monitor.name
                 || monitor.disabled === true) continue
         const width = Number(monitor.width), height = Number(monitor.height)

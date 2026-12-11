@@ -10,7 +10,7 @@ Rectangle {
     property string icon: ""
     property bool checked: false
     property bool available: true
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
     property bool expandable: false
     property bool expanded: false
 
@@ -20,13 +20,10 @@ Rectangle {
     activeFocusOnTab: available
     opacity: available ? 1 : 0.42
     radius: Theme.radiusMedium
-    color: checked ? Qt.alpha(accent, Theme.dark ? 0.22 : 0.15)
-        : tileHover.hovered || activeFocus ? Theme.surfaceContainerHigh
-        : Qt.alpha(Theme.surfaceContainer, 0.78)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: checked ? Qt.alpha(accent, 0.62)
-        : activeFocus ? Qt.alpha(Theme.primary, 0.52)
-        : Qt.alpha(Theme.outlineVariant, 0.48)
+    // Quiet: state is carried by the icon disc, not by tinting the tile.
+    color: tileHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
+    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+    border.color: activeFocus ? Theme.primary : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -36,40 +33,24 @@ Rectangle {
         Rectangle {
             id: iconButton
             objectName: "control-tile-icon-box"
-            Layout.preferredWidth: 34
-            Layout.preferredHeight: 34
-            radius: Theme.radiusSmall
-            color: root.checked ? Qt.alpha(root.accent, 0.20)
-                : Theme.surfaceContainerHigh
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            radius: width / 2
+            // Monochrome: an "on" control is an inverted disc, not a tint.
+            color: root.checked ? Theme.surfaceText : Theme.fillHover
+
+            Behavior on color { ColorAnimation { duration: Animations.fast } }
 
             Text {
                 id: tileIcon
                 objectName: "control-tile-icon"
                 anchors.centerIn: parent
                 text: root.icon
-                color: root.checked ? root.accent : Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
+                color: root.checked ? Theme.surface : Theme.surfaceVariantText
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
-                readonly property bool moon: root.icon === "󰃜"
-                readonly property real sine: moon ? Math.sin(18 * Math.PI / 180) : 0
-                readonly property real cosine: moon ? Math.cos(18 * Math.PI / 180) : 1
-                // Rotation and mirroring pivot around the glyph's centre, not
-                // the top-left corner. Fit the rotated bounds inside the tile.
-                scale: Math.min(1,
-                    Math.max(0, iconButton.width - 6) / Math.max(1, width * cosine + height * sine),
-                    Math.max(0, iconButton.height - 6) / Math.max(1, width * sine + height * cosine))
-                transform: [
-                    Scale {
-                        origin.x: tileIcon.width / 2
-                        origin.y: tileIcon.height / 2
-                        xScale: tileIcon.moon ? -1 : 1
-                    },
-                    Rotation {
-                        origin.x: tileIcon.width / 2
-                        origin.y: tileIcon.height / 2
-                        angle: tileIcon.moon ? -18 : 0
-                    }
-                ]
+                scale: Math.min(1, Math.max(0, iconButton.width - 8) / Math.max(1, width),
+                    Math.max(0, iconButton.height - 8) / Math.max(1, height))
             }
         }
 
@@ -80,28 +61,31 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.title
-                color: Theme.surfaceText
+                color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(11, false)
+                font.family: Typefaces.headingSemiBold
                 font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 1.1
             }
 
             Text {
                 Layout.fillWidth: true
                 text: root.detail
-                color: Theme.surfaceVariantText
+                color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
             }
         }
         Text {
             visible: root.expandable
-            text: "󰅀"
-            color: root.expanded ? root.accent : Theme.surfaceVariantText
+            text: Icons.chevronDown
+            color: root.expanded ? Theme.surfaceText : Theme.surfaceVariantText
             rotation: root.expanded ? 180 : 0
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(13, true)
 
             Behavior on rotation {

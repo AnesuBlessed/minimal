@@ -1,31 +1,45 @@
 import Quickshell
 import Quickshell.Io
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Effects
-import Qt5Compat.GraphicalEffects
 import Qt.labs.folderlistmodel
 import Quickshell.Wayland
 import "../theme"
 
+// Floating gallery: one straight row of wallpapers standing on a shared
+// floor, each with a mirror reflection beneath it. The selection is always
+// the large card in the centre; the two neighbours on each side get smaller
+// with distance and never overlap. Scrolling from either side slides the
+// whole row sideways, so the new selection glides into the centre instead
+// of circling round. A frosted pill at the top shows the day, date and time.
+//
+// Speed: every wallpaper gets a light delegate (geometry only); the image,
+// rounded mask and reflection are built just for the seven cards nearest
+// the selection. Card and reflection share one decoded texture (same source and
+// sourceSize with caching on), and the backdrop blurs at quarter resolution.
 PanelWindow {
     id: main
 
-    // Responsive: design constants target 1920x1080.
+    // Design constants target 1920x1080.
     readonly property real uiScale: Math.max(0.55, Math.min(1.35,
         Math.min(main.width / 1920, main.height / 1080)))
+    // Card sizes and spacing follow the width of a 16:9 frame that fits the
+    // screen, so ultrawide monitors keep the composition instead of
+    // stretching it.
+    readonly property real unit: Math.min(main.width, main.height * 16 / 9)
+    readonly property int motion: Zn.settingsReducedMotion ? 0 : 380
+
     implicitHeight: Screen.height
     implicitWidth: Screen.width
     color: "transparent"
 
-    property string currentImagePath: ""
-    property bool bgToggle: false
     property int selectedIndex: 0
-
     property bool contentRevealed: false
+    property bool didInitialSync: false
 
-    readonly property int cardSourceW: Math.round(960 * main.uiScale)
-    readonly property int cardSourceH: Math.round(540 * main.uiScale)
+    // One decode size for every tier: the centre card's. Moving a card
+    // between tiers never re-decodes, and its reflection reuses the texture.
+    readonly property int cardSourceW: Math.round(main.unit / 3)
+    readonly property int cardSourceH: Math.round(main.unit / 3 * 9 / 16)
 
     readonly property var defaultVideoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif", "m4v", "flv", "wmv", "mpeg", "3gp"]
     readonly property var videoExtensions: (configs.video_extensions && configs.video_extensions.length > 0)
@@ -40,21 +54,16 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    Component.onCompleted: {
-        Zn.generateThumbs()
-    }
+    Component.onCompleted: Zn.generateThumbs()
 
     FileView {
-        path: Quickshell.shellPath("config.json")
+        path: Zn.configPath
         watchChanges: true
         onFileChanged: reload()
 
         JsonAdapter {
             id: configs
-            property string wallpaper_path
-            property string cache_path
             property int number_of_pictures
-            property string border_color
             property var video_extensions: []
         }
     }
@@ -71,502 +80,463 @@ PanelWindow {
         id: folderModel
         folder: Zn.wallpaperFolder
         showDirs: false
-        nameFilters: {
-            const base = ["png", "jpg", "jpeg"].concat(main.videoExtensions)
-            return base.map(function(ext) { return "*." + ext })
-        }
+        // Pictures or videos, never both (Zn.shownKind).
+        nameFilters: Zn.shownFilters
         sortField: FolderListModel.Name
         onCountChanged: {
-            if (count > 0 && selectedIndex >= count) selectedIndex = 0
+            if (count > 0 && main.selectedIndex >= count)
+                main.selectedIndex = 0
             initTimer.restart()
         }
     }
 
+    // Switching between pictures and videos starts at the first item.
+    Connections {
+        target: Zn
+        function onShownKindChanged(): void {
+            main.selectedIndex = 0
+        }
+    }
+
+    SystemClock {
+        id: clock
+        precision: SystemClock.Minutes
+    }
+
     function isVideoFile(fileName) {
-        if (!fileName) return false;
-        const lower = fileName.toLowerCase();
+        if (!fileName)
+            return false
+        const lower = fileName.toLowerCase()
         for (let i = 0; i < videoExtensions.length; i++) {
-            if (lower.endsWith("." + videoExtensions[i])) return true;
+            if (lower.endsWith("." + videoExtensions[i]))
+                return true
         }
-        return false;
+        return false
     }
 
-    function normalizedPath(rawPath) {
-        let p = rawPath.replace("~", Quickshell.env("HOME"))
-        if (!p.endsWith("/")) p += "/"
-        return p
-    }
-
+    // Videos resolve to the cached .jpg thumbnail; Image cannot play them.
     function getThumbnailSource(fileName) {
-        if (!fileName) return "";
-        let thumbnailFileName = fileName;
+        if (!fileName)
+            return ""
+        let thumbnailFileName = fileName
         if (isVideoFile(fileName)) {
-            const lastDot = fileName.lastIndexOf(".");
-            if (lastDot > 0) {
-                thumbnailFileName = fileName.substring(0, lastDot) + ".jpg";
-            }
+            const lastDot = fileName.lastIndexOf(".")
+            if (lastDot > 0)
+                thumbnailFileName = fileName.substring(0, lastDot) + ".jpg"
         }
-        return Zn.thumbBase + thumbnailFileName;
+        return Zn.thumbBase + thumbnailFileName
     }
 
-    function maybeReveal() {
-        if (contentRevealed) return
+    // Shortest signed distance from the selection, wrapping around the ends.
+    function offsetOf(index) {
+        const count = folderModel.count
+        let d = index - main.selectedIndex
+        if (d > count / 2)
+            d -= count
+        if (d < -count / 2)
+            d += count
+        return d
+    }
+
+    // Every card stands on this line; reflections start here.
+    readonly property real floorY: main.height * 0.66
+
+    // Row geometry: [width as a share of the 16:9 frame, horizontal centre
+    // offset, opacity]. Centres are spaced by half of each pair of widths
+    // plus a constant gap, so neighbours never overlap. The third card on
+    // each side waits just off-screen, invisible, ready to slide in.
+    function tier(offset) {
+        const a = Math.abs(offset)
+        const side = offset < 0 ? -1 : 1
+        if (a === 0)
+            return { w: 0.30, x: 0, o: 1 }
+        if (a === 1)
+            return { w: 0.185, x: side * 0.2605, o: 0.9 }
+        if (a === 2)
+            return { w: 0.115, x: side * 0.4285, o: 0.6 }
+        if (a === 3)
+            return { w: 0.07, x: side * 0.539, o: 0 }
+        return { w: 0.07, x: side * 0.62, o: 0 }
+    }
+
+    Timer {
+        id: revealFallback
+        interval: 700
+        running: true
+        onTriggered: main.reveal()
+    }
+
+    function reveal() {
+        if (contentRevealed)
+            return
         contentRevealed = true
         revealFallback.stop()
         stage.forceActiveFocus()
     }
 
     Timer {
-        id: revealFallback
-        interval: 800
-        repeat: false
-        running: true
-        onTriggered: main.maybeReveal()
-    }
-
-    property bool didInitialSync: false
-    Timer {
         id: initTimer
         interval: 50
-        repeat: false
         onTriggered: {
-            if (folderModel.count === 0) return
-
-            if (!didInitialSync) {
-                didInitialSync = true
-
-                let rawText = ""
-                try {
-                    rawText = activeWallpaperFile.text
-                    if (typeof rawText === "function") {
-                        rawText = activeWallpaperFile.text()
-                    }
-                } catch (e) {
-                    rawText = ""
-                }
-                let activePath = (rawText ? rawText : "").trim()
-
-                if (activePath.length > 0) {
-                    for (let i = 0; i < folderModel.count; i++) {
-                        if (folderModel.get(i, "filePath") === activePath) {
-                            main.selectedIndex = i
-                            break
-                        }
-                    }
+            if (folderModel.count === 0 || main.didInitialSync)
+                return
+            main.didInitialSync = true
+            const activePath = String(activeWallpaperFile.text() || "").trim()
+            for (let i = 0; activePath && i < folderModel.count; i++) {
+                if (folderModel.get(i, "filePath") === activePath) {
+                    main.selectedIndex = i
+                    break
                 }
             }
-            updateBackground()
         }
     }
 
-    function updateBackground() {
-        if (folderModel.count === 0) return
-        const fileName = folderModel.get(main.selectedIndex, "fileName")
-        const fullPath = getThumbnailSource(fileName)
-        currentImagePath = fullPath
-        if (!bgToggle) {
-            bgImageB.source = fullPath
-            bgToggle = true
-        } else {
-            bgImageA.source = fullPath
-            bgToggle = false
-        }
+    function step(delta) {
+        const count = folderModel.count
+        if (count > 0)
+            main.selectedIndex = ((main.selectedIndex + delta) % count + count) % count
     }
 
-    onSelectedIndexChanged: updateBackground()
+    function activateCurrent() {
+        if (folderModel.count === 0)
+            return
+        Zn.apply(folderModel.get(main.selectedIndex, "filePath"))
+        Zn.close()
+    }
 
     Item {
         id: contentRoot
         anchors.fill: parent
-        opacity: main.contentRevealed ? 1.0 : 0.0
-        Behavior on opacity {
-            NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+        opacity: main.contentRevealed ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+
+        Backdrop {
+            id: backdrop
+            anchors.fill: parent
+            source: folderModel.count > 0
+                ? main.getThumbnailSource(folderModel.get(main.selectedIndex, "fileName")) : ""
+            onReadyChanged: if (ready) main.reveal()
         }
 
+        // Deepen the floor so the reflections fade into darkness, as in a
+        // gallery, and keep the top calm behind the pill.
         Rectangle {
             anchors.fill: parent
-            color: Zn.bg
-            z: -1
-        }
-
-        // 1. BLURRED BACKGROUND SYSTEM
-        Item {
-            anchors.fill: parent
-            z: 0
-
-            Image {
-                id: bgImageA
-                anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: false
-                opacity: bgToggle ? 0.0 : 1.0
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
-            
-            // Blur-fuel source: decode at 1/3 screen resolution.
-            // Scaled up + blurred afterwards, so the visual result
-            // is identical while decode + GPU blur cost drop ~9x.
-            sourceSize.width: Math.max(160, Screen.width / 3)
-            sourceSize.height: Math.max(90, Screen.height / 3)
-        }
-
-
-            Image {
-                id: bgImageB
-                anchors.fill: parent
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
-                visible: false
-                opacity: bgToggle ? 1.0 : 0.0
-                Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.InOutQuad } }
-                onStatusChanged: if (status === Image.Ready) main.maybeReveal()
-                sourceSize.width: Math.max(160, Screen.width / 3)
-                sourceSize.height: Math.max(90, Screen.height / 3)
-            }
-
-            MultiEffect {
-                anchors.fill: parent
-                source: bgImageA
-                opacity: bgImageA.opacity
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 80
-                brightness: -0.15
-                saturation: 0.15
-            }
-
-            MultiEffect {
-                anchors.fill: parent
-                source: bgImageB
-                opacity: bgImageB.opacity
-                blurEnabled: true
-                blur: 1.0
-                blurMax: 80
-                brightness: -0.15
-                saturation: 0.15
-            }
-
-            Rectangle {
-                anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0.0;  color: "#22000000" } 
-                    GradientStop { position: 0.35; color: "#00000000" } 
-                    GradientStop { position: 0.7;  color: "#00000000" } 
-                    GradientStop { position: 0.85; color: "#66000000" } 
-                    GradientStop { position: 1.0;  color: "#ee000000" } 
-                }
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "#40000000" }
+                GradientStop { position: 0.3; color: "#00000000" }
+                GradientStop { position: 0.62; color: "#00000000" }
+                GradientStop { position: 0.82; color: "#a6000000" }
+                GradientStop { position: 1.0; color: "#f2000000" }
             }
         }
 
-        // 2. TIERED 3D FLOATING CLOUD
         Item {
             id: stage
             anchors.fill: parent
             focus: true
-            z: 10
 
             Repeater {
                 model: folderModel
 
                 delegate: Item {
-                    id: cardDelegate
+                    id: card
 
-                    property string safeFileName: typeof fileName !== "undefined" ? fileName : folderModel.get(index, "fileName")
-                    property bool isVideo: main.isVideoFile(safeFileName)
-                    // Surfaced from the Loader's Image so the VIDEO badge —
-                    // which now lives outside cardContent — can bind to it.
-                    property bool imgReady: false
+                    required property int index
+                    required property string fileName
 
-                    property int diff: {
-                        let d = index - main.selectedIndex
-                        let half = folderModel.count / 2
-                        if (d > half) d -= folderModel.count
-                        if (d < -half) d += folderModel.count
-                        return d
+                    readonly property int offset: main.offsetOf(index)
+                    readonly property int distance: Math.abs(offset)
+                    readonly property bool near: distance <= 3
+                    readonly property bool isVideo: main.isVideoFile(fileName)
+                    readonly property string thumb: main.getThumbnailSource(fileName)
+                    // Cards wrapping from one end to the other (small
+                    // libraries) jump instead of sweeping across the screen.
+                    // The handler decides first, then moves the card, so the
+                    // Behaviors below see the right `animate` value.
+                    property int shownOffset: offset
+                    property bool animate: true
+                    property var spec: main.tier(offset)
+
+                    onOffsetChanged: {
+                        animate = Math.abs(offset - shownOffset) <= 2
+                        shownOffset = offset
+                        spec = main.tier(offset)
                     }
 
-                    property real absDiff: Math.abs(diff)
+                    visible: near && opacity > 0.01
+                    width: spec.w * main.unit
+                    height: width * 9 / 16
+                    x: main.width / 2 + spec.x * main.unit - width / 2
+                    y: main.floorY - height
+                    z: 100 - distance
+                    opacity: spec.o
 
-                    visible: absDiff <= 8
+                    Behavior on x { enabled: card.animate; NumberAnimation { duration: main.motion; easing.type: Easing.OutQuart } }
+                    Behavior on width { enabled: card.animate; NumberAnimation { duration: main.motion; easing.type: Easing.OutQuart } }
+                    Behavior on opacity { enabled: card.animate; NumberAnimation { duration: main.motion } }
 
-                    property real targetWidth: {
-                        if (absDiff === 0) return 640 * main.uiScale
-                        if (absDiff === 1) return 420 * main.uiScale
-                        if (absDiff === 2) return 280 * main.uiScale
-                        return 180 * main.uiScale
-                    }
-
-                    property real targetHeight: {
-                        if (absDiff === 0) return 360 * main.uiScale
-                        if (absDiff === 1) return 236 * main.uiScale
-                        if (absDiff === 2) return 157 * main.uiScale
-                        return 101 * main.uiScale
-                    }
-
-                    property real targetX: {
-                        if (diff === 0) return (main.width - targetWidth) / 2
-                        if (absDiff === 1) return (main.width / 2) + (diff * 460 * main.uiScale) - (targetWidth / 2)
-                        if (absDiff === 2) return (main.width / 2) + (Math.sign(diff) * 740 * main.uiScale) - (targetWidth / 2)
-                        return (main.width / 2) + (diff * 200 * main.uiScale) - (targetWidth / 2)
-                    }
-
-                    property real targetY: {
-                        if (absDiff === 0) return main.height * 0.45
-                        if (absDiff === 1) return main.height * 0.35
-                        if (absDiff === 2) return main.height * 0.28
-                        return main.height * 0.05
-                    }
-
-                    property int targetZ: 100 - absDiff
-                    property real targetOpacity: {
-                        if (absDiff === 0) return 1.0
-                        if (absDiff === 1) return 0.75
-                        if (absDiff === 2) return 0.40
-                        return 0.25
-                    }
-
-                    x: targetX
-                    y: targetY
-                    width: targetWidth
-                    height: targetHeight
-                    z: targetZ
-                    opacity: targetOpacity
-
-                    Behavior on x { NumberAnimation { duration: 400; easing.type: Easing.OutQuart } }
-                    Behavior on y { NumberAnimation { duration: 400; easing.type: Easing.OutQuart } }
-                    Behavior on width { NumberAnimation { duration: 400; easing.type: Easing.OutQuart } }
-                    Behavior on height { NumberAnimation { duration: 400; easing.type: Easing.OutQuart } }
-                    Behavior on opacity { NumberAnimation { duration: 400 } }
-                    Behavior on z { NumberAnimation { duration: 400 } }
-
-                    Rectangle {
-                        id: cardFrame
+                    Loader {
                         anchors.fill: parent
-                        radius: Zn.radiusLarge
-                        color: Zn.bg
+                        active: card.near
+                        asynchronous: true
+                        sourceComponent: Item {
+                            // Mirror reflection: the same texture flipped
+                            // below the card, fading out over its first
+                            // two-thirds. Fainter for side cards; none for
+                            // the cards waiting off-screen.
+                            Item {
+                                id: reflection
+                                y: parent.height + Math.round(2 * main.uiScale)
+                                width: parent.width
+                                height: parent.height
+                                visible: card.distance <= 2
+                                opacity: card.distance === 0 ? 1 : (card.distance === 1 ? 0.7 : 0.45)
+                                layer.enabled: visible
+                                layer.effect: OpacityMask { maskSource: reflectionMask }
 
-                        Rectangle {
-                            id: cardMask
-                            anchors.fill: parent
-                            radius: cardFrame.radius
-                            antialiasing: true
-                            visible: false
-                        }
-
-                        Item {
-                            id: cardContent
-                            anchors.fill: parent
-                            visible: false
-
-                            Loader {
-                                id: imgLoader
-                                anchors.fill: parent
-                                active: absDiff <= 10
-                                asynchronous: true
-                                sourceComponent: Item {
+                                Image {
                                     anchors.fill: parent
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "Loading..."
-                                        color: "#888"
-                                        font.pixelSize: 12 * main.uiScale
-                                        visible: cardImg.status !== Image.Ready
-                                    }
-
-                                    Image {
-                                        id: cardImg
-                                        anchors.fill: parent
-                                        fillMode: Image.PreserveAspectCrop
-                                        asynchronous: true
-                                        cache: true
-
-                                        source: main.getThumbnailSource(cardDelegate.safeFileName)
-
-                                        sourceSize.width: main.cardSourceW
-                                        sourceSize.height: main.cardSourceH
-
-                                        Timer {
-                                            id: retryTimer
-                                            interval: 1000
-                                            repeat: false
-                                            onTriggered: {
-                                                let s = cardImg.source
-                                                cardImg.source = ""
-                                                cardImg.source = s
-                                            }
-                                        }
-
-                                        onStatusChanged: {
-                                            if (status === Image.Ready) {
-                                                cardDelegate.imgReady = true
-                                            } else if (status === Image.Error) {
-                                                cardDelegate.imgReady = false
-                                                retryTimer.start()
-                                            } else {
-                                                cardDelegate.imgReady = false
-                                            }
-                                        }
-                                    }
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    cache: true
+                                    source: cardImage.status === Image.Ready ? card.thumb : ""
+                                    sourceSize.width: main.cardSourceW
+                                    sourceSize.height: main.cardSourceH
+                                    transform: Scale { yScale: -1; origin.y: reflection.height / 2 }
                                 }
                             }
 
                             Rectangle {
+                                id: reflectionMask
+                                width: reflection.width
+                                height: reflection.height
+                                radius: Zn.radiusLarge
+                                visible: false
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: "#73ffffff" }
+                                    GradientStop { position: 0.35; color: "#26ffffff" }
+                                    GradientStop { position: 0.7; color: "#00ffffff" }
+                                }
+                            }
+
+                            Rectangle {
+                                id: cardMask
                                 anchors.fill: parent
-                                color: "#000000"
-                                opacity: absDiff >= 3 ? 0.3 : 0.0
+                                radius: Zn.radiusLarge
+                                visible: false
                             }
-                        }
 
-                        OpacityMask {
-                            anchors.fill: parent
-                            source: cardContent
-                            maskSource: cardMask
-                        }
-
-                        // VIDEO badge — outside cardContent so its visible
-                        // binding is honoured the moment the image loads,
-                        // instead of waiting for the OpacityMask's internal
-                        // ShaderEffectSource to re-capture the texture.
-                        // Positioned inside the rounded safe area so it
-                        // doesn't need clipping.
-                        Rectangle {
-                            id: videoBadge
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.margins: Math.round(cardFrame.radius * 0.5)
-                            width: 46
-                            height: 18
-                            radius: 4
-                            color: "#cc000000"
-                            border.width: 1
-                            border.color: Qt.alpha(Zn.text, 0.27)
-                            z: 20
-                            visible: cardDelegate.isVideo && cardDelegate.imgReady
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: "VIDEO"
-                                color: Zn.accent
-                                font.pixelSize: 9 * main.uiScale
-                                font.weight: Font.Bold
-                                font.letterSpacing: 1
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Zn.radiusLarge
+                                color: Qt.alpha(Zn.text, 0.06)
+                                visible: cardImage.status !== Image.Ready
                             }
-                        }
-                    }
 
-                    // Reflection — subtle mirror fade below the selected card.
-                    // The original Loader‑based mirror was never reliable; this
-                    // gradient fade replaces it with a consistent, lightweight
-                    // effect that works on every card without object overhead.
-                    Item {
-                        id: reflectionContainer
-                        anchors.top: cardFrame.bottom
-                        anchors.left: cardFrame.left
-                        anchors.right: cardFrame.right
-                        height: cardFrame.height * 0.55
-                        visible: absDiff <= 1
+                            Image {
+                                id: cardImage
+                                anchors.fill: parent
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                cache: true
+                                source: card.thumb
+                                sourceSize.width: main.cardSourceW
+                                sourceSize.height: main.cardSourceH
+                                layer.enabled: true
+                                layer.effect: OpacityMask { maskSource: cardMask }
 
-                        opacity: absDiff === 0 ? 0.55 : 0.0
+                                // The thumbnailer may still be writing new
+                                // files; retry a few times, then give up.
+                                property int attempts: 0
+                                onStatusChanged: {
+                                    if (status === Image.Error && attempts < 3) {
+                                        attempts++
+                                        retryTimer.start()
+                                    }
+                                }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            gradient: Gradient {
-                                GradientStop { position: 0.0; color: "#00000000" }
-                                GradientStop { position: 0.5; color: "#00000000" }
-                                GradientStop { position: 1.0; color: "#44000020" }
+                                Timer {
+                                    id: retryTimer
+                                    interval: 1000
+                                    onTriggered: {
+                                        cardImage.source = ""
+                                        cardImage.source = card.thumb
+                                    }
+                                }
+                            }
+
+                            // Hairline rim, brighter on the selection.
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Zn.radiusLarge
+                                color: "transparent"
+                                border.width: 1
+                                border.color: Qt.alpha(Zn.text, card.distance === 0 ? 0.28 : 0.1)
+                            }
+
+                            Rectangle {
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.margins: Math.round(8 * main.uiScale)
+                                visible: card.isVideo && card.distance <= 2
+                                    && cardImage.status === Image.Ready
+                                width: videoLabel.implicitWidth + Math.round(14 * main.uiScale)
+                                height: Math.round(18 * main.uiScale)
+                                radius: height / 2
+                                color: "#b3000000"
+
+                                Text {
+                                    id: videoLabel
+                                    anchors.centerIn: parent
+                                    text: "VIDEO"
+                                    color: Zn.text
+                                    font.family: Zn.fontHeading
+                                    font.weight: Font.DemiBold
+                                    font.pixelSize: Math.max(8, Math.round(9 * main.uiScale))
+                                    font.letterSpacing: 1.5
+                                }
                             }
                         }
                     }
 
                     MouseArea {
                         anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             stage.forceActiveFocus()
-                            if (main.selectedIndex === index) {
+                            if (card.offset === 0)
                                 main.activateCurrent()
-                            } else {
-                                main.selectedIndex = index
-                            }
+                            else
+                                main.selectedIndex = card.index
                         }
                     }
                 }
             }
 
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                property real pending: 0
+                onWheel: function (event) {
+                    pending += event.angleDelta.y !== 0 ? event.angleDelta.y : event.angleDelta.x
+                    while (Math.abs(pending) >= 120) {
+                        main.step(pending > 0 ? -1 : 1)
+                        pending -= pending > 0 ? 120 : -120
+                    }
+                }
+            }
+
             Keys.onPressed: function (event) {
-                if (event.key === Qt.Key_L || event.key === Qt.Key_Right) {
-                    main.selectedIndex = (main.selectedIndex + 1) % folderModel.count
-                } else if (event.key === Qt.Key_H || event.key === Qt.Key_Left) {
-                    main.selectedIndex = (main.selectedIndex - 1 + folderModel.count) % folderModel.count
-                } else if (event.key === Qt.Key_Space || event.key === Qt.Key_Return) {
-                    main.activateCurrent()
-                } else if (event.key === Qt.Key_Escape) {
-                    Qt.quit()
-                } else {
+                if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                    Zn.toggleKind()
+                    event.accepted = true
                     return
                 }
+                const big = configs.number_of_pictures > 0 ? configs.number_of_pictures : 5
+                if (event.key === Qt.Key_L || event.key === Qt.Key_Right)
+                    main.step(1)
+                else if (event.key === Qt.Key_H || event.key === Qt.Key_Left)
+                    main.step(-1)
+                else if (event.key === Qt.Key_U || event.key === Qt.Key_PageDown)
+                    main.step(big)
+                else if (event.key === Qt.Key_D || event.key === Qt.Key_PageUp)
+                    main.step(-big)
+                else if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                    main.activateCurrent()
+                else if (event.key === Qt.Key_Escape)
+                    Zn.close()
+                else
+                    return
                 event.accepted = true
             }
         }
 
-        // 3. DATE & TIME OVERLAY
-        Item {
+        // Pictures | Videos (Tab switches).
+        KindSwitch {
+            objectName: "picker-kind-switch"
+            anchors.top: parent.top
+            anchors.right: parent.right
+            anchors.topMargin: Math.round(32 * main.uiScale)
+            anchors.rightMargin: Math.round(32 * main.uiScale)
+            uiScale: main.uiScale
+            z: 300
+        }
+
+        // Frosted date pill, top centre.
+        Rectangle {
+            id: datePill
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: main.height * 0.08
-            width: Math.round(320 * main.uiScale)
-            height: Math.round(120 * main.uiScale)
-            z: 100
-
-            Rectangle {
-                anchors.fill: parent
-                radius: Zn.radiusMedium
-                color: Qt.alpha(Zn.text, 0.1)
-                border.width: 1
-                border.color: Qt.alpha(Zn.text, 0.2)
-
-                layer.enabled: true
-                layer.effect: MultiEffect {
-                    blurEnabled: true
-                    blur: 1.0
-                    blurMax: 32
-                }
-            }
+            anchors.topMargin: Math.round(main.height * 0.075)
+            width: Math.max(Math.round(300 * main.uiScale),
+                dateColumn.implicitWidth + Math.round(64 * main.uiScale))
+            height: dateColumn.implicitHeight + Math.round(30 * main.uiScale)
+            radius: Math.round(16 * main.uiScale)
+            color: Qt.alpha(Zn.text, 0.08)
+            border.width: 1
+            border.color: Qt.alpha(Zn.text, 0.12)
+            z: 200
 
             Column {
+                id: dateColumn
                 anchors.centerIn: parent
-                spacing: -4
+                spacing: Math.round(3 * main.uiScale)
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "ZENITH"
+                    text: Qt.formatDateTime(clock.date, "dddd").toUpperCase()
                     color: Zn.text
-                    font.pixelSize: 52 * main.uiScale
-                    font.letterSpacing: 12
-                    font.family: "sans-serif"
-                    style: Text.Raised
-                    styleColor: "#88000000"
+                    font.family: Zn.fontHeading
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Math.round(40 * main.uiScale)
+                    font.letterSpacing: Math.round(9 * main.uiScale)
+                    // Tracking also pads the last letter; shift it back so
+                    // the word sits optically centred.
+                    leftPadding: font.letterSpacing
                 }
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "WALLPAPERS"
+                    text: Qt.formatDateTime(clock.date, "dd MMM yyyy").toUpperCase()
                     color: Zn.text
-                    font.pixelSize: Math.round(14 * main.uiScale)
-                    font.letterSpacing: 4
-                    font.family: "sans-serif"
-                    font.weight: Font.Bold
+                    font.family: Zn.fontHeading
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Math.max(9, Math.round(13 * main.uiScale))
+                    font.letterSpacing: 2.5
+                    leftPadding: 2.5
                 }
 
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: Qt.formatDateTime(clock.date, Zn.timeFormat)
+                    color: Qt.alpha(Zn.text, 0.62)
+                    font.family: Zn.fontSoft
+                    font.pixelSize: Math.max(9, Math.round(13 * main.uiScale))
+                }
             }
         }
-    }
 
-    function activateCurrent() {
-        if (folderModel.count === 0) return
-        const filePath = folderModel.get(main.selectedIndex, "filePath")
-        Zn.apply(filePath)
-        Qt.quit()
+        Column {
+            anchors.centerIn: parent
+            spacing: Math.round(8 * main.uiScale)
+            visible: folderModel.status === FolderListModel.Ready && folderModel.count === 0
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "NO WALLPAPERS"
+                color: Zn.text
+                font.family: Zn.fontNumeral
+                font.pixelSize: Math.round(48 * main.uiScale)
+                font.letterSpacing: 2
+            }
+
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: "Add pictures or videos to ~/Pictures/Wallpapers  ·  Esc to close"
+                color: Zn.muted
+                font.family: Zn.fontSoft
+                font.pixelSize: Math.max(10, Math.round(14 * main.uiScale))
+            }
+        }
     }
 }

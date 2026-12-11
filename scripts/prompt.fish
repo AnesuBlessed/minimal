@@ -1,4 +1,4 @@
-# Zenith's connected two-line Fish prompt. Source explicitly or install as
+# Minimal's connected two-line Fish prompt. Source explicitly or install as
 # functions/fish_prompt.fish. This file does not change Fish history or hooks.
 function fish_prompt
     set -l last_status $status
@@ -7,10 +7,10 @@ function fish_prompt
         set state_home "$XDG_STATE_HOME"
     end
     set -l accent a899e6
-    set -l palette "$state_home/zenith/palette.json"
+    set -l palette "$state_home/minimal/palette.json"
     if type -q jq; and test -r "$palette"
         set -l group dark
-        if test -f "$state_home/zenith/app-theme/disabled"
+        if test -f "$state_home/minimal/app-theme/disabled"
             set group (command jq -r 'if .mode == "light" then "light" else "dark" end' "$palette" 2>/dev/null)
         end
         set -l token (command jq -r --arg group "$group" '.[$group].primary // empty' "$palette" 2>/dev/null)

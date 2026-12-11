@@ -1,16 +1,27 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Shapes
 import Quickshell.Widgets
 import "../components"
 import "../core"
 import "../services"
 
+// The Island's track-change card: cover, a "Now playing · Player" line, the
+// title and artist, and on the right the play state inside a thin progress
+// ring. It is a glance; the controls live on the Media page.
 Item {
     id: root
 
     // The Island keeps all presentation items alive. Drop the image source
     // once the media presentation has faded out.
     property bool active: true
+    // The cover's most vivid colour draws the progress ring.
+    readonly property color accent: artPalette.ready ? artPalette.accent : Theme.surfaceText
+
+    ArtworkPalette {
+        id: artPalette
+        source: root.active ? MediaService.artwork : ""
+    }
 
     function formatTime(seconds: real): string {
         if (!Number.isFinite(seconds) || seconds < 0)
@@ -21,126 +32,57 @@ Item {
         return minutes + ":" + (remainder < 10 ? "0" : "") + remainder
     }
 
-    // A quiet tonal wash adds depth without another blurred artwork layer or
-    // reducing contrast against unpredictable album colours.
-    Rectangle {
-        anchors.fill: parent
-        radius: Theme.radiusLarge
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.alpha(Theme.primary, Theme.dark ? 0.10 : 0.08) }
-            GradientStop { position: 1; color: "transparent" }
-        }
-    }
-
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Theme.space5
-        anchors.rightMargin: Theme.space5
-        anchors.topMargin: Theme.space2
-        anchors.bottomMargin: Theme.space2
+        anchors.leftMargin: Theme.space2 + 2
+        anchors.rightMargin: Theme.space4
+        anchors.topMargin: Theme.space2 + 2
+        anchors.bottomMargin: Theme.space2 + 2
         spacing: Theme.space3
 
-        Item {
-            Layout.preferredWidth: 68
-            Layout.preferredHeight: 68
+        FrostedCard {
+            Layout.preferredWidth: height
+            Layout.fillHeight: true
+            radiusOverride: Theme.radiusMedium + 2
+            hoverable: false
+            borderWidthOverride: islandArtwork.status === Image.Ready ? 0 : 1
+            clipCard: true
 
-            ClippingRectangle {
+            Image {
+                id: islandArtwork
                 anchors.fill: parent
-                radius: Theme.radiusMedium
-                color: Theme.primaryContainer
-
-                Image {
-                    id: islandArtwork
-                    anchors.fill: parent
-                    source: root.active ? MediaService.artwork : ""
-                    sourceSize.width: 136
-                    sourceSize.height: 136
-                    visible: status === Image.Ready
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    cache: true
-                }
-
-                Text {
-                    anchors.centerIn: parent
-                    visible: islandArtwork.status !== Image.Ready
-                    text: "󰎆"
-                    color: Theme.primaryContainerText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: 28
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: Theme.radiusMedium
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Qt.alpha(Theme.surfaceText, Theme.dark ? 0.14 : 0.10)
-                }
+                source: root.active ? MediaService.artwork : ""
+                sourceSize.width: 128
+                sourceSize.height: 128
+                visible: status === Image.Ready
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                cache: true
             }
 
-            // A small playback badge remains legible over both bright and
-            // dark artwork and communicates paused state without animation.
-            Rectangle {
-                width: 22
-                height: 22
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.rightMargin: -3
-                anchors.bottomMargin: -3
-                radius: width / 2
-                color: Theme.primary
-                border.width: 2
-                border.color: Theme.surface
-                Text {
-                    anchors.centerIn: parent
-                    text: MediaService.playing ? "󰐊"
-                        : MediaService.paused ? "󰏤" : "󰓛"
-                    color: Theme.primaryText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: 11
-                }
+            Text {
+                anchors.centerIn: parent
+                visible: islandArtwork.status !== Image.Ready
+                text: Icons.disc
+                color: Theme.surfaceVariantText
+                font.family: Icons.family
+                font.pixelSize: 22
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            Layout.fillHeight: true
+            Layout.alignment: Qt.AlignVCenter
             spacing: 1
 
-            RowLayout {
+            Kicker {
+                objectName: "island-media-kicker"
                 Layout.fillWidth: true
-                spacing: Theme.space1
-
-                Rectangle {
-                    Layout.preferredWidth: 5
-                    Layout.preferredHeight: 5
-                    radius: 3
-                    color: MediaService.playing ? Theme.primary : Theme.outline
-                }
-                Text {
-                    text: MediaService.playing ? "NOW PLAYING"
-                        : MediaService.paused ? "PAUSED" : "STOPPED"
-                    color: MediaService.playing ? Theme.primary : Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: 10
-                    font.weight: Font.Bold
-                    font.letterSpacing: 0.7
-                }
-                Item { Layout.fillWidth: true }
-                Text {
-                    Layout.minimumWidth: 0
-                    Layout.preferredWidth: Math.min(110, implicitWidth)
-                    text: MediaService.identity
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignRight
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: 10
-                }
+                size: Theme.textCaption - 2
+                text: (MediaService.playing ? "Now playing" : MediaService.paused ? "Paused" : "Stopped")
+                    + (MediaService.identity ? "  ·  " + MediaService.identity : "")
             }
-
             Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -148,42 +90,83 @@ Item {
                 color: Theme.surfaceText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
+                font.family: Typefaces.softMedium
+                font.pixelSize: Theme.textBody + 1
+                font.weight: Font.Medium
             }
-
             Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: MediaService.artist
+                visible: text.length > 0
+                text: MediaService.artist !== MediaService.identity ? MediaService.artist : ""
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Config.appearance.fontFamily
+                font.family: Typefaces.soft
                 font.pixelSize: Theme.textSmall
             }
+        }
 
-            Item { Layout.fillHeight: true }
+        // Play state inside a thin progress ring; time remaining below.
+        ColumnLayout {
+            Layout.alignment: Qt.AlignVCenter
+            spacing: 2
 
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Theme.space2
-                visible: MediaService.duration > 0
+            Item {
+                id: state
+                objectName: "island-media-progress"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 34
+                Layout.preferredHeight: 34
+                readonly property real progress: MediaService.duration > 0
+                    ? Math.max(0, Math.min(1, MediaService.progress)) : 0
 
-                LevelTrack {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 3
-                    value: MediaService.progress
-                    accent: Theme.primary
+                Shape {
+                    anchors.fill: parent
+                    preferredRendererType: Shape.CurveRenderer
+                    antialiasing: true
+                    ShapePath {
+                        fillColor: "transparent"
+                        strokeColor: Theme.track
+                        strokeWidth: 2.5
+                        PathAngleArc {
+                            centerX: 17; centerY: 17
+                            radiusX: 15.5; radiusY: 15.5
+                            startAngle: 0; sweepAngle: 360
+                        }
+                    }
+                    ShapePath {
+                        fillColor: "transparent"
+                        strokeColor: state.progress > 0.003 ? root.accent : "transparent"
+                        strokeWidth: 2.5
+                        capStyle: ShapePath.RoundCap
+                        PathAngleArc {
+                            centerX: 17; centerY: 17
+                            radiusX: 15.5; radiusY: 15.5
+                            startAngle: -90
+                            sweepAngle: 359.9 * state.progress
+                        }
+                    }
                 }
                 Text {
-                    text: root.formatTime(MediaService.position) + " / "
-                        + root.formatTime(MediaService.duration)
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: 10
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: MediaService.playing ? 0 : 1
+                    text: MediaService.playing ? Icons.pause
+                        : MediaService.paused ? Icons.play : Icons.stop
+                    color: Theme.surfaceText
+                    font.family: Icons.family
+                    font.pixelSize: 13
                 }
+            }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                visible: MediaService.duration > 0
+                text: "-" + root.formatTime(Math.max(0,
+                    MediaService.duration - MediaService.position))
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Theme.textCaption - 1
+                font.features: { "tnum": 1 }
             }
         }
     }

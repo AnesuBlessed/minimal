@@ -52,10 +52,10 @@ Rectangle {
     }
     Timer { id: refreshTimer; interval: 200; onTriggered: root.refresh() }
     implicitHeight: body.implicitHeight + Theme.space3 * 2
-    radius: Theme.radiusLarge
-    color: Qt.alpha(Theme.surfaceContainer, 0.8)
+    radius: Theme.radiusMedium
+    color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+    border.color: Theme.hairline
     ColumnLayout {
         id: body
         anchors.fill: parent
@@ -64,18 +64,18 @@ Rectangle {
         Text {
             text: "Mirroring & displays"
             color: Theme.surfaceText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(14, false); font.weight: Font.DemiBold
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false); font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: "Mirror or disable a display. The last display stays on."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Text {
             visible: root.errorText.length > 0; Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: root.errorText; color: Theme.error; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Flow {
             Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: Theme.space1
@@ -103,7 +103,7 @@ Rectangle {
                     Layout.fillWidth: true; wrapMode: Text.WordWrap; textFormat: Text.PlainText
                     text: modelData.name + (modelData.kind === "mirror" ? (modelData.anchor ? " mirrors " + modelData.anchor : " is mirroring") : " is disabled")
                     color: Theme.surfaceText; font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 }
                 TextButton {
                     text: modelData.kind === "mirror" ? "Stop mirroring" : "Enable"
@@ -116,7 +116,7 @@ Rectangle {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: "Changes preview with a 20-second recovery."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
     }
 }

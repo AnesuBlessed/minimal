@@ -1,0 +1,481 @@
+#!/usr/bin/env python3
+"""Load every real core/ and services/ singleton in a QML engine.
+
+Quickshell stops the whole shell when one QML file fails to compile, and
+some failures only show at that point, not to qmllint or qmlformat: a
+function named after a JavaScript global ("Illegal method name"), an unknown
+type, a handler for a signal that does not exist, a property assigned twice.
+#111 shipped `function escape()` in PolkitService.qml and the Island did not
+load after the update.
+
+Then every other QML file is compiled (types resolved, nothing created):
+shell.qml reaches the Island, panels and pickers, and the dynamically loaded
+picker layouts are compiled one by one.
+
+Quickshell itself is not installable here, so its modules are stubbed with
+the properties, signals and methods of Quickshell 0.3.2 that this shell uses.
+The real repository files are loaded in place; the stubs never run anything.
+A stub missing something the shell needs is a test failure to fix here.
+"""
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QUICK_BACKEND", "software")
+
+import subprocess  # noqa: E402
+from enum import IntEnum  # noqa: E402
+
+from PySide6.QtCore import Property, QEnum, QObject, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtGui import QGuiApplication  # noqa: E402
+from PySide6.QtQml import QmlAttached, QmlElement, QmlUncreatable, QQmlComponent, QQmlEngine  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Each module: {file name: QML text}. A name ending in "!" is a singleton.
+QS = "import QtQuick\n"
+ENUM = QS + "QtObject {{ enum E {{ {} }} function toString(v) {{ return String(v) }} }}\n"
+
+
+def obj(body: str, base: str = "QtObject") -> str:
+    return QS + base + " {\n" + body + "\n}\n"
+
+
+RELOADABLE = "property string reloadableId; default property list<QtObject> children"
+PARSER = "signal read(string data)"
+MODULES = {
+    "Quickshell": {
+        "Singleton": obj(RELOADABLE),
+        "Quickshell!": obj("""
+            property string shellDir: "%ROOT%"
+            property string configDir: "%ROOT%"
+            property string shellRoot: "%ROOT%"
+            property string workingDirectory: "%ROOT%"
+            property string dataDir: "/tmp/minimal-qml-load/data"
+            property string stateDir: "/tmp/minimal-qml-load/state"
+            property string cacheDir: "/tmp/minimal-qml-load/cache"
+            property bool watchFiles: false
+            property string clipboardText
+            property int processId: 1
+            property string shellId: "minimal"
+            property list<QtObject> screens
+            function env(name) {
+                const env = { HOME: "/tmp/minimal-qml-load/home", USER: "user",
+                              XDG_RUNTIME_DIR: "/tmp/minimal-qml-load/run",
+                              XDG_STATE_HOME: "/tmp/minimal-qml-load/state" }
+                return env[name] === undefined ? undefined : env[name]
+            }
+            function execDetached(command) {}
+            function iconPath(icon, fallback) { return "" }
+            function hasThemeIcon(icon) { return false }
+            function shellPath(p) { return shellDir + "/" + p }
+            function statePath(p) { return stateDir + "/" + p }
+            function cachePath(p) { return cacheDir + "/" + p }
+            function dataPath(p) { return dataDir + "/" + p }
+            function reload(hard) {}
+            function inhibitReloadPopup() {}
+            function hasVersion(major, minor, features) { return major === 0 && minor <= 3 }
+            signal reloadCompleted()
+            signal reloadFailed(string errorString)
+        """),
+        "Variants": obj("property var model; property list<QtObject> instances; default property Component delegate"),
+        "ShellRoot": obj("property var settings; default property list<QtObject> children"),
+        "Scope": obj("default property list<QtObject> children"),
+        "PanelAnchors": obj("property bool left; property bool right; property bool top; property bool bottom"),
+        "PanelMargins": obj("property int left; property int right; property int top; property int bottom"),
+        "Region": obj("""
+            property Item item; property int x; property int y; property int width; property int height
+            property int shape; property int intersection; property list<Region> regions
+            default property list<Region> children
+        """),
+        "RegionShape": ENUM.format("Rect, Ellipse"),
+        "Intersection": ENUM.format("Combine, Subtract, Intersect, Xor"),
+        "ExclusionMode": ENUM.format("Normal, Ignore, Auto"),
+        "SystemClock": obj("""
+            property int precision; property bool enabled: true; property date date
+            property int hours; property int minutes; property int seconds
+        """),
+        "SystemClockPrecision": ENUM.format("Hours, Minutes, Seconds"),
+        # A window is not an Item: children go to its content item.
+        "PanelWindow": obj("""
+            id: window
+            property PanelAnchors anchors: PanelAnchors {}
+            property PanelMargins margins: PanelMargins {}
+            property QtObject screen; property color color; property bool visible: true
+            property real implicitWidth; property real implicitHeight; property real width; property real height
+            property int exclusiveZone; property bool focusable
+            // A C++ enum property: the shell also assigns enum names ("Ignore").
+            property var exclusionMode
+            property bool aboveWindows: true; property Region mask; property Item contentItem: Item {}
+            property var surfaceFormat; property var windowTransform
+            property list<QtObject> data
+            default property alias children: window.data
+        """),
+    },
+    "Quickshell.Widgets": {
+        "ClippingRectangle": QS + "Rectangle { property Item contentItem; property real contentInsideBorder }\n",
+        "IconImage": QS + "Image { property bool implicitSize; property string backer }\n",
+    },
+    # The picker layouts use Qt5Compat, which PySide6-Essentials lacks.
+    "Qt5Compat.GraphicalEffects": {
+        "OpacityMask": QS + "Item { property var source; property var maskSource; property bool cached; property bool invert }\n",
+        "RadialGradient": QS + """Item {
+            property var gradient; property real horizontalRadius; property real verticalRadius
+            property real horizontalOffset; property real verticalOffset; property real angle
+            property var source; property bool cached
+        }\n""",
+    },
+    "Quickshell.Io": {
+        "DataStreamParser": obj(PARSER),
+        "SplitParser": obj("property string splitMarker: \"\\n\"", "DataStreamParser"),
+        "StdioCollector": obj("""
+            property string text; property var data; property bool waitForEnd: true
+            signal streamFinished()
+        """, "DataStreamParser"),
+        "Process": obj("""
+            property bool running; property var processId; property list<string> command
+            property string workingDirectory; property var environment; property bool clearEnvironment
+            property DataStreamParser stdout; property DataStreamParser stderr; property bool stdinEnabled
+            signal started(); signal exited(int exitCode, int exitStatus)
+            function exec(context) {} function signal(sig) {} function write(data) {} function startDetached() {}
+        """),
+        "FileViewAdapter": obj("signal adapterUpdated()"),
+        "JsonAdapter": obj("", "FileViewAdapter"),
+        "FileView": obj("""
+            property string path; property bool preload: true; property bool blockLoading
+            property bool blockAllReads; property bool printErrors: true; property bool blockWrites
+            property bool atomicWrites: true; property bool watchChanges; property bool loaded
+            default property FileViewAdapter adapter
+            signal loaded(); signal loadFailed(int error); signal saved(); signal saveFailed(int error)
+            signal fileChanged(); signal adapterUpdated()
+            function text() { return "" } function data() { return null } function setText(t) {}
+            function setData(d) {} function reload() {} function writeAdapter() {} function waitForJob() { return true }
+        """),
+        "FileViewError": ENUM.format("Success, Unknown, NotFound, PermissionDenied, NotAFile"),
+        "IpcHandler": obj("property bool enabled: true; property string target"),
+        "DataStream": obj("property DataStreamParser parser"),
+        "Socket": obj("""
+            property bool connected; property string path
+            signal error(int error)
+            property var written: []
+            function write(data) { written = written.concat([data]) } function flush() {}
+        """, "DataStream"),
+        "SocketServer": obj("property bool active; property string path; property Component handler"),
+    },
+    "Quickshell.Services.UPower": {
+        "UPower!": obj("""
+            property bool onBattery
+            property QtObject displayDevice: QtObject {}
+            property QtObject devices: QtObject { property var values: [] }
+        """),
+        "UPowerDeviceState": ENUM.format("Unknown, Charging, Discharging, Empty, FullyCharged, PendingCharge, PendingDischarge"),
+        "UPowerDeviceType": ENUM.format("Unknown, LinePower, Battery, Ups"),
+        "PowerProfiles!": obj("property int profile: 1; property bool hasPerformanceProfile; property int degradationReason; property var holds: []"),
+        "PerformanceDegradationReason": ENUM.format("None, LapDetected, HighTemperature"),
+        "PowerProfile": ENUM.format("PowerSaver, Balanced, Performance"),
+    },
+    "Quickshell.Services.Pipewire": {
+        "Pipewire!": obj("""
+            property bool ready
+            property QtObject nodes: QtObject { property var values: [] }
+            property QtObject links: QtObject { property var values: [] }
+            property QtObject linkGroups: QtObject { property var values: [] }
+            property QtObject defaultAudioSink; property QtObject defaultAudioSource
+            property QtObject preferredDefaultAudioSink; property QtObject preferredDefaultAudioSource
+        """),
+        "PwObjectTracker": obj("property list<QtObject> objects"),
+        "PwNodeLinkTracker": obj("property QtObject node; property list<QtObject> linkGroups"),
+    },
+    "Quickshell.Services.Mpris": {
+        "Mpris!": obj("property QtObject players: QtObject { property var values: [] }"),
+        "MprisPlayer": obj("property bool isPlaying; property int playbackState"),
+        "MprisPlaybackState": ENUM.format("Stopped, Playing, Paused"),
+        "MprisLoopState": ENUM.format("None, Track, Playlist"),
+    },
+    "Quickshell.Services.Notifications": {
+        "NotificationServer": obj("""
+            property bool keepOnReload: true; property bool persistenceSupported; property bool bodySupported: true
+            property bool bodyMarkupSupported; property bool bodyHyperlinksSupported; property bool bodyImagesSupported
+            property bool actionsSupported; property bool actionIconsSupported; property bool imageSupported
+            property bool inlineReplySupported; property var extraHints: []
+            property QtObject trackedNotifications: QtObject { property var values: [] }
+            signal notification(QtObject notification)
+        """),
+        "NotificationUrgency": ENUM.format("Low, Normal, Critical"),
+        "NotificationCloseReason": ENUM.format("Expired, Dismissed, CloseRequested"),
+    },
+    "Quickshell.Hyprland": {
+        "Hyprland!": obj("""
+            property QtObject focusedMonitor; property QtObject focusedWorkspace; property QtObject activeToplevel
+            property QtObject monitors: QtObject { property var values: [] }
+            property QtObject workspaces: QtObject { property var values: [] }
+            property QtObject toplevels: QtObject { property var values: [] }
+            signal rawEvent(QtObject event)
+            function dispatch(request) {} function refreshToplevels() {} function refreshMonitors() {}
+            function refreshWorkspaces() {} function monitorFor(screen) { return null }
+        """),
+        "HyprlandFocusGrab": obj("property bool active; property list<QtObject> windows; signal cleared()"),
+        "GlobalShortcut": obj("""
+            property string name; property string description; property string appid
+            signal pressed(); signal released()
+        """),
+    },
+    "Quickshell.Bluetooth": {
+        "Bluetooth!": obj("""
+            property QtObject defaultAdapter
+            property QtObject adapters: QtObject { property var values: [] }
+            property QtObject devices: QtObject { property var values: [] }
+        """),
+        "BluetoothDeviceState": ENUM.format("Disconnected, Connected, Disconnecting, Connecting"),
+        "BluetoothAdapterState": ENUM.format("Disabled, Enabled, Enabling, Disabling, Blocked"),
+    },
+    "Quickshell.Networking": {
+        "Networking!": obj("""
+            property bool wifiEnabled; property bool wifiHardwareEnabled: true; property int connectivity
+            property int backend; property bool canCheckConnectivity; property bool connectivityCheckEnabled
+            property QtObject devices: QtObject { property var values: [] }
+            function checkConnectivity() {}
+        """),
+        "NetworkConnectivity": ENUM.format("Unknown, None, Portal, Limited, Full"),
+        "NetworkBackendType": ENUM.format("None, NetworkManager"),
+        "DeviceType": ENUM.format("None, Wifi, Wired"),
+        "WifiSecurityType": ENUM.format("Wpa3SuiteB192, Sae, Wpa2Eap, Wpa2Psk, WpaEap, WpaPsk, StaticWep, DynamicWep, Leap, Owe, Open, Unknown, Wpa, Wpa2"),
+        "ConnectionState": ENUM.format("Unknown, Connecting, Connected, Disconnecting, Disconnected"),
+    },
+}
+
+
+# Quickshell.Wayland: WlrLayershell is an attached object (WlrLayershell.layer
+# on a PanelWindow), which a QML file cannot provide.
+QML_IMPORT_NAME = "Quickshell.Wayland"
+QML_IMPORT_MAJOR_VERSION = 1
+
+
+def _prop(kind, name, default):
+    def get(self):
+        return getattr(self, "_" + name, default)
+
+    def put(self, value):
+        setattr(self, "_" + name, value)
+    return Property(kind, get, put)
+
+
+class LayershellAttached(QObject):
+    layer = _prop(int, "layer", 2)
+    keyboardFocus = _prop(int, "keyboardFocus", 0)
+    namespace = _prop(str, "namespace", "")
+    exclusiveZone = _prop(int, "exclusiveZone", 0)
+
+
+@QmlElement
+@QmlUncreatable("attached only")
+@QmlAttached(LayershellAttached)
+class WlrLayershell(QObject):
+    @staticmethod
+    def qmlAttachedProperties(self, target):
+        return LayershellAttached(target)
+
+
+@QmlElement
+@QmlUncreatable("enum")
+class WlrLayer(QObject):
+    @QEnum
+    class Enum(IntEnum):
+        Background = 0
+        Bottom = 1
+        Top = 2
+        Overlay = 3
+
+
+@QmlElement
+@QmlUncreatable("enum")
+class WlrKeyboardFocus(QObject):
+    @QEnum
+    class Enum(IntEnum):
+        None_ = 0
+        Exclusive = 1
+        OnDemand = 2
+
+
+@QmlElement
+class IdleInhibitor(QObject):
+    changed = Signal()
+    enabled = _prop(bool, "enabled", False)
+    window = _prop(QObject, "window", None)
+
+
+def write_stubs(base: Path) -> None:
+    for module, files in MODULES.items():
+        folder = base / Path(*module.split("."))
+        folder.mkdir(parents=True, exist_ok=True)
+        lines = [f"module {module}"]
+        for name, text in files.items():
+            singleton = name.endswith("!")
+            name = name.rstrip("!")
+            if singleton:
+                text = "pragma Singleton\n" + text
+                lines.append(f"singleton {name} 1.0 {name}.qml")
+            else:
+                lines.append(f"{name} 1.0 {name}.qml")
+            (folder / f"{name}.qml").write_text(text.replace("%ROOT%", str(ROOT)))
+        (folder / "qmldir").write_text("\n".join(lines) + "\n")
+
+
+def singletons(module: str) -> list:
+    names = []
+    for line in (ROOT / module / "qmldir").read_text().splitlines():
+        parts = line.split()
+        if parts and parts[0] == "singleton":
+            names.append(parts[1])
+    return names
+
+
+def main() -> int:
+    app = QGuiApplication([])
+    base = Path(tempfile.mkdtemp(prefix="minimal-qml-load-"))
+    write_stubs(base / "imports")
+    modules = {"core": singletons("core"), "services": singletons("services")}
+    if len(modules["services"]) < 10:
+        print("qml-load: services/qmldir lists too few singletons", file=sys.stderr)
+        return 1
+
+    problems = []
+    engine = QQmlEngine()
+    engine.addImportPath(str(base / "imports"))
+    engine.warnings.connect(lambda warnings: problems.extend(
+        w.toString() for w in warnings
+        # Reading a property a stub leaves empty is fine; failing to compile is not.
+        if "is not a type" in w.toString() or "Illegal" in w.toString()
+        or "non-existent" in w.toString() or "unavailable" in w.toString()))
+
+    # One file per singleton, so a failure names the file at fault. All are
+    # written before the first load: the engine caches directory listings.
+    loaders = []
+    for module, names in modules.items():
+        for name in names:
+            main_qml = base / f"Load{module.title()}{name}.qml"
+            main_qml.write_text(
+                f'import QtQuick\nimport "{(ROOT / module).as_uri()}" as M\n'
+                f"QtObject {{ property var loaded: M.{name} }}\n")
+            loaders.append((module, name, main_qml))
+    # The polkit face round-trips the agent's escaped tab-separated fields.
+    polkit_qml = base / "PolkitCheck.qml"
+    polkit_qml.write_text(f'''import QtQuick
+import "{(ROOT / "services").as_uri()}"
+QtObject {{
+    property string result
+    Component.onCompleted: {{
+        const p = PolkitService
+        p.handleLine("BEGIN\\t7\\tMount \\\\tUSB\\\\n\\tanesu\\tdrive\\torg.freedesktop.udisks2.filesystem-mount")
+        p.handleLine("PROMPT\\t7\\tPassword: \\t0")
+        const seen = [p.active, p.message, p.user, p.prompt, p.echo, p.responseRequired].join("|")
+        p.agent.connected = true
+        p.submit("a\\tb\\\\c")
+        result = seen + "#" + p.agent.written.join("")
+    }}
+}}
+''')
+    # SafePanel (core/) builds the shell's top-level parts from their files:
+    # a broken part must cost only itself, with its error kept and a notice
+    # on its screen, while the next part still builds.
+    (base / "BrokenPart.qml").write_text("import QtQuick\nQtObject { function escape() {} }\n")
+    (base / "GoodPart.qml").write_text("import QtQuick\nQtObject { property var screen; property int answer: 42 }\n")
+    safe_qml = base / "SafeCheck.qml"
+    safe_qml.write_text(f'''import QtQuick
+import "{(ROOT / "core").as_uri()}"
+QtObject {{
+    property QtObject screen: QtObject {{ objectName: "screen-1" }}
+    property SafePanel broken: SafePanel {{
+        label: "The broken part"
+        source: "{(base / "BrokenPart.qml").as_uri()}"
+        properties: ({{ screen: screen }})
+        showOnScreen: true
+    }}
+    property SafePanel good: SafePanel {{
+        source: "{(base / "GoodPart.qml").as_uri()}"
+        properties: ({{ screen: screen }})
+        showOnScreen: true
+    }}
+    // A binding: the parts build in their own Component.onCompleted.
+    readonly property string result: [broken.object === null, broken.error.indexOf("Illegal method name") >= 0,
+        broken.notice !== null, good.object ? good.object.answer : -1,
+        good.object && good.object.screen ? good.object.screen.objectName : "",
+        good.error === "", good.notice === null].join("|")
+}}
+''')
+    # The media ring mirrors the music levels: highest band at the top, the
+    # bass at the bottom, both sides alike; nothing is asked of cava while
+    # nothing plays.
+    ring_qml = base / "RingCheck.qml"
+    ring_qml.write_text(f'''import QtQuick
+import "{(ROOT / "components").as_uri()}"
+import "{(ROOT / "services").as_uri()}"
+Item {{
+    property string result
+    MediaRing {{ id: ring; width: 200; height: 200 }}
+    Component.onCompleted: {{
+        const levels = []
+        for (let i = 0; i < AudioSpectrum.bands; i++) levels.push(i / (AudioSpectrum.bands - 1))
+        AudioSpectrum.levels = levels
+        result = [ring.levelAt(0), ring.levelAt(24), ring.levelAt(12) === ring.levelAt(36),
+            ring.levelAt(5) === ring.levelAt(43), ring.levelAt(12) > ring.levelAt(18),
+            AudioSpectrum.users, AudioSpectrum.source === ""].join("|")
+    }}
+}}
+''')
+    for module, name, main_qml in loaders:
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(main_qml)))
+        instance = component.create()
+        errors = [e.toString() for e in component.errors()]
+        if instance is None or instance.property("loaded") is None:
+            # Errors chain from the loader down to the file at fault; the
+            # last ones are the cause ("Type X unavailable" lines lead there).
+            causes = [e for e in errors if " unavailable" not in e] or errors or ["no instance"]
+            problems.append(f"{module}/{name}.qml did not load: " + "; ".join(causes))
+    if not problems:
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(polkit_qml)))
+        check = component.create()
+        got = check.property("result") if check else "; ".join(e.toString() for e in component.errors())
+        want = "true|Mount \tUSB\n|anesu|Password: |false|true#RESPOND\t7\ta\\tb\\\\c\n"
+        if got != want:
+            problems.append(f"PolkitService round trip: got {got!r}, want {want!r}")
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(safe_qml)))
+        check = component.create()
+        got = check.property("result") if check else "; ".join(e.toString() for e in component.errors())
+        want = "true|true|true|42|screen-1|true|true"
+        if got != want:
+            problems.append(f"SafePanel isolation: got {got!r}, want {want!r}")
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ring_qml)))
+        check = component.create()
+        got = check.property("result") if check else "; ".join(e.toString() for e in component.errors())
+        want = "1|0|true|true|true|0|true"
+        if got != want:
+            problems.append(f"MediaRing levels: got {got!r}, want {want!r}")
+    # Compile every other QML file (the vendored SDDM greeter runs elsewhere).
+    files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
+                           capture_output=True, text=True, check=True).stdout.split()
+    files = ["shell.qml"] + [f for f in files if not f.startswith("sddm/") and f != "shell.qml"]
+    for name in files:
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / name)))
+        if component.status() != QQmlComponent.Status.Ready:
+            errors = [e.toString() for e in component.errors()]
+            causes = [e for e in errors if " unavailable" not in e] or errors
+            problems.append(f"{name} does not compile: " + "; ".join(causes))
+    # Let Component.onCompleted handlers and zero-interval timers run once.
+    QTimer.singleShot(200, app.quit)
+    app.exec()
+
+    problems = sorted(set(problems))
+    if problems:
+        print("QML load test failures (a compile error here means Quickshell starts no shell):", file=sys.stderr)
+        print("\n".join("  " + p for p in problems), file=sys.stderr)
+        return 1
+    total = sum(len(v) for v in modules.values())
+    print(f"All {total} core/services singletons load and {len(files)} QML files compile.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

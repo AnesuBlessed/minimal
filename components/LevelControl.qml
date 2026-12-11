@@ -11,7 +11,7 @@ Rectangle {
     property real level: 0
     property bool available: true
     property bool actionActive: false
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
     property bool expandable: false
     property bool expanded: false
     property real previewLevel: level
@@ -44,10 +44,9 @@ Rectangle {
     activeFocusOnTab: available
     opacity: available ? 1 : 0.42
     radius: Theme.radiusMedium
-    color: Qt.alpha(Theme.surfaceContainer, 0.78)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: activeFocus ? Qt.alpha(Theme.primary, 0.52)
-        : Qt.alpha(Theme.outlineVariant, 0.48)
+    color: Theme.fillSubtle
+    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+    border.color: activeFocus ? Theme.primary : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -55,18 +54,18 @@ Rectangle {
         spacing: Theme.space2
 
         Rectangle {
-            Layout.preferredWidth: 38
-            Layout.preferredHeight: 38
-            radius: Theme.radiusSmall
-            color: root.actionActive ? Qt.alpha(Theme.error, 0.20)
-                : actionHover.hovered ? Theme.surfaceContainerHigh
-                : Qt.alpha(root.accent, 0.14)
+            Layout.preferredWidth: 32
+            Layout.preferredHeight: 32
+            radius: width / 2
+            // Muted reads as dimmed, not as an error.
+            color: actionHover.hovered ? Theme.fillSelected : Theme.fillHover
+            opacity: root.actionActive ? 0.62 : 1
 
             Text {
                 anchors.centerIn: parent
                 text: root.icon
-                color: root.actionActive ? Theme.error : root.accent
-                font.family: Config.appearance.monoFontFamily
+                color: root.actionActive ? Theme.surfaceVariantText : Theme.surfaceText
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
             }
 
@@ -87,50 +86,71 @@ Rectangle {
                 spacing: Theme.space1
 
                 ColumnLayout {
+                    id: titleColumn
                     Layout.fillWidth: true
                     spacing: 0
                     Text {
                         Layout.fillWidth: true
                         text: root.title
-                        color: Theme.surfaceText
-                        elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(11, false)
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.detail
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
+                        font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
                         font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 1.1
                     }
-                }
-
-                Text {
-                    text: Math.round(root.displayedLevel * 100) + "%"
-                    color: root.accent
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    visible: root.expandable
-                    text: "󰅀"
-                    color: root.expanded ? root.accent : Theme.surfaceVariantText
-                    rotation: root.expanded ? 180 : 0
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, true)
-
-                    Behavior on rotation {
-                        NumberAnimation {
-                            duration: Animations.normal
-                            easing.type: Animations.emphasizedEase
+                    // The device name doubles as the device picker: a
+                    // chevron right after it says "tap to choose".
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 3
+                        Text {
+                            objectName: "level-control-detail"
+                            Layout.maximumWidth: Math.max(0, titleColumn.width
+                                - (root.expandable ? 16 : 0))
+                            text: root.detail
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            font.family: Typefaces.soft
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
+                            font.underline: root.expandable && headerHover.hovered
                         }
+                        Text {
+                            objectName: "level-control-chooser"
+                            visible: root.expandable
+                            text: Icons.chevronDown
+                            color: root.expanded || headerHover.hovered
+                                ? Theme.surfaceText : Theme.surfaceVariantText
+                            rotation: root.expanded ? 180 : 0
+                            font.family: Icons.family
+                            font.pixelSize: Config.island.expandedPixelSize(11, true)
+
+                            Behavior on rotation {
+                                NumberAnimation {
+                                    duration: Animations.normal
+                                    easing.type: Animations.emphasizedEase
+                                }
+                            }
+                        }
+                        Item { Layout.fillWidth: true }
                     }
                 }
 
+                Text {
+                    // Poster figure: the level is the reading, so it is the big type.
+                    text: Math.round(root.displayedLevel * 100) + "%"
+                    color: Theme.surfaceText
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(20, false)
+                    font.letterSpacing: 0.4
+                    font.features: { "tnum": 1 }
+                }
+                HoverHandler {
+                    id: headerHover
+                    enabled: root.available && root.expandable
+                    cursorShape: Qt.PointingHandCursor
+                }
                 TapHandler {
                     enabled: root.available && root.expandable
                     onTapped: root.detailsRequested()
@@ -141,30 +161,18 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 24
 
-                Rectangle {
-                    id: track
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    height: 4
-                    radius: height / 2
-                    color: Theme.surfaceContainerHigh
-
-                    Rectangle {
-                        width: parent.width * root.displayedLevel
-                        height: parent.height
-                        radius: parent.radius
-                        color: root.accent
-
-                        Behavior on width {
-                            enabled: !root.dragging
-                            NumberAnimation {
-                                duration: Animations.fast
-                                easing.type: Animations.standardEase
-                            }
-                        }
-                    }
+                SliderTrack {
+                    id: levelTrack
+                    anchors.fill: parent
+                    position: root.displayedLevel
+                    accent: root.accent
+                    hovered: levelHover.hovered
+                    pressed: root.dragging
+                    focused: root.activeFocus && !root.dragging
+                    valueText: Math.round(root.displayedLevel * 100) + "%"
                 }
+
+                HoverHandler { id: levelHover; enabled: root.available }
 
                 MouseArea {
                     anchors.fill: parent
@@ -172,8 +180,9 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
 
                     function updatePreview(mouseX) {
-                        root.previewLevel = Math.max(0,
-                            Math.min(1, mouseX / width))
+                        const inset = levelTrack.knobSize / 2
+                        root.previewLevel = Math.max(0, Math.min(1,
+                            (mouseX - inset) / Math.max(1, width - inset * 2)))
                     }
 
                     onPressed: mouse => {

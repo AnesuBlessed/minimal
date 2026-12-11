@@ -88,6 +88,54 @@ impl ImageSummary {
     }
 }
 
+/// Longest text preview in the "copied" notification.
+const PREVIEW_CHARS: usize = 60;
+
+/// The notification body for a copied history row's preview text.
+/// Notification cards render plain text, so nothing needs escaping.
+fn copy_message(preview: &str) -> String {
+    if let Some(summary) = ImageSummary::parse(preview) {
+        return format!("Copied {}", summary.label());
+    }
+    let flat = preview.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut short: String = flat.chars().take(PREVIEW_CHARS).collect();
+    if flat.chars().count() > PREVIEW_CHARS {
+        short.push('…');
+    }
+    format!("Copied “{short}”")
+}
+
+/// Confirms a copy from the clipboard history with a desktop notification,
+/// so it shows as an Island card and stays in the notification history.
+/// `row` is the raw cliphist row (`id<TAB>preview`). Images carry their
+/// thumbnail as the notification icon.
+fn notify_copied(row: &[u8]) {
+    let row = String::from_utf8_lossy(row).into_owned();
+    let (id, preview) = row.split_once('\t').unwrap_or(("", row.as_str()));
+    let (id, preview) = (id.trim(), preview.trim());
+    let mut command = Command::new("notify-send");
+    // A copy is something you just did: the card confirms it silently.
+    command.args([
+        "-a",
+        "Minimal",
+        "-t",
+        "2500",
+        "-h",
+        "boolean:suppress-sound:true",
+    ]);
+    if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
+        if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir)) {
+            command.arg("-i").arg(icon);
+        }
+    }
+    command.arg("Clipboard").arg(copy_message(preview));
+    let _ = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
 fn thumb_dir() -> Option<PathBuf> {
     // Persistent, not $XDG_RUNTIME_DIR: the cache used to live under the
     // runtime dir, so every login threw it away and the first clipboard open
@@ -186,7 +234,9 @@ pub fn clipboard_mode() -> Result {
                 if let Some(mut stdin) = wl.stdin.take() {
                     stdin.write_all(&output.stdout)?;
                 }
-                let _ = wl.wait();
+                if wl.wait().is_ok_and(|status| status.success()) {
+                    notify_copied(&raw);
+                }
             }
         }
         std::process::exit(0);
@@ -250,7 +300,7 @@ pub fn clipboard_mode() -> Result {
 // Simple hex encoder/decoder avoiding heavy base64 dependency
 mod hex {
     pub fn encode(data: &[u8]) -> String {
-        data.iter().map(|b| format!("{:02x}", b)).collect()
+        data.iter().map(|b| format!("{b:02x}")).collect()
     }
 
     /// Decode lowercase or uppercase hex. Works on bytes, so non-ASCII input
@@ -305,6 +355,18 @@ mod tests {
     }
 
     #[test]
+    fn copy_message_previews_text_and_images() {
+        assert_eq!(copy_message("hello\n  world"), "Copied “hello world”");
+        let long = "x".repeat(PREVIEW_CHARS + 5);
+        let expected = format!("Copied “{}…”", "x".repeat(PREVIEW_CHARS));
+        assert_eq!(copy_message(&long), expected);
+        assert_eq!(
+            copy_message("[[ binary data 449 KiB png 1280x720 ]]"),
+            "Copied Image · 1280×720 · 449 KiB"
+        );
+    }
+
+    #[test]
     fn row_text_replaces_control_characters() {
         assert_eq!(sanitize("a\0b\x1fc\nd"), "a b c d");
         assert_eq!(sanitize("plain é"), "plain é");
@@ -312,7 +374,7 @@ mod tests {
 
     #[test]
     fn prune_keeps_only_live_thumbnails() {
-        let dir = std::env::temp_dir().join(format!("zenith-clip-prune-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-clip-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for name in ["1.png", "2.png", "3.tmp", "notes.txt"] {

@@ -30,6 +30,9 @@ QtObject {
     property int precipitationChance: 0
     property string sunrise: ""
     property string sunset: ""
+    // Lowest hourly forecast between 19:00 and 07:00 in the next 24 hours,
+    // for the lock screen's "tonight" line. NaN until a forecast arrives.
+    property real tonightLowTemperature: NaN
     property var hourlyForecast: []
     property var forecast: []
 
@@ -60,6 +63,30 @@ QtObject {
         : loading ? "Updating forecast…"
         : errorMessage.length > 0 ? errorMessage : condition
 
+    // A one-line outlook for the next hours, read from the hourly forecast:
+    // "Rain likely around 20:00", "Dry, warming to 29° by 14:00".
+    readonly property string outlook: outlookFor(hourlyForecast, temperatureInt)
+
+    function outlookFor(hours: var, now: int): string {
+        const ahead = (hours || []).slice(0, 12)
+        if (ahead.length === 0)
+            return feelsLikeLabel
+        const wet = ahead.find(hour => hour.precipitation >= 50)
+        if (wet)
+            return wet === ahead[0] ? "Rain likely now" : "Rain likely around " + wet.time
+        const showers = ahead.find(hour => hour.precipitation >= 25)
+        if (showers)
+            return showers === ahead[0] ? "A chance of rain now"
+                : "A chance of rain around " + showers.time
+        const peak = ahead.reduce((best, hour) => hour.temperature > best.temperature ? hour : best)
+        if (peak.temperature >= now + 2)
+            return "Dry, warming to " + peak.temperature + "° by " + peak.time
+        const dip = ahead.reduce((best, hour) => hour.temperature < best.temperature ? hour : best)
+        if (dip.temperature <= now - 3)
+            return "Dry, cooling to " + dip.temperature + "° by " + dip.time
+        return "Dry for the next " + ahead.length + " hours"
+    }
+
     onLocationKeyChanged: {
         available = false
         loading = false
@@ -85,6 +112,15 @@ QtObject {
             condition: condition,
             icon: icon,
             isDay: isDay,
+            // Read by the lock screen (scripts/lock-status.sh).
+            sunrise: sunrise,
+            sunset: sunset,
+            tonightLowTemperature: Number.isFinite(tonightLowTemperature)
+                ? tonightLowTemperature : lowTemperature,
+            windSpeed: Math.round(windSpeed),
+            windDegrees: windDirection,
+            windDirection: compassDirection(windDirection),
+            precipitationChance: precipitationChance,
             updatedAt: lastUpdated.toISOString()
         }, null, 2))
     }
@@ -113,6 +149,15 @@ QtObject {
             isDay = cached.isDay !== false
             highTemperature = cachedHigh
             lowTemperature = cachedLow
+            // Details added for the lock screen; older caches lack them.
+            if (typeof cached.sunrise === "string") sunrise = cached.sunrise
+            if (typeof cached.sunset === "string") sunset = cached.sunset
+            if (Number.isFinite(Number(cached.windSpeed))) windSpeed = Number(cached.windSpeed)
+            if (Number.isFinite(Number(cached.windDegrees))) windDirection = Number(cached.windDegrees)
+            if (Number.isFinite(Number(cached.tonightLowTemperature)))
+                tonightLowTemperature = Number(cached.tonightLowTemperature)
+            if (Number.isFinite(Number(cached.precipitationChance)))
+                precipitationChance = Number(cached.precipitationChance)
             if (typeof cached.updatedAt === "string") {
                 const cachedDate = new Date(cached.updatedAt)
                 if (!isNaN(cachedDate.getTime()))
@@ -120,7 +165,7 @@ QtObject {
             }
             available = true
         } catch (error) {
-            console.warn("Zenith WeatherService cache:", error)
+            console.warn("Minimal WeatherService cache:", error)
         }
     }
 
@@ -219,6 +264,7 @@ QtObject {
             const hourly = payload.hourly || {}
             const hours = []
             const hourTimes = hourly.time || []
+            tonightLowTemperature = tonightLow(hourTimes, hourly.temperature_2m || [])
             for (let index = 0; index < Math.min(hourTimes.length, 24); index++) {
                 const date = new Date(hourTimes[index])
                 hours.push({
@@ -260,7 +306,7 @@ QtObject {
             errorMessage = ""
             persistCache()
         } catch (error) {
-            console.warn("Zenith WeatherService:", error)
+            console.warn("Minimal WeatherService:", error)
             errorMessage = "Forecast unavailable"
         }
         loading = false
@@ -270,6 +316,19 @@ QtObject {
         loading = false
         errorMessage = detail && detail.length > 0
             ? "Weather service unavailable" : "Forecast unavailable"
+    }
+
+    function tonightLow(times, temperatures): real {
+        let low = NaN
+        for (let index = 0; index < Math.min(times.length, 24); index++) {
+            // Open-Meteo returns local wall-clock times ("2026-12-05T21:00").
+            const hour = Number(String(times[index]).substring(11, 13))
+            const value = Number(temperatures[index])
+            if (!Number.isFinite(hour) || !Number.isFinite(value) || (hour >= 7 && hour < 19))
+                continue
+            low = Number.isFinite(low) ? Math.min(low, value) : value
+        }
+        return low
     }
 
     function formatClock(value): string {
@@ -301,17 +360,18 @@ QtObject {
     }
 
     function iconForCode(code, daylight): string {
-        if (code === 0) return daylight ? "󰖙" : "󰖔"
-        if (code === 1) return daylight ? "󰖕" : "󰼱"
-        if (code === 2) return "󰖐"
-        if (code === 3) return "󰖐"
-        if (code === 45 || code === 48) return "󰖑"
-        if (code >= 51 && code <= 67) return "󰖗"
-        if (code >= 71 && code <= 77) return "󰼶"
-        if (code >= 80 && code <= 82) return "󰖖"
-        if (code === 85 || code === 86) return "󰼶"
-        if (code >= 95) return "󰙾"
-        return "󰖐"
+        if (code === 0) return daylight ? Icons.sun : Icons.moon
+        if (code === 1) return daylight ? Icons.cloudSun : Icons.cloudMoon
+        if (code === 2) return daylight ? Icons.cloudSun : Icons.cloudMoon
+        if (code === 3) return Icons.cloud
+        if (code === 45 || code === 48) return Icons.cloudFog
+        if (code >= 51 && code <= 57) return Icons.cloudDrizzle
+        if (code >= 61 && code <= 67) return Icons.cloudRain
+        if (code >= 71 && code <= 77) return Icons.cloudSnow
+        if (code >= 80 && code <= 82) return Icons.cloudRainWind
+        if (code === 85 || code === 86) return Icons.cloudSnow
+        if (code >= 95) return Icons.cloudLightning
+        return Icons.cloud
     }
 
     property Process geocodeRequest: Process {
@@ -365,7 +425,7 @@ QtObject {
 
     property FileView cacheFile: FileView {
         path: StandardPaths.writableLocation(StandardPaths.GenericStateLocation)
-            + "/zenith/weather.json"
+            + "/minimal/weather.json"
         blockLoading: true
         blockWrites: true
         atomicWrites: true

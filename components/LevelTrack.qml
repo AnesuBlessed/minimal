@@ -12,7 +12,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: height / 2
-        color: Qt.alpha(Theme.surfaceVariantText, 0.16)
+        color: Theme.track
     }
 
     Rectangle {

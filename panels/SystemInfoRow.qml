@@ -5,32 +5,36 @@ import "../core"
 Item {
     id: root
 
-    property string label: "SYSTEM"
+    property string label: "System"
     property string value: "Unavailable"
-    property color accent: Theme.primary
+    // Kept for callers that still pass one; rows are monochrome now.
+    property color accent: Theme.surfaceVariantText
+    // Shared label column, so values line up across rows. A label wider
+    // than the column widens its own row instead of running into the value.
+    property real labelWidth: 56
 
-    implicitHeight: 18
+    implicitHeight: Math.max(labelText.implicitHeight, valueText.implicitHeight) + 2
 
     RowLayout {
         anchors.fill: parent
-        spacing: Theme.space2
+        spacing: Theme.space3
 
         Text {
-            Layout.preferredWidth: 52
+            id: labelText
+            Layout.preferredWidth: Math.max(root.labelWidth, implicitWidth)
             text: root.label
-            color: root.accent
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(8, false)
-            font.weight: Font.Bold
-            font.letterSpacing: 0.8
+            color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Text {
+            id: valueText
             Layout.fillWidth: true
-            text: root.value
+            text: root.value || "Unavailable"
             color: Theme.surfaceText
             elide: Text.ElideRight
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
         }
     }
 }

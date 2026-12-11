@@ -7,7 +7,7 @@ use crate::{
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::Duration,
 };
@@ -34,9 +34,7 @@ fn parse_output_names(raw: &[u8]) -> Vec<String> {
     };
     monitors
         .iter()
-        .filter(|monitor| {
-            monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true)
-        })
+        .filter(|monitor| monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true))
         .filter_map(|monitor| monitor.get("name").and_then(|value| value.as_str()))
         .filter(|name| !name.is_empty())
         .map(str::to_string)
@@ -50,14 +48,68 @@ pub struct WallpaperItem {
     pub stem: String,
 }
 
+/// The one wallpaper folder: ~/Pictures/Wallpapers, which the installer
+/// creates and seeds with the bundled wallpapers (scripts/wallpaper-library.sh).
+/// Nothing outside it reaches the picker: not ~/Pictures as a whole (camera
+/// photos, screenshots), not the checkout, not other folders.
 pub fn roots() -> Vec<PathBuf> {
-    vec![
-        root().join("wallpapers"),
-        xdg("XDG_DATA_HOME", ".local/share").join("zenith/wallpapers"),
-        home().join("Pictures/Wallpapers"),
-        home().join("Pictures/wallpapers"),
-        home().join("Pictures"),
-    ]
+    vec![home().join("Pictures/Wallpapers")]
+}
+
+/// `minimal-native wallpaper library`
+///
+/// Creates the wallpaper folder and, once, copies Minimal's bundled wallpapers
+/// into it so a fresh install has something to pick. Existing files are never
+/// replaced, and a marker records the copy so a wallpaper the user deletes
+/// afterwards stays deleted. Replaces scripts/wallpaper-library.sh.
+pub fn library() -> Result {
+    let dir = home().join("Pictures/Wallpapers");
+    if !std::fs::create_dir_all(&dir).is_ok() {
+        return Err("Wallpaper library: could not create the wallpaper folder".into());
+    }
+
+    let marker = state().join("minimal/wallpapers-seeded");
+    if marker.exists() {
+        return Ok(());
+    }
+
+    // Repo root: the native binary lives at <root>/build/minimal-native.
+    let root = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().and_then(|b| b.parent()).map(|d| d.to_path_buf()))
+        .unwrap_or_default();
+
+    // Copy from the bundled wallpapers and the old private folder, never
+    // overwriting anything already there.
+    let sources = [
+        root.join("wallpapers"),
+        xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
+    ];
+    for source in sources {
+        let Ok(entries) = std::fs::read_dir(&source) else { continue };
+        for entry in entries.flatten() {
+            let from = entry.path();
+            if !from.is_file() {
+                continue;
+            }
+            let to = dir.join(entry.file_name());
+            // No-overwrite copy: only write if the destination doesn't exist.
+            if !to.exists() {
+                if std::fs::copy(&from, &to).is_err() {
+                    return Err(format!(
+                        "Wallpaper library: could not copy {}",
+                        from.display()
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(parent) = marker.parent() {
+        std::fs::create_dir_all(parent).ok();
+    }
+    std::fs::write(&marker, "").ok();
+    Ok(())
 }
 
 pub fn discover() -> Vec<WallpaperItem> {
@@ -171,12 +223,37 @@ fn wallpaper_daemon() -> (&'static str, &'static str) {
     }
 }
 
-fn daemon_running() -> bool {
-    let (cli, _) = wallpaper_daemon();
-    run(cli, &["query"]).is_ok_and(|o| o.status.success())
+/// The daemon's process name, for the watcher (`daemon_watch.rs`).
+pub fn daemon_name() -> &'static str {
+    wallpaper_daemon().1
 }
 
-fn ensure_daemon() -> Result {
+/// `awww query` talks to the daemon over its own socket. A daemon that is
+/// alive but wedged (awww aborts are logged and restarted here) can leave it
+/// blocked in read() forever. Every wallpaper operation and the crash watcher
+/// call this, so bound it with the existing helper in config.rs.
+const DAEMON_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Asks the daemon over its socket whether it is up. `cli` is the client
+/// binary: a name looked up on `PATH`, or a path (the tests use stubs).
+fn query_daemon(cli: &str) -> bool {
+    let Ok(child) = Command::new(cli)
+        .arg("query")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    wait_with_timeout(child, DAEMON_QUERY_TIMEOUT)
+}
+
+fn daemon_running() -> bool {
+    query_daemon(wallpaper_daemon().0)
+}
+
+pub fn ensure_daemon() -> Result {
     if daemon_running() {
         return Ok(());
     }
@@ -187,20 +264,186 @@ fn ensure_daemon() -> Result {
             cli
         )));
     }
-    if exists(daemon) {
-        let _ = Command::new(daemon)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
+    start_daemon(
+        cli,
+        daemon,
+        &state().join("wallpaper-start.lock"),
+        crate::daemon_watch::daemon_stderr,
+    )
+}
+
+/// Starts the daemon unless one is running or already on its way up.
+///
+/// At login the shell's `wallpaper probe` and Hyprland's `wallpaper ensure`
+/// both get here while no daemon answers yet (the crash watcher can too).
+/// Each used to start one; the second found the socket taken, panicked with
+/// "There is an awww-daemon instance already running on this socket!" and
+/// dumped core. Now only the holder of `lock` starts a daemon, and whoever
+/// waited for it finds that daemon running or still starting.
+///
+/// The daemon runs with `--quiet` (errors only): its info and warning lines
+/// (buffer pool sizes, "failed to find wayland buffer") are routine here, so
+/// only real errors and panics reach the log. A daemon that does not know the
+/// flag exits at once and is started again without it.
+fn start_daemon(cli: &str, daemon: &str, lock: &Path, stderr: fn() -> Stdio) -> Result {
+    // Best effort: without the lock this is no worse than before.
+    let _start = crate::daemon_watch::lock_exclusive(lock).ok();
+    if query_daemon(cli) {
+        return Ok(());
     }
+    let name = Path::new(daemon)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(daemon);
+    // A daemon that is still coming up has a process but no socket yet.
+    let mut child = None;
+    if crate::daemon_watch::daemon_pid(name).is_none() && exists(daemon) {
+        child = spawn_daemon(daemon, true, stderr);
+    }
+    let mut quiet = child.is_some();
     for _ in 0..30 {
         thread::sleep(Duration::from_millis(100));
-        if daemon_running() {
+        if query_daemon(cli) {
             return Ok(());
         }
+        if !quiet {
+            continue;
+        }
+        if let Some(Ok(Some(status))) = child.as_mut().map(|child| child.try_wait()) {
+            if !status.success() {
+                quiet = false;
+                child = spawn_daemon(daemon, false, stderr);
+            }
+        }
     }
-    Err(error(format!("{} did not become ready", daemon)))
+    Err(error(format!("{name} did not become ready")))
+}
+
+fn spawn_daemon(daemon: &str, quiet: bool, stderr: fn() -> Stdio) -> Option<Child> {
+    let mut command = Command::new(daemon);
+    if quiet {
+        command.arg("--quiet");
+    }
+    // stderr is logged: awww reports its errors and panics there.
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(stderr())
+        .spawn()
+        .ok()
+}
+
+/// One curated transition: the daemon's type plus the parameters that give
+/// it a character of its own. Without explicit curves and origins most of
+/// the daemon's types read as the same centred circle.
+struct Transition {
+    kind: &'static str,
+    angle: Option<&'static str>,
+    pos: Option<&'static str>,
+    wave: Option<&'static str>,
+    bezier: &'static str,
+    /// Relative length: sweeps read best a little quicker than blooms.
+    pace: f64,
+}
+
+/// The order "Varied" cycles through, so consecutive changes always differ.
+const VARIED: [&str; 7] = [
+    "fade",
+    "wave",
+    "expand",
+    "slide",
+    "contract",
+    "wipe",
+    "spotlight",
+];
+
+fn transition_for(kind: &str) -> Transition {
+    match kind {
+        // A slow dissolve that eases in and settles gently.
+        "fade" => Transition {
+            kind: "fade",
+            angle: None,
+            pos: None,
+            wave: None,
+            bezier: "0.45,0,0.2,1",
+            pace: 1.1,
+        },
+        // A soft sheet drawn down the screen.
+        "slide" => Transition {
+            kind: "wipe",
+            angle: Some("270"),
+            pos: None,
+            wave: None,
+            bezier: "0.65,0,0.35,1",
+            pace: 1.0,
+        },
+        // A diagonal sweep, quick through the middle.
+        "wipe" => Transition {
+            kind: "wipe",
+            angle: Some("30"),
+            pos: None,
+            wave: None,
+            bezier: "0.76,0,0.24,1",
+            pace: 0.95,
+        },
+        // A gentle ripple travelling across at a slight tilt.
+        "wave" => Transition {
+            kind: "wave",
+            angle: Some("20"),
+            pos: None,
+            wave: Some("34,12"),
+            bezier: "0.33,0,0.2,1",
+            pace: 1.15,
+        },
+        // Blooms from the centre fast, then slows as it reaches the edges.
+        "expand" => Transition {
+            kind: "grow",
+            angle: None,
+            pos: Some("center"),
+            wave: None,
+            bezier: "0.16,1,0.3,1",
+            pace: 1.2,
+        },
+        // An iris closing in from the edges.
+        "contract" => Transition {
+            kind: "outer",
+            angle: None,
+            pos: Some("center"),
+            wave: None,
+            bezier: "0.5,0,0.2,1",
+            pace: 1.1,
+        },
+        // Light spilling in from the upper right, like a window at dawn.
+        "spotlight" => Transition {
+            kind: "grow",
+            angle: None,
+            pos: Some("0.86,0.82"),
+            wave: None,
+            bezier: "0.22,1,0.36,1",
+            pace: 1.3,
+        },
+        _ => transition_for("fade"),
+    }
+}
+
+/// Where "Varied" remembers the entry it used last.
+fn varied_index_file() -> PathBuf {
+    state().join("wallpaper-transition-index")
+}
+
+/// The entry of VARIED after the one used last. Reading never advances the
+/// rotation: `remember_varied` does, once the new wallpaper is showing, so a
+/// failed change does not skip a transition.
+fn next_varied_index() -> usize {
+    let last: usize = std::fs::read_to_string(varied_index_file())
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(VARIED.len() - 1);
+    (last + 1) % VARIED.len()
+}
+
+fn remember_varied(index: usize) {
+    let _ = std::fs::write(varied_index_file(), format!("{index}\n"));
 }
 
 fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
@@ -210,35 +453,39 @@ fn transition_flags(kind: &str, duration: &str, reduced: bool) -> Vec<String> {
         flags.push("none".into());
         return flags;
     }
-    let (name, angle) = match kind {
-        "fade" => ("fade", None),
-        "slide" => ("wipe", Some("90")),
-        "wipe" => ("wipe", Some("45")),
-        "wave" => ("wave", Some("0")),
-        "expand" => ("grow", None),
-        "contract" => ("outer", None),
-        "spotlight" => ("center", None),
-        "random" => ("random", None),
-        _ => ("grow", None),
+    let name = match kind {
+        "random" => VARIED[next_varied_index()],
+        other => other,
     };
-    flags.push("--transition-type".into());
-    flags.push(name.into());
-    if let Some(angle) = angle {
+    flags.extend(curated_flags(&transition_for(name), duration));
+    flags
+}
+
+fn curated_flags(transition: &Transition, duration: &str) -> Vec<String> {
+    let mut flags: Vec<String> = vec!["--transition-type".into(), transition.kind.into()];
+    if let Some(angle) = transition.angle {
         flags.push("--transition-angle".into());
         flags.push(angle.into());
     }
+    if let Some(pos) = transition.pos {
+        flags.push("--transition-pos".into());
+        flags.push(pos.into());
+    }
+    if let Some(wave) = transition.wave {
+        flags.push("--transition-wave".into());
+        flags.push(wave.into());
+    }
+    flags.push("--transition-bezier".into());
+    flags.push(transition.bezier.into());
+    let base: f64 = duration.parse().unwrap_or(0.9);
+    let seconds = (base * transition.pace).clamp(0.3, 3.0);
     flags.push("--transition-duration".into());
-    flags.push(duration.into());
+    flags.push(format!("{seconds:.2}"));
     flags.push("--transition-fps".into());
-    // Frame rate is the main transition cost on weak GPUs. Long fades are
-    // imperceptibly smoother at 60fps, so drop to 30 for them (and when the
-    // user asked for reduced motion) to halve the redraw load.
-    let duration_value: f64 = duration.parse().unwrap_or(0.9);
-    let fps = if reduced || duration_value >= 1.5 {
-        "30"
-    } else {
-        "60"
-    };
+    // Frame rate is the main transition cost on weak GPUs. Long transitions
+    // are imperceptibly smoother at 60fps, so drop to 30 for them to halve
+    // the redraw load.
+    let fps = if seconds >= 1.6 { "30" } else { "60" };
     flags.push(fps.into());
     flags
 }
@@ -250,9 +497,15 @@ fn start_video(path: &Path, monitor: &str) -> Result {
         ));
     }
     let _ = run("pkill", &["-x", "mpvpaper"]);
+    // -p pauses the video whenever the wallpaper is not being drawn (lock
+    // screen, a fullscreen app, the screen off), so it costs nothing then.
+    // hwdec: decode on the GPU (VA-API) instead of the CPU when it can.
+    // load-scripts=no: mpv's system scripts (mpv-mpris) would make the
+    // wallpaper a media player, shown in the Island and paused on lock.
     let mut child = Command::new("mpvpaper")
+        .arg("-p")
         .arg("-o")
-        .arg("no-audio loop")
+        .arg("no-audio loop hwdec=auto-safe load-scripts=no")
         .arg(monitor)
         .arg(path)
         .stdin(Stdio::null())
@@ -391,7 +644,7 @@ pub fn recover_pending() -> Result {
                 apply_renderer(previous_path, "fade", "0", &monitor, true)
                     .map_err(|err| error(format!("Could not restore the previous wallpaper: {err}. Retry when the compositor is available.")))?;
             } else {
-                eprintln!("zenith-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
+                eprintln!("minimal-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
             }
         }
         transaction::finish_recovery(&state())?;
@@ -415,9 +668,15 @@ pub fn publish_files(tx: &mut FileTransaction) -> Result {
     Ok(())
 }
 
-/// Stage all derivatives first, then publish with a durable undo journal.
-/// The renderer and independent filesystem paths cannot become visible at
-/// exactly the same instant, but failures and interrupted commits are recovered.
+/// Show the new wallpaper first, then build its derivatives (launcher and lock
+/// crops, palette, consumers) and publish them with a durable undo journal.
+///
+/// The renderer used to wait for every derivative: a full-size decode, two
+/// Gaussian blurs, several PNG encodes and the palette, which on a 2-core
+/// laptop kept the old picture on screen for a second or more after a click.
+/// Now the daemon's transition starts at once and the rest runs at a lower CPU
+/// priority while it plays. If building or publishing fails, the previous
+/// wallpaper is put back on screen and its files stay (or are restored).
 pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
     let _lock = MutationLock::acquire()?;
     recover_pending()?;
@@ -432,48 +691,43 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     } else {
         previous
     };
-    let mut tx = FileTransaction::new(&state())?;
-    let scratch_still = tx.scratch("video-still.png");
-    let visual = still_for(&wall, &scratch_still)
-        .ok_or_else(|| error("Could not extract a still image from the video wallpaper"))?;
-    let published_visual = if is_video(&wall) {
-        let target = state().join("video_still.png");
-        let staged = tx.stage_path(&target)?;
-        std::fs::copy(&visual, staged)?;
-        target
-    } else {
-        visual.clone()
-    };
-    wallpaper_align::generate_alignment_crops(&mut tx, &visual)?;
-    tx.stage(
-        &state().join("current_wallpaper_image"),
-        format!("{}\n", published_visual.display()),
-    )?;
-    let palette = palette::regenerate_from(&mut tx, &wall)?;
-    tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
-    let _ = thumbs::refresh_index();
-    let picker_current = thumbs::link_for(&wall).unwrap_or_else(|| wall.clone());
-    tx.stage(
-        &cache().join("picker/.current"),
-        format!("{}\n", picker_current.display()),
-    )?;
-    let seed = palette["seed"].as_str().unwrap_or("#a899e6");
-    tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
-    tx.prepare(Some((&previous, monitor)))?;
-    let result =
-        apply_renderer(&wall, transition, duration, monitor, reduced).and_then(|()| tx.commit());
+    // Resolve "Varied" here so the rotation advances only on success.
+    let varied = (transition == "random" && !reduced).then(next_varied_index);
+    let shown = varied.map_or(transition, |index| VARIED[index]);
+    if let Err(err) = apply_renderer(&wall, shown, duration, monitor, reduced) {
+        // The daemon may have started drawing the new picture.
+        restore_previous_screen(&previous, monitor);
+        return Err(err);
+    }
+    // The transition is drawn by the daemon; let it have the CPU first.
+    lower_priority();
+
+    // Hyprland needs a reload to pick up the regenerated palette, but a reload
+    // re-applies monitor and workspace rules and discards any `hyprctl keyword`
+    // state the user set at runtime. Keep the previous palette so the reload
+    // only happens when the colours actually change.
+    let palette_path = state().join("palette.json");
+    let palette_before = std::fs::read(&palette_path).ok();
+    let result = stage_derivatives(&wall, &wall_str, &previous, monitor);
     if let Err(err) = result {
+        // Not published: the journal (if prepared) restores files and screen.
         return match recover_pending() {
-            Ok(()) => Err(error(format!(
-                "Wallpaper update failed; previous files were restored: {err}"
-            ))),
+            Ok(()) => {
+                restore_previous_screen(&previous, monitor);
+                Err(error(format!(
+                    "Wallpaper update failed; the previous wallpaper was restored: {err}"
+                )))
+            }
             Err(recovery) => Err(error(format!(
                 "Wallpaper update failed: {err}; recovery is pending: {recovery}"
             ))),
         };
     }
+    if let Some(index) = varied {
+        remember_varied(index);
+    }
 
-    if exists("hyprctl") {
+    if std::fs::read(&palette_path).ok() != palette_before && exists("hyprctl") {
         let _ = run("hyprctl", &["reload"]);
     }
 
@@ -484,12 +738,73 @@ pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced
     Ok(())
 }
 
+/// Builds and publishes everything derived from `wall`. The undo journal
+/// records `previous`, so an interrupted commit is rolled back (files and
+/// screen) by `recover_pending`.
+fn stage_derivatives(wall: &Path, wall_str: &str, previous: &str, monitor: &str) -> Result {
+    let mut tx = FileTransaction::new(&state())?;
+    let scratch_still = tx.scratch("video-still.png");
+    let visual = still_for(wall, &scratch_still)
+        .ok_or_else(|| error("Could not extract a still image from the video wallpaper"))?;
+    let published_visual = if is_video(wall) {
+        let target = state().join("video_still.png");
+        let staged = tx.stage_path(&target)?;
+        std::fs::copy(&visual, staged)?;
+        target
+    } else {
+        visual.clone()
+    };
+    // Decode once for the derived images and the palette seed. For a video,
+    // `visual` is the same ffmpeg frame the seed used to be taken from.
+    let decoded = image::open(&visual)?;
+    wallpaper_align::generate_alignment_crops_from(&mut tx, &decoded)?;
+    let seed = palette::seed_from_image(&decoded);
+    // Free the full-size pixels before the rest of the transaction.
+    drop(decoded);
+    tx.stage(
+        &state().join("current_wallpaper_image"),
+        format!("{}\n", published_visual.display()),
+    )?;
+    let palette = palette::regenerate_from_seed(&mut tx, wall, seed)?;
+    tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
+    let _ = thumbs::refresh_index();
+    let picker_current = thumbs::link_for(wall).unwrap_or_else(|| wall.to_path_buf());
+    tx.stage(
+        &cache().join("picker/.current"),
+        format!("{}\n", picker_current.display()),
+    )?;
+    let seed = palette["seed"].as_str().unwrap_or("#a899e6");
+    tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
+    tx.prepare(Some((previous, monitor)))?;
+    tx.commit()
+}
+
+/// Puts the previous wallpaper back after a failed update. Best effort: the
+/// files are already consistent, only the screen is behind.
+fn restore_previous_screen(previous: &str, monitor: &str) {
+    let previous = Path::new(previous);
+    if previous.as_os_str().is_empty() || !previous.is_file() {
+        return;
+    }
+    if let Err(err) = apply_renderer(previous, "fade", "0", monitor, true) {
+        eprintln!("minimal-native: could not put the previous wallpaper back: {err}");
+    }
+}
+
+/// Drops this process to nice 10, so the wallpaper daemon's transition and
+/// the desktop stay smooth while the derivatives are built.
+fn lower_priority() {
+    extern "C" {
+        fn nice(increment: std::os::raw::c_int) -> std::os::raw::c_int;
+    }
+    // SAFETY: nice(2) only changes this process's scheduling priority.
+    unsafe { nice(10) };
+}
+
 pub fn apply_random() -> Result {
     let all = discover();
     if all.is_empty() {
-        return Err(error(
-            "No wallpapers found in ~/Pictures/Wallpapers or Zenith's wallpapers folder",
-        ));
+        return Err(error("No wallpapers found in ~/Pictures/Wallpapers"));
     }
     // A fresh install may not have mpvpaper; never pick a video that cannot
     // be shown in that case.
@@ -509,7 +824,7 @@ pub fn apply_random() -> Result {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0) as usize;
-    set(&items[seed % items.len()].path, "fade", "1.0", "", false)
+    set(&items[seed % items.len()].path, "random", "1.0", "", false)
 }
 
 /// Health probe used by the shell at boot and by the retry button.
@@ -584,7 +899,7 @@ mod tests {
 
     #[test]
     fn first_use_query_only_accepts_unambiguous_existing_images() {
-        let file = std::env::temp_dir().join(format!("zenith-query-{}", std::process::id()));
+        let file = std::env::temp_dir().join(format!("minimal-query-{}", std::process::id()));
         std::fs::write(&file, b"image").unwrap();
         let p = file.to_str().unwrap();
         let query = format!("default: HDMI-A-1: 1920x1080, scale: 1, currently displaying: image: {p}\ndefault: DP-1: 1920x1080, scale: 1, currently displaying: color: 000000\n");
@@ -616,6 +931,34 @@ mod tests {
     }
 
     #[test]
+    fn every_transition_has_its_own_character() {
+        let mut seen = HashSet::new();
+        for name in VARIED {
+            let flags = curated_flags(&transition_for(name), "1");
+            assert!(
+                flags.windows(2).any(|w| w[0] == "--transition-bezier"),
+                "{name}"
+            );
+            // No two named transitions may produce the same animation.
+            let signature: Vec<String> = flags
+                .iter()
+                .filter(|flag| !flag.starts_with("--"))
+                .cloned()
+                .collect();
+            assert!(
+                seen.insert(signature),
+                "{name} duplicates another transition"
+            );
+        }
+        let reduced = transition_flags("expand", "1", true);
+        assert_eq!(reduced, vec!["--transition-type", "none"]);
+        let long = curated_flags(&transition_for("spotlight"), "2.5");
+        assert!(long.ends_with(&["--transition-fps".to_string(), "30".to_string()]));
+        let unknown = curated_flags(&transition_for("bogus"), "1");
+        assert_eq!(unknown, curated_flags(&transition_for("fade"), "1"));
+    }
+
+    #[test]
     fn file_urls_decode_utf8_and_percent_encoded_bytes() {
         assert_eq!(
             url_to_path(Path::new("file:///tmp/caf%C3%A9%20%E6%97%A5.png")),
@@ -629,5 +972,130 @@ mod tests {
             url_to_path(Path::new("/tmp/café.png")),
             PathBuf::from("/tmp/café.png")
         );
+    }
+}
+
+#[cfg(test)]
+mod daemon_start_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A scratch directory with executable stub scripts; removed on drop,
+    /// which also ends the stub daemons (they run while it exists).
+    struct Stubs(PathBuf);
+
+    impl Stubs {
+        fn new(tag: &str) -> Self {
+            let name = format!("minimal-awww-{tag}-{}", std::process::id());
+            let dir = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("stub dir");
+            Self(dir)
+        }
+
+        fn script(&self, name: &str, body: &str) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, format!("#!/bin/sh\n{body}")).expect("write stub");
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod stub");
+            path.to_string_lossy().into_owned()
+        }
+
+        fn starts(&self) -> Vec<String> {
+            std::fs::read_to_string(self.0.join("starts"))
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_string)
+                .collect()
+        }
+
+        fn start(&self, cli: &str, daemon: &str) -> bool {
+            start_daemon(cli, daemon, &self.0.join("start.lock"), no_log).is_ok()
+        }
+    }
+
+    impl Drop for Stubs {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Like awww: a second daemon finds the socket taken and fails; the
+    /// first answers queries after a short start-up.
+    const DAEMON: &str = r#"d=$(dirname "$0")
+echo "start $*" >> "$d/starts"
+mkdir "$d/socket" 2>/dev/null || exit 1
+sleep 0.3
+: > "$d/ready"
+while [ -d "$d" ]; do sleep 0.1; done
+"#;
+    const QUERY: &str = r#"[ -f "$(dirname "$0")/ready" ]
+"#;
+    /// An older daemon that does not know `--quiet`.
+    const REFUSE_QUIET: &str = r#"if [ "$1" = --quiet ]; then
+    echo refused >> "$(dirname "$0")/starts"
+    exit 2
+fi
+"#;
+
+    fn no_log() -> Stdio {
+        Stdio::null()
+    }
+
+    #[test]
+    fn a_wedged_daemon_query_is_bounded() {
+        let stubs = Stubs::new("wedged");
+        let cli = stubs.script("awww", "exec sleep 60\n");
+
+        let started = std::time::Instant::now();
+        let running = query_daemon(&cli);
+        let elapsed = started.elapsed();
+
+        assert!(
+            !running,
+            "a hung `awww query` must not count as a live daemon"
+        );
+        assert!(
+            elapsed < DAEMON_QUERY_TIMEOUT + Duration::from_secs(2),
+            "query took {:?}, expected it to be killed",
+            elapsed
+        );
+    }
+
+    #[test]
+    fn simultaneous_starts_launch_one_quiet_daemon() {
+        let stubs = std::sync::Arc::new(Stubs::new("race"));
+        let cli = stubs.script("q-stub", QUERY);
+        let daemon = stubs.script("d-stub-race", DAEMON);
+
+        let mut callers = Vec::new();
+        for _ in 0..4 {
+            let (stubs, cli, daemon) = (stubs.clone(), cli.clone(), daemon.clone());
+            callers.push(thread::spawn(move || stubs.start(&cli, &daemon)));
+        }
+        for caller in callers {
+            assert!(caller.join().expect("caller thread"));
+        }
+        assert_eq!(stubs.starts(), ["start --quiet"]);
+    }
+
+    #[test]
+    fn a_daemon_without_quiet_is_started_again_without_it() {
+        let stubs = Stubs::new("noquiet");
+        let cli = stubs.script("q-stub", QUERY);
+        let daemon = stubs.script("d-stub-old", &format!("{REFUSE_QUIET}{DAEMON}"));
+
+        assert!(stubs.start(&cli, &daemon));
+        assert_eq!(stubs.starts(), ["refused", "start "]);
+    }
+
+    #[test]
+    fn a_running_daemon_is_left_alone() {
+        let stubs = Stubs::new("running");
+        let cli = stubs.script("q-stub", "exit 0\n");
+        let daemon = stubs.script("d-stub-idle", DAEMON);
+
+        assert!(stubs.start(&cli, &daemon));
+        assert!(stubs.starts().is_empty());
     }
 }

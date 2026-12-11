@@ -1,22 +1,33 @@
-module Zenith.Components
+module Minimal.Components
 EdgeAttachedSurface 1.0 EdgeAttachedSurface.qml
 CompactStatus 1.0 CompactStatus.qml
 ControlTile 1.0 ControlTile.qml
+HeaderChip 1.0 HeaderChip.qml
 ConnectivityRow 1.0 ConnectivityRow.qml
 DeviceOption 1.0 DeviceOption.qml
-InfoTile 1.0 InfoTile.qml
 IslandSurface 1.0 IslandSurface.qml
 LevelControl 1.0 LevelControl.qml
 LevelTrack 1.0 LevelTrack.qml
+Kicker 1.0 Kicker.qml
+ArtworkPalette 1.0 ArtworkPalette.qml
+ClippedArtwork 1.0 ClippedArtwork.qml
 MediaArtwork 1.0 MediaArtwork.qml
 MediaBackdrop 1.0 MediaBackdrop.qml
+MediaRing 1.0 MediaRing.qml
 MediaTransport 1.0 MediaTransport.qml
 RecordingDot 1.0 RecordingDot.qml
+RingGauge 1.0 RingGauge.qml
+UsageRing 1.0 UsageRing.qml
 PowerProfileChooser 1.0 PowerProfileChooser.qml
+ChargeLimitChooser 1.0 ChargeLimitChooser.qml
 SettingsChoice 1.0 SettingsChoice.qml
 SettingsSlider 1.0 SettingsSlider.qml
 SettingsStepper 1.0 SettingsStepper.qml
 SettingsToggle 1.0 SettingsToggle.qml
+SliderTrack 1.0 SliderTrack.qml
+HistoryGraph 1.0 HistoryGraph.qml
+PosterNumber 1.0 PosterNumber.qml
+ReadingTile 1.0 ReadingTile.qml
 Surface 1.0 Surface.qml
 StatusDot 1.0 StatusDot.qml
 TextButton 1.0 TextButton.qml

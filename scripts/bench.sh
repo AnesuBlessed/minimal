@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bench.sh — measure what Zenith actually costs on this machine.
+# bench.sh — measure what Minimal actually costs on this machine.
 #
 # Everything here is read straight from the compositor and /proc, so the
 # numbers can be re-checked after any change instead of trusting a README
@@ -20,7 +20,8 @@
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CTL="$ROOT_DIR/build/zenith-ctl"
+CTL="$ROOT_DIR/build/minimal-native"
+CTL_SUB="ctl"
 RUNS="${RUNS:-3}"
 IDLE="${IDLE:-10}"
 MODE="${1:-all}"
@@ -41,7 +42,7 @@ layer_present() {
 # Leave the surface closed so the next measurement starts from zero.
 close_if_open() {
     if layer_present "$1"; then
-        "$CTL" toggle "$2" >/dev/null 2>&1
+        "$CTL" "$CTL_SUB" toggle "$2" >/dev/null 2>&1
         sleep 0.25
     fi
 }
@@ -50,10 +51,20 @@ close_if_open() {
 # socket. Polling `hyprctl layers` is not an option: one call costs ~18 ms and
 # steals CPU from the process being measured.
 ensure_bench_helper() {
-    local src="$ROOT_DIR/native/zenith-bench.c"
-    local bin="$ROOT_DIR/build/zenith-bench"
+    local src="$ROOT_DIR/native/minimal-bench.c"
+    local bin="$ROOT_DIR/build/minimal-native-bench"
+    local wrapper="$ROOT_DIR/build/.bench-wrapper.c"
+
     if [[ ! -x "$bin" || "$src" -nt "$bin" ]]; then
-        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src"; then
+        # The C main() was renamed to bench_main() so it can be linked into
+        # the Rust binary. This wrapper restores a main() for the standalone
+        # developer benchmark build.
+        cat > "$wrapper" <<'CW'
+#include <stdlib.h>
+extern int bench_main(int argc, char **argv);
+int main(int argc, char **argv) { return bench_main(argc, argv); }
+CW
+        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src" "$wrapper"; then
             echo "bench: could not build the latency helper (gcc missing?)" >&2
             return 1
         fi
@@ -72,11 +83,11 @@ run_latency() {
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"
-        ZENITH_CTL="$CTL" "$ROOT_DIR/build/zenith-bench" "$target" "$RUNS" || failed=1
+        MINIMAL_CTL="$CTL" "$ROOT_DIR/build/minimal-native" bench "$target" "$RUNS" || failed=1
     done
-    printf '\nThe picker is a standalone Quickshell process; a bare Quickshell\n'
-    printf 'window costs ~300 ms to initialise on this class of hardware, so the\n'
-    printf 'picker figure includes its whole cold start.\n'
+    printf '\nThe picker is hosted by the running desktop shell (no Quickshell\n'
+    printf 'cold start). Without the shell it falls back to a standalone\n'
+    printf 'Quickshell process, which costs ~300 ms more on this class of hardware.\n'
     return "$failed"
 }
 
@@ -88,14 +99,14 @@ run_idle() {
     printf '\nIdle cost over %s s (leave the pointer alone)\n' "$IDLE"
     printf '%-16s %8s %10s %10s\n' process '%cpu' vol_cs pss_mb
     local names name pid t1 v1 pss
-    names="quickshell Hyprland zenith-native awww-daemon hypridle"
+    names="quickshell Hyprland minimal-native awww-daemon hypridle"
     local pids=()
     for name in $names; do
         pid=$(pgrep -x "$name" | head -1)
         [[ -n "$pid" ]] && pids+=("$pid")
     done
     if (( ${#pids[@]} == 0 )); then
-        echo "  (no Zenith processes found)"
+        echo "  (no Minimal processes found)"
         return
     fi
     local start=()

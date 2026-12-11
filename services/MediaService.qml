@@ -73,13 +73,6 @@ Singleton {
             ? pool.find(player => player.isPlaying) : null) || pool[0] || null
     }
 
-    function selectPlayer(player: MprisPlayer): void {
-        if (player && players.indexOf(player) >= 0) {
-            selectionPinned = true
-            activePlayer = player
-        }
-    }
-
     function selectNextPlayer(): void {
         if (players.length < 2)
             return
@@ -129,6 +122,25 @@ Singleton {
         } else if (activePlayer?.canTogglePlaying) {
             activePlayer.togglePlaying()
         }
+    }
+
+    // Pause every player that is playing, not only the one shown: when
+    // headphones go away, playback stops instead of moving to the speakers.
+    // Returns how many were paused.
+    function pauseAll(): int {
+        let paused = 0
+        for (const player of players) {
+            if (player?.playbackState !== MprisPlaybackState.Playing)
+                continue
+            if (player.canPause)
+                player.pause()
+            else if (player.canTogglePlaying)
+                player.togglePlaying()
+            else
+                continue
+            paused += 1
+        }
+        return paused
     }
 
     function previous(): void {
@@ -218,8 +230,12 @@ Singleton {
         onTriggered: root.presentationRequested()
     }
 
+    // Safety-net poll: onPlayersChanged and the per-player Instantiator
+    // already catch list and metadata changes, so this only needs to run
+    // fast while media is active. When idle it drops to a slow crawl — new
+    // players are still caught by the signal, which flips available to true.
     Timer {
-        interval: 1000
+        interval: root.available ? 1000 : 5000
         running: true
         onTriggered: {
             root.resolveActivePlayer()

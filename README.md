@@ -1,6 +1,6 @@
 <div align="center">
 
-# Z E N I T H
+# M I N I M A L
 
 ### A desktop that feels like yours.
 
@@ -31,14 +31,64 @@ launcher, clipboard history and lock screen complete the experience.
 ## Install
 
 ```sh
-git clone https://github.com/AnesuBlessed/zenith.git ~/zenith
-cd ~/zenith
+git clone https://github.com/AnesuBlessed/minimal.git ~/minimal
+cd ~/minimal
 ./install.sh
 ```
 
-Keep the checkout: Zenith's configuration refers to it. When installation is
-complete, log out and select **Hyprland** in SDDM. The project is under active
+Keep the checkout: Minimal's configuration refers to it. When the installation
+is complete the installer reboots into SDDM with **Hyprland** and your user
+already selected, so the machine comes back as a desktop instead of a console.
+Every install and every update ends with this reboot. The project is under active
 development; hardware and compositor compatibility can vary.
+
+## Update
+
+Run this in a terminal inside your Hyprland session whenever there is a new
+version, from any shell (bash, zsh or fish):
+
+```sh
+minimal-update
+```
+
+Here is what it does, step by step:
+
+1. Finds your Minimal checkout (normally `~/minimal`).
+2. Sets any local edits aside with `git stash`; get them back with
+   `git stash pop`. Your wallpaper picker layout is kept.
+3. Moves the checkout to the latest `main`.
+4. Runs the installer, which backs up first, adds any new packages and fonts
+   and relinks the configuration. Pass `--yes` to skip its confirmation.
+   When every package is already installed it skips the system upgrade, so
+   the update takes seconds; upgrade the system with `sudo pacman -Syu`, or
+   run `minimal-update --full` to do both.
+5. Reboots the machine after a 10-second countdown, so every change
+   (packages, drivers, services, keybinds and the shell) starts fresh. Save
+   open work first, or press C during the countdown to reboot later.
+
+**If an update goes wrong.** Each update remembers the version it replaced.
+
+- If the new shell will not start after the reboot, Minimal goes back to the
+  previous version by itself and tells you.
+- To go back yourself, run `minimal-update --rollback` (it redeploys the
+  older version, then reboots). A version you went back from is skipped
+  until a newer one is out; `minimal-update --force` installs it anyway.
+- If the shell keeps stopping for another reason, a small **safe mode** pill
+  takes its place: the clock, workspaces and battery, plus Try again, Undo
+  last update, Save a report and the power buttons.
+- If one part of the shell is broken (a page, the power menu), only that part
+  is missing; everything else keeps working and a notice names it.
+
+**Coming from Zenith?** The project was renamed. Your install predates the
+`minimal-update` command, so run it once straight from GitHub. This works from
+any shell, fish included:
+
+```sh
+bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minimal/main/scripts/minimal-update.sh)'
+```
+
+It moves the checkout from `~/zenith` to `~/minimal`, and the installer moves
+your settings, wallpapers and login theme to the new names, then reboots.
 
 ## First steps
 
@@ -49,9 +99,17 @@ development; hardware and compositor compatibility can vary.
 | `Super + W` | Wallpaper picker |
 | `Super + ,` | Settings |
 | `Super + Space` | Control Center |
-| `Super + Escape` | Island power options |
-| `Super + S` | Save and copy a full-screen screenshot instantly |
-| `Super + Shift + S` | Copy a selected-area screenshot |
+| `Super + Escape` | Power menu (Lock, Suspend, Log out, Restart, Shut down) |
+| `Print` or `Super + Shift + S` | Screenshot an area: drag, or click a window |
+| `Super + S` | Save and copy the screen you are using |
+
+Three terminal commands come with it:
+
+| Command | Does |
+| --- | --- |
+| `minimal-login-preview` | Shows the login screen in a window for 60 seconds (`minimal-login-preview 20` for 20) |
+| `minimal-fetch` | The terminal greeting with live readings; any key stops it |
+| `minimal-doctor` | Writes one report (versions, self-check, helper and shell errors) to `~/minimal-report-*.txt` to share when something breaks |
 
 Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
 updates, backups, troubleshooting and more shortcuts, see the

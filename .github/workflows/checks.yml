@@ -17,10 +17,10 @@ jobs:
     name: Rust format and lints
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Also registers problem matchers: rustc, clippy and rustfmt findings
       # become annotations on the pull request.
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           components: rustfmt, clippy
           cache-workspaces: native
@@ -34,30 +34,71 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Every check must really run here: a missing tool is a failure.
-      ZENITH_TEST_STRICT: "1"
-      ZENITH_REQUIRE_LUA: "1"
+      MINIMAL_TEST_STRICT: "1"
+      MINIMAL_REQUIRE_LUA: "1"
       QT_QPA_PLATFORM: offscreen
       LC_ALL: C.UTF-8
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/checkout@v7
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache-workspaces: native
           # Warnings fail the lint job; here they must not hide test results.
           rustflags: ""
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: System packages
         run: |
           sudo apt-get update -q
-          # jq and Lua for the scripts; GL/EGL/xkb/fontconfig for offscreen Qt.
+          # jq, Lua and ImageMagick for the scripts; GL/EGL/xkb/fontconfig for offscreen Qt.
           sudo apt-get install -y -q --no-install-recommends \
-            jq fish lua5.4 ffmpeg libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+            jq fish lua5.4 ffmpeg imagemagick libgl1 libegl1 libxkbcommon0 libfontconfig1 libdbus-1-3 \
+            libsystemd-dev dbus-daemon pkg-config
       - name: Python tools
-        run: pip install "shellcheck-py==0.11.0.1" "PySide6-Essentials==6.12.1"
+        # Pinned in tools/requirements-dev.txt so dependabot can update them.
+        run: pip install -r tools/requirements-dev.txt
       - name: Run scripts/test.sh
         run: bash scripts/test.sh
+
+  smoke:
+    name: Real shell (headless)
+    # The actual Quickshell shell on Arch, in a headless Wayland session:
+    # every page opened, screenshots, idle-cost budget and safe mode.
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - name: Arch packages
+        run: |
+          pacman -Syu --noconfirm --needed git quickshell sway grim imagemagick jq \
+            rust gcc pkgconf systemd-libs dbus procps-ng which \
+            qt6-declarative qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats \
+            inter-font ttf-jetbrains-mono-nerd noto-fonts
+          # Arch ships sway with cap_sys_nice (to raise its own priority);
+          # an unprivileged container cannot exec a binary that asks for it.
+          setcap -r "$(command -v sway)" 2>/dev/null || true
+          quickshell --version || true
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: native/target
+          key: smoke-native-${{ hashFiles('native/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Build native components
+        run: bash scripts/build-native.sh "$PWD" "$PWD/build"
+      - name: Run the real shell
+        run: |
+          # As an ordinary user, like a real session.
+          useradd -m tester
+          chown -R tester: "$PWD"
+          runuser -u tester -- env GITHUB_ACTIONS=true bash tests/smoke/run.sh
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-shell-smoke
+          path: build/smoke
+          if-no-files-found: ignore

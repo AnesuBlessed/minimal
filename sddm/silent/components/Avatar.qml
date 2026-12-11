@@ -47,7 +47,7 @@ Rectangle {
 
         onStatusChanged: {
             if (status === Image.Error) {
-                // A shared Zenith avatar wins over the per-user icon; if even
+                // A shared Minimal avatar wins over the per-user icon; if even
                 // that is missing, fall back to the themed default glyph.
                 if (avatar.fallbackSource !== "" && faceImage.source !== avatar.fallbackSource) {
                     faceImage.source = avatar.fallbackSource;

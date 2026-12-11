@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Exercise the Fish prompt in a real interactive shell, if Fish is installed."""
-import os
 import fcntl
-from pathlib import Path
+import os
 import pty
-import termios
 import select
 import shutil
 import subprocess
 import tempfile
+import termios
+from pathlib import Path
 
 fish = shutil.which('fish')
 if not fish:
     print('SKIP: fish not installed: Fish prompt tests')
-    if os.environ.get('ZENITH_TEST_STRICT') == '1':
+    if os.environ.get('MINIMAL_TEST_STRICT') == '1':
         raise SystemExit(1)
     raise SystemExit(0)
 root = Path(__file__).resolve().parent.parent
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as directory:
     functions = config / 'fish/functions'
     functions.mkdir(parents=True)
     (functions / 'fish_prompt.fish').symlink_to(prompt)
-    state = home / 'state/zenith'
+    state = home / 'state/minimal'
     state.mkdir(parents=True)
     (state / 'palette.json').write_text('{"mode":"light","dark":{"primary":"#123456"},"light":{"primary":"#abcdef"}}')
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(config),

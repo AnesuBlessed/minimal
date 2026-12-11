@@ -1,22 +1,28 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — External Theme Integration (hyprlock palette ownership)
+#  MINIMAL — External Theme Integration (hyprlock palette ownership)
 # =============================================================================
 #  Protocol (consumed by services/AppearanceService.qml):
 #    manage-theme-integration.sh hyprlock enable|disable|refresh
 # =============================================================================
 set -euo pipefail
 
+# shellcheck source=scripts/lib-common.sh
+[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
+    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
+    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+
 target="${1:-}"
 action="${2:-}"
-CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+CONFIG_HOME="$(config_home)"
+STATE_HOME="$(state_home)"
 HYPRLOCK="$CONFIG_HOME/hypr/hyprlock.conf"
-BACKUP="$STATE_HOME/zenith/hyprlock.backup"
-PALETTE="$STATE_HOME/zenith/palette.json"
-BEGIN="# >>> ZENITH PALETTE"
-END="# <<< ZENITH PALETTE"
-MARKER="$STATE_HOME/zenith/hyprlock-managed"
+BACKUP="$STATE_HOME/minimal/hyprlock.backup"
+PALETTE="$STATE_HOME/minimal/palette.json"
+BEGIN="# >>> MINIMAL PALETTE"
+END="# <<< MINIMAL PALETTE"
+MARKER="$STATE_HOME/minimal/hyprlock-managed"
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 [[ "$target" == "hyprlock" ]] || { echo "manage-theme-integration: unsupported target '$target'" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "manage-theme-integration: jq is required" >&2; exit 1; }
@@ -26,7 +32,6 @@ palette_block() {
     mode="$(jq -r '.mode // "dark"' "$PALETTE")"
     [[ "$mode" == "light" ]] || mode="dark"
     group="$(jq -c --arg m "$mode" '.[$m] // .dark // {}' "$PALETTE")"
-    token() { printf '%s' "$group" | jq -r --arg k "$1" '.[$k] // "#a899e6"'; }
     rgb() {
         local hex="${1#\#}"
         if [[ ${#hex} -ne 6 ]]; then printf 'rgb(168, 153, 230)'; return; fi
@@ -67,22 +72,31 @@ replace_block() {
     ' "$HYPRLOCK" > "$HYPRLOCK.tmp" && mv "$HYPRLOCK.tmp" "$HYPRLOCK"
 }
 
+# The lock screen's weekday is painted in Hyprlock's text colour, which is
+# the palette's onSurface only while Minimal manages Hyprlock's colours.
+repaint_lock_date() {
+    local native="$ROOT_DIR/build/minimal-native"
+    [[ -x "$native" ]] || return 0
+    "$native" lock-date >/dev/null 2>&1 </dev/null &
+}
+
 case "$action" in
     enable)
         [[ -f "$HYPRLOCK" ]] || { echo "manage-theme-integration: hyprlock.conf not found" >&2; exit 1; }
         [[ -f "$PALETTE" ]] || { echo "manage-theme-integration: palette.json not found" >&2; exit 1; }
-        mkdir -p "$STATE_HOME/zenith"
+        mkdir -p "$STATE_HOME/minimal"
         if [[ ! -f "$BACKUP" ]]; then cp -f "$HYPRLOCK" "$BACKUP"; fi
-        palette_block > "$STATE_HOME/zenith/hyprlock-palette.conf"
-        replace_block "$STATE_HOME/zenith/hyprlock-palette.conf"
+        palette_block > "$STATE_HOME/minimal/hyprlock-palette.conf"
+        replace_block "$STATE_HOME/minimal/hyprlock-palette.conf"
         : > "$MARKER"
+        repaint_lock_date
         echo "MANAGED=true"
         ;;
 
     refresh)
         if [[ -f "$MARKER" && -f "$PALETTE" && -f "$HYPRLOCK" ]]; then
-            palette_block > "$STATE_HOME/zenith/hyprlock-palette.conf"
-            replace_block "$STATE_HOME/zenith/hyprlock-palette.conf"
+            palette_block > "$STATE_HOME/minimal/hyprlock-palette.conf"
+            replace_block "$STATE_HOME/minimal/hyprlock-palette.conf"
         fi
         echo "MANAGED=true"
         ;;
@@ -92,7 +106,8 @@ case "$action" in
             cp -f "$BACKUP" "$HYPRLOCK"
             rm -f "$BACKUP"
         fi
-        rm -f "$MARKER" "$STATE_HOME/zenith/hyprlock-palette.conf"
+        rm -f "$MARKER" "$STATE_HOME/minimal/hyprlock-palette.conf"
+        repaint_lock_date
         echo "MANAGED=false"
         ;;
 

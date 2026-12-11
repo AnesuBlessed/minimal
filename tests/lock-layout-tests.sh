@@ -15,8 +15,8 @@ MOCK
 cat > "$tmp/bin/hyprlock" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$*" > "$LOCK_TEST_DIR/args"
-printf '%s\n' "$ZENITH_LOCK_LAYOUT_SCALE" > "$LOCK_TEST_DIR/scale"
-printf '%s\n' "$ZENITH_LOCK_REDUCED_MOTION" > "$LOCK_TEST_DIR/reduced-motion"
+printf '%s\n' "$MINIMAL_LOCK_LAYOUT_SCALE" > "$LOCK_TEST_DIR/scale"
+printf '%s\n' "$MINIMAL_LOCK_REDUCED_MOTION" > "$LOCK_TEST_DIR/reduced-motion"
 if [ "$#" -eq 2 ]; then cp "$2" "$LOCK_TEST_DIR/rendered"; fi
 exit "${LOCK_RESULT:-0}"
 MOCK
@@ -25,15 +25,15 @@ export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"sca
 [[ $("$ROOT/scripts/lock-layout.sh" scale) == 0.769 ]]
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$ROOT/hypr/hyprlock.conf" > "$tmp/render"
 grep -q '^  size = 160, 22$' "$tmp/render"
-grep -q '^  font_size = 60$' "$tmp/render"
+grep -q '^  font_size = 120$' "$tmp/render"  # the 240pt day number at half scale
 grep -q '^  position = 0, -88$' "$tmp/render"
-grep -q '^  onclick = systemctl suspend$' "$tmp/render"
-grep -q '^  onclick = .*sessionctl.sh logout$' "$tmp/render"
+grep -q '^  onclick = .*lock-confirm.sh suspend$' "$tmp/render"
+grep -q '^  onclick = .*lock-confirm.sh logout$' "$tmp/render"
 [[ $(grep -c '^  onclick = ' "$tmp/render") == 4 ]]
 grep -q '^input-field {' "$tmp/render"
 "$ROOT/scripts/lock-layout.sh" render 1 "$ROOT/hypr/hyprlock.conf" true > "$tmp/reduced"
 grep -q '^  enabled = false$' "$tmp/reduced"
-grep -q '^  font_size = 120$' "$tmp/reduced"
+grep -q '^  font_size = 240$' "$tmp/reduced"
 # Validate control geometry at the user's resolution and scaled small displays.
 "$ROOT/scripts/lock-layout.sh" render 0.769 "$ROOT/hypr/hyprlock.conf" > "$tmp/scaled-0769"
 python3 - "$ROOT/hypr/hyprlock.conf" "$tmp/scaled-0769" "$tmp/render" <<'PYGEOM'
@@ -55,9 +55,9 @@ def box(widget, w, h):
 
 for path, width, height in zip(sys.argv[1:], (1366, 800, 400), (768, 500, 325)):
     text = open(path, encoding='utf-8').read()
-    shapes = widgets(text, 'shape')
-    # The decorative card backgrounds are gone; only the four transparent
-    # power hitboxes remain as shape widgets.
+    # Decorative shapes (the hairline under the time) have no onclick; the
+    # four transparent power hitboxes are the only clickable shapes.
+    shapes = [shape for shape in widgets(text, 'shape') if 'onclick' in shape]
     assert len(shapes) == 4
     hitboxes = [box(shape, width, height) for shape in shapes]
     field = box(widgets(text, 'input-field')[0], width, height)
@@ -86,9 +86,11 @@ legacy="$ROOT/hypr/legacy/hyprlock-v1.conf"
 sed "s|\$HOME|$HOME|g; s/rgb(165, 216, 200)/rgb(1, 2, 3)/" "$legacy" > "$tmp/old-config"
 cp "$tmp/old-config" "$tmp/old-before"
 "$ROOT/scripts/lock-layout.sh" upgrade "$tmp/old-config" "$legacy" "$ROOT/hypr/hyprlock.conf" > "$tmp/upgraded"
-grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V2' "$tmp/upgraded"
+grep -Fxq '# MINIMAL-RESPONSIVE-LAYOUT-V2' "$tmp/upgraded"
 grep -Fxq '$accent   = rgb(1, 2, 3)' "$tmp/upgraded"
-grep -Fq "$HOME/.cache/zenith/wall.lock.png" "$tmp/upgraded"
+grep -Fxq '# >>> MINIMAL PALETTE' "$tmp/upgraded" && grep -Fxq '# <<< MINIMAL PALETTE' "$tmp/upgraded"
+if grep -q 'ZENITH' "$tmp/upgraded"; then fail 'upgraded lock layout still mentions ZENITH'; fi
+grep -Fq "$HOME/.cache/minimal/wall.lock.png" "$tmp/upgraded"
 cmp "$tmp/old-config" "$tmp/old-before"
 "$ROOT/scripts/lock-layout.sh" render 0.5 "$tmp/upgraded" true > "$tmp/upgraded-scaled"
 grep -q '^  enabled = false$' "$tmp/upgraded-scaled"
@@ -96,6 +98,7 @@ grep -q '^  size = 160, 22$' "$tmp/upgraded-scaled"
 # Never substitute a user's changed layout, a malformed palette or symlink.
 printf '# my customization\n' >> "$tmp/old-config"
 if "$ROOT/scripts/lock-layout.sh" upgrade "$tmp/old-config" "$legacy" "$ROOT/hypr/hyprlock.conf" > /dev/null; then fail 'custom layout was replaced'; fi
+# V1 predates the rename, so its palette markers carry the old name.
 sed '/# <<< ZENITH PALETTE/d' "$tmp/old-before" > "$tmp/bad-palette"
 if "$ROOT/scripts/lock-layout.sh" upgrade "$tmp/bad-palette" "$legacy" "$ROOT/hypr/hyprlock.conf" > /dev/null; then fail 'malformed palette was accepted'; fi
 ln -s "$tmp/old-before" "$tmp/old-link"
@@ -105,44 +108,44 @@ if "$ROOT/scripts/lock-layout.sh" render 0.5 /dev/null > /dev/null 2>&1; then ec
 if "$ROOT/scripts/lock-layout.sh" render 0.5 "$tmp/sourced" > /dev/null 2>&1; then echo 'sourced config accepted' >&2; exit 1; fi
 sed 's/position = 0, -176/position = $custom, -176/' "$ROOT/hypr/hyprlock.conf" > "$tmp/custom"
 if "$ROOT/scripts/lock-layout.sh" render 0.5 "$tmp/custom" > /dev/null 2>&1; then echo 'unsupported geometry accepted' >&2; exit 1; fi
-[[ $(ZENITH_LOCK_LAYOUT_SCALE=0.769 ZENITH_HOVER_POS=765,440 sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(MINIMAL_LOCK_LAYOUT_SCALE=0.769 MINIMAL_HOVER_POS=765,440 sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
 export MOCK_MONITORS='[{"name":"one","width":1920,"height":1080,"scale":1,"transform":0},{"name":"rotated","width":1200,"height":800,"scale":2,"transform":1}]'
 [[ $("$ROOT/scripts/lock-layout.sh" scale) == 0.5 ]]
 export MOCK_MONITORS='[{"name":"valid","width":800,"height":500,"scale":1,"transform":0},{"name":"bad","width":800,"height":500,"scale":0,"transform":0}]'
 if "$ROOT/scripts/lock-layout.sh" scale >/dev/null 2>&1; then echo 'invalid monitor data accepted' >&2; exit 1; fi
 export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":800,"height":500,"scale":1,"transform":0}]'
-cp "$ROOT/scripts/lock.sh" "$ROOT/scripts/lock-layout.sh" "$tmp/wrapper/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$ROOT/scripts/lock-layout.sh" "$tmp/wrapper/scripts/"
 mkdir -p "$tmp/wrapper/hypr/legacy"
 cp "$ROOT/hypr/hyprlock.conf" "$tmp/wrapper/hypr/"
 cp "$legacy" "$tmp/wrapper/hypr/legacy/"
-for s in lock-avatar.sh lock-status.sh; do printf '#!/bin/sh\nexit 0\n' > "$tmp/wrapper/scripts/$s"; done
+for s in lock-avatar.sh lock-status.sh lock-day.sh; do printf '#!/bin/sh\nexit 0\n' > "$tmp/wrapper/scripts/$s"; done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/wrapper/scripts/lock-hover.sh"
 chmod +x "$tmp/wrapper/scripts/"*
 cp "$ROOT/hypr/hyprlock.conf" "$XDG_CONFIG_HOME/hypr/hyprlock.conf"
 sh "$tmp/wrapper/scripts/lock.sh"
-grep -q '^--config .*/zenith-lock-layout\.' "$tmp/args"
+grep -q '^--config .*/minimal-lock-layout\.' "$tmp/args"
 [[ $(cat "$tmp/scale") == 0.769 ]]
 grep -q '^input-field {' "$tmp/rendered"
-[[ -z $(find "$XDG_RUNTIME_DIR" -name 'zenith-lock-layout.*.conf' -print) ]]
+[[ -z $(find "$XDG_RUNTIME_DIR" -name 'minimal-lock-layout.*.conf' -print) ]]
 # An installed, unchanged V1 is upgraded in a private file, even at full scale.
 export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":1366,"height":768,"scale":1,"transform":0}]'
 cp "$tmp/old-before" "$XDG_CONFIG_HOME/hypr/hyprlock.conf"
 sh "$tmp/wrapper/scripts/lock.sh"
-grep -q '^--config .*/zenith-lock-upgrade\.' "$tmp/args"
-grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V2' "$tmp/rendered"
+grep -q '^--config .*/minimal-lock-upgrade\.' "$tmp/args"
+grep -Fxq '# MINIMAL-RESPONSIVE-LAYOUT-V2' "$tmp/rendered"
 grep -Fxq '$accent   = rgb(1, 2, 3)' "$tmp/rendered"
 cmp "$tmp/old-before" "$XDG_CONFIG_HOME/hypr/hyprlock.conf"
-[[ -z $(find "$XDG_RUNTIME_DIR" -name 'zenith-lock-upgrade.*' -print) ]]
+[[ -z $(find "$XDG_RUNTIME_DIR" -name 'minimal-lock-upgrade.*' -print) ]]
 # The installer normally links scripts into XDG_CONFIG_HOME.
-mkdir -p "$XDG_CONFIG_HOME/zenith"
-ln -s "$tmp/wrapper/scripts" "$XDG_CONFIG_HOME/zenith/scripts"
-sh "$XDG_CONFIG_HOME/zenith/scripts/lock.sh"
-grep -Fxq '# ZENITH-RESPONSIVE-LAYOUT-V2' "$tmp/rendered"
-[[ -z $(find "$XDG_RUNTIME_DIR" -name 'zenith-lock-upgrade.*' -print) ]]
+mkdir -p "$XDG_CONFIG_HOME/minimal"
+ln -s "$tmp/wrapper/scripts" "$XDG_CONFIG_HOME/minimal/scripts"
+sh "$XDG_CONFIG_HOME/minimal/scripts/lock.sh"
+grep -Fxq '# MINIMAL-RESPONSIVE-LAYOUT-V2' "$tmp/rendered"
+[[ -z $(find "$XDG_RUNTIME_DIR" -name 'minimal-lock-upgrade.*' -print) ]]
 # Reduced motion also produces a temporary config at full-size resolution.
 export MOCK_MONITORS='[{"name":"eDP-1","x":0,"y":0,"width":1920,"height":1080,"scale":1,"transform":0}]'
-mkdir -p "$XDG_CONFIG_HOME/zenith"
-printf '{"appearance":{"reducedMotion":true}}\n' > "$XDG_CONFIG_HOME/zenith/settings.json"
+mkdir -p "$XDG_CONFIG_HOME/minimal"
+printf '{"appearance":{"reducedMotion":true}}\n' > "$XDG_CONFIG_HOME/minimal/settings.json"
 sh "$tmp/wrapper/scripts/lock.sh"
 [[ $(cat "$tmp/scale") == 1 ]]
 [[ $(cat "$tmp/reduced-motion") == true ]]

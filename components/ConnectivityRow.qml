@@ -7,13 +7,13 @@ Rectangle {
 
     property string title: ""
     property string detail: ""
-    property string icon: "󰡺"
+    property string icon: Icons.bluetooth
     property bool selected: false
     property bool available: true
     property bool busy: false
     property bool informationAvailable: false
     property bool secured: false
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
 
     signal activated()
     signal informationRequested()
@@ -28,7 +28,7 @@ Rectangle {
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
     color: rowHover.hovered || activeFocus
-        ? Qt.alpha(Theme.surfaceContainerHigh, 0.72) : "transparent"
+        ? Theme.fillHover : "transparent"
 
     RowLayout {
         anchors.fill: parent
@@ -51,9 +51,9 @@ Rectangle {
                     Text {
                         id: connectionIcon
                         anchors.centerIn: parent
-                        text: root.busy ? "󰡌" : root.icon
+                        text: root.busy ? Icons.spinner : root.icon
                         color: root.selected ? root.accent : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
                         RotationAnimation on rotation {
@@ -76,17 +76,17 @@ Rectangle {
                         text: root.title
                         color: Theme.surfaceText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        font.weight: Font.DemiBold
+                        font.family: Typefaces.softMedium
+                        font.pixelSize: Config.island.expandedPixelSize(11, false)
+                        font.weight: Font.Medium
                     }
                     Text {
                         Layout.fillWidth: true
                         text: root.detail
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(8, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(9, false)
                     }
                 }
             }
@@ -101,15 +101,19 @@ Rectangle {
             visible: root.selected
             Layout.preferredWidth: 54
             Layout.preferredHeight: 20
-            radius: Theme.radiusSmall
-            color: Qt.alpha(root.accent, Theme.dark ? 0.20 : 0.14)
+            radius: height / 2
+            color: Theme.fillSelected
+            border.width: 1
+            border.color: Theme.hairline
             Text {
                 anchors.centerIn: parent
                 text: "Active"
-                color: root.accent
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                color: Theme.surfaceText
+                font.family: Typefaces.headingSemiBold
                 font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(7, false)
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 1.1
             }
         }
 
@@ -129,12 +133,12 @@ Rectangle {
             Layout.preferredHeight: 30
             radius: Theme.radiusSmall
             color: root.informationAvailable && infoHover.hovered
-                ? Theme.surfaceContainerHigh : "transparent"
+                ? Theme.fillHover : "transparent"
             Text {
                 anchors.centerIn: parent
-                text: root.informationAvailable ? "󰋼" : "󰌾"
+                text: root.informationAvailable ? Icons.info : Icons.lock
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(13, true)
             }
             HoverHandler { id: infoHover; enabled: root.informationAvailable }
@@ -148,13 +152,13 @@ Rectangle {
             Layout.preferredWidth: 30
             Layout.preferredHeight: 30
             radius: Theme.radiusSmall
-            color: actionHover.hovered ? Qt.alpha(root.accent, 0.16) : "transparent"
+            color: actionHover.hovered ? Theme.fillHover : "transparent"
             Text {
                 anchors.centerIn: parent
-                text: root.selected ? "✓" : "›"
+                text: root.selected ? Icons.check : Icons.chevronRight
                 color: root.selected ? root.accent : Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(root.selected ? 11 : 16, false)
+                font.family: Icons.family
+                font.pixelSize: Config.island.expandedPixelSize(13, true)
             }
             HoverHandler { id: actionHover; enabled: root.available }
             TapHandler {
@@ -170,7 +174,7 @@ Rectangle {
         anchors.bottom: parent.bottom
         anchors.leftMargin: 38
         height: 1
-        color: Qt.alpha(Theme.outlineVariant, 0.32)
+        color: Theme.hairline
     }
 
     HoverHandler { id: rowHover; enabled: root.available }

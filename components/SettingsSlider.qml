@@ -11,6 +11,11 @@ Item {
     property bool available: true
     property string accessibleName: "Setting"
     property bool applyOnRelease: false
+    // Text for the drag bubble; owners override it to add units.
+    property string valueText: {
+        const decimals = stepSize < 1 ? Math.min(2, String(stepSize).split(".")[1]?.length || 1) : 0
+        return visualValue.toFixed(decimals)
+    }
     signal adjusted(real value)
 
     readonly property real range: Math.max(0.0001, to - from)
@@ -26,7 +31,7 @@ Item {
         + "Value " + value + ", range " + from + " to " + to
     Accessible.onIncreaseAction: if (available) adjusted(Math.min(to, value + stepSize))
     Accessible.onDecreaseAction: if (available) adjusted(Math.max(from, value - stepSize))
-    implicitHeight: 22
+    implicitHeight: 24
     opacity: available ? 1 : 0.38
 
     Keys.onPressed: event => {
@@ -46,40 +51,24 @@ Item {
     }
 
     function valueAt(mouseX: real): real {
-        const normalized = Math.max(0, Math.min(1, mouseX / width))
+        // Match the knob's travel, which stops half a knob from each end.
+        const inset = visual.knobSize / 2
+        const normalized = Math.max(0, Math.min(1,
+            (mouseX - inset) / Math.max(1, width - inset * 2)))
         const raw = from + normalized * range
         return Math.max(from, Math.min(to,
             Math.round(raw / stepSize) * stepSize))
     }
 
-    Rectangle {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        height: 3
-        radius: height / 2
-        color: Qt.alpha(Theme.outlineVariant, 0.68)
-
-        Rectangle {
-            width: parent.width * root.position
-            height: parent.height
-            radius: parent.radius
-            color: Theme.primary
-        }
-    }
-
-    Rectangle {
-        width: root.activeFocus ? 15 : 11
-        height: width
-        radius: width / 2
-        x: Math.max(0, Math.min(root.width - width,
-            root.width * root.position - width / 2))
-        anchors.verticalCenter: parent.verticalCenter
-        color: Theme.primary
-        border.width: root.activeFocus || Config.island.expandedItemBordersEnabled ? 2 : 0
-        border.color: root.activeFocus ? Theme.surfaceText : Theme.surfaceContainerHigh
-
-        Behavior on width { NumberAnimation { duration: Animations.fast } }
+    SliderTrack {
+        id: visual
+        anchors.fill: parent
+        position: root.position
+        accent: Theme.surfaceText
+        hovered: dragArea.containsMouse
+        pressed: dragArea.dragging
+        focused: root.activeFocus && !dragArea.dragging
+        valueText: root.valueText
     }
 
     MouseArea {

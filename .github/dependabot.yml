@@ -1,0 +1,27 @@
+# Keep the pinned GitHub Actions and the Python test tooling current without a
+# manual sweep. Versions are pinned on purpose (a broken runner image must not
+# turn into a broken `main`), so updates arrive as reviewable pull requests.
+#
+# Runtime dependencies are deliberately absent: Minimal has no Python at
+# runtime, and the shell helpers only use pacman-installed tools.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # The pins live in tools/requirements-dev.txt, which CI installs directly.
+  - package-ecosystem: pip
+    directory: /tools
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+    open-pull-requests-limit: 3

@@ -104,29 +104,102 @@ fn blur_sharpness_respecting_size(image: &DynamicImage, radius: f32) -> DynamicI
         .resize_exact(w, h, FilterType::Triangle)
 }
 
-/// Lightly dim and vignette the already-blurred lock image. The lock and
-/// greeter share these pixels; no compositor blur is needed on each frame.
+/// Deterministic per-pixel grain in 0..1, so a regenerated lock image is
+/// byte-identical for the same wallpaper.
+fn grain(x: u32, y: u32) -> f32 {
+    let mut h = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    (h & 0xFFFF) as f32 / 65535.0
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much of the text shade applies at (x, y): 1 behind the lock screen's
+/// left column (date, time, weather), easing to 0 by the middle of the
+/// screen and towards the top and bottom edges.
+fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
+    let across = 1.0 - smoothstep(0.30, 0.50, x / w);
+    let fy = y / h;
+    let down = smoothstep(0.05, 0.18, fy) * (1.0 - smoothstep(0.78, 0.92, fy));
+    across * down
+}
+
+/// Finish the lock image like looking at the wallpaper through the
+/// terminal: a dark glass tint in foot's background colour, a little less
+/// opaque than foot's 0.70 so the wallpaper keeps its detail, with the same
+/// vibrancy, brightness and noise as Hyprland's glass (hypr/looknfeel.lua)
+/// and a soft vignette. The wallpaper is not blurred: a blur here made the
+/// lock look misty and hid the picture. The lock and greeter share these
+/// pixels; no compositor effect is needed on each frame.
+///
+/// Bright areas behind the left text column are also shaded (up to
+/// `TEXT_SHADE`), so the white and grey lines stay readable on a light
+/// wallpaper. Dark wallpapers are left as they are. Baking this in costs
+/// nothing at lock time, unlike Hyprlock label shadows (each one is a
+/// full-screen framebuffer drawn on every frame).
 fn tint_lock_background(image: &mut image::RgbaImage) {
+    const TEXT_SHADE: f32 = 0.42;
+    const VIBRANCY: f32 = 0.18;
+    // Full contrast: lowering it lifts the blacks towards grey, which read
+    // as fog over a sharp picture.
+    const CONTRAST: f32 = 1.0;
+    const BRIGHTNESS: f32 = 0.92;
+    const NOISE: f32 = 0.008;
+    // foot's background is alpha 0.70; the lock sits a step lighter.
+    const GLASS: f32 = 0.55;
+    const GLASS_TINT: [f32; 3] = [10.0 / 255.0, 10.0 / 255.0, 16.0 / 255.0];
     let (w, h) = image.dimensions();
     let cx = w as f32 / 2.0;
     let cy = h as f32 / 2.0;
     let max_r2 = (cx * cx + cy * cy).max(1.0);
     for (x, y, p) in image.enumerate_pixels_mut() {
+        let rgb = [p[0], p[1], p[2]].map(|c| c as f32 / 255.0);
+        let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        let max = rgb[0].max(rgb[1]).max(rgb[2]);
+        let min = rgb[0].min(rgb[1]).min(rgb[2]);
+        // Vibrancy lifts muted colours more than already vivid ones.
+        let boost = 1.0 + VIBRANCY * (1.0 - (max - min));
         let dx = x as f32 - cx;
         let dy = y as f32 - cy;
-        let v = 1.0 - 0.22 * ((dx * dx + dy * dy) / max_r2).min(1.0);
-        p[0] = (p[0] as f32 * 0.72 * v) as u8;
-        p[1] = (p[1] as f32 * 0.72 * v) as u8;
-        p[2] = (p[2] as f32 * 0.74 * v) as u8;
+        let vignette = 1.0 - 0.16 * ((dx * dx + dy * dy) / max_r2).min(1.0);
+        let noise = (grain(x, y) - 0.5) * 2.0 * NOISE;
+        let finished = rgb.map(|channel| {
+            let vivid = luma + (channel - luma) * boost;
+            let shaped = ((vivid - 0.5) * CONTRAST + 0.5) * BRIGHTNESS;
+            shaped * (1.0 - GLASS)
+        });
+        let mut out = [0.0; 3];
+        for (i, value) in finished.iter().enumerate() {
+            out[i] = (value + GLASS_TINT[i] * GLASS) * vignette;
+        }
+        let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+        let weight = text_column_weight(x as f32, y as f32, w as f32, h as f32);
+        let shade = 1.0 - TEXT_SHADE * weight * smoothstep(0.25, 0.55, out_luma);
+        for (i, value) in out.iter().enumerate() {
+            p[i] = ((value * shade + noise).clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
     }
 }
 
 pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
+    let img = image::open(wall_path)?;
+    generate_alignment_crops_from(tx, &img)
+}
+
+/// The same derivatives from an image the caller already decoded: decoding a
+/// large wallpaper is the most expensive step of a change (a 4K image is
+/// ~33 MB and hundreds of ms on the N4000), so a change decodes it once and
+/// shares it with the palette seed.
+pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImage) -> Result {
     let mon = active_monitor();
     let cache_dir = cache();
     fs::create_dir_all(&cache_dir)?;
 
-    let img = image::open(wall_path)?;
     let (img_w, img_h) = img.dimensions();
 
     if img_w == 0 || img_h == 0 {
@@ -142,11 +215,97 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     let scaled_h = (img_h as f64 * s).round() as u32;
 
     // Rescale source image to fill monitor viewport
-    let screen = img.resize_to_fill(scaled_w, scaled_h, FilterType::Lanczos3);
+    let screen = fill_screen(img, scaled_w, scaled_h);
 
     // Center offset inside the aspect-filled canvas
     let delta_x = (scaled_w.saturating_sub(mon.width)) / 2;
     let delta_y = (scaled_h.saturating_sub(mon.height)) / 2;
+
+    // The lock background is the largest image (tinted and encoded at full
+    // monitor size), so it is built on a second core while this one makes
+    // the launcher, clipboard and avatar images.
+    std::thread::scope(|scope| -> Result {
+        let lock_job = scope.spawn(|| lock_background_png(&screen, mon));
+        let staged = stage_small_images(tx, img, &screen, mon, delta_x, delta_y);
+        let lock_png = lock_job
+            .join()
+            .map_err(|_| error("The lock background worker stopped"))?
+            .map_err(error)?;
+        staged?;
+        // Encoded once; the SDDM greeter gets the same bytes.
+        tx.stage(&cache_dir.join("wall.lock.png"), &lock_png)?;
+        let shared_dir = shared();
+        if shared_dir.is_dir() {
+            tx.stage(&shared_dir.join("lock-bg.png"), &lock_png)?;
+        }
+        Ok(())
+    })
+}
+
+/// The wallpaper scaled to cover the monitor. Lanczos over a full 4K image
+/// costs most of a change on the N4000; a large picture is first shrunk to
+/// twice the target with a cheap area filter, then Lanczos does the last
+/// halving, which looks the same.
+fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
+    let (img_w, img_h) = img.dimensions();
+    if img_w > width * 2 && img_h > height * 2 {
+        img.thumbnail_exact(width * 2, height * 2)
+            .resize_exact(width, height, FilterType::Lanczos3)
+    } else {
+        img.resize_to_fill(width, height, FilterType::Lanczos3)
+    }
+}
+
+/// Lock screen background: the full monitor, sharp, tinted like the
+/// terminal's glass and vignetted, as PNG bytes. Hyprlock needs a real image
+/// file — pointing it at a state text file renders as a black screen. The
+/// whole treatment is baked in here so the lock screen and the SDDM greeter
+/// (which reads the same bytes) cannot drift apart, and so hyprlock only has
+/// to draw one texture: blur_passes = 0 in hyprlock.conf.
+fn lock_background_png(
+    screen: &DynamicImage,
+    mon: MonitorGeometry,
+) -> std::result::Result<Vec<u8>, String> {
+    let lock_bg = screen.crop_imm(
+        0,
+        0,
+        mon.width.min(screen.width()),
+        mon.height.min(screen.height()),
+    );
+    let mut lock_tinted = lock_bg.to_rgba8();
+    tint_lock_background(&mut lock_tinted);
+    // Stored without the (always opaque) alpha channel: hyprlock decodes this
+    // file on the lock's critical path, and RGB is a quarter fewer bytes.
+    let lock_image = DynamicImage::ImageRgba8(lock_tinted).into_rgb8();
+    let mut png = Vec::new();
+    lock_image
+        .write_with_encoder(png_encoder(&mut png))
+        .map_err(|err| err.to_string())?;
+    Ok(png)
+}
+
+/// PNG with one fixed row filter instead of the default adaptive choice,
+/// which tries every filter on every row: several times faster on the
+/// N4000 for photographs, at a slightly larger file that decodes as fast.
+fn png_encoder<W: std::io::Write>(writer: W) -> image::codecs::png::PngEncoder<W> {
+    image::codecs::png::PngEncoder::new_with_quality(
+        writer,
+        image::codecs::png::CompressionType::Fast,
+        image::codecs::png::FilterType::Up,
+    )
+}
+
+/// The clipboard tile, the launcher slices and the avatar.
+fn stage_small_images(
+    tx: &mut FileTransaction,
+    img: &DynamicImage,
+    screen: &DynamicImage,
+    mon: MonitorGeometry,
+    delta_x: u32,
+    delta_y: u32,
+) -> Result {
+    let cache_dir = cache();
+    let (img_w, img_h) = img.dimensions();
 
     // -------------------------------------------------------------------------
     // 2. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
@@ -157,7 +316,15 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     // -------------------------------------------------------------------------
     let tile_w = 212u32;
     let tile_h = 120u32;
-    let fitted = img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8();
+    // Lanczos over a full 4K image for a 212 px tile is wasted work: shrink
+    // it cheaply to twice the tile first, then filter that properly.
+    let fitted = if img_w > tile_w * 4 && img_h > tile_h * 4 {
+        img.thumbnail(tile_w * 2, tile_h * 2)
+            .resize(tile_w, tile_h, FilterType::Lanczos3)
+            .to_rgba8()
+    } else {
+        img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8()
+    };
     let mut tile = image::RgbaImage::new(tile_w, tile_h);
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
     let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;
@@ -224,39 +391,11 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
         &launcher_blur_path,
     )?;
 
-    // -------------------------------------------------------------------------
-    // 5. Lock screen background: the full monitor, blurred, dimmed and
-    //    vignetted. Hyprlock needs a real image file — pointing it at a state
-    //    text file renders as a black screen. The whole treatment is baked in
-    //    here so the lock screen and the SDDM greeter (which reads the same
-    //    bytes) cannot drift apart, and so hyprlock only has to draw one
-    //    texture: blur_passes = 0 in hyprlock.conf.
-    let lock_bg = blur_sharpness_respecting_size(
-        &screen.crop_imm(
-            0,
-            0,
-            mon.width.min(screen.width()),
-            mon.height.min(screen.height()),
-        ),
-        9.0 * mon.scale as f32,
-    );
-    let mut lock_tinted = lock_bg.to_rgba8();
-    tint_lock_background(&mut lock_tinted);
-    let lock_image = DynamicImage::ImageRgba8(lock_tinted);
-    stage_image(tx, &lock_image, &cache_dir.join("wall.lock.png"))?;
-
-    // SDDM greeter runs as its own user and cannot read $HOME, so mirror the
-    // exact same processed background and avatar into a world-readable path.
-    let shared_dir = shared();
-    if shared_dir.is_dir() {
-        stage_image(tx, &lock_image, &shared_dir.join("lock-bg.png"))?;
-    }
-
-    // A user avatar override at ~/.config/zenith/avatar.png wins over the
+    // A user avatar override at ~/.config/minimal/avatar.png wins over the
     // wallpaper crop, so a custom face survives every wallpaper transaction.
-    // The lock screen reads ~/.cache/zenith/avatar.png; lock-avatar.sh applies
+    // The lock screen reads ~/.cache/minimal/avatar.png; lock-avatar.sh applies
     // the same rule when the screen is locked without a wallpaper change.
-    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("zenith/avatar.png");
+    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png");
     let avatar = match image::open(&avatar_override) {
         Ok(img) => {
             let side = img.width().min(img.height());
@@ -278,6 +417,9 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
     };
     let avatar_path = cache_dir.join("avatar.png");
     stage_image(tx, &avatar, &avatar_path)?;
+    // SDDM's greeter runs as its own user and cannot read $HOME, so the
+    // avatar (like the lock background) is mirrored into a shared path.
+    let shared_dir = shared();
     if shared_dir.is_dir() {
         stage_image(tx, &avatar, &shared_dir.join("avatar.png"))?;
     }
@@ -288,7 +430,9 @@ pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> R
 /// Encode into private staging; publication happens only after all outputs exist.
 fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> Result {
     let staged = tx.stage_path(path)?;
-    image.save_with_format(staged, image::ImageFormat::Png)?;
+    let mut file = std::io::BufWriter::new(fs::File::create(staged)?);
+    image.write_with_encoder(png_encoder(&mut file))?;
+    std::io::Write::flush(&mut file)?;
     Ok(())
 }
 
@@ -303,10 +447,33 @@ mod tests {
         tint_lock_background(&mut pixels);
         let centre = pixels.get_pixel(50, 50);
         let corner = pixels.get_pixel(0, 0);
-        assert_eq!(centre[0], 144);
-        assert!((110..=113).contains(&corner[0])); // old treatment was ~79
+        // Glass a step lighter than the terminal's: about 0.44 of the light,
+        // grain of ±2.
+        assert!((84..=93).contains(&centre[0]), "centre {}", centre[0]);
+        assert!((69..=79).contains(&corner[0]), "corner {}", corner[0]);
         assert!(corner[0] < centre[0]);
         assert_eq!(corner[3], 255);
+    }
+
+    #[test]
+    fn light_wallpapers_are_shaded_behind_the_text_column() {
+        let mut light = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
+        tint_lock_background(&mut light);
+        let behind_text = u16::from(light.get_pixel(30, 50)[0]);
+        let right = u16::from(light.get_pixel(170, 50)[0]);
+        assert!(
+            behind_text + 18 < right,
+            "text {behind_text}, right {right}"
+        );
+
+        let mut dark = image::RgbaImage::from_pixel(200, 100, image::Rgba([40, 40, 50, 255]));
+        tint_lock_background(&mut dark);
+        let behind_text = i16::from(dark.get_pixel(30, 50)[0]);
+        let right = i16::from(dark.get_pixel(170, 50)[0]);
+        assert!(
+            (behind_text - right).abs() <= 8,
+            "dark {behind_text} vs {right}"
+        );
     }
 
     #[test]

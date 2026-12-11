@@ -3,29 +3,39 @@ import QtQuick.Layouts
 import "../core"
 import "../services"
 
-Rectangle {
+// Previous / play-pause / next. Play-pause is a filled disc so it is the
+// obvious target; the skips are quiet round buttons that only show a fill
+// on hover or focus. `large` is the Media page size. `accent` colours the
+// disc (the cover's colour on the Media page); its icon picks a readable
+// foreground automatically.
+Item {
     id: root
 
-    implicitWidth: 120
-    implicitHeight: 38
-    radius: Theme.radiusMedium
-    color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.55))
+    property bool large: false
+    property color accent: Theme.surfaceText
+    readonly property real toggleSize: large ? 48 : 36
+    readonly property real skipSize: large ? 38 : 30
+
+    implicitWidth: row.implicitWidth
+    implicitHeight: toggleSize
 
     RowLayout {
+        id: row
         anchors.centerIn: parent
-        spacing: Theme.space1
+        spacing: root.large ? Theme.space3 : Theme.space1
 
         Repeater {
             model: ["previous", "toggle", "next"]
             delegate: Item {
+                id: button
                 required property string modelData
+                readonly property bool toggle: modelData === "toggle"
                 readonly property bool enabledAction: modelData === "previous"
                     ? MediaService.canPrevious : modelData === "next"
                     ? MediaService.canNext : MediaService.canToggle
-                Layout.preferredWidth: modelData === "toggle" ? 34 : 26
-                Layout.preferredHeight: 30
+                readonly property bool hot: mediaPointer.containsMouse || activeFocus
+                Layout.preferredWidth: toggle ? root.toggleSize : root.skipSize
+                Layout.preferredHeight: toggle ? root.toggleSize : root.skipSize
                 opacity: enabledAction ? 1 : 0.35
                 activeFocusOnTab: enabledAction
                 Accessible.role: Accessible.Button
@@ -38,34 +48,43 @@ Rectangle {
                     else if (modelData === "next") MediaService.next()
                     else MediaService.togglePlaying()
                 }
+                Accessible.onPressAction: activate()
                 Keys.onReturnPressed: activate()
                 Keys.onEnterPressed: activate()
                 Keys.onSpacePressed: activate()
+
                 Rectangle {
                     anchors.fill: parent
-                    radius: Theme.radiusSmall
-                    color: mediaPointer.containsMouse || parent.activeFocus
-                        ? Qt.alpha(Theme.primaryContainer, 0.6) : "transparent"
-                    border.width: parent.activeFocus ? 1 : 0
+                    radius: width / 2
+                    scale: button.toggle && mediaPointer.pressed ? 0.94 : 1
+                    color: button.toggle
+                        ? (button.hot ? root.accent : Qt.alpha(root.accent, 0.92))
+                        : button.hot ? Theme.fillHover : "transparent"
+                    border.width: button.activeFocus ? 2 : 0
                     border.color: Theme.primary
+                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                    Behavior on scale { NumberAnimation { duration: Animations.fast } }
                 }
 
                 Text {
                     anchors.centerIn: parent
-                    text: modelData === "previous" ? "󰒮"
-                        : modelData === "next" ? "󰒭"
-                        : MediaService.playing ? "󰏤" : "󰐊"
-                    color: modelData === "toggle" ? Theme.tertiary : Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(17, true)
+                    // Lucide's play triangle is optically left-heavy.
+                    anchors.horizontalCenterOffset: button.toggle && !MediaService.playing ? 1 : 0
+                    text: button.modelData === "previous" ? Icons.skipBack
+                        : button.modelData === "next" ? Icons.skipForward
+                        : MediaService.playing ? Icons.pause : Icons.play
+                    color: button.toggle ? Theme.foregroundFor(root.accent) : Theme.surfaceText
+                    font.family: Icons.family
+                    font.pixelSize: Config.island.expandedPixelSize(
+                        button.toggle ? (root.large ? 20 : 16) : (root.large ? 18 : 16), true)
                 }
                 MouseArea {
                     id: mediaPointer
                     anchors.fill: parent
-                    enabled: enabledAction
+                    enabled: button.enabledAction
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: { parent.forceActiveFocus(); parent.activate() }
+                    onClicked: { button.forceActiveFocus(); button.activate() }
                 }
             }
         }

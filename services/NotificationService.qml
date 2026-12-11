@@ -40,6 +40,45 @@ Singleton {
     signal activationCompleted()
     signal preferencesChanged()
 
+    // The pictures to try beside a notification, best first; empty when
+    // there is no real one. Apps often name a theme icon that is not
+    // installed (fish's `done` plugin, for one); Quickshell would draw its
+    // magenta-and-black "missing" checkerboard for those, so every icon name
+    // is checked first. Cards move to the next candidate if one fails to
+    // load, and hide the icon slot when none is left.
+    function iconCandidates(image: string, appIcon: string): var {
+        const found = []
+        for (const value of [image, appIcon]) {
+            const source = resolveIcon(value)
+            if (source.length > 0 && !found.includes(source))
+                found.push(source)
+        }
+        return found
+    }
+
+    function resolveIcon(value: string): string {
+        const text = String(value || "").trim()
+        if (text.length === 0)
+            return ""
+        if (text.startsWith("image://icon/")) {
+            let name = ""
+            try {
+                name = decodeURIComponent(text.slice(13))
+            } catch (error) {
+                return ""
+            }
+            return Quickshell.iconPath(name, true) || ""
+        }
+        if (text.startsWith("/"))
+            return "file://" + text.split("/").map(part => encodeURIComponent(part)).join("/")
+        // Local sources only: a sender must not make the shell fetch URLs.
+        if (text.startsWith("file://") || text.startsWith("image://"))
+            return text
+        if (text.includes(":") || text.includes("/"))
+            return ""
+        return Quickshell.iconPath(text, true) || ""
+    }
+
     function plainText(value: string): string {
         return (value || "")
             .replace(/<img\b[^>]*>/gi, "")
@@ -71,6 +110,8 @@ Singleton {
             body: plainText(notification.body).slice(0, 4096),
             urgency: notification.urgency,
             critical: critical,
+            // Milliseconds as sent over D-Bus; -1 = server default, 0 = never.
+            expireTimeout: Number(notification.expireTimeout ?? -1),
             popupEligible: shouldPresent,
             timestamp: Date.now(),
             // Preserve unlabeled `default` actions: many applications use
@@ -90,6 +131,7 @@ Singleton {
             if (removed.active && removed.source) removed.source.dismiss()
         unread = history.filter(item => item.unread).length
         persistHistory()
+        SoundService.notificationArrived(critical, notification.hints)
         // Quickshell updates the existing object for replaces_id; it does not
         // emit another onNotification. Coalesce property signals into one update.
         const schedule = () => root.scheduleSourceUpdate(entry.id)
@@ -139,6 +181,7 @@ Singleton {
                 title: (plainText(n.summary) || "Notification").slice(0, 4096),
                 body: plainText(n.body).slice(0, 4096),
                 urgency: n.urgency, critical: critical, popupEligible: eligible,
+                expireTimeout: Number(n.expireTimeout ?? -1),
                 actions: (n.actions || []).filter(action => !!action),
                 timestamp: Math.max(Date.now(), old.timestamp + 1), unread: true
             })
@@ -164,6 +207,45 @@ Singleton {
         history = history.map(entry => Object.assign({}, entry, { unread: false }))
         unread = 0
         persistHistory()
+    }
+
+    // Post a card straight from the shell, without a D-Bus sender: the
+    // what's-new notice after an update. It becomes a normal history entry
+    // (and pops up when popups are on), exactly like a real notification.
+    function showCard(title: string, body: string, appName: string, urgency): void {
+        const critical = urgency === NotificationUrgency.Critical
+        const shouldPresent = critical ? Config.notifications.allowCriticalAlerts
+            : Config.notifications.showPopups && !doNotDisturb
+        const entry = {
+            id: -1, // shell-generated: never coalesces with a D-Bus id
+            source: null,
+            appName: String(appName || "Minimal").slice(0, 200),
+            appIcon: "",
+            desktopEntry: "",
+            image: "",
+            title: String(title || "Minimal").slice(0, 4096),
+            body: String(body || "").slice(0, 4096),
+            urgency: urgency,
+            critical: critical,
+            expireTimeout: -1,
+            popupEligible: shouldPresent,
+            timestamp: Date.now(),
+            actions: [],
+            active: true,
+            unread: true
+        }
+        entry.key = "shell:" + String(entry.timestamp)
+        entry.provenance = HyprlandService.identityProvenance(
+            entry.desktopEntry, entry.appName)
+        history = [entry].concat(history)
+        history = history.slice(0, Config.notifications.historyLimit)
+        unread = history.filter(item => item.unread).length
+        persistHistory()
+        SoundService.notificationArrived(critical, null)
+        if (shouldPresent) {
+            current = entry
+            presentationRequested(entry.critical)
+        }
     }
 
     function serializeEntry(entry): var {
@@ -250,14 +332,6 @@ Singleton {
         markClosed(entry.id, entry.timestamp)
     }
 
-    function dismissCurrent(): void {
-        dismiss(current)
-    }
-
-    function invokePrimaryAction(): void {
-        activate(current)
-    }
-
     function visibleActions(entry): var {
         return (entry?.actions || []).filter(action =>
             plainText(action?.text || "").length > 0)
@@ -268,20 +342,40 @@ Singleton {
         exactFocusTimer.restart()
     }
 
+    // The installed application a notification came from, if any.
+    function desktopEntryFor(entry): var {
+        if (typeof DesktopEntries === "undefined" || !entry)
+            return null
+        const id = String(entry.desktopEntry || "").replace(/\.desktop$/i, "")
+        let app = id.length > 0 ? DesktopEntries.byId(id) : null
+        if (!app && typeof DesktopEntries.heuristicLookup === "function") {
+            const name = id || String(entry.appName || "")
+            app = name.length > 0 && name !== "Application"
+                ? DesktopEntries.heuristicLookup(name) : null
+        }
+        return app && !app.noDisplay ? app : null
+    }
+
     function canActivate(entry): bool {
         if (!entry)
             return false
         if ((entry.actions || []).some(action => action?.identifier === "default"))
             return true
         return HyprlandService.hasValidExactProvenance(entry.provenance)
+            || HyprlandService.identityProvenance(entry.desktopEntry, entry.appName) !== null
+            || desktopEntryFor(entry) !== null
     }
 
+    // Clicking a notification takes you to the app it came from:
+    // 1. the exact window that sent it, if it is still open;
+    // 2. otherwise the app's own "default" action (it may open the right
+    //    chat or tab) and the app's open window, most recently used first;
+    // 3. otherwise the app is opened from its desktop entry.
+    // The Island's focus grab is released first (requestTransientDismiss),
+    // then the window is focused once the grab is gone.
     function activate(entry): bool {
         if (!entry)
             return false
-        // When we have an exact live origin, release the expanded Island focus
-        // grab first, then focus that verified window. A producer default action
-        // is retained for entries without exact provenance.
         if (HyprlandService.hasValidExactProvenance(entry.provenance)) {
             requestTransientDismiss(entry)
             activationCompleted()
@@ -290,15 +384,23 @@ Singleton {
         }
         const defaultAction = (entry.actions || []).find(action =>
             action?.identifier === "default")
-        if (defaultAction) {
+        if (defaultAction)
             defaultAction.invoke()
+        const live = HyprlandService.identityProvenance(entry.desktopEntry, entry.appName)
+        if (live || defaultAction) {
+            requestTransientDismiss(entry)
+            activationCompleted()
+            if (live)
+                queueExactFocus(live)
+            return true
+        }
+        const app = desktopEntryFor(entry)
+        if (app) {
+            app.execute()
             requestTransientDismiss(entry)
             activationCompleted()
             return true
         }
-        // Freedesktop metadata identifies an application, not a particular
-        // window. Without a live producer action or revalidated provenance,
-        // leaving the notification in history is safer than guessing.
         return false
     }
 
@@ -325,10 +427,6 @@ Singleton {
             if (!current)
                 presentationDismissRequested()
         }
-    }
-
-    function dismissTransient(): void {
-        requestTransientDismiss(current)
     }
 
     function requestTransientDismiss(entry): void {
@@ -420,7 +518,10 @@ Singleton {
         preferencesChanged()
     }
 
-    Component.onCompleted: loadHistory()
+    Component.onCompleted: {
+        loadHistory()
+        loadWhatsNew()
+    }
 
     property Timer exactFocusTimer: Timer {
         // IslandController releases HyprlandFocusGrab after Animations.fast.
@@ -436,14 +537,47 @@ Singleton {
 
     property FileView historyFile: FileView {
         path: StandardPaths.writableLocation(
-            StandardPaths.GenericStateLocation) + "/zenith/notifications.json"
+            StandardPaths.GenericStateLocation) + "/minimal/notifications.json"
         watchChanges: false
         blockLoading: true
         blockWrites: true
         atomicWrites: true
         printErrors: false
-        onSaveFailed: error => console.warn("Zenith notification history:",
+        onSaveFailed: error => console.warn("Minimal notification history:",
             FileViewError.toString(error))
+    }
+
+    // The what's-new notice left by an update (minimal-update writes
+    // whats-new.json). Read once at startup; posted as a card and removed so
+    // it shows exactly once, on the first login after the update.
+    property FileView whatsNewFile: FileView {
+        path: StandardPaths.writableLocation(
+            StandardPaths.GenericStateLocation) + "/minimal/whats-new.json"
+        watchChanges: false
+        blockLoading: true
+        blockWrites: false
+        atomicWrites: false
+        printErrors: false
+    }
+
+    function loadWhatsNew(): void {
+        let parsed = null
+        try {
+            parsed = JSON.parse(whatsNewFile.text() || "")
+        } catch (error) {
+            parsed = null
+        }
+        if (parsed && typeof parsed.title === "string" && typeof parsed.body === "string") {
+            showCard(parsed.title, parsed.body, "Minimal",
+                parsed.urgent ? NotificationUrgency.Critical : NotificationUrgency.Normal)
+            // Remove the file so the notice is shown only once.
+            whatsNewRemove.command = ["rm", "-f", whatsNewFile.path]
+            whatsNewRemove.running = true
+        }
+    }
+
+    property Process whatsNewRemove: Process {
+        running: false
     }
 
     Instantiator {

@@ -12,35 +12,28 @@ ColumnLayout {
     property bool active: false
     property var displays: []
     property string selectedName: ""
-    property string response: ""
     property string errorMessage: ""
     property bool loaded: false
-    property bool pendingRefresh: false
-    property bool inFlight: false
     property bool previewing: false
     property bool controllerBusy: false
     property var placementCandidate: null
     signal placementRequested(string outputName, string anchor, string side, string alignment)
     onSelectedNameChanged: placementCandidate = null
     function stagePlacement(name: string, x: real, y: real): void {
-        if (!active || errorMessage || inFlight || previewing || controllerBusy) return
+        if (!active || errorMessage || previewing || controllerBusy) return
         selectedName = name
         placementCandidate = DisplayModel.nearestPlacement(displays, name, x, y)
     }
+    readonly property bool routingRelevant: displays.length > 1
+        || !HyprlandService.primaryPreferenceAvailable
     readonly property var layoutBounds: DisplayModel.bounds(displays)
     readonly property var selected: displays.find(display => display.name === selectedName) || null
     spacing: Theme.space2
 
     function refresh(): void {
         if (!active) return
-        if (query.running) { pendingRefresh = true; return }
-        response = ""
-        inFlight = true
-        query.running = true
-    }
-    function acceptResponse(raw: string): void {
         try {
-            const next = DisplayModel.read(raw)
+            const next = DisplayModel.fromMonitors(HyprlandService.monitors)
             placementCandidate = null
             displays = next
             if (!next.some(display => display.name === selectedName))
@@ -54,41 +47,18 @@ ColumnLayout {
     onActiveChanged: if (active) refresh()
     Component.onCompleted: if (active) refresh()
 
-    Process {
-        id: query
-        command: ["hyprctl", "-j", "monitors"]
-        stdout: StdioCollector { onStreamFinished: root.response = text }
-        onExited: code => {
-            root.inFlight = false
-            if (code === 0) root.acceptResponse(root.response)
-            else root.errorMessage = "Hyprland display information is unavailable. Try Refresh."
-            if (root.pendingRefresh) {
-                root.pendingRefresh = false
-                Qt.callLater(root.refresh)
-            }
-        }
-        // Quickshell reports a missing executable via runningChanged, not exited.
-        onRunningChanged: {
-            if (!running && root.inFlight) {
-                root.inFlight = false
-                root.pendingRefresh = false
-                root.errorMessage = "Could not start hyprctl. Try Refresh."
-            }
-        }
-    }
     Connections {
         target: HyprlandService
         function onTopologyChanged(): void { if (root.active) refreshDebounce.restart() }
     }
-    Timer { id: refreshDebounce; interval: 200; onTriggered: root.refresh() }
 
     Rectangle {
         Layout.fillWidth: true
         implicitHeight: overviewBody.implicitHeight + Theme.space3 * 2
-        radius: Theme.radiusLarge
-        color: Qt.alpha(Theme.surfaceContainer, 0.8)
+        radius: Theme.radiusMedium
+        color: Theme.fillSubtle
         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-        border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+        border.color: Theme.hairline
         ColumnLayout {
             id: overviewBody
             anchors.fill: parent
@@ -103,7 +73,7 @@ ColumnLayout {
                         text: "Display overview"
                         color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(14, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
                         font.weight: Font.DemiBold
                     }
                     Text {
@@ -111,7 +81,7 @@ ColumnLayout {
                         text: "Select or drag a display tile, then preview."
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -121,15 +91,15 @@ ColumnLayout {
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
                     color: refreshHover.hovered || activeFocus
-                        ? Theme.surfaceContainerHigh : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: "Refresh display overview"
-                    Text { anchors.centerIn: parent; text: "Refresh"; color: Theme.primary
+                    Text { anchors.centerIn: parent; text: "Refresh"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: refreshHover }
                     TapHandler { onTapped: { refreshButton.forceActiveFocus(); root.refresh() } }
                     Keys.onReturnPressed: root.refresh()
@@ -143,9 +113,9 @@ ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 146
                 radius: Theme.radiusMedium
-                color: Qt.alpha(Theme.surfaceContainerLow, 0.72)
+                color: Theme.fillSubtle
                 border.width: 1
-                border.color: Qt.alpha(Theme.outlineVariant, 0.38)
+                border.color: Theme.hairline
                 clip: true
                 readonly property real fit: Math.min(Math.max(1, width - 28) / root.layoutBounds.width,
                     Math.max(1, height - 28) / root.layoutBounds.height)
@@ -157,7 +127,7 @@ ColumnLayout {
                     text: root.errorMessage || (root.loaded ? "No active displays with usable geometry" : "Loading displays…")
                     color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 }
                 Repeater {
                     model: root.displays
@@ -172,8 +142,8 @@ ColumnLayout {
                         height: modelData.logicalHeight * canvas.fit
                         radius: Theme.radiusSmall
                         color: modelData.name === root.selectedName
-                            ? Qt.alpha(Theme.primaryContainer, 0.9)
-                            : Qt.alpha(Theme.surfaceContainerHigh, 0.92)
+                            ? Theme.fillSelected
+                            : Theme.fillSubtle
                         border.width: modelData.name === root.selectedName ? 2 : 1
                         border.color: modelData.name === root.selectedName ? Theme.primary
                             : Qt.alpha(Theme.outlineVariant, 0.8)
@@ -190,14 +160,16 @@ ColumnLayout {
                             horizontalAlignment: Text.AlignHCenter
                             elide: Text.ElideRight
                             color: Theme.surfaceText
-                            font.family: Config.appearance.monoFontFamily
+                            font.family: Typefaces.headingSemiBold
+                            font.weight: Font.DemiBold
+                            font.letterSpacing: 0.6
                             font.pixelSize: Config.island.expandedPixelSize(9, false)
                         }
                         TapHandler { onTapped: root.selectedName = modelData.name }
                         DragHandler {
                             id: tileDrag
                             target: null
-                            enabled: root.active && !root.errorMessage && !root.inFlight
+                            enabled: root.active && !root.errorMessage
                                 && !root.previewing && !root.controllerBusy && root.displays.length > 1
                             onTranslationChanged: if (active) {
                                 // target:null reports scene-space movement; convert it
@@ -237,25 +209,25 @@ ColumnLayout {
                     wrapMode: Text.WordWrap
                     color: Theme.surfaceText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 }
                 Rectangle {
                     id: previewPlacement
                     Layout.preferredWidth: 70
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
-                    color: previewPlacementHover.hovered || activeFocus ? Theme.primaryContainer : Theme.surfaceContainerHigh
-                    enabled: root.active && !root.previewing && !root.controllerBusy && !root.inFlight && !root.errorMessage
+                    color: previewPlacementHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
+                    enabled: root.active && !root.previewing && !root.controllerBusy && !root.errorMessage
                     opacity: enabled ? 1 : 0.45
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible && enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview suggested display placement"
                     Accessible.onPressAction: activate()
                     Text { anchors.centerIn: parent; text: "Preview"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     function activate(): void {
                         if (!enabled || !root.placementCandidate) return
                         const candidate = root.placementCandidate
@@ -273,16 +245,16 @@ ColumnLayout {
                     Layout.preferredWidth: 60
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
-                    color: cancelPlacementHover.hovered || activeFocus ? Theme.surfaceContainerHigh : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    color: cancelPlacementHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: "Cancel suggested display placement"
                     Accessible.onPressAction: root.placementCandidate = null
                     Text { anchors.centerIn: parent; text: "Cancel"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: cancelPlacementHover }
                     TapHandler { onTapped: root.placementCandidate = null }
                     Keys.onReturnPressed: root.placementCandidate = null
@@ -296,7 +268,7 @@ ColumnLayout {
                 text: root.errorMessage + " Showing the last successful result."
                 color: Theme.error
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 wrapMode: Text.WordWrap
             }
             // A list is always available, including for overlapping mirrored
@@ -310,10 +282,10 @@ ColumnLayout {
                     implicitHeight: 38
                     radius: Theme.radiusSmall
                     color: modelData.name === root.selectedName
-                        ? Qt.alpha(Theme.primaryContainer, 0.52)
-                        : displayHover.hovered ? Theme.surfaceContainerHigh : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillSelected
+                        : displayHover.hovered ? Theme.fillHover : "transparent"
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: true
                     Accessible.role: Accessible.Button
                     Accessible.name: "Inspect display " + modelData.name
@@ -325,8 +297,9 @@ ColumnLayout {
                             text: modelData.name
                             textFormat: Text.PlainText
                             color: Theme.surfaceText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            font.family: Typefaces.headingSemiBold
+                            font.letterSpacing: 0.6
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                             font.weight: Font.DemiBold
                         }
                         Text {
@@ -335,7 +308,7 @@ ColumnLayout {
                                 + (modelData.refreshRate ? " · " + Math.round(modelData.refreshRate * 100) / 100 + " Hz" : "")
                             color: Theme.surfaceVariantText
                             font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                             horizontalAlignment: Text.AlignRight
                             elide: Text.ElideRight
                         }
@@ -356,31 +329,34 @@ ColumnLayout {
                     + (root.selected.mirrored ? " · Mirrors " + root.selected.mirrored : "") : ""
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
             }
+            // Island routing only matters once there is a choice of display.
             Text {
+                visible: root.routingRelevant
                 Layout.fillWidth: true
                 text: !HyprlandService.primaryPreferenceAvailable
                     ? Config.displays.primaryMonitor + " disconnected · using " + HyprlandService.primaryMonitorName
                     : Config.displays.primaryMonitor === "auto"
                         ? "Automatic primary · " + (HyprlandService.primaryMonitorName || "none")
-                        : "Zenith primary · " + HyprlandService.primaryMonitorName
+                        : "Minimal primary · " + HyprlandService.primaryMonitorName
                 textFormat: Text.PlainText
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                 wrapMode: Text.WordWrap
             }
             RowLayout {
+                visible: root.routingRelevant
                 Layout.fillWidth: true
                 Text {
                     Layout.fillWidth: true
                     text: "Routes primary-only surfaces here. Desktop layout is unchanged."
                     color: Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     wrapMode: Text.WordWrap
                 }
                 Rectangle {
@@ -390,15 +366,15 @@ ColumnLayout {
                     visible: Config.displays.primaryMonitor !== "auto"
                     radius: Theme.radiusSmall
                     color: automaticHover.hovered || activeFocus
-                        ? Theme.surfaceContainerHigh : "transparent"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
                     Accessible.name: "Choose primary display automatically"
-                    Text { anchors.centerIn: parent; text: "Automatic"; color: Theme.primary
+                    Text { anchors.centerIn: parent; text: "Automatic"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: automaticHover }
                     function activate(): void {
                         Qt.callLater(() => HyprlandService.setPrimaryMonitor("auto"))
@@ -418,13 +394,13 @@ ColumnLayout {
                     opacity: enabled ? 1 : 0.5
                     radius: Theme.radiusSmall
                     color: primaryHover.hovered || activeFocus
-                        ? Qt.alpha(Theme.primaryContainer, 0.95)
-                        : Qt.alpha(Theme.primaryContainer, 0.65)
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillHover
+                        : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: visible
                     Accessible.role: Accessible.Button
-                    Accessible.name: "Use " + root.selectedName + " as Zenith's primary display"
+                    Accessible.name: "Use " + root.selectedName + " as Minimal's primary display"
                     function activate(): void {
                         if (!root.selected || !primaryButton.enabled) return
                         const name = root.selectedName
@@ -432,7 +408,7 @@ ColumnLayout {
                     }
                     Text { anchors.centerIn: parent; text: "Use for Island"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: primaryHover }
                     TapHandler { onTapped: { primaryButton.forceActiveFocus(); primaryButton.activate() } }
                     Keys.onReturnPressed: primaryButton.activate()

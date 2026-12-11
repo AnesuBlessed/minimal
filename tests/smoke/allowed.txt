@@ -1,0 +1,3 @@
+# Messages tests/smoke/run.sh accepts from the real shell in CI: gaps of a
+# bare container, not bugs. One extended regex per line. Keep each one as
+# narrow as possible and say why.

@@ -2,7 +2,7 @@ use crate::{config::*, transaction::FileTransaction};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
-/// Zenith palette engine — turns a seed colour into the Material-style token
+/// Minimal palette engine — turns a seed colour into the Material-style token
 /// set that `core/Theme.qml` and the picker both consume.
 
 #[derive(Clone, Copy)]
@@ -14,13 +14,19 @@ pub struct Hsl {
 
 pub fn parse_hex(text: &str) -> Option<(u8, u8, u8)> {
     let t = text.trim().trim_start_matches('#');
-    if t.len() != 6 {
+    // Byte length is not UTF-8 safety: "#aécde" is six bytes but slicing at
+    // byte 2 would split a code point and panic (panic=abort in this crate).
+    // `get` returns None instead, and `is_ascii_hexdigit` also rejects the
+    // full-width hex digits `from_str_radix` would never accept anyway.
+    let t = t.as_bytes();
+    if t.len() != 6 || !t.iter().all(u8::is_ascii_hexdigit) {
         return None;
     }
-    let r = u8::from_str_radix(&t[0..2], 16).ok()?;
-    let g = u8::from_str_radix(&t[2..4], 16).ok()?;
-    let b = u8::from_str_radix(&t[4..6], 16).ok()?;
-    Some((r, g, b))
+    let pair = |i: usize| -> Option<u8> {
+        let s = std::str::from_utf8(&t[i..i + 2]).ok()?;
+        u8::from_str_radix(s, 16).ok()
+    };
+    Some((pair(0)?, pair(2)?, pair(4)?))
 }
 
 pub fn to_hex(r: f64, g: f64, b: f64) -> String {
@@ -194,7 +200,7 @@ fn palette_for(seed: (u8, u8, u8), scheme: &str, light_mode: bool) -> Value {
 /// Reads `appearance.mode` from the QML settings file so an explicit light or
 /// dark choice survives palette regeneration.
 pub fn preferred_mode() -> String {
-    let path = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
+    let path = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
     if let Ok(raw) = fs::read_to_string(path) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
             if let Some(mode) = value["appearance"]["mode"].as_str() {
@@ -207,7 +213,7 @@ pub fn preferred_mode() -> String {
     "dark".into()
 }
 
-fn seed_from_image(img: &image::DynamicImage) -> String {
+pub fn seed_from_image(img: &image::DynamicImage) -> String {
     let thumb = img.resize_exact(48, 48, image::imageops::FilterType::Triangle);
     let rgb = thumb.to_rgb8();
     let mut best = (168u8, 153u8, 230u8);
@@ -291,6 +297,8 @@ pub fn write_palette(
     // target must never leave SDDM with stale colors.
     write_sddm_palette(tx, &document)?;
     write_consumers(tx, &document)?;
+    // The lock screen's date in the new accent, published with the palette.
+    crate::lock_date::stage(tx, &document)?;
     Ok(document)
 }
 
@@ -317,7 +325,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     let border_dark = token(document, group, "outline");
 
     let lua = format!(
-        "-- Zenith generated palette — rewritten by zenith-native on every wallpaper change\n\
+        "-- Minimal generated palette — rewritten by minimal-native on every wallpaper change\n\
          return {{\n\
              accent        = \"0xff{}\",\n\
              accent_subtle = \"0xff{}\",\n\
@@ -338,7 +346,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
         lua,
     )?;
 
-    // Application dark preference is independent of the Zenith shell mode.
+    // Application dark preference is independent of the Minimal shell mode.
     // Disabling the integration restores the previous shared-mode behavior.
     let app_group = app_palette_group(group, !state().join("app-theme/disabled").is_file());
     let app_accent = token(document, app_group, "primary");
@@ -389,9 +397,10 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
     )?;
 
     let rasi = format!(
-        "/** Zenith generated palette tokens **/\n\
+        "/** Minimal generated palette tokens **/\n\
          * {{\n\
              main-bg:   {}e6;\n\
+             main-bg-unblurred: {}f7;\n\
              main-fg:   {};\n\
              main-br:   {}cc;\n\
              main-ex:   {}b3;\n\
@@ -400,6 +409,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
              launcher-bg:   linear-gradient(135deg, {}, {});\n\
              launcher-rail: linear-gradient(180deg, {}, {});\n\
          }}\n",
+        app_bg,
         app_bg,
         app_fg,
         app_accent,
@@ -418,7 +428,7 @@ fn write_consumers(tx: &mut FileTransaction, document: &Value) -> Result {
 }
 
 /// Writes the shared palette component consumed by the SDDM greeter. Keeping
-/// this in /var/lib/zenith means both hyprlock (via hyprlock.conf) and SDDM
+/// this in /var/lib/minimal means both hyprlock (via hyprlock.conf) and SDDM
 /// follow the same generated tokens after every wallpaper change.
 fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
     let shared = shared();
@@ -457,8 +467,8 @@ fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
 /// present ("manage-theme-integration.sh hyprlock enable" owns the block);
 /// an unmanaged or absent config is left untouched.
 fn splice_hyprlock(tx: &mut FileTransaction, document: &Value) -> Result {
-    const BEGIN: &str = "# >>> ZENITH PALETTE";
-    const END: &str = "# <<< ZENITH PALETTE";
+    const BEGIN: &str = "# >>> MINIMAL PALETTE";
+    const END: &str = "# <<< MINIMAL PALETTE";
     let conf_path = xdg("XDG_CONFIG_HOME", ".config").join("hypr/hyprlock.conf");
     let conf = match fs::read_to_string(&conf_path) {
         Ok(text) => text,
@@ -526,21 +536,28 @@ fn hex_to_rgb_str(hex: &str) -> String {
     )
 }
 
-/// Applies the palette for an existing wallpaper file, honouring an explicit
-/// colour seed from settings when the user picked "custom colour".
-pub fn regenerate_from(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, true)
+/// Applies the palette for a wallpaper, honouring an explicit colour seed from
+/// settings when the user picked "custom colour". `seed` is the wallpaper's
+/// own seed, computed from the image the caller already decoded, so the
+/// wallpaper is not decoded a second time.
+pub fn regenerate_from_seed(tx: &mut FileTransaction, path: &Path, seed: String) -> Result<Value> {
+    regenerate(tx, path, true, Some(seed))
 }
 
 /// Regenerates from the wallpaper itself, ignoring a stored custom colour. Used
 /// when the user explicitly switches the theme source back to the wallpaper.
 pub fn regenerate_wallpaper(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, false)
+    regenerate(tx, path, false, None)
 }
 
-fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Result<Value> {
-    let settings = xdg("XDG_CONFIG_HOME", ".config").join("zenith/settings.json");
-    let mut seed = extract_seed(path);
+fn regenerate(
+    tx: &mut FileTransaction,
+    path: &Path,
+    honor_color: bool,
+    seed: Option<String>,
+) -> Result<Value> {
+    let settings = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
+    let mut seed = seed.unwrap_or_else(|| extract_seed(path));
     let mut scheme = "scheme-content".to_string();
     if let Ok(raw) = fs::read_to_string(settings) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
@@ -560,6 +577,21 @@ fn regenerate(tx: &mut FileTransaction, path: &Path, honor_color: bool) -> Resul
     let mode = preferred_mode();
     write_palette(tx, &seed, &scheme, &mode)
 }
+#[cfg(test)]
+mod parse_hex_tests {
+    use super::parse_hex;
+
+    #[test]
+    fn non_ascii_and_short_input_never_panic() {
+        // Six bytes, but byte 2 splits a multi-byte character. Must not abort.
+        assert_eq!(parse_hex("#aécde"), None);
+        assert_eq!(parse_hex("ééé"), None);
+        assert_eq!(parse_hex("#11223"), None);
+        assert_eq!(parse_hex("#GGHHII"), None);
+        assert_eq!(parse_hex("#aabbcc"), Some((0xaa, 0xbb, 0xcc)));
+    }
+}
+
 #[cfg(test)]
 mod app_dark_tests {
     use super::app_palette_group;

@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "../core"
 import Quickshell.Bluetooth
 import Quickshell.Io
 
@@ -24,6 +25,13 @@ QtObject {
     property bool pairAfterDisconnect: false
     property var errorsByAddress: ({})
     property var knownConnectedAddresses: ({})
+    // The first sync only learns what is already connected (at start-up),
+    // so it announces nothing.
+    property bool connectionsKnown: false
+
+    // A device connected or disconnected (SoundService plays a sound).
+    signal deviceArrived()
+    signal deviceLeft()
     property string pairProcessOutput: ""
     property int pairCompletionAttempts: 0
     property bool pairingAgentReady: false
@@ -75,7 +83,7 @@ QtObject {
         return pairedDevices.length > 0
             ? pairedDevices.length + " paired" : (adapter.name || "Ready")
     }
-    readonly property string icon: !enabled ? "󰂲" : (connected ? "󰂱" : "󰂯")
+    readonly property string icon: !enabled ? Icons.bluetoothOff : (connected ? Icons.bluetoothConnected : Icons.bluetooth)
 
     Component.onCompleted: Qt.callLater(() => syncConnectedDevices(false))
 
@@ -97,8 +105,10 @@ QtObject {
     function isAudioDevice(device): bool {
         const iconName = String(device?.icon || "").toLowerCase()
         const name = deviceName(device).toLowerCase()
+        // The icon is the reliable signal; the name catches devices that
+        // report a generic icon (many earbuds do).
         return iconName.includes("audio") || iconName.includes("head")
-            || name.includes("airpod")
+            || /pods?\b|buds?\b|ear(phone|bud|pod)|head(phone|set)|airpod|speaker/.test(name)
     }
 
     function deviceReady(device): bool {
@@ -141,14 +151,6 @@ QtObject {
     function restoreDiscovery(): void {
         if (discoveryRequested)
             Qt.callLater(() => root.setDiscovering(true))
-    }
-
-    function startDiscovery(): void {
-        setDiscovering(true)
-    }
-
-    function stopDiscovery(): void {
-        setDiscovering(false)
     }
 
     function deviceBusy(device): bool {
@@ -220,14 +222,14 @@ QtObject {
         const identity = ((device?.icon || "") + " " + deviceName(device)).toLowerCase()
         if (identity.includes("head") || identity.includes("audio")
                 || identity.includes("airpod"))
-            return "󰋋"
+            return Icons.headphones
         if (identity.includes("mouse"))
-            return "󰍽"
+            return Icons.mouse
         if (identity.includes("keyboard"))
-            return "󰌌"
+            return Icons.keyboard
         if (identity.includes("phone"))
-            return "󰄜"
-        return "󰂯"
+            return Icons.smartphone
+        return Icons.bluetooth
     }
 
     function startPhase(device, phase: string, timeout: int): void {
@@ -432,11 +434,22 @@ QtObject {
                 AudioService.requestBluetoothOutput(address,
                     deviceName(device), autoSelect)
         }
+        let arrived = false
+        let left = false
+        for (const address of Object.keys(next))
+            arrived = arrived || !knownConnectedAddresses[address]
         for (const address of Object.keys(knownConnectedAddresses)) {
-            if (!next[address])
+            if (!next[address]) {
                 AudioService.cancelBluetoothOutputRequest(address)
+                left = true
+            }
         }
         knownConnectedAddresses = next
+        if (connectionsKnown && arrived)
+            deviceArrived()
+        else if (connectionsKnown && left)
+            deviceLeft()
+        connectionsKnown = true
     }
 
     property Connections operationEvents: Connections {
@@ -594,7 +607,7 @@ QtObject {
             if (device?.connected)
                 device.disconnect()
             const output = root.pairProcessOutput.toLowerCase()
-            console.warn("Zenith Bluetooth pairing failed:",
+            console.warn("Minimal Bluetooth pairing failed:",
                 root.pairProcessOutput || "No diagnostic output")
             if (output.includes("pairing successful"))
                 root.failOperation("BlueZ removed audio bond · Retry")

@@ -1,7 +1,10 @@
 import QtQuick
 import "../core"
 
-Rectangle {
+// A dashboard card: a frosted surface with hover, keyboard focus and tap
+// handling. Built on the shared FrostedCard primitive so every card in the
+// dashboard strip shares one visual definition.
+FrostedCard {
     id: root
 
     property color accent: Theme.primary
@@ -10,14 +13,9 @@ Rectangle {
     property string accessibleName: "Open dashboard card"
     signal activated()
 
-    radius: Theme.radiusLarge
-    color: cardHover.hovered && interactive
-        ? Theme.surfaceContainerHigh
-        : Qt.alpha(Theme.surfaceContainerHigh, 0.58)
-    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: activeFocus && keyboardInteractive ? Theme.primary
-        : cardHover.hovered && interactive ? Qt.alpha(accent, 0.52)
-        : Qt.alpha(Theme.outlineVariant, 0.36)
+    hoverable: root.interactive
+    accent: root.accent
+
     activeFocusOnTab: keyboardInteractive && visible
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName
@@ -26,12 +24,8 @@ Rectangle {
     Keys.onEnterPressed: if (keyboardInteractive) root.activated()
     Keys.onSpacePressed: if (keyboardInteractive) root.activated()
 
-    HoverHandler { id: cardHover; enabled: root.interactive }
     TapHandler {
         enabled: root.interactive
         onTapped: { root.forceActiveFocus(); root.activated() }
     }
-
-    Behavior on color { ColorAnimation { duration: Animations.fast } }
-    Behavior on border.color { ColorAnimation { duration: Animations.fast } }
 }

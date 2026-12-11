@@ -1,0 +1,43 @@
+# Keep the editor settings that the repository already enforces through
+# .gitattributes (LF everywhere) and the locked formatters (rustfmt,
+# qmlformat, shellcheck) consistent between editors.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{md,json,jsonc,yml,yaml}]
+indent_size = 2
+
+[native/**/*.rs]
+indent_size = 4
+max_line_length = 100
+
+[*.sh]
+indent_size = 4
+switch_case_indent = true
+
+[*.qml]
+indent_size = 4
+
+[*.lua]
+indent_size = 4
+
+[*.c]
+indent_size = 4
+
+[*.fish]
+indent_size = 4
+
+# Generated or vendored content: leave it exactly as upstream produced it.
+[assets/**]
+trim_trailing_whitespace = false
+insert_final_newline = false
+
+[sddm/silent/**]
+trim_trailing_whitespace = false

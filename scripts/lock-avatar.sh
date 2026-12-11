@@ -1,15 +1,15 @@
 #!/bin/sh
 # lock-avatar.sh — apply the optional avatar override before locking.
 #
-# `~/.config/zenith/avatar.png` wins over the wallpaper centre crop. Native's
+# `~/.config/minimal/avatar.png` wins over the wallpaper centre crop. Native's
 # wallpaper transaction honours it too; this keeps the cache correct when the
 # user drops in a new avatar without changing wallpaper.
 
-SRC="${XDG_CONFIG_HOME:-$HOME/.config}/zenith/avatar.png"
+SRC="${XDG_CONFIG_HOME:-$HOME/.config}/minimal/avatar.png"
 [ -f "$SRC" ] || exit 0
 command -v magick >/dev/null 2>&1 || exit 0
 
-DST="${XDG_CACHE_HOME:-$HOME/.cache}/zenith/avatar.png"
+DST="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/avatar.png"
 mkdir -p "$(dirname "$DST")" 2>/dev/null || exit 0
 TMP=$(mktemp "${DST}.tmp.XXXXXX") || exit 0
 magick "$SRC" -auto-orient -resize 256x256^ -gravity center -extent 256x256 \
@@ -22,9 +22,9 @@ mv -f "$TMP" "$DST" || {
     exit 0
 }
 
-# The SDDM greeter cannot read $HOME; /var/lib/zenith is user-writable on a
-# normal Zenith install, so mirror the override there when possible.
-SHARED="${ZENITH_SHARED_DIR:-/var/lib/zenith}/avatar.png"
+# The SDDM greeter cannot read $HOME; /var/lib/minimal is user-writable on a
+# normal Minimal install, so mirror the override there when possible.
+SHARED="${MINIMAL_SHARED_DIR:-/var/lib/minimal}/avatar.png"
 SHARED_DIR=$(dirname "$SHARED")
 if [ -d "$SHARED_DIR" ] && [ -w "$SHARED_DIR" ]; then
     SHARED_TMP=$(mktemp "${SHARED}.tmp.XXXXXX") || exit 0

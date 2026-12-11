@@ -16,9 +16,13 @@ PanelWindow {
 
     readonly property var monitor: Hyprland.monitorFor(screen)
     readonly property bool monitorEnabled:
-        HyprlandService.islandEnabledFor(monitor)
+        HyprlandService.islandEnabledFor(monitor, screen)
     readonly property bool presentationTarget:
-        HyprlandService.shouldPresentOn(monitor)
+        HyprlandService.shouldPresentOn(monitor, screen)
+    // "Display in use": this display is not the one in use, so the Island
+    // tucks into the top edge; its space stays reserved.
+    readonly property bool parked: HyprlandService.islandParkedOn(monitor, screen)
+    onParkedChanged: if (parked) islandController.deactivateForMonitorPolicy()
     // Only entries eligible for a popup are sent to the native stack. History
     // cards suppressed by DND stay in the Notification Center but never arrive.
     readonly property var presentableNotifications:
@@ -96,9 +100,11 @@ PanelWindow {
             islandController.dismiss()
     }
 
+    // Keep awake, and while recording the screen: an idle lock would only
+    // record the lock screen (locking by hand stops and saves the recording).
     IdleInhibitor {
         window: window
-        enabled: IdleService.inhibited
+        enabled: IdleService.inhibited || CaptureService.recording
     }
 
 
@@ -127,7 +133,7 @@ PanelWindow {
     readonly property real desiredHeight: Math.max(Math.round((Math.max(
             Config.island.expandedHeight,
             Config.controlCenter.detailExpandedHeight, Config.insights.height,
-            Config.dashboard.height, Config.session.height,
+            Config.dashboard.height,
             Config.settings.height)) * Config.island.expandedScale),
         Config.island.hoverHeight + Config.island.hoverHeightIncrease,
         Config.island.dormantHeight + Config.island.restHeightIncrease,
@@ -167,7 +173,7 @@ PanelWindow {
         + (Config.appearance.islandAttached
             ? 2 * Math.min(22, Math.max(12, notificationHeadHeight * 0.46)) : 0)
     mask: Region {
-        item: window.notificationInput ? null
+        item: window.notificationInput || window.parked ? null
             : islandController.revealOnly ? revealTarget : surface
         Region {
             x: Math.round(surface.x + (surface.width - window.notificationHeadWidth) / 2)
@@ -217,10 +223,12 @@ PanelWindow {
                     ? Config.island.hoverHeightIncrease : 0)
         : 0
 
-    // A separate namespace lets Hyprland blur Glass without changing the
-    // intentionally translucent parts of Zenith's original Solid material.
+    // One namespace per material, so a Hyprland layer rule can treat Glass
+    // and Solid differently. hypr/rules.lua currently frosts both: Solid's
+    // translucent parts stay blurred, so nothing behind the Island is
+    // readable.
     WlrLayershell.namespace: window.glassLayer
-        ? "zenith:island:glass" : "zenith:island"
+        ? "minimal:island:glass" : "minimal:island"
     WlrLayershell.layer: WlrLayer.Top
     WlrLayershell.keyboardFocus: islandController.expandedActive
         ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
@@ -239,8 +247,12 @@ PanelWindow {
         compactGlass: dormantPresentation ? 1 : 0
 
         x: Math.round((parent.width - width) / 2)
+        opacity: window.parked ? 0 : 1
+        Behavior on opacity {
+            NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic }
+        }
         y: liveEditActive ? liveEditOffset
-            : islandController.revealOnly
+            : islandController.revealOnly || window.parked
                 // The hidden reveal belongs to the display edge; normal top
                 // margin is restored only after pointer reveal.
                 ? -height
@@ -312,8 +324,8 @@ PanelWindow {
                 IslandDormant {
                     id: dormantContent
                     anchors.fill: parent
-                    onPowerRequested: islandController.openPage("control-center")
                     onCaptureRequested: islandController.openPage("capture")
+                    onMediaRequested: islandController.openPage("media-center")
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
@@ -441,7 +453,7 @@ PanelWindow {
             enabled: !islandController.expandedPresentationActive
                 && islandController.visualState !== islandController.notification
                 && !(islandController.visualState === islandController.dormant
-                    && dormantContent.powerHovered)
+                    && dormantContent.slotHovered)
             onTapped: islandController.toggleExpanded()
         }
 
@@ -544,20 +556,23 @@ PanelWindow {
             Theme.dark ? 0.62 : 0.48)
         opacity: visible ? 1 : 0
 
-        IslandDormant {
+        // A second resting/hover island exists only while Settings edits
+        // the island live; it used to be built at startup and kept for good.
+        Loader {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.horizontalCenter: parent.horizontalCenter
             width: liveEditPreview.bodyWidth
-            visible: window.liveEditMode === "rest"
+            active: window.liveEditActive
+            sourceComponent: window.liveEditMode === "hover" ? hoverPreview : restPreview
         }
-        IslandHover {
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: liveEditPreview.bodyWidth
-            visible: window.liveEditMode === "hover"
-            monitor: window.monitor
+        Component {
+            id: restPreview
+            IslandDormant {}
+        }
+        Component {
+            id: hoverPreview
+            IslandHover { monitor: window.monitor }
         }
 
         Behavior on bodyWidth {
@@ -580,12 +595,6 @@ PanelWindow {
         function onVisualStateChanged(): void {
             if (islandController.expandedActive)
                 Qt.callLater(() => contentFocus.forceActiveFocus())
-        }
-    }
-
-    Connections {
-        target: islandController
-        function onVisualStateChanged(): void {
             Qt.callLater(window.reconcileNotificationSurface)
         }
         function onTransientDismissAnimationFinished(): void {
@@ -607,16 +616,13 @@ PanelWindow {
         function onControlCenterCloseRequested(): void {
             islandController.closePage("control-center")
         }
+        // The power menu is its own full-screen surface; opening it
+        // tucks the Island away.
         function onSessionToggleRequested(): void {
-            if (window.presentationTarget)
-                islandController.togglePage("session")
+            islandController.dismiss(false)
         }
         function onSessionOpenRequested(): void {
-            if (window.presentationTarget)
-                islandController.openPage("session")
-        }
-        function onSessionCloseRequested(): void {
-            islandController.closePage("session")
+            islandController.dismiss(false)
         }
         function onNotificationsToggleRequested(): void {
             if (window.presentationTarget)
@@ -648,10 +654,8 @@ PanelWindow {
         function onInsightOpenRequested(page): void {
             if (!window.presentationTarget)
                 return
-            if (page === "battery" && !BatteryService.available)
-                islandController.openPage("weather")
-            else
-                islandController.openPage(page)
+            // Without a battery the "battery" page is the Power page.
+            islandController.openPage(page)
         }
     }
 
@@ -667,15 +671,6 @@ PanelWindow {
                     && !(islandController.expandedActive
                         && islandController.expandedPage === "capture"))
                 islandController.showCaptureFeedback()
-        }
-    }
-
-    // A failed system action must not disappear with the dismissed page.
-    Connections {
-        target: SessionService
-        function onActionFailed(action, message): void {
-            if (window.presentationTarget)
-                islandController.openPage("session")
         }
     }
 
@@ -754,10 +749,6 @@ PanelWindow {
             else if (islandController.expandedPage === "notifications")
                 islandController.dismiss(true)
         }
-    }
-
-    Connections {
-        target: NotificationService
         function onHistoryChanged(): void {
             if (window.presentationTarget)
                 NotificationBridge.sync(window.presentableNotifications)

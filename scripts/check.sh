@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  ZENITH — Environment & Subsystem Verification Script
+#  MINIMAL — Environment & Subsystem Verification Script
 # =============================================================================
 #  ./scripts/check.sh            full check of an installed desktop
 #  ./scripts/check.sh --source   repository-only checks (CI, any Linux host):
@@ -28,26 +28,26 @@ log_ok()   { printf "%b[PASS]%b  %s\n" "$green" "$reset" "$*"; }
 log_warn() { printf "%b[WARN]%b  %s\n" "$yellow" "$reset" "$*"; }
 log_fail() { printf "%b[FAIL]%b  %s\n" "$red" "$reset" "$*" >&2; exit 1; }
 
-ZENITH_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+MINIMAL_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
-log_info "Running Zenith System Verification in: $ZENITH_ROOT"
+log_info "Running Minimal System Verification in: $MINIMAL_ROOT"
 
 # 1. Zero-Python Policy
 log_info "Verifying strict Zero-Python standard..."
 # tools/ is a developer-only area (QML and installer test harnesses), so the
 # runtime itself stays Python-free.
-py_count=$(find "$ZENITH_ROOT" -path "$ZENITH_ROOT/.git" -prune -o \
-    -path "$ZENITH_ROOT/tools" -prune -o -type f -name "*.py" -print \
+py_count=$(find "$MINIMAL_ROOT" -path "$MINIMAL_ROOT/.git" -prune -o \
+    -path "$MINIMAL_ROOT/tools" -prune -o -type f -name "*.py" -print \
     | wc -l | tr -d ' ')
 if [[ "$py_count" -gt 0 ]]; then
-    log_fail "Found $py_count Python files in Zenith! Zero-Python standard violated."
+    log_fail "Found $py_count Python files in Minimal! Zero-Python standard violated."
 fi
 log_ok "Zero Python files detected in runtime components."
 
 # 2. Key Directories
 log_info "Verifying directory structure..."
 for d in hypr native rofi island services components foot wallpapers scripts picker; do
-    [[ -d "$ZENITH_ROOT/$d" ]] || log_fail "Missing core directory: $d"
+    [[ -d "$MINIMAL_ROOT/$d" ]] || log_fail "Missing core directory: $d"
 done
 log_ok "All core directories verified."
 
@@ -58,48 +58,68 @@ for candidate in lua lua5.4 lua5.3 luajit; do
     if command -v "$candidate" >/dev/null 2>&1; then lua_bin=$candidate; break; fi
 done
 if [[ -n $lua_bin ]]; then
-    for f in "$ZENITH_ROOT/hypr/"*.lua; do
+    for f in "$MINIMAL_ROOT/hypr/"*.lua; do
         # Pass the path as an argument: no quoting issues with odd names.
         "$lua_bin" - "$f" <<< 'assert(loadfile(arg[1]))' || log_fail "Syntax error in $f"
     done
     log_ok "All Hyprland Lua modules passed syntax check."
-elif [[ ${ZENITH_REQUIRE_LUA:-0} == 1 ]]; then
-    log_fail "Lua is required for the syntax check (ZENITH_REQUIRE_LUA=1)."
+elif [[ ${MINIMAL_REQUIRE_LUA:-0} == 1 ]]; then
+    log_fail "Lua is required for the syntax check (MINIMAL_REQUIRE_LUA=1)."
 else
     log_warn "Lua binary not installed on host; skipping syntax parse."
 fi
 
 # 4. Native Sources
 log_info "Verifying native build sources..."
-[[ -f "$ZENITH_ROOT/native/zenith-ctl.c" ]] || log_fail "Missing native/zenith-ctl.c"
-[[ -f "$ZENITH_ROOT/native/zenith-notifyctl.c" ]] || log_fail "Missing native/zenith-notifyctl.c"
-[[ -f "$ZENITH_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
-[[ -f "$ZENITH_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
-[[ -f "$ZENITH_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
-[[ -f "$ZENITH_ROOT/picker/shell.qml" ]]    || log_fail "Missing picker/shell.qml"
+[[ -f "$MINIMAL_ROOT/native/minimal-ctl.c" ]] || log_fail "Missing native/minimal-ctl.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-notifyctl.c" ]] || log_fail "Missing native/minimal-notifyctl.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
+[[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
+[[ -f "$MINIMAL_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
+[[ -f "$MINIMAL_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
+[[ -f "$MINIMAL_ROOT/picker/shell.qml" ]]    || log_fail "Missing picker/shell.qml"
 log_ok "All native source targets are present."
 
 # 5. Runtime Commands (installed desktop only)
 required_failures=0
 if [[ $mode == full ]]; then
 log_info "Checking runtime commands..."
+# Commands without which the installed desktop cannot start or be configured.
+# Keep this list in step with CORE_COMMANDS in install.sh;
+# tests/installer-tests.sh fails if one lists a core command the other does not.
+core_commands=(Hyprland quickshell jq rofi foot wl-copy cliphist)
+# Everything else Minimal uses. A missing optional program is a warning: people
+# remove Firefox, Thunar or a screenshot tool on purpose, and that must not be
+# reported as a failed installation.
+optional_commands=(hyprctl thunar firefox zenity awww grim slurp wf-recorder
+    magick hyprlock hypridle brightnessctl playerctl notify-send sddm wpctl pactl
+    pavucontrol)
+missing_core=0
 missing=0
-for cmd in Hyprland quickshell foot rofi thunar firefox zenity awww wl-copy cliphist grim slurp \
-        wf-recorder jq magick hyprlock hypridle brightnessctl playerctl notify-send sddm; do
+for cmd in "${core_commands[@]}"; do
     if command -v "$cmd" >/dev/null 2>&1; then
         log_ok "Found: $cmd"
     else
-        log_warn "Command '$cmd' not installed; install.sh auto-installs it on the next run"
+        log_warn "Required command '$cmd' is not installed"
+        missing_core=$((missing_core + 1))
+    fi
+done
+for cmd in "${optional_commands[@]}"; do
+    if command -v "$cmd" >/dev/null 2>&1; then
+        log_ok "Found: $cmd"
+    else
+        log_warn "Optional command '$cmd' not installed; install.sh adds it on the next run"
         missing=$((missing + 1))
     fi
 done
-[[ "$missing" -eq 0 ]] || log_warn "$missing runtime command(s) still missing."
-required_failures=$missing
+[[ "$missing" -eq 0 ]] || log_warn "$missing optional runtime command(s) missing; the desktop still works without them."
+required_failures=$missing_core
 fi
 
 # 6. SDDM greeter theme
 log_info "Validating SDDM greeter theme..."
-sddm_theme="$ZENITH_ROOT/sddm/silent"
+sddm_theme="$MINIMAL_ROOT/sddm/silent"
 metadata="$sddm_theme/metadata.desktop"
 [[ -f "$metadata" ]] || log_fail "Missing sddm/silent/metadata.desktop"
 grep -q '^\[SddmGreeterTheme\]' "$metadata" \
@@ -109,65 +129,82 @@ grep -q '^MainScript=Main.qml' "$metadata" \
 grep -q '^QtVersion=6' "$metadata" \
     || log_fail "SDDM metadata must declare QtVersion=6"
 [[ -f "$sddm_theme/Main.qml" ]] || log_fail "Missing sddm/silent/Main.qml"
-grep -q 'Theme-Id=zenith' "$metadata" \
-    || log_fail "SDDM metadata must declare Theme-Id=zenith"
+grep -q 'Theme-Id=minimal' "$metadata" \
+    || log_fail "SDDM metadata must declare Theme-Id=minimal"
 [[ -f "$sddm_theme/components/Config.qml" ]] \
     || log_fail "Missing SilentSDDM engine (components/Config.qml)"
 [[ -f "$sddm_theme/components/LoginScreen.qml" ]] \
     || log_fail "Missing SilentSDDM LoginScreen component"
 
-# Our theme is wired through metadata.desktop -> configs/zenith.conf and
-# uses Noto Sans everywhere the rei preset set RedHatDisplay.
-grep -q '^ConfigFile=configs/zenith.conf' "$metadata" \
-    || log_fail "SDDM metadata must point ConfigFile at configs/zenith.conf"
-[[ -f "$sddm_theme/configs/zenith.conf" ]] \
-    || log_fail "Missing sddm/silent/configs/zenith.conf"
-grep -q 'font-family = "Noto Sans"' "$sddm_theme/configs/zenith.conf" \
-    || log_fail "Zenith greeter config does not use Noto Sans"
+# Our theme is wired through metadata.desktop -> configs/minimal.conf and
+# uses Jost (the shell's soft poster face) everywhere the rei preset set
+# RedHatDisplay; Minimal's own greeter screen lives in components/Minimal*.qml.
+grep -q '^ConfigFile=configs/minimal.conf' "$metadata" \
+    || log_fail "SDDM metadata must point ConfigFile at configs/minimal.conf"
+[[ -f "$sddm_theme/configs/minimal.conf" ]] \
+    || log_fail "Missing sddm/silent/configs/minimal.conf"
+grep -q 'font-family = "Jost"' "$sddm_theme/configs/minimal.conf" \
+    || log_fail "Minimal greeter config does not use Jost"
+for part in Minimal MinimalPoster MinimalField MinimalPower; do
+    [[ -f "$sddm_theme/components/$part.qml" ]] \
+        || log_fail "Missing Minimal greeter component components/$part.qml"
+done
+grep -q '^singleton Minimal ' "$sddm_theme/components/qmldir" \
+    || log_fail "components/qmldir does not register the Minimal singleton"
+# install.sh copies these into the theme's fonts/minimal/ for the greeter.
+for font in display/BebasNeue-Regular.ttf display/Montserrat-Bold.ttf \
+        display/Montserrat-SemiBold.ttf display/Jost-Regular.ttf \
+        display/Jost-Medium.ttf lucide.ttf; do
+    [[ -f "$MINIMAL_ROOT/assets/fonts/$font" ]] \
+        || log_fail "Missing greeter font assets/fonts/$font"
+done
+# The shell's own icon font: a subset built by scripts/subset-icons.sh.
+[[ -f "$MINIMAL_ROOT/assets/fonts/lucide-shell.ttf" ]] \
+    || log_fail "Missing shell icon font assets/fonts/lucide-shell.ttf"
 [[ -f "$sddm_theme/backgrounds/rei.mp4" ]] \
     || log_fail "Missing SilentSDDM Rei background video"
 [[ -f "$sddm_theme/backgrounds/rei.png" ]] \
     || log_fail "Missing Rei poster fallback"
 grep -q 'import QtMultimedia' "$sddm_theme/Main.qml" \
     || log_fail "SDDM greeter has no QtMultimedia video support"
-if grep -q 'lock-power' "$ZENITH_ROOT/hypr/hyprlock.conf"; then
+if grep -q 'lock-power' "$MINIMAL_ROOT/hypr/hyprlock.conf"; then
     log_fail "hyprlock still contains the removed power popup"
 fi
-grep -q 'fade_on_empty = false' "$ZENITH_ROOT/hypr/hyprlock.conf" \
+grep -q 'fade_on_empty = false' "$MINIMAL_ROOT/hypr/hyprlock.conf" \
     || log_fail "hyprlock password field is not always visible"
 log_ok "SDDM theme source is structurally valid."
 
 if [[ $mode == source ]]; then
-    printf "\n%bZenith source verification PASSED.%b\n" "$bold$green" "$reset"
+    printf "\n%bMinimal source verification PASSED.%b\n" "$bold$green" "$reset"
     exit 0
 fi
 
-if [[ -d /usr/share/sddm/themes/zenith ]]; then
-    log_ok "SDDM theme installed at /usr/share/sddm/themes/zenith"
+if [[ -d /usr/share/sddm/themes/minimal ]]; then
+    log_ok "SDDM theme installed at /usr/share/sddm/themes/minimal"
 else
     log_warn "SDDM theme not installed yet; run ./install.sh"
 fi
-if [[ -f /etc/sddm.conf.d/zenith-theme.conf ]] \
-        && grep -q '^Current=zenith' /etc/sddm.conf.d/zenith-theme.conf; then
-    log_ok "SDDM is configured to use the Zenith theme"
-    # `Current=zenith` is a promise. Verify the bits that make it true, so a
+if [[ -f /etc/sddm.conf.d/minimal-theme.conf ]] \
+        && grep -q '^Current=minimal' /etc/sddm.conf.d/minimal-theme.conf; then
+    log_ok "SDDM is configured to use the Minimal theme"
+    # `Current=minimal` is a promise. Verify the bits that make it true, so a
     # theme that silently fell back to the embedded greeter cannot pass.
-    [[ -f /usr/share/sddm/themes/zenith/Main.qml ]] \
-        || log_fail "SDDM points at 'zenith' but /usr/share/sddm/themes/zenith is missing; run ./install.sh"
+    [[ -f /usr/share/sddm/themes/minimal/Main.qml ]] \
+        || log_fail "SDDM points at 'minimal' but /usr/share/sddm/themes/minimal is missing; run ./install.sh"
     installed_id=$(sed -n 's/^Theme-Id=//p' \
-        /usr/share/sddm/themes/zenith/metadata.desktop 2>/dev/null | head -n1)
-    [[ "$installed_id" == "zenith" ]] \
-        || log_fail "Installed SDDM theme id '$installed_id' does not match its 'zenith' directory"
+        /usr/share/sddm/themes/minimal/metadata.desktop 2>/dev/null | head -n1)
+    [[ "$installed_id" == "minimal" ]] \
+        || log_fail "Installed SDDM theme id '$installed_id' does not match its 'minimal' directory"
     [[ -d /usr/lib/qt6/qml/QtQuick/VirtualKeyboard ]] \
         || log_fail "QtQuick.VirtualKeyboard missing; install qt6-virtualkeyboard or the greeter falls back to the embedded theme"
-    if grep -q 'QML2_IMPORT_PATH=/usr/share/sddm/themes/zenith/components/' \
-            /etc/sddm.conf.d/zenith-theme.conf; then
+    if grep -q 'QML2_IMPORT_PATH=/usr/share/sddm/themes/minimal/components/' \
+            /etc/sddm.conf.d/minimal-theme.conf; then
         log_ok "SDDM greeter exposes the theme's QML components"
     else
         log_warn "SDDM GreeterEnvironment lacks QML2_IMPORT_PATH; the virtual keyboard will use the default style"
     fi
 else
-    log_warn "Zenith is not the active SDDM theme; run ./install.sh"
+    log_warn "Minimal is not the active SDDM theme; run ./install.sh"
 fi
 if command -v systemctl >/dev/null 2>&1 \
         && systemctl is-enabled sddm.service >/dev/null 2>&1; then
@@ -176,10 +213,10 @@ else
     log_warn "sddm.service is not enabled; run ./install.sh"
 fi
 for artifact in lock-bg.png palette.qml avatar.png lock-status.qml; do
-    if [[ -f "/var/lib/zenith/$artifact" ]]; then
+    if [[ -f "/var/lib/minimal/$artifact" ]]; then
         log_ok "SDDM shared asset present: $artifact"
     else
-        log_warn "SDDM shared asset missing: /var/lib/zenith/$artifact"
+        log_warn "SDDM shared asset missing: /var/lib/minimal/$artifact"
     fi
 done
 if command -v fc-match >/dev/null 2>&1 \
@@ -191,16 +228,18 @@ fi
 
 # 7. Build Artefacts
 log_info "Checking compiled artefacts..."
-if [[ -x "$ZENITH_ROOT/build/zenith-native" ]]; then log_ok "build/zenith-native present"
-else log_warn "build/zenith-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ -x "$ZENITH_ROOT/build/zenith-ctl" ]]; then log_ok "build/zenith-ctl present"
-else log_warn "build/zenith-ctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ -x "$ZENITH_ROOT/build/zenith-notifyctl" ]]; then log_ok "build/zenith-notifyctl present"
-else log_warn "build/zenith-notifyctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
+else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
+else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+for agent in minimal-usbd minimal-polkit; do
+    if [[ -x "$MINIMAL_ROOT/build/$agent" ]]; then log_ok "build/$agent present"
+    else log_warn "build/$agent missing; run minimal-update"; required_failures=$((required_failures + 1)); fi
+done
 
 # A source/build check alone cannot prove which files the desktop uses. This
 # audit is informational: customized configs are valid and never overwritten.
-bash "$ZENITH_ROOT/scripts/check-deployment.sh"
+bash "$MINIMAL_ROOT/scripts/check-deployment.sh"
 
 [[ "$required_failures" -eq 0 ]] || log_fail "$required_failures required command(s) or build artefact(s) missing."
-printf "\n%bZenith verification completed. Review any warnings above.%b\n" "$bold$green" "$reset"
+printf "\n%bMinimal verification completed. Review any warnings above.%b\n" "$bold$green" "$reset"

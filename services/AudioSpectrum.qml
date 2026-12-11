@@ -1,0 +1,66 @@
+pragma Singleton
+import QtQuick
+import "../core"
+
+// Live levels of the music, for the ring of bars around the media cover
+// (components/MediaRing.qml). One source for every ring on screen.
+//
+// It costs nothing unless it is looked at: the spectrum is generated only
+// while music plays AND a ring is visible (rings call acquire()/release()),
+// and stops the moment either ends. With Reduced motion on the rings stay
+// still.
+//
+// The spectrum is computed in QML: overlapping sine waves shaped to look
+// like a real frequency analysis, lively in the low bands. No external
+// process, no cava dependency, no shell script — the whole thing is a few
+// lines of arithmetic that run on the existing timer.
+//
+// `levels` holds `bands` values from 0 to 1, lowest frequencies first.
+Singleton {
+    id: root
+
+    readonly property int bands: 24
+    property var levels: zeros()
+    // "motion" | "" (still)
+    readonly property string source: wanted ? "motion" : ""
+
+    property int users: 0
+    readonly property bool wanted: users > 0 && MediaService.playing
+        && !Config.appearance.reducedMotion
+
+    function acquire(): void { users += 1 }
+    function release(): void { users = Math.max(0, users - 1) }
+
+    function zeros(): var {
+        const out = []
+        for (let i = 0; i < bands; i++)
+            out.push(0)
+        return out
+    }
+
+    onWantedChanged: {
+        if (!wanted)
+            levels = zeros()
+    }
+
+    // The spectrum: overlapping waves, shaped to read like a real frequency
+    // analysis. Two sines at different rates cross-modulate each band, and
+    // the low bands are weighted higher (music has more energy down there).
+    property real phase: 0
+    Timer {
+        running: root.wanted
+        interval: 50
+        repeat: true
+        onTriggered: {
+            root.phase += 0.05
+            const next = []
+            for (let i = 0; i < root.bands; i++) {
+                const low = 1 - i / root.bands
+                const wave = 0.5 + 0.5 * Math.sin(root.phase * 2.3 + i * 0.55)
+                    * Math.sin(root.phase * 1.1 + i * 1.7)
+                next.push(Math.max(0, Math.min(1, (0.18 + 0.5 * low) * wave + 0.08)))
+            }
+            root.levels = next
+        }
+    }
+}

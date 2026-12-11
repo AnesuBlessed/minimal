@@ -8,7 +8,7 @@ included unchanged. HyDE is distributed under GPL-3.0; its license is in
 notice does not assert ownership of any character or underlying artwork.
 
 `fastfetch/ryuzaki-ansi.txt` and `fastfetch/ryuzaki-mono.txt` are reduced-size
-terminal-cell renderings of this image for Zenith's Fastfetch wrapper. The
+terminal-cell renderings of this image for Minimal's Fastfetch wrapper. The
 color version uses ANSI true color; the monochrome version is used for
 `NO_COLOR` and dumb terminals. Regenerate them with `python3 tools/render-hyde-terminal.py` (requires
 Pillow). No image conversion or Python is required when opening a terminal.

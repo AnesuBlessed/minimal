@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import "../components"
 import "../core"
-import "../panels"
 import "../services"
 
 Item {
@@ -36,15 +34,42 @@ Item {
         }
         updateMetricsConsumer()
     }
+    // Pre-warm: after the Island paints its first dormant frame, the heavy
+    // panels start loading in the background. By the time the user opens
+    // one, it is already ready — no "Loading…" flash. The dormant surface
+    // paints first; these load a moment later so they don't compete with it.
+    Timer {
+        id: prewarmTimer
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            root.markWarm("control-center")
+            root.markWarm("insight")
+            root.markWarm("overview")
+            root.markWarm("settings")
+        }
+    }
+
     Timer {
         id: evictionTimer
         interval: 60000
+        running: root.active
         onTriggered: {
-            // Settings is the heaviest page and the one users expect to open
-            // instantly. Keep it resident; rebuilding it cold is the only
-            // delay that is actually noticeable. Other pages still release.
-            root.warmPages = root.warmPages.settings ? { settings: true } : ({})
+            // Every page releases, Settings included: it now builds only the
+            // open section, so a cold open is quick and pinning it all day
+            // is no longer worth the memory.
+            root.warmPages = ({})
+            reclaimTimer.restart()
         }
+    }
+    // Loaders destroy pages with deleteLater; collect once that has happened
+    // so the JavaScript heap actually shrinks instead of waiting for the next
+    // allocation-driven collection.
+    Timer {
+        id: reclaimTimer
+        interval: 1500
+        running: root.active
+        onTriggered: gc()
     }
     // Stored on the root (not aliased) so Island can write it even while
     // the settings page is unloaded; the page binds to it on creation.
@@ -55,7 +80,6 @@ Item {
     readonly property bool overviewOpen: page === "overview"
     readonly property bool notificationsOpen: page === "notifications"
     readonly property bool captureOpen: page === "capture"
-    readonly property bool sessionOpen: page === "session"
     readonly property bool settingsOpen: page === "settings"
     readonly property bool settingsLivePreviewActive: active && settingsOpen
         && (settingsLoader.item ? settingsLoader.item.livePreviewActive : false)
@@ -94,9 +118,6 @@ Item {
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
 
     function closeTransientUi(): bool {
-        const session = sessionLoader.item
-        if (sessionOpen && session && session.cancelConfirmation())
-            return true
         const control = controlCenterLoader.item
         if (controlCenterOpen && control && control.closeExpandedSection())
             return true
@@ -108,292 +129,85 @@ Item {
         anchors.margins: Theme.space3
         spacing: Theme.space3
 
+        // Three places to browse on the left; actions on the right. Insight
+        // pages (weather, calendar, media, system, battery) open from Home
+        // cards and keep Home selected.
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 34
+            Layout.preferredHeight: 32
 
             RowLayout {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.space2
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Session"
-                    Accessible.description: "Open session"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Keys.onEnterPressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Keys.onSpacePressed: root.pageSelected(root.sessionOpen ? "overview" : "session")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.sessionOpen ? Theme.primaryContainer
-                        : sessionNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
+                spacing: 2
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰐥"
-                        color: root.sessionOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: sessionNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.sessionOpen
-                            ? "overview" : "session")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-home"
+                    label: "Home"
+                    selected: root.overviewOpen || root.insightOpen
+                    onActivated: root.pageSelected("overview")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Capture"
-                    Accessible.description: "Open capture"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Keys.onEnterPressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Keys.onSpacePressed: root.pageSelected(root.captureOpen ? "overview" : "capture")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.captureOpen ? Theme.primaryContainer
-                        : captureNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: CaptureService.recording ? "󰑊" : "󰄀"
-                        color: CaptureService.recording ? Theme.error
-                            : root.captureOpen ? Theme.primaryContainerText
-                            : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: captureNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.captureOpen
-                            ? "overview" : "capture")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-controls"
+                    label: "Controls"
+                    selected: root.controlCenterOpen
+                    onActivated: root.pageSelected(root.controlCenterOpen
+                        ? "overview" : "control-center")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Notifications"
-                    Accessible.description: "Open notifications"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Keys.onEnterPressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Keys.onSpacePressed: root.pageSelected(root.notificationsOpen ? "overview" : "notifications")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.notificationsOpen ? Theme.primaryContainer
-                        : notificationsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: NotificationService.unread > 0 ? "󰂚" : "󰂜"
-                        color: NotificationService.unread > 0 ? Theme.primary
-                            : root.notificationsOpen ? Theme.primaryContainerText
-                            : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: notificationsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.notificationsOpen
-                            ? "overview" : "notifications")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+                NavTab {
+                    objectName: "nav-alerts"
+                    label: "Alerts"
+                    badge: NotificationService.unread > 0
+                    selected: root.notificationsOpen
+                    onActivated: root.pageSelected(root.notificationsOpen
+                        ? "overview" : "notifications")
                 }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Controls"
-                    Accessible.description: "Open controls"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Keys.onEnterPressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Keys.onSpacePressed: root.pageSelected(root.controlCenterOpen ? "overview" : "control-center")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.controlCenterOpen ? Theme.primaryContainer
-                        : controlsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰘮"
-                        color: root.controlCenterOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: controlsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.controlCenterOpen
-                            ? "overview" : "control-center")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Overview"
-                    Accessible.description: "Open overview"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected("overview")
-                    Keys.onEnterPressed: root.pageSelected("overview")
-                    Keys.onSpacePressed: root.pageSelected("overview")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.overviewOpen ? Theme.primaryContainer
-                        : overviewNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰕮"
-                        color: root.overviewOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: overviewNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected("overview")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Insights"
-                    Accessible.description: "Open insights"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Keys.onEnterPressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Keys.onSpacePressed: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.insightOpen ? Theme.primaryContainer
-                        : insightsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰄨"
-                        color: root.insightOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: insightsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.insightOpen ? "overview" : "weather")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-                Rectangle {
-                    activeFocusOnTab: true
-                    Accessible.role: Accessible.Button
-                    Accessible.name: "Settings"
-                    Accessible.description: "Open settings"
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
-                    Keys.onReturnPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Keys.onEnterPressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Keys.onSpacePressed: root.pageSelected(root.settingsOpen ? "overview" : "settings")
-                    Layout.preferredWidth: 34
-                    Layout.preferredHeight: 30
-                    radius: Theme.radiusSmall
-                    color: root.settingsOpen ? Theme.primaryContainer
-                        : settingsNavHover.hovered
-                            ? Theme.surfaceContainerHigh : "transparent"
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: "󰒓"
-                        color: root.settingsOpen
-                            ? Theme.primaryContainerText : Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
-                        scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
-                            Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
-                    }
-
-                    HoverHandler { id: settingsNavHover }
-                    TapHandler {
-                        onTapped: root.pageSelected(root.settingsOpen
-                            ? "overview" : "settings")
-                    }
-
-                    Behavior on color { ColorAnimation { duration: Animations.fast } }
-                }
-
-
             }
 
-            Text {
+            RowLayout {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                text: ShellState.time
-                color: Theme.primary
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-                font.weight: Font.Bold
+                spacing: 2
+
+                Text {
+                    Layout.rightMargin: Theme.space2
+                    text: ShellState.time
+                    color: Theme.surfaceVariantText
+                    font.features: { "tnum": 1 }
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(16, false)
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.8
+                }
+                NavAction {
+                    objectName: "nav-capture"
+                    label: "Capture"
+                    icon: CaptureService.recording ? Icons.record : Icons.camera
+                    tone: CaptureService.recording ? Theme.error : Theme.surfaceVariantText
+                    selected: root.captureOpen
+                    onActivated: root.pageSelected(root.captureOpen ? "overview" : "capture")
+                }
+                NavAction {
+                    objectName: "nav-settings"
+                    label: "Settings"
+                    icon: Icons.settings
+                    selected: root.settingsOpen
+                    onActivated: root.pageSelected(root.settingsOpen ? "overview" : "settings")
+                }
+                // Power opens the full-screen menu (panels/PowerOverlay.qml).
+                NavAction {
+                    objectName: "nav-session"
+                    label: "Power"
+                    icon: Icons.power
+                    selected: false
+                    onActivated: ShellActions.sessionOpenRequested()
+                }
             }
         }
 
-        // Keep a visible status in the same layout cell until asynchronous
-        // construction completes (or if a component cannot be created).
         Text {
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
-                : root.captureOpen ? captureLoader : root.sessionOpen ? sessionLoader
+                : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
             visible: root.active && (currentLoader.status === Loader.Loading
@@ -404,11 +218,14 @@ Item {
             verticalAlignment: Text.AlignVCenter
             text: currentLoader.status === Loader.Error ? "Unable to load this page" : "Loading…"
             color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
+            font.family: Typefaces.soft
             font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
         }
 
         // Pages are loaded on demand and retained briefly after closing.
+        // Each comes from its file (source:, not an inline type), so a
+        // mistake in one page shows "Unable to load this page" there instead
+        // of stopping the whole Island from loading.
 
         Loader {
             asynchronous: true
@@ -423,10 +240,7 @@ Item {
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
             onLoaded: item.visible = Qt.binding(() => root.notificationsOpen)
-            sourceComponent: NotificationCenter {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+            source: Qt.resolvedUrl("../panels/NotificationCenter.qml")
         }
 
         Loader {
@@ -441,34 +255,12 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.captureOpen)
-            sourceComponent: CapturePage {
-                monitor: root.monitor
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onDismissRequested: forceDormant =>
-                    root.dismissRequested(forceDormant)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.captureOpen)
+                item.monitor = Qt.binding(() => root.monitor)
+                item.dismissRequested.connect(forceDormant => root.dismissRequested(forceDormant))
             }
-        }
-
-        Loader {
-            asynchronous: true
-            id: sessionLoader
-            active: root.isWarm("session")
-            visible: root.sessionOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.sessionOpen)
-            sourceComponent: SessionPage {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onDismissRequested: root.dismissRequested(false)
-            }
+            source: Qt.resolvedUrl("../panels/CapturePage.qml")
         }
 
         Loader {
@@ -483,14 +275,14 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.settingsOpen)
-            sourceComponent: SettingsPage {
-                section: root.settingsSection
-                onSectionChanged: root.settingsSection = section
-                monitor: root.monitor
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            onLoaded: {
+                const page = item
+                page.visible = Qt.binding(() => root.settingsOpen)
+                page.section = Qt.binding(() => root.settingsSection)
+                page.sectionChanged.connect(() => root.settingsSection = page.section)
+                page.monitor = Qt.binding(() => root.monitor)
             }
+            source: Qt.resolvedUrl("../panels/SettingsPage.qml")
         }
 
         Loader {
@@ -505,12 +297,11 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.overviewOpen)
-            sourceComponent: Dashboard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onPageRequested: page => root.pageSelected(page)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.overviewOpen)
+                item.pageRequested.connect(page => root.pageSelected(page))
             }
+            source: Qt.resolvedUrl("../panels/Dashboard.qml")
         }
 
         Loader {
@@ -526,10 +317,7 @@ Item {
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
             onLoaded: item.visible = Qt.binding(() => root.controlCenterOpen)
-            sourceComponent: ControlCenter {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+            source: Qt.resolvedUrl("../panels/ControlCenter.qml")
         }
 
         Loader {
@@ -544,14 +332,98 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.insightOpen)
-            sourceComponent: InsightCenter {
-                selectedPage: root.page
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onPageRequested: page => root.pageSelected(page)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.insightOpen)
+                item.selectedPage = Qt.binding(() => root.page)
+                item.pageRequested.connect(page => root.pageSelected(page))
             }
+            source: Qt.resolvedUrl("../panels/InsightCenter.qml")
         }
 
+    }
+
+    component NavTab: Rectangle {
+        id: tab
+        property string label: ""
+        property bool selected: false
+        property bool badge: false
+        signal activated()
+        implicitWidth: tabLabel.implicitWidth + Theme.space3 * 2 + (badge ? 8 : 0)
+        implicitHeight: 28
+        radius: height / 2
+        color: selected ? Theme.fillSelected
+            : tabHover.hovered ? Theme.fillHover : "transparent"
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.primary
+        activeFocusOnTab: true
+        Accessible.role: Accessible.PageTab
+        Accessible.name: label
+        Accessible.description: badge ? "Unread notifications" : ""
+        Keys.onReturnPressed: activated()
+        Keys.onEnterPressed: activated()
+        Keys.onSpacePressed: activated()
+
+        Text {
+            id: tabLabel
+            anchors.verticalCenter: parent.verticalCenter
+            x: Theme.space3
+            text: tab.label
+            color: tab.selected ? Theme.surfaceText : Theme.surfaceVariantText
+            // Poster navigation: tracked Montserrat capitals.
+            font.family: Typefaces.headingSemiBold
+            font.pixelSize: Config.island.expandedPixelSize(9, false)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 1.3
+        }
+        Rectangle {
+            visible: tab.badge
+            anchors.left: tabLabel.right
+            anchors.leftMargin: 5
+            anchors.verticalCenter: tabLabel.verticalCenter
+            anchors.verticalCenterOffset: -4
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.primary
+        }
+        HoverHandler { id: tabHover }
+        TapHandler { onTapped: tab.activated() }
+        Behavior on color { ColorAnimation { duration: Animations.fast } }
+    }
+
+    component NavAction: Rectangle {
+        id: action
+        property string label: ""
+        property string icon: ""
+        property bool selected: false
+        property color tone: Theme.surfaceVariantText
+        signal activated()
+        implicitWidth: 30
+        implicitHeight: 28
+        radius: height / 2
+        color: selected ? Theme.fillSelected
+            : actionHover.hovered ? Theme.fillHover : "transparent"
+        border.width: activeFocus ? 1 : 0
+        border.color: Theme.primary
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Keys.onReturnPressed: activated()
+        Keys.onEnterPressed: activated()
+        Keys.onSpacePressed: activated()
+
+        Text {
+            anchors.centerIn: parent
+            text: action.icon
+            color: action.selected ? Theme.surfaceText : action.tone
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedTopIconPixelSize(Theme.iconSmall)
+            scale: Math.min(1, Math.max(0, parent.width - 8) / Math.max(1, implicitWidth),
+                Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
+        }
+        HoverHandler { id: actionHover }
+        TapHandler { onTapped: action.activated() }
+        Behavior on color { ColorAnimation { duration: Animations.fast } }
     }
 }

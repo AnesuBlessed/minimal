@@ -5,6 +5,7 @@ Requires Pillow for development only; the shell renderer uses the checked-in
 text files and has no image-processing dependency at runtime.
 """
 from pathlib import Path
+
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]

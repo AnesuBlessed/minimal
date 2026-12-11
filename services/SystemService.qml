@@ -31,8 +31,33 @@ QtObject {
     property string cpuModel: "Processor unavailable"
     property string gpuModel: "Graphics unavailable"
     property string osName: "Linux"
+    property string kernelRelease: ""
+    readonly property string userName: String(Quickshell.env("USER") || "")
     property real previousCpuTotal: 0
     property real previousCpuIdle: 0
+
+    // Network throughput in bytes per second, summed over physical-looking
+    // interfaces (loopback, bridges and container veths would double count).
+    property real networkDownRate: 0
+    property real networkUpRate: 0
+    property bool networkAvailable: false
+    property string networkInterface: ""
+    property real previousNetworkRx: -1
+    property real previousNetworkTx: -1
+    property real previousNetworkTime: 0
+    property var previousInterfaceBytes: ({})
+    // Interfaces whose traffic is already counted on a physical link:
+    // loopback, bridges, container/VM links and VPN tunnels.
+    readonly property var virtualInterfacePattern:
+        /^(lo|br|veth|docker|virbr|vnet|tap|tun|wg|tailscale|zt|vmnet|vboxnet|podman|cni|flannel)/
+
+    // Short rolling histories for the System page graphs: one sample per
+    // metrics tick, oldest first. Recorded in the background (see
+    // historyTimer) so the graphs are already populated when the page opens.
+    readonly property int historyLength: 60
+    property var cpuHistory: []
+    property var downHistory: []
+    property var upHistory: []
 
     readonly property int cpuPercent: Math.round(cpuUsage * 100)
     readonly property int memoryPercent: Math.round(memoryUsage * 100)
@@ -45,6 +70,8 @@ QtObject {
     readonly property string diskLabel: storageAvailable
         ? formatBytes(diskUsedBytes) + " / " + formatBytes(diskTotalBytes) : "Unavailable"
     readonly property string uptimeLabel: formatUptime(uptimeSeconds)
+    readonly property string downRateLabel: formatRate(networkDownRate)
+    readonly property string upRateLabel: formatRate(networkUpRate)
     readonly property string summaryLabel: "CPU " + cpuPercent + "%"
     readonly property string summaryDetail: "RAM " + memoryPercent + "%"
         + (temperatureAvailable ? " · " + temperatureInt + "°C" : "")
@@ -84,6 +111,103 @@ QtObject {
         }
         previousCpuTotal = total
         previousCpuIdle = idle
+    }
+
+    function parseNetwork(text, now): void {
+        let rx = 0
+        let tx = 0
+        let found = false
+        const perInterface = {}
+        for (const raw of text.split("\n")) {
+            const colon = raw.indexOf(":")
+            if (colon < 0)
+                continue
+            const name = raw.substring(0, colon).trim()
+            if (!name.length || virtualInterfacePattern.test(name))
+                continue
+            const fields = raw.substring(colon + 1).trim().split(/\s+/)
+            if (fields.length < 9)
+                continue
+            const ifaceRx = Number(fields[0]) || 0
+            const ifaceTx = Number(fields[8]) || 0
+            rx += ifaceRx
+            tx += ifaceTx
+            perInterface[name] = ifaceRx + ifaceTx
+            found = true
+        }
+        if (!found) {
+            networkAvailable = false
+            networkDownRate = 0
+            networkUpRate = 0
+            previousInterfaceBytes = {}
+            return
+        }
+        // Name the interface moving the most bytes since the last sample.
+        // While everything is idle keep the current name, or start with the
+        // interface that has carried the most traffic overall.
+        let busiest = (networkInterface in perInterface) ? networkInterface : ""
+        let busiestDelta = 0
+        let largest = ""
+        for (const name in perInterface) {
+            if (!largest.length || perInterface[name] > perInterface[largest])
+                largest = name
+            const previous = previousInterfaceBytes[name]
+            const delta = previous === undefined ? 0 : perInterface[name] - previous
+            if (delta > busiestDelta) {
+                busiest = name
+                busiestDelta = delta
+            }
+        }
+        networkInterface = busiest.length ? busiest : largest
+        previousInterfaceBytes = perInterface
+
+        const elapsed = (now - previousNetworkTime) / 1000
+        if (previousNetworkRx >= 0 && elapsed > 0 && rx >= previousNetworkRx
+                && tx >= previousNetworkTx) {
+            networkDownRate = (rx - previousNetworkRx) / elapsed
+            networkUpRate = (tx - previousNetworkTx) / elapsed
+            networkAvailable = true
+        } else if (previousNetworkRx >= 0) {
+            // Counters went backwards (an interface was removed or reset):
+            // drop this sample rather than show the previous rate as current.
+            networkDownRate = 0
+            networkUpRate = 0
+        }
+        previousNetworkRx = rx
+        previousNetworkTx = tx
+        previousNetworkTime = now
+    }
+
+    // `count` copies: one reading taken while no graph was visible stands
+    // for every interval it averaged (see historyTimer).
+    function appendHistory(list, value, count): var {
+        const copies = Math.max(1, Math.min(historyLength, Math.round(count || 1)))
+        const next = list.concat(Array(copies).fill(value))
+        return next.length > historyLength ? next.slice(next.length - historyLength) : next
+    }
+
+    // Unavailable readings record as zero once a history exists, so old
+    // samples keep scrolling out instead of posing as recent ones.
+    function recordHistory(count): void {
+        if (cpuAvailable || cpuHistory.length)
+            cpuHistory = appendHistory(cpuHistory, cpuAvailable ? cpuUsage : 0, count)
+        if (networkAvailable || downHistory.length) {
+            downHistory = appendHistory(downHistory, networkAvailable ? networkDownRate : 0, count)
+            upHistory = appendHistory(upHistory, networkAvailable ? networkUpRate : 0, count)
+        }
+    }
+
+    function formatRate(bytesPerSecond): string {
+        if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 1)
+            return "0 KB/s"
+        if (bytesPerSecond < 1024)
+            return Math.round(bytesPerSecond) + " B/s"
+        if (bytesPerSecond < 1048576) {
+            const kib = bytesPerSecond / 1024
+            return (kib >= 100 ? Math.round(kib) : kib.toFixed(1)) + " KB/s"
+        }
+        const mib = bytesPerSecond / 1048576
+        return (mib >= 100 ? Math.round(mib) : mib.toFixed(1)) + " MB/s"
     }
 
     function parseMemory(text): void {
@@ -232,9 +356,21 @@ QtObject {
     }
 
     function refreshFastMetrics(): void {
-        cpuStats.reload()
         memoryStats.reload()
         uptimeStats.reload()
+    }
+
+    // FileView.reload() is asynchronous; record the previous tick's samples
+    // first so each history entry pairs CPU and network from the same read.
+    property real lastHistorySample: 0
+    function sampleHistory(): void {
+        const now = Date.now()
+        const steps = lastHistorySample > 0
+            ? Math.round((now - lastHistorySample) / Config.system.metricsInterval) : 1
+        lastHistorySample = now
+        recordHistory(Math.max(1, Math.min(historyHiddenFactor, steps)))
+        cpuStats.reload()
+        networkStats.reload()
     }
 
     property FileView cpuStats: FileView {
@@ -245,6 +381,16 @@ QtObject {
         printErrors: true
         onLoaded: root.parseCpu(text())
         onLoadFailed: root.cpuAvailable = false
+    }
+
+    property FileView networkStats: FileView {
+        id: networkStats
+        path: "/proc/net/dev"
+        preload: true
+        watchChanges: false
+        printErrors: false
+        onLoaded: root.parseNetwork(text(), Date.now())
+        onLoadFailed: root.networkAvailable = false
     }
 
     property FileView memoryStats: FileView {
@@ -272,6 +418,14 @@ QtObject {
         watchChanges: false
         printErrors: false
         onLoaded: root.parseCpuModel(text())
+    }
+
+    property FileView kernelInfo: FileView {
+        path: "/proc/sys/kernel/osrelease"
+        preload: true
+        watchChanges: false
+        printErrors: false
+        onLoaded: root.kernelRelease = text().trim()
     }
 
     property FileView osRelease: FileView {
@@ -313,8 +467,8 @@ QtObject {
     }
 
     // Set by IslandExpanded: true while the overview Dashboard or one of the
-    // insight pages is on screen. While false every metrics timer below is
-    // fully dormant — /proc reads and the disk query stop entirely.
+    // insight pages is on screen. While false the memory, temperature and
+    // disk timers below are fully dormant; only historyTimer keeps sampling.
     property var visibleConsumers: []
     readonly property bool consumerVisible: visibleConsumers.length > 0
     function setConsumerVisible(consumer, visible: bool): void {
@@ -325,12 +479,24 @@ QtObject {
             visibleConsumers = next
     }
 
-    property Timer fastTimer: Timer {
-        interval: Config.system.metricsInterval
-        running: root.consumerVisible
+    // The one metrics timer: when a graph is on screen it wakes every
+    // metricsInterval and does both the fast /proc reads (memory, uptime)
+    // and the history sample (CPU, network). When nothing is visible it
+    // wakes 5x less often and only samples history: CPU use and network
+    // rates are differences between two reads, so one read every 10 s is
+    // the true average of those 10 s, and it fills the graph's 5 points.
+    readonly property int historyHiddenFactor: 5
+    property Timer metricsTimer: Timer {
+        interval: root.consumerVisible ? Config.system.metricsInterval
+            : Config.system.metricsInterval * root.historyHiddenFactor
+        running: Config.system.backgroundHistory || root.consumerVisible
         repeat: true
         triggeredOnStart: true
-        onTriggered: root.refreshFastMetrics()
+        onTriggered: {
+            if (root.consumerVisible)
+                root.refreshFastMetrics()
+            root.sampleHistory()
+        }
     }
 
     property Timer temperatureTimer: Timer {
@@ -373,9 +539,20 @@ QtObject {
         }
     }
 
+    // The GPU and sensor probes feed only what a visible reading shows, so
+    // they run the first time one appears instead of at every login.
+    property bool hardwareProbed: false
+    onConsumerVisibleChanged: {
+        if (consumerVisible && !hardwareProbed) {
+            hardwareProbed = true
+            gpuQuery.running = true
+            sensorPathQuery.running = true
+        }
+    }
+
     property Process gpuQuery: Process {
         command: ["lspci", "-mm"]
-        running: true
+        running: false
 
         stdout: StdioCollector {
             onStreamFinished: root.parseGpuModels(text)
@@ -388,8 +565,8 @@ QtObject {
     }
 
     property Process sensorPathQuery: Process {
-        command: [Quickshell.shellDir + "/scripts/system-sensor-paths.sh"]
-        running: true
+        command: [Quickshell.shellDir + "/build/minimal-native", "sensors"]
+        running: false
 
         stdout: StdioCollector {
             onStreamFinished: root.applySensorPaths(text)

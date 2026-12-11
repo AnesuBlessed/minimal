@@ -4,7 +4,7 @@
 //! history. This module owns the transient island *presentation*: a bounded,
 //! spring-animated stack, hover freezing and timeout expiry. It is fed by the
 //! QML bridge, writes an atomic JSON snapshot, and is driven from QML by the
-//! small C client in `native/zenith-notifyctl.c`.
+//! small C client in `native/minimal-notifyctl.c`.
 
 use crate::config::{atomic_runtime, cache, error, Result};
 use serde_json::{json, Value};
@@ -21,6 +21,7 @@ use std::{
         },
     },
     path::{Path, PathBuf},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -28,14 +29,24 @@ use std::{
 const MAX_VISIBLE: usize = 3;
 const TICK_MS: u64 = 8;
 const IDLE_TICK_MS: u64 = 100;
+const PARENT_CHECK: Duration = Duration::from_secs(1);
 const SNAPSHOT_MS: u64 = 32;
 const DROP_IN_MS: f64 = 650.0;
 const DROP_OUT_MS: f64 = 400.0;
+/// A card that waited in the queue and has less than this left (or half its
+/// timeout, if shorter) goes straight to history instead of dropping in for
+/// a moment and leaving again.
+const LATE_ENTRY_MS: f64 = 1500.0;
+/// Card movement below this many pixels (or pixels per second) is invisible.
+const SETTLED_PX: f64 = 0.01;
+/// Longest stretch of time one wake-up advances the clock by, so a suspend
+/// with cards on screen does not replay hours of ticks on resume.
+const MAX_CATCH_UP_S: f64 = 2.0;
 
-fn runtime_zenith_dir() -> PathBuf {
+fn runtime_minimal_dir() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
-        .map(|dir| PathBuf::from(dir).join("zenith"))
+        .map(|dir| PathBuf::from(dir).join("minimal"))
         .unwrap_or_else(|| cache().join("notify-runtime"))
 }
 
@@ -61,11 +72,11 @@ fn ensure_private_dir(dir: &Path) -> Result {
 }
 
 fn socket_path() -> PathBuf {
-    runtime_zenith_dir().join("notify.sock")
+    runtime_minimal_dir().join("notify.sock")
 }
 
 fn state_path() -> PathBuf {
-    runtime_zenith_dir().join("notify-state.json")
+    runtime_minimal_dir().join("notify-state.json")
 }
 
 #[derive(Clone)]
@@ -123,6 +134,13 @@ impl Spring {
                 || part.velocity.abs() > 0.0005
                 || part.target.abs() > 0.0005
         });
+    }
+
+    /// At rest to well under a pixel: nothing visible would change.
+    fn settled(&self) -> bool {
+        self.parts.iter().all(|part| {
+            (part.target - part.value).abs() <= SETTLED_PX && part.velocity.abs() <= SETTLED_PX
+        })
     }
 }
 
@@ -228,6 +246,20 @@ fn card_from_value(value: &Value) -> Card {
     }
 }
 
+impl Card {
+    fn late_entry_ms(&self) -> f64 {
+        LATE_ENTRY_MS.min(self.timeout_ms as f64 * 0.5)
+    }
+
+    /// Waited in the queue until too little of its lifetime is left to be
+    /// worth an entrance. Critical alerts always wait for a slot.
+    fn waited_too_long(&self) -> bool {
+        !self.critical
+            && self.age_ms > 0.0
+            && self.timeout_ms as f64 - self.age_ms <= self.late_entry_ms()
+    }
+}
+
 fn retarget(spring: &mut Spring, current: &mut f64, target: f64) {
     if (*current - target).abs() > 0.001 {
         spring.retarget(target);
@@ -300,6 +332,59 @@ impl Engine {
         self.cards = next;
     }
 
+    /// Nothing can move: no cards, or the whole stack is frozen by the lock
+    /// or a hidden surface (a hover hold still lets the cards move).
+    fn resting(&self) -> bool {
+        self.cards.is_empty() || self.holds.iter().any(|source| source != "hover")
+    }
+
+    /// Something on screen is animating: a card dropping in or out, or the
+    /// stack sliding. A steady countdown is not movement; the shell draws the
+    /// countdown ring itself from the published `remaining` and `timeoutMs`.
+    fn moving(&self) -> bool {
+        self.cards.iter().enumerate().any(|(index, card)| {
+            let drop_in = if card.reduced_motion { 1.0 } else { DROP_IN_MS };
+            !card.y.settled()
+                || (index < MAX_VISIBLE && (card.entrance_ms < drop_in || card.exit_ms.is_some()))
+        })
+    }
+
+    /// Time until the first visible card runs out, or a waiting card goes to
+    /// history, while the clock runs.
+    fn next_expiry(&self) -> Option<Duration> {
+        if !self.holds.is_empty() {
+            return None;
+        }
+        self.cards
+            .iter()
+            .enumerate()
+            .filter(|(_, card)| card.exit_ms.is_none())
+            .filter_map(|(index, card)| {
+                let left = card.timeout_ms as f64 - card.age_ms;
+                if index < MAX_VISIBLE {
+                    Some(left)
+                } else if card.critical {
+                    None
+                } else {
+                    Some(left - card.late_entry_ms())
+                }
+            })
+            .map(|ms| ms.max(0.0))
+            .min_by(f64::total_cmp)
+            .map(|ms| Duration::from_secs_f64(ms / 1000.0))
+    }
+
+    /// Advance the clock by a long interval (a steady-state wake-up) in the
+    /// same small steps the animation uses, so springs stay stable.
+    fn advance(&mut self, seconds: f64) {
+        let mut left = seconds.clamp(0.0, MAX_CATCH_UP_S);
+        while left > 0.0 {
+            let step = left.min(0.05);
+            self.tick(step);
+            left -= step;
+        }
+    }
+
     fn tick(&mut self, dt: f64) {
         // Hover pauses the clock, not the liquid movement: a user may close a
         // hovered card. Lock/hidden-surface holds pause the entire presentation.
@@ -318,7 +403,17 @@ impl Engine {
                 retarget(&mut card.y, &mut card.target_y, slot);
                 card.y.step(dt);
             }
+            if card.entrance_ms == 0.0 && card.exit_ms.is_none() && card.waited_too_long() {
+                expired_keys.push((card.id, card.timestamp, "expired"));
+                continue;
+            }
             if index >= MAX_VISIBLE {
+                // A waiting card's lifetime runs from its arrival (as in mako
+                // or dunst), so a burst drains into history instead of keeping
+                // the stack animating for one full timeout per card.
+                if !clock_held && !card.critical {
+                    card.age_ms = (card.age_ms + dt * 1000.0).min(card.timeout_ms as f64);
+                }
                 continue;
             }
             if !previous_ready && card.entrance_ms == 0.0 && card.exit_ms.is_none() {
@@ -389,7 +484,7 @@ impl Engine {
                         .cloned()
                         .unwrap_or_default(),
                     "x": 0.0,
-                    "y": card.y.value(),
+                    "y": (card.y.value() * 100.0).round() / 100.0,
                     "width": card.width,
                     "height": card.height,
                     "morph": match card.exit_ms {
@@ -397,6 +492,7 @@ impl Engine {
                         None => (card.entrance_ms / if card.reduced_motion { 1.0 } else { DROP_IN_MS }).clamp(0.0, 1.0),
                     },
                     "remaining": (1.0 - card.age_ms / card.timeout_ms as f64).clamp(0.0, 1.0),
+                    "timeoutMs": card.timeout_ms,
                     "exiting": card.exit_ms.is_some(),
                     "depth": index,
                 })
@@ -416,11 +512,22 @@ impl Engine {
     }
 
     /// Publish only when the snapshot content changes, and give each published
-    /// frame a revision that the QML bridge will accept.
+    /// frame a revision that the QML bridge will accept. Countdown progress
+    /// alone is not a change: the shell animates the ring locally, so a
+    /// steady stack costs no snapshot writes or JSON parsing until something
+    /// moves, a hold starts or ends, or a card expires.
     fn changed_snapshot(&mut self, previous: &str) -> Option<(String, String)> {
         let mut snapshot = self.snapshot();
         snapshot["revision"] = json!(0);
-        let signature = snapshot.to_string();
+        let mut comparable = snapshot.clone();
+        if let Some(cards) = comparable["cards"].as_array_mut() {
+            for card in cards {
+                if let Some(card) = card.as_object_mut() {
+                    card.remove("remaining");
+                }
+            }
+        }
+        let signature = comparable.to_string();
         if signature == previous {
             return None;
         }
@@ -542,19 +649,23 @@ fn acquire_daemon_lock(dir: &Path) -> Result<fs::File> {
 }
 
 // lock.sh holds this flock for its lifetime. Rechecking it lets a restarted
-// presentation daemon rediscover a Zenith-managed lock without relying on a
+// presentation daemon rediscover a Minimal-managed lock without relying on a
 // one-shot socket message. None means the check failed: retain the old state.
-fn zenith_lock_held() -> Option<bool> {
+fn minimal_lock_held() -> Option<bool> {
     extern "C" {
         fn geteuid() -> u32;
         fn flock(fd: i32, operation: i32) -> i32;
     }
     let uid = unsafe { geteuid() };
+    // The same directory lock.sh picks: the runtime directory when it is a
+    // real directory, otherwise the user's own cache (never world-writable
+    // /tmp).
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
-    let path = runtime.join(format!("zenith-lock-{uid}.lock"));
+        .filter(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()))
+        .unwrap_or_else(cache);
+    let path = runtime.join(format!("minimal-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Some(false),
@@ -577,8 +688,8 @@ fn zenith_lock_held() -> Option<bool> {
     }
 }
 
-fn refresh_zenith_lock(engine: &mut Engine) {
-    match zenith_lock_held() {
+fn refresh_minimal_lock(engine: &mut Engine) {
+    match minimal_lock_held() {
         Some(true) => {
             engine.holds.insert("lock".into());
         }
@@ -623,6 +734,25 @@ fn read_request(mut stream: &UnixStream) -> io::Result<Vec<u8>> {
 
 const MAX_CLIENTS_PER_TICK: usize = 32;
 
+/// Accept clients on their own thread so the presentation loop can sleep
+/// until a command arrives instead of polling the socket. A fatal accept
+/// error is passed on and ends the thread.
+fn spawn_acceptor(listener: UnixListener) -> mpsc::Receiver<io::Result<UnixStream>> {
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || loop {
+        let accepted = match listener.accept() {
+            Ok((stream, _)) => Ok(stream),
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) => Err(err),
+        };
+        let fatal = accepted.is_err();
+        if sender.send(accepted).is_err() || fatal {
+            break;
+        }
+    });
+    receiver
+}
+
 #[derive(PartialEq, Eq, Debug)]
 enum Served {
     Continue,
@@ -630,7 +760,7 @@ enum Served {
 }
 
 /// Answer one client request. `quit` is acknowledged before the daemon stops,
-/// so `zenith-notifyctl quit` can report success.
+/// so `minimal-notifyctl quit` can report success.
 fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
     let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
     let mut served = Served::Continue;
@@ -656,9 +786,9 @@ fn serve_client(stream: UnixStream, engine: &mut Engine) -> Served {
     served
 }
 
-/// Run the background presentation engine. Called as `zenith-native notify daemon`.
+/// Run the background presentation engine. Called as `minimal-native notify daemon`.
 pub fn daemon() -> Result {
-    let dir = runtime_zenith_dir();
+    let dir = runtime_minimal_dir();
     ensure_private_dir(&dir)?;
     let sock = socket_path();
 
@@ -673,11 +803,11 @@ pub fn daemon() -> Result {
     let _ = fs::remove_file(&sock);
     let listener = UnixListener::bind(&sock)?;
     fs::set_permissions(&sock, fs::Permissions::from_mode(0o600))?;
-    listener.set_nonblocking(true)?;
+    let clients = spawn_acceptor(listener);
 
     let target = state_path();
     let mut engine = Engine::default();
-    refresh_zenith_lock(&mut engine);
+    refresh_minimal_lock(&mut engine);
     let epoch = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
@@ -692,48 +822,83 @@ pub fn daemon() -> Result {
     let mut last_parent_check = Instant::now();
     let original_parent = parent_pid();
     let mut snapshot_error_reported = false;
+    let mut snapshot_pending = false;
 
     loop {
-        if last_parent_check.elapsed() >= Duration::from_secs(1) {
+        if last_parent_check.elapsed() >= PARENT_CHECK {
             last_parent_check = Instant::now();
-            refresh_zenith_lock(&mut engine);
+            refresh_minimal_lock(&mut engine);
             if !parent_alive(original_parent) {
                 break;
             }
         }
 
-        // Drain every pending client before animating: one accept per loop
-        // would add up to IDLE_TICK_MS of latency to each queued command.
+        // At rest (nothing on screen, or the stack frozen under the lock) the
+        // loop sleeps until a command arrives or the next parent/lock check
+        // is due, so an idle shell wakes this process once a second rather
+        // than ten times. While cards move it ticks every TICK_MS. A steady
+        // stack (cards only counting down) sleeps until the next card runs
+        // out, a command arrives, or the parent check is due.
+        let until_check = PARENT_CHECK.saturating_sub(last_parent_check.elapsed());
+        let wait = if snapshot_pending {
+            Duration::ZERO
+        } else if engine.resting() {
+            until_check
+        } else if !engine.moving() {
+            engine
+                .next_expiry()
+                .map_or(until_check, |expiry| expiry.min(until_check))
+                .max(Duration::from_millis(1))
+        } else {
+            Duration::ZERO
+        };
+        // Wait for the first command, then move the clock across the wait
+        // BEFORE applying it: a card added now must start its entrance from
+        // zero instead of being credited the idle time.
+        let mut pending = None;
+        if !wait.is_zero() {
+            match clients.recv_timeout(wait) {
+                Ok(next) => pending = Some(next),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    return Err(error("notify socket listener stopped"));
+                }
+            }
+        }
+        let now = Instant::now();
+        let elapsed = now.duration_since(last);
+        last = now;
+        engine.advance(elapsed.as_secs_f64());
+
+        // Drain every pending client before animating: one per loop would
+        // add a frame of latency to each queued command.
         let mut quit = false;
         for _ in 0..MAX_CLIENTS_PER_TICK {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    if serve_client(stream, &mut engine) == Served::Quit {
-                        quit = true;
-                        break;
+            let next = match pending.take() {
+                Some(next) => next,
+                None => match clients.try_recv() {
+                    Ok(next) => next,
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        return Err(error("notify socket listener stopped"));
                     }
-                }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                Err(err) => return Err(err.into()),
+                },
+            };
+            if serve_client(next?, &mut engine) == Served::Quit {
+                quit = true;
+                break;
             }
         }
         if quit {
             break;
         }
 
-        let now = Instant::now();
-        let elapsed = now.duration_since(last);
-        last = now;
-        engine.tick(elapsed.as_secs_f64().min(0.05));
-
-        // While nothing is on screen the daemon rests: a 100ms sleep keeps
-        // command handling responsive (accept() is polled each loop) without
-        // paying a 125Hz wakeup on the battery.
-        let idle = engine.cards.is_empty();
-
+        // Before any long sleep (at rest, or a steady stack) the snapshot is
+        // flushed, so the last frame of a movement is never left unwritten.
         since_snapshot += elapsed;
-        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) {
+        let settled = engine.resting() || !engine.moving();
+        if since_snapshot >= Duration::from_millis(SNAPSHOT_MS) || settled {
+            snapshot_pending = false;
             if let Some((signature, snapshot)) = engine.changed_snapshot(&last_snapshot) {
                 // A failed write (runtime directory removed, disk full) must
                 // not take the presentation engine down; retry next frame.
@@ -744,27 +909,29 @@ pub fn daemon() -> Result {
                     }
                     Err(err) => {
                         if !snapshot_error_reported {
-                            eprintln!("zenith notify: snapshot write failed: {err}");
+                            eprintln!("minimal notify: snapshot write failed: {err}");
                             snapshot_error_reported = true;
                         }
                         let _ = ensure_private_dir(&dir);
+                        snapshot_pending = true;
                     }
                 }
             }
             since_snapshot = Duration::ZERO;
         }
-        thread::sleep(Duration::from_millis(if idle {
-            IDLE_TICK_MS
-        } else {
-            TICK_MS
-        }));
+        if !settled {
+            thread::sleep(Duration::from_millis(TICK_MS));
+        } else if snapshot_pending {
+            // A failed write is retried at the old idle cadence.
+            thread::sleep(Duration::from_millis(IDLE_TICK_MS));
+        }
     }
 
     let _ = fs::remove_file(&sock);
     Ok(())
 }
 
-/// Print the last snapshot for debugging: `zenith-native notify snapshot`.
+/// Print the last snapshot for debugging: `minimal-native notify snapshot`.
 pub fn snapshot() -> Result {
     let raw = fs::read_to_string(state_path()).unwrap_or_else(|_| "{}".into());
     println!("{raw}");
@@ -778,7 +945,7 @@ mod tests {
     #[test]
     fn runtime_directory_is_private_and_rejects_symlinks() {
         use std::os::unix::fs::symlink;
-        let base = env::temp_dir().join(format!("zenith-notify-private-{}", std::process::id()));
+        let base = env::temp_dir().join(format!("minimal-notify-private-{}", std::process::id()));
         fs::create_dir_all(&base).unwrap();
         let private = base.join("private");
         ensure_private_dir(&private).unwrap();
@@ -849,9 +1016,10 @@ mod tests {
 
     #[test]
     fn queued_cards_wait_for_a_visible_slot_and_drop_in_order() {
+        // Critical alerts never age in the queue, so all four are shown.
         let mut engine = Engine::default();
         let cards: Vec<Value> = (1..=4)
-            .map(|id| json!({"id": id, "timestamp": id, "timeout": 100}))
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 100, "critical": true}))
             .collect();
         engine.handle("sync", &json!({"cards": cards}));
         engine.tick(0.10);
@@ -867,6 +1035,121 @@ mod tests {
         assert!(engine.expired.iter().any(|e| e["id"] == 4));
         assert_eq!(engine.expired.len(), 4);
         assert_eq!(engine.expired[0]["id"], 1);
+    }
+
+    #[test]
+    fn a_burst_drains_waiting_cards_into_history() {
+        let mut engine = Engine::default();
+        let cards: Vec<Value> = (1..=6)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 5000}))
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        // The three visible cards drop in; the waiting ones age meanwhile.
+        engine.advance(2.0);
+        assert!((engine.cards[3].age_ms - 2000.0).abs() < 1.0);
+        assert!((engine.cards[0].age_ms - (2000.0 - DROP_IN_MS)).abs() < 1.0);
+        // With 1.5 s left they go to history without an entrance, in order,
+        // and the badge counts down. The visible cards are untouched.
+        let left = engine.next_expiry().unwrap().as_secs_f64();
+        assert!((left - 1.5).abs() < 0.01, "left {left}");
+        engine.advance(1.6);
+        let expired: Vec<u64> = engine
+            .expired
+            .iter()
+            .map(|e| e["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(expired, vec![4, 5, 6]);
+        assert!(engine.expired.iter().all(|e| e["reason"] == "expired"));
+        assert_eq!(engine.snapshot()["overflow"], 0);
+        assert_eq!(engine.cards.len(), 3);
+        assert!(engine.cards.iter().all(|card| card.exit_ms.is_none()));
+    }
+
+    #[test]
+    fn overflow_badge_counts_down_as_waiting_cards_expire() {
+        let mut engine = Engine::default();
+        // Three waiters with different timeouts leave the queue one at a
+        // time; the "+N waiting" badge must follow them down, not jump 3->0.
+        let cards: Vec<Value> = (1..=6)
+            .map(|id| {
+                let timeout = if id == 4 {
+                    5000
+                } else if id == 5 {
+                    5500
+                } else {
+                    6000
+                };
+                json!({"id": id, "timestamp": id, "timeout": timeout})
+            })
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        engine.advance(2.0);
+        engine.advance(1.5);
+        assert_eq!(engine.snapshot()["overflow"], 3);
+        engine.advance(0.5);
+        assert_eq!(
+            engine.snapshot()["overflow"],
+            2,
+            "first waiter should leave"
+        );
+        engine.advance(0.5);
+        assert_eq!(
+            engine.snapshot()["overflow"],
+            1,
+            "second waiter should leave"
+        );
+        engine.advance(0.5);
+        assert_eq!(engine.snapshot()["overflow"], 0);
+        let expired: Vec<u64> = engine
+            .expired
+            .iter()
+            .map(|e| e["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(expired, vec![4, 5, 6]);
+        assert!(engine.expired.iter().all(|e| e["reason"] == "expired"));
+        assert_eq!(engine.cards.len(), 3);
+    }
+
+    #[test]
+    fn hover_and_critical_alerts_keep_waiting_cards_queued() {
+        let mut engine = Engine::default();
+        let mut cards: Vec<Value> = (1..=4)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 2000}))
+            .collect();
+        cards.push(json!({"id": 5, "timestamp": 5, "timeout": 2000, "critical": true}));
+        engine.handle("sync", &json!({"cards": cards}));
+        engine.handle("hold", &json!({"source": "hover"}));
+        engine.advance(1.0);
+        assert_eq!(engine.cards[3].age_ms, 0.0);
+        engine.handle("release", &json!({"source": "hover"}));
+        engine.advance(1.1);
+        // The plain card waited 1 s of its 2 s: half is the late threshold.
+        assert!(engine.expired.iter().any(|e| e["id"] == 4));
+        let critical = engine.cards.iter().find(|card| card.id == 5).unwrap();
+        assert_eq!(critical.age_ms, 0.0);
+    }
+
+    #[test]
+    fn a_card_that_waited_still_gets_its_slot_with_enough_time_left() {
+        let mut engine = Engine::default();
+        let cards: Vec<Value> = (1..=4)
+            .map(|id| json!({"id": id, "timestamp": id, "timeout": 10000}))
+            .collect();
+        engine.handle("sync", &json!({"cards": cards}));
+        engine.advance(1.0);
+        engine.handle("dismiss", &json!({"id": 1, "timestamp": 1}));
+        engine.advance(1.0);
+        // Card 4 waited about 1.4 s, then dropped in with its age kept.
+        let card = engine.cards.iter().find(|card| card.id == 4).unwrap();
+        assert!(card.entrance_ms > 0.0);
+        assert!(
+            card.age_ms >= 1000.0 && card.age_ms < 2000.0,
+            "age {}",
+            card.age_ms
+        );
+        assert!(!engine.expired.iter().any(|e| e["id"] == 4));
     }
 
     #[test]
@@ -910,6 +1193,83 @@ mod tests {
         engine.handle("release", &json!({"source": "lock"}));
         engine.tick(0.70);
         assert_eq!(engine.cards[0].age_ms, 50.0);
+    }
+
+    #[test]
+    fn a_steady_countdown_publishes_nothing_and_sleeps_until_expiry() {
+        let mut engine = Engine::default();
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 2000}]}),
+        );
+        assert!(engine.moving());
+        engine.advance(0.70); // entrance done, stack settled
+        assert!(!engine.moving());
+        let (signature, settled) = engine.changed_snapshot("").unwrap();
+        let settled: Value = serde_json::from_str(&settled).unwrap();
+        assert_eq!(settled["cards"][0]["timeoutMs"], 2000);
+        // The clock keeps running, but the ring is drawn by the shell: no new
+        // frame until something visible changes.
+        engine.advance(0.50);
+        assert!(engine.changed_snapshot(&signature).is_none());
+        let left = engine.next_expiry().unwrap().as_secs_f64();
+        assert!((left - 1.45).abs() < 0.01, "left {left}");
+        // A hover hold stops the clock: nothing to wake up for.
+        engine.handle("hold", &json!({"source": "hover"}));
+        assert!(engine.next_expiry().is_none());
+        engine.handle("release", &json!({"source": "hover"}));
+        // Running out starts the exit, which is movement again.
+        engine.advance(1.50);
+        assert!(engine.moving());
+        assert!(engine.cards[0].exit_ms.is_some());
+    }
+
+    #[test]
+    fn catching_up_after_a_long_sleep_is_bounded() {
+        let mut engine = Engine::default();
+        engine.handle(
+            "sync",
+            &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 60000}]}),
+        );
+        engine.advance(3600.0);
+        // Entrance (0.65 s) plus at most MAX_CATCH_UP_S of countdown.
+        assert!(engine.cards[0].age_ms <= MAX_CATCH_UP_S * 1000.0);
+        assert!(engine.cards[0].exit_ms.is_none());
+    }
+
+    #[test]
+    fn the_daemon_rests_only_when_nothing_can_move() {
+        let mut engine = Engine::default();
+        assert!(engine.resting());
+        engine.handle("sync", &json!({"cards": [{"id": 1, "timeout": 100}]}));
+        assert!(!engine.resting());
+        // Hover stops the clock but cards still move, so frames keep coming.
+        engine.handle("hold", &json!({"source": "hover"}));
+        assert!(!engine.resting());
+        // Under the lock nothing moves: no 125 Hz loop while the screen is locked.
+        engine.handle("hold", &json!({"source": "lock"}));
+        assert!(engine.resting());
+        engine.handle("release", &json!({"source": "lock"}));
+        engine.handle("release", &json!({"source": "hover"}));
+        assert!(!engine.resting());
+    }
+
+    #[test]
+    fn the_acceptor_hands_clients_over_without_polling() {
+        let dir = env::temp_dir().join(format!("minimal-acceptor-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("notify.sock");
+        let clients = spawn_acceptor(UnixListener::bind(&sock).unwrap());
+        // Nothing pending: a bounded wait returns instead of blocking forever.
+        assert_eq!(
+            clients.recv_timeout(Duration::from_millis(20)).err(),
+            Some(mpsc::RecvTimeoutError::Timeout)
+        );
+        let _client = UnixStream::connect(&sock).unwrap();
+        let accepted = clients.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(accepted.is_ok());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -979,7 +1339,7 @@ mod tests {
     #[test]
     fn parent_pid_survives_spaces_and_parentheses_in_the_name() {
         assert_eq!(
-            parse_parent_pid("42 (zenith-native) S 4242 42 42"),
+            parse_parent_pid("42 (minimal-native) S 4242 42 42"),
             Some(4242)
         );
         assert_eq!(parse_parent_pid("42 (a) b (c) ) R 7 42 42"), Some(7));
@@ -998,7 +1358,7 @@ mod tests {
 
     #[test]
     fn only_one_daemon_can_hold_the_startup_lock() {
-        let dir = std::env::temp_dir().join(format!("zenith-notify-lock-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-notify-lock-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let first = acquire_daemon_lock(&dir).expect("first lock");
         let second = acquire_daemon_lock(&dir);

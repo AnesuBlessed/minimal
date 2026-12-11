@@ -9,9 +9,32 @@ import "../services"
 Item {
     id: root
     required property var modelData
+    // Plain copies of the snapshot fields. While anything moves, the engine
+    // publishes a new snapshot object up to 30 times a second, and a binding
+    // on the object re-runs on every one (icon theme lookups, the history
+    // search, rebuilding the action buttons). A string, number or bool
+    // property only notifies when its value really changes, so those
+    // bindings now re-run only when the card's content changes.
+    readonly property real cardId: Number(modelData?.id || 0)
+    readonly property real cardTimestamp: Number(modelData?.timestamp || 0)
+    readonly property string cardApp: String(modelData?.app || "Application")
+    readonly property string cardTitle: String(modelData?.title || "Notification")
+    readonly property string cardBody: String(modelData?.body || "")
+    readonly property string cardIconName: String(modelData?.icon || "")
+    readonly property string cardImage: String(modelData?.image || "")
+    readonly property bool cardCritical: !!modelData?.critical
+    readonly property bool cardExiting: !!modelData?.exiting
+    readonly property string actionLabelsKey: JSON.stringify(
+        (modelData?.actionLabels || []).slice(0, 3))
+    readonly property var actionLabels: JSON.parse(actionLabelsKey)
+    // Buttons share what the title and body do not need (160 px kept for
+    // them), so a label like "Browse directory" is not cut to "Browse di…"
+    // while the text beside it still reads.
+    readonly property real actionMaxWidth: actionLabels.length === 0 ? 0
+        : Math.max(56, Math.min(112, (width - Theme.space3 * 3 - (showsIcon ? 44 + Theme.space3 : 0)
+            - 160) / actionLabels.length - Theme.space1))
     Accessible.role: Accessible.Button
-    Accessible.name: String(modelData?.app || "Application") + ": "
-        + String(modelData?.title || "Notification")
+    Accessible.name: root.cardApp + ": " + root.cardTitle
     property bool hostHasDrip: false
     // Auto hide presents notifications as free-floating cards. There is no
     // resting pill to attach to, so no connector and no head offset.
@@ -44,7 +67,7 @@ Item {
             NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
     }
     onCardKeyChanged: delayActions()
-    readonly property real cardVersion: Number(modelData?.timestamp || 0)
+    readonly property real cardVersion: root.cardTimestamp
     onCardVersionChanged: delayActions()
     onYChanged: {
         if (Math.abs(y - lastGateY) >= 0.5) {
@@ -61,34 +84,69 @@ Item {
     }
 
     readonly property var entry: {
-        const id = Number(root.modelData?.id || 0)
-        const timestamp = Number(root.modelData?.timestamp || 0)
+        const id = root.cardId
+        const timestamp = root.cardTimestamp
         const history = NotificationService.history || []
         return history.find(candidate => candidate.id === id
             && candidate.timestamp === timestamp) || null
     }
-    readonly property color accent: root.modelData?.critical
+    readonly property color accent: root.cardCritical
         ? Theme.error : Theme.primary
-    readonly property string iconSource: {
-        if (root.modelData?.image)
-            return root.modelData.image
-        if (root.modelData?.icon)
-            return Quickshell.iconPath(root.modelData.icon, true)
-        return ""
-    }
+    readonly property var iconCandidates: NotificationService.iconCandidates(
+        root.cardImage, root.cardIconName)
+    property int iconAttempt: 0
+    onIconCandidatesChanged: iconAttempt = 0
+    readonly property string iconSource: iconCandidates[iconAttempt] || ""
+    // No placeholder bell when the app sent no usable picture; critical
+    // alerts keep their warning glyph.
+    readonly property bool showsIcon: root.cardCritical
+        || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
     // A small bead grows from the preceding surface, pinches free and
     // expands into a softly rounded card. The same path runs backward on dismissal/expiry.
     readonly property real morph: Math.max(0, Math.min(1, Number(modelData?.morph ?? 0)))
-    readonly property real fall: smooth(0.02, 0.60, morph)
-    readonly property real expansion: smooth(0.32, 0.88, morph)
-    readonly property real contentOpacity: smooth(0.63, 0.92, morph)
+    readonly property real fall: smoothStep(0.02, 0.60, morph)
+    readonly property real expansion: smoothStep(0.32, 0.88, morph)
+    readonly property real contentOpacity: smoothStep(0.63, 0.92, morph)
     readonly property real remaining: Math.max(0, Math.min(1,
         Number(modelData?.remaining ?? 1)))
+    // Countdown ring: the engine republishes `remaining` only when something
+    // else changes (movement, a hold, an expiry), so a steady stack costs no
+    // snapshot parsing. The card runs the clock itself from the last
+    // published value and stops it while the stack is frozen (hover, lock)
+    // or the card is still dropping in or leaving.
+    //
+    // Every ring step repaints the whole Island surface and makes the
+    // compositor blur it again, so step about once per pixel of arc (a
+    // 7 px radius is ~44 px round) and never more than 4 times a second:
+    // 4 Hz for the default 5 s card instead of 10 Hz. Reduced motion steps
+    // once a second.
+    readonly property real timeoutMs: Number(modelData?.timeoutMs || 0)
+    readonly property bool countdownRunning: timeoutMs > 0 && morph >= 1
+        && !root.cardExiting && !NotificationBridge.frozen
+    property real countdownBase: remaining
+    property real countdownSince: 0
+    property real shownRemaining: remaining
+    function syncCountdown(): void {
+        countdownBase = remaining
+        countdownSince = Date.now()
+        shownRemaining = remaining
+    }
+    onRemainingChanged: syncCountdown()
+    onCountdownRunningChanged: syncCountdown()
+    readonly property int countdownInterval: Config.appearance?.reducedMotion
+        ? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))
+    Timer {
+        interval: root.countdownInterval
+        repeat: true
+        running: root.countdownRunning && root.visible
+        onTriggered: root.shownRemaining = Math.max(0, root.countdownBase
+            - (Date.now() - root.countdownSince) / root.timeoutMs)
+    }
     readonly property real pillY: (root.detached
         ? -4 : (-Config.notifications.cardGap - 8)) * (1 - fall)
     readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
-    function smooth(start: real, end: real, value: real): real {
+    function smoothStep(start: real, end: real, value: real): real {
         const t = Math.max(0, Math.min(1, (value - start) / (end - start)))
         return t * t * (3 - 2 * t)
     }
@@ -155,25 +213,41 @@ Item {
         antialiasing: true
         color: root.liquidColor
         border.width: root.morph >= 0.8 && !root.hostHasDrip ? 1 : 0
-        border.color: Qt.alpha(root.accent, root.modelData?.critical ? 0.55 : 0.26)
+        // A hairline, not an accent ring; only critical alerts carry colour.
+        border.color: root.cardCritical ? Qt.alpha(Theme.error, 0.55)
+            : Theme.hairline
+
+        // Soft top sheen, matching the glass surfaces.
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 1
+            height: parent.height * 0.5
+            radius: Math.max(0, parent.radius - 1)
+            visible: root.expansion > 0.9
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.alpha("#ffffff", Theme.dark ? 0.05 : 0.18) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
     }
 
     RowLayout {
             id: cardContent
             opacity: root.contentOpacity
-            enabled: root.morph >= 0.92 && !root.modelData?.exiting
+            enabled: root.morph >= 0.92 && !root.cardExiting
             anchors.fill: parent
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
-            Rectangle {
+            FrostedCard {
+                visible: root.showsIcon
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 44
-                radius: Theme.radiusSmall
-                color: Qt.alpha(root.accent, Theme.dark ? 0.18 : 0.12)
-                border.width: 1
-                border.color: Qt.alpha(root.accent, 0.30)
-                clip: true
+                critical: root.cardCritical
+                borderEnabled: true
+                clipCard: true
                 TapHandler { onTapped: root.activateCard() }
 
                 Image {
@@ -184,19 +258,23 @@ Item {
                     fillMode: Image.PreserveAspectFit
                     asynchronous: true
                     smooth: true
+                    // Apps send full-size pictures (a screenshot, a photo); decode them
+                    // at twice the tile size rather than keeping every pixel.
+                    sourceSize.width: 96
+                    sourceSize.height: 96
+                    // A broken picture falls through to the next candidate.
+                    onStatusChanged: if (status === Image.Error) root.iconAttempt += 1
                 }
 
                 Text {
                     anchors.centerIn: parent
                     visible: root.iconSource.length === 0
                         || cardIcon.status === Image.Error
-                    text: root.modelData?.critical ? "󰀦" : "󰂚"
+                    text: Icons.alert
                     color: root.accent
-                    font.family: Config.appearance.monoFontFamily
+                    font.family: Icons.family
                     font.pixelSize: Theme.iconMedium
                 }
-
-
             }
 
             ColumnLayout {
@@ -208,30 +286,31 @@ Item {
                     Layout.fillWidth: true
                     spacing: Theme.space2
 
+                    // App name as a quiet poster kicker.
                     Text {
                         Layout.fillWidth: true
-                        text: root.modelData?.app || "Application"
+                        text: root.cardApp.toUpperCase()
                         textFormat: Text.PlainText
-                        color: root.accent
+                        color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: 10
-                        font.weight: Font.DemiBold
+                        font.family: Typefaces.headingSemiBold
+                        font.pixelSize: 9
+                        font.letterSpacing: 1.3
                     }
 
                     Text {
-                        visible: !!root.modelData?.critical
+                        visible: root.cardCritical
                         text: "CRITICAL"
                         color: Theme.error
-                        font.family: Config.appearance.monoFontFamily
+                        font.family: Typefaces.heading
                         font.pixelSize: 9
-                        font.weight: Font.Bold
+                        font.letterSpacing: 1.3
                     }
                 }
 
                 Text {
                     Layout.fillWidth: true
-                    text: root.modelData?.title || "Notification"
+                    text: root.cardTitle
                     textFormat: Text.PlainText
                     color: Theme.surfaceText
                     elide: Text.ElideRight
@@ -244,7 +323,7 @@ Item {
                 Text {
                     Layout.fillWidth: true
                     visible: text.length > 0
-                    text: root.modelData?.body || ""
+                    text: root.cardBody
                     textFormat: Text.PlainText
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
@@ -256,23 +335,24 @@ Item {
 
             // The engine carries up to three labeled actions.
             Row {
-                visible: (root.modelData?.actionLabels || []).length > 0
+                visible: root.actionLabels.length > 0
                 spacing: Theme.space1
 
                 Repeater {
-                    model: (root.modelData?.actionLabels || []).slice(0, 3)
+                    model: root.actionLabels
 
                     delegate: Rectangle {
                         required property string modelData
                         required property int index
                         Layout.alignment: Qt.AlignVCenter
-                        width: Math.min(70, actionText.implicitWidth + Theme.space3)
-                        height: 30
-                        radius: Theme.radiusSmall
+                        width: Math.min(root.actionMaxWidth, actionText.implicitWidth + Theme.space4)
+                        height: 28
+                        radius: height / 2
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData
-                        color: actionPointer.hovered ? Theme.primaryContainer
-                            : Theme.surfaceContainer
+                        color: actionPointer.hovered ? Theme.fillHover : Theme.fillSubtle
+                        border.width: 1
+                        border.color: Theme.hairline
 
                         Text {
                             id: actionText
@@ -283,8 +363,7 @@ Item {
                             elide: Text.ElideRight
                             text: parent.modelData
                             textFormat: Text.PlainText
-                            color: actionPointer.hovered
-                                ? Theme.primaryContainerText : Theme.surfaceText
+                            color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Theme.textSmall
                             font.weight: Font.Medium
@@ -306,11 +385,16 @@ Item {
                 id: countdown
                 Layout.preferredWidth: 18
                 Layout.preferredHeight: 18
-                property real fraction: root.remaining
+                property real fraction: root.shownRemaining
                 property color ringColor: root.accent
                 property bool paused: NotificationBridge.frozen
                 Accessible.role: Accessible.StaticText
-                Accessible.name: Math.round(fraction * 100) + "% notification time remaining"
+                // The ring itself steps at 4 Hz; accessibility clients do not
+                // need every step. Announce whole seconds only, so a settled
+                // card does not push four D-Bus property changes per second.
+                readonly property int announcedSeconds: Math.ceil(fraction
+                    * root.timeoutMs / 1000)
+                Accessible.name: announcedSeconds + "s notification time remaining"
                     + (NotificationBridge.frozen ? ", paused" : "")
                 onFractionChanged: requestPaint()
                 onRingColorChanged: requestPaint()
@@ -321,7 +405,7 @@ Item {
                     const radius = Math.min(width, height) / 2 - 2
                     ctx.lineWidth = 2
                     ctx.lineCap = "round"
-                    ctx.strokeStyle = Qt.alpha(root.accent, 0.2)
+                    ctx.strokeStyle = Theme.track
                     ctx.beginPath()
                     ctx.arc(width / 2, height / 2, radius, 0, Math.PI * 2)
                     ctx.stroke()
@@ -342,9 +426,10 @@ Item {
 
             Text {
                 Layout.preferredWidth: 18
-                text: "×"
-                color: closePointer.hovered ? Theme.error : Theme.outline
-                font.pixelSize: 18
+                text: Icons.x
+                color: closePointer.hovered ? Theme.surfaceText : Theme.surfaceVariantText
+                font.family: Icons.family
+                font.pixelSize: 14
                 horizontalAlignment: Text.AlignHCenter
                 Accessible.role: Accessible.Button
                 Accessible.name: "Dismiss notification"

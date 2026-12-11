@@ -137,7 +137,7 @@ QtObject {
                     || "The session action could not be completed"
                 root.statusMessage = root.actionError
                 root.actionFailed(completedAction, root.actionError)
-                console.warn("Zenith SessionService:", completedAction,
+                console.warn("Minimal SessionService:", completedAction,
                     root.actionError)
             } else {
                 root.statusMessage = "Session controls ready"

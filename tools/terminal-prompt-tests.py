@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Render the Bash prompt in a pty and ensure path text is not executed."""
 import os
-from pathlib import Path
 import pty
 import select
 import subprocess
 import tempfile
+from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory() as directory:
@@ -13,9 +13,9 @@ with tempfile.TemporaryDirectory() as directory:
     work = home / '$(touch injected)'
     work.mkdir()
     rc = home / 'testrc'
-    rc.write_text('source "$ZENITH_TEST_ROOT/scripts/prompt.sh"\n')
+    rc.write_text('source "$MINIMAL_TEST_ROOT/scripts/prompt.sh"\n')
     master, slave = pty.openpty()
-    env = dict(os.environ, HOME=str(home), ZENITH_TEST_ROOT=str(root),
+    env = dict(os.environ, HOME=str(home), MINIMAL_TEST_ROOT=str(root),
                TERM='xterm-256color', NO_COLOR='1')
     process = subprocess.Popen(['bash', '--noprofile', '--rcfile', str(rc), '-i'],
                                cwd=work, env=env, stdin=slave, stdout=slave, stderr=slave)

@@ -48,56 +48,19 @@ pub fn xdg(key: &str, fallback: &str) -> PathBuf {
 }
 
 pub fn state() -> PathBuf {
-    xdg("XDG_STATE_HOME", ".local/state").join("zenith")
+    xdg("XDG_STATE_HOME", ".local/state").join("minimal")
 }
 
 pub fn cache() -> PathBuf {
-    xdg("XDG_CACHE_HOME", ".cache").join("zenith")
+    xdg("XDG_CACHE_HOME", ".cache").join("minimal")
 }
 
 /// Greeter assets normally live in /var/lib; tests can use an isolated root.
 pub fn shared() -> PathBuf {
-    env::var_os("ZENITH_SHARED_DIR")
+    env::var_os("MINIMAL_SHARED_DIR")
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/var/lib/zenith"))
-}
-
-/// Repository root used for bundled assets such as `wallpapers/`.
-///
-/// `ZENITH_ROOT` wins when set and non-empty. Otherwise the root is derived
-/// from the running binary (`<root>/build/zenith-native` or
-/// `<root>/native/target/*/zenith-native`). The compile-time manifest path is
-/// only a last resort: `scripts/update.sh` builds in a temporary directory
-/// that no longer exists once the binary is installed.
-pub fn root() -> PathBuf {
-    if let Some(dir) = env::var_os("ZENITH_ROOT").filter(|v| !v.is_empty()) {
-        return PathBuf::from(dir);
-    }
-    env::current_exe()
-        .ok()
-        .and_then(|exe| exe.canonicalize().ok())
-        .and_then(|exe| root_from_exe(&exe))
-        .unwrap_or_else(compiled_root)
-}
-
-fn is_checkout(dir: &Path) -> bool {
-    dir.join("native/Cargo.toml").is_file() && dir.join("shell.qml").is_file()
-}
-
-/// Nearest ancestor of `exe` that looks like a Zenith checkout.
-pub fn root_from_exe(exe: &Path) -> Option<PathBuf> {
-    exe.ancestors()
-        .skip(1)
-        .find(|dir| is_checkout(dir))
-        .map(Path::to_path_buf)
-}
-
-fn compiled_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_default()
+        .unwrap_or_else(|| PathBuf::from("/var/lib/minimal"))
 }
 
 /// Atomically replace `path`: write a unique sibling temporary file, flush it
@@ -329,7 +292,7 @@ mod tests {
 
     #[test]
     fn walk_does_not_follow_directory_symlink_cycles() {
-        let dir = env::temp_dir().join(format!("zenith-walk-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("minimal-walk-{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join("sub/image.png"), b"image").unwrap();
         symlink(&dir, dir.join("sub/loop")).unwrap();
@@ -339,32 +302,10 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = env::temp_dir().join(format!("zenith-config-{name}-{}", std::process::id()));
+        let dir = env::temp_dir().join(format!("minimal-config-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
-    }
-
-    #[test]
-    fn root_is_found_from_installed_and_cargo_binaries() {
-        let dir = scratch("root");
-        fs::create_dir_all(dir.join("native/target/release")).unwrap();
-        fs::create_dir_all(dir.join("build")).unwrap();
-        fs::write(dir.join("native/Cargo.toml"), b"[package]").unwrap();
-        fs::write(dir.join("shell.qml"), b"").unwrap();
-        assert_eq!(
-            root_from_exe(&dir.join("build/zenith-native")),
-            Some(dir.clone())
-        );
-        assert_eq!(
-            root_from_exe(&dir.join("native/target/release/zenith-native")),
-            Some(dir.clone())
-        );
-        assert_eq!(
-            root_from_exe(Path::new("/nonexistent/build/zenith-native")),
-            None
-        );
-        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -397,7 +338,7 @@ mod tests {
         assert!(exists(tool.to_str().unwrap()));
         assert!(!exists(""));
         assert!(exists("sh"));
-        assert!(!exists("zenith-definitely-not-a-command"));
+        assert!(!exists("minimal-definitely-not-a-command"));
         fs::remove_dir_all(dir).unwrap();
     }
 }

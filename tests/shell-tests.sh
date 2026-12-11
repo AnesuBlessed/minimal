@@ -6,7 +6,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/lib.sh"
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state/zenith"
+mkdir -p "$tmp/bin" "$tmp/home" "$tmp/state/minimal"
 export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state"
 export XDG_PICTURES_DIR="$tmp/pictures" XDG_VIDEOS_DIR="$tmp/videos"
 export XDG_CACHE_HOME="$tmp/cache" PATH="$tmp/bin:$PATH"
@@ -33,8 +33,8 @@ grep -qx 'HIBERNATE=missing' <<< "$probe"
 
 # Exercise every session dispatch with harmless stand-ins, never the host.
 section "session actions"
-export SESSION_LOG="$tmp/session-log" ZENITH_ROOT="$tmp/session-root"
-mkdir -p "$ZENITH_ROOT/scripts"
+export SESSION_LOG="$tmp/session-log" MINIMAL_ROOT="$tmp/session-root"
+mkdir -p "$MINIMAL_ROOT/scripts"
 for tool in systemctl hyprctl hyprlock loginctl; do
     cat > "$tmp/bin/$tool" <<'MOCK'
 #!/usr/bin/env bash
@@ -43,17 +43,34 @@ printf '%s %s\n' "$(basename "$0")" "$*" >> "$SESSION_LOG"
 MOCK
     chmod +x "$tmp/bin/$tool"
 done
-cat > "$ZENITH_ROOT/scripts/lock.sh" <<'MOCK'
+cat > "$MINIMAL_ROOT/scripts/lock.sh" <<'MOCK'
 #!/usr/bin/env bash
 printf 'lock-helper\n' >> "$SESSION_LOG"
 MOCK
-chmod +x "$ZENITH_ROOT/scripts/lock.sh"
+chmod +x "$MINIMAL_ROOT/scripts/lock.sh"
+# Ending the session stops the wallpaper daemon and hypridle first (both
+# abort with a core dump when Hyprland closes their socket) and marks this Hyprland instance as
+# ending so the watcher does not restart it. pkill finding nothing ends it.
+cat > "$tmp/bin/pkill" <<'MOCK'
+#!/usr/bin/env bash
+printf 'pkill %s\n' "$*" >> "$SESSION_LOG"
+exit 1
+MOCK
+chmod +x "$tmp/bin/pkill"
+mkdir -p "$tmp/runtime"
 for action in lock logout suspend hibernate reboot shutdown; do
-    bash "$ROOT/scripts/sessionctl.sh" "$action"
+    XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
+        bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-printf '%s\n' 'lock-helper' 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
-    'systemctl hibernate' 'systemctl reboot' 'systemctl poweroff' > "$tmp/expected-session"
+# The session helpers (systemd user services) stop with the session too.
+stop="systemctl --user stop minimal-session.target
+pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon|hypridle"
+printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
+    'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
+    > "$tmp/expected-session"
 cmp "$SESSION_LOG" "$tmp/expected-session"
+[[ $(cat "$tmp/runtime/minimal-session-ending") == test-instance ]] \
+    || fail "session end marker"
 # Hyprland before 0.57 only knows the legacy dispatcher name; logout must
 # still work there when the Lua form is rejected.
 cat > "$tmp/bin/hyprctl" <<'MOCK'
@@ -64,7 +81,8 @@ MOCK
 chmod +x "$tmp/bin/hyprctl"
 : > "$SESSION_LOG"
 bash "$ROOT/scripts/sessionctl.sh" logout
-printf '%s\n' 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' > "$tmp/expected-legacy"
+printf '%s\n' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' \
+    > "$tmp/expected-legacy"
 cmp "$SESSION_LOG" "$tmp/expected-legacy"
 if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
     echo 'failed reboot incorrectly reported success' >&2; exit 1
@@ -72,8 +90,9 @@ fi
 if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
     echo 'unknown session action accepted' >&2; exit 1
 fi
-unset ZENITH_ROOT SESSION_LOG
-rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl"
+unset MINIMAL_ROOT SESSION_LOG
+rm -f "$tmp/bin/systemctl" "$tmp/bin/hyprctl" "$tmp/bin/hyprlock" "$tmp/bin/loginctl" \
+    "$tmp/bin/pkill"
 
 shot1=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
 shot2=$(bash "$ROOT/scripts/capturectl.sh" screenshot full '' save | sed -n 's/^PATH=//p')
@@ -111,7 +130,7 @@ cat > "$tmp/bin/slurp" <<'MOCK'
 #!/usr/bin/env bash
 printf 'selected\n' >> "$SLURP_LOG"
 [[ ${CANCEL_SELECTION:-0} == 1 ]] && exit 1
-printf '12,34 500x300\n'
+printf '%s\n' "${SLURP_GEOMETRY:-12,34 500x300}"
 MOCK
 cat > "$tmp/bin/wl-copy" <<'MOCK'
 #!/usr/bin/env bash
@@ -124,7 +143,7 @@ export CLIPBOARD_FILE="$tmp/clipboard" SLURP_LOG="$tmp/slurp-log"
 rm -f "$CAPTURE_ARGS" "$CLIPBOARD_FILE"
 CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy > "$tmp/full-shot-result"
 [[ ! -e "$SLURP_LOG" ]]
-grep -Fxq "$XDG_CACHE_HOME/zenith/last-screenshot.png" "$CAPTURE_ARGS"
+grep -Fxq "$XDG_CACHE_HOME/minimal/last-screenshot.png" "$CAPTURE_ARGS"
 [[ $(cat "$CLIPBOARD_FILE") == image ]]
 grep -qx 'COPIED=true' "$tmp/full-shot-result"
 grep -qx 'SAVED=false' "$tmp/full-shot-result"
@@ -136,6 +155,37 @@ rm "$CAPTURE_ARGS"
 cancel_status=0
 CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy >/dev/null 2>&1 || cancel_status=$?
 [[ $cancel_status == 2 && ! -e "$CAPTURE_ARGS" ]]
+# The shell's own selector passes the area it drew: no slurp at all.
+rm -f "$SLURP_LOG"
+CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy '5,6 70x80' > "$tmp/shot-result"
+grep -q -- '-g 5,6 70x80' "$CAPTURE_ARGS" && [[ ! -e "$SLURP_LOG" ]] || fail "a chosen region must skip slurp"
+if bash "$ROOT/scripts/capturectl.sh" screenshot region '' copy 'nonsense' >/dev/null 2>&1; then
+    fail "a malformed region was accepted"
+fi
+# "This screen" without a name is the display in use.
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo '[{"name":"eDP-1","focused":false},{"name":"HDMI-A-1","focused":true}]'
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+bash "$ROOT/scripts/capturectl.sh" screenshot monitor '' copy >/dev/null
+grep -q -- '-o HDMI-A-1' "$CAPTURE_ARGS" || fail "monitor screenshot must use the focused display: $(cat "$CAPTURE_ARGS")"
+rm -f "$tmp/bin/hyprctl"
+# Copy text: the words land on the clipboard; an area without text leaves
+# the clipboard alone.
+cat > "$tmp/bin/tesseract" <<'MOCK'
+#!/usr/bin/env bash
+printf '%b' "${OCR_TEXT-Hello world\n\n}"
+MOCK
+chmod +x "$tmp/bin/tesseract"
+: > "$CLIPBOARD_FILE"
+bash "$ROOT/scripts/capturectl.sh" ocr '1,2 30x40' || fail "ocr failed"
+[[ $(cat "$CLIPBOARD_FILE") == 'Hello world' ]] || fail "ocr text: $(cat "$CLIPBOARD_FILE")"
+printf 'keep' > "$CLIPBOARD_FILE"
+ocr_status=0
+OCR_TEXT='  \n' bash "$ROOT/scripts/capturectl.sh" ocr '1,2 30x40' || ocr_status=$?
+[[ $ocr_status == 3 && $(cat "$CLIPBOARD_FILE") == keep ]] || fail "an area without text must not touch the clipboard"
+rm -f "$tmp/bin/tesseract"
 cat > "$tmp/bin/grim" <<'MOCK'
 #!/usr/bin/env bash
 exit 1
@@ -148,50 +198,387 @@ bash "$ROOT/scripts/capturectl.sh" screenshot full '' copy >/dev/null 2>&1 || fa
 rec1=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 rec2=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording monitor HDMI-A-1 | sed -n 's/^PATH=//p')
 [[ "$rec1" != "$rec2" && -f "$rec1" && -f "$rec2" ]]
+
+# A region recording records the display the selection is on and crops it
+# (wf-recorder -o <display> -F crop=...): wf-recorder's own -g region
+# capture started late and then failed on Hyprland. Logical selections are
+# scaled to the display's pixels and clipped to it; a rotated display keeps
+# the -g fallback.
+section "region recording"
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+cat <<JSON
+[{"name":"eDP-1","x":0,"y":0,"width":1366,"height":768,"scale":1.0,"transform":${MOCK_TRANSFORM:-0},"focused":true,"disabled":false},
+ {"name":"HDMI-A-1","x":1366,"y":0,"width":3840,"height":2160,"scale":2.0,"transform":0,"focused":false,"disabled":false}]
+JSON
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+region_rec=$(bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'TARGET=eDP-1' <<< "$region_rec" && grep -qx 'FILTER=crop=500:300:12:34' <<< "$region_rec" \
+    && grep -qx 'REGION=12,34 500x300' <<< "$region_rec" || fail "region crop: $region_rec"
+region_rec=$(SLURP_GEOMETRY='1400,10 101x51' bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'TARGET=HDMI-A-1' <<< "$region_rec" && grep -qx 'FILTER=crop=200:100:68:20' <<< "$region_rec" \
+    || fail "scaled region on the second display: $region_rec"
+region_rec=$(SLURP_GEOMETRY='1300,700 300x200' bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'FILTER=crop=66:68:1300:700' <<< "$region_rec" || fail "selection past the edge must be clipped: $region_rec"
+region_rec=$(CANCEL_SELECTION=1 bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1 '12,34 500x300')
+grep -qx 'FILTER=crop=500:300:12:34' <<< "$region_rec" || fail "a chosen recording region must skip slurp: $region_rec"
+region_rec=$(MOCK_TRANSFORM=1 bash "$ROOT/scripts/capturectl.sh" prepare-recording region eDP-1)
+grep -qx 'FILTER=' <<< "$region_rec" && grep -qx 'REGION=12,34 500x300' <<< "$region_rec" \
+    || fail "rotated display must fall back to -g: $region_rec"
+rm -f -- "$XDG_VIDEOS_DIR"/Recordings/*.mp4
+# A grim -g the compositor never answers gives up quickly, and the area is
+# cut from a full capture instead (region-png feeds the annotate and OCR keys).
+cat > "$tmp/bin/grim" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == -g ]] && exec sleep 30
+printf 'full' > "${@: -1}"
+MOCK
+cat > "$tmp/bin/magick" <<'MOCK'
+#!/usr/bin/env bash
+out=${*: -1}; printf 'cropped %s' "$3" > "${out#png:}"
+MOCK
+chmod +x "$tmp/bin/grim" "$tmp/bin/magick"
+started=$SECONDS
+png=$(MINIMAL_GRIM_REGION_TIMEOUT=1 bash "$ROOT/scripts/capturectl.sh" region-png) || fail "region-png failed"
+(( SECONDS - started < 5 )) || fail "a stalled grim -g must not hold the selection"
+# grim's full capture uses the highest display scale (2 here).
+[[ $png == 'cropped 1000x600+24+68' ]] || fail "region-png: $png"
+rm -f "$tmp/bin/magick" "$tmp/bin/hyprctl"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/grim"
 if bash "$ROOT/scripts/capturectl.sh" screenshot full '' invalid >/dev/null 2>&1; then
     echo 'invalid screenshot output accepted' >&2; exit 1
 fi
 
-cat > "$tmp/state/zenith/weather.json" <<'JSON'
+cat > "$tmp/state/minimal/weather.json" <<'JSON'
 {"temperatureUnit":"fahrenheit","temperature":70,"highTemperature":75,"lowTemperature":55,"apparentTemperature":72}
 JSON
 [[ $(sh "$ROOT/scripts/lock-status.sh" temp) == *'70°F'* ]]
 [[ $(sh "$ROOT/scripts/lock-status.sh" hilo) == 'H 75°F  L 55°F · feels 72°F' ]]
+# Older caches have no wind or sun times: the lines shrink instead of lying.
+[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Tonight 55°F' ]]  # falls back to the daily low
+[[ -z $(sh "$ROOT/scripts/lock-status.sh" sun) ]]
+cat > "$tmp/state/minimal/weather.json" <<'JSON'
+{"temperatureUnit":"celsius","lowTemperature":11,"tonightLowTemperature":14.4,"windSpeed":9,"windDirection":"NE","sunrise":"05:32","sunset":"18:47","weatherCode":2,"isDay":true}
+JSON
+[[ $(sh "$ROOT/scripts/lock-status.sh" tonight) == 'Wind 9 km/h NE · tonight 14°C' ]]
+[[ $(sh "$ROOT/scripts/lock-status.sh" sun) == *'05:32'*'18:47'* ]]
 
 # Lock clock follows the shared 12/24-hour setting, with a safe default.
+# The lock screen's date images: minimal-native paints every day and
+# weekday with the palette; lock-day.sh only names today's files.
+section "lock day image"
+# While today's image is missing, the image widgets get a transparent pixel
+# (Hyprlock keeps the previous image when reload_cmd names a missing file).
+day_home=$tmp/dayhome
+mkdir -p "$day_home"
+blank=$(HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" path)
+[[ $blank == "$day_home/.cache/minimal/lock-blank.png" ]] || fail "missing day image must name the blank: $blank"
+[[ $(head -c 8 "$blank" | od -An -tx1 | tr -d ' \n') == 89504e470d0a1a0a && $(wc -c < "$blank") == 68 ]] \
+    || fail "blank pixel must be a PNG"
+[[ $(HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$blank" ]] \
+    || fail "a missing weekday image must name the blank"
+printf 'stale' > "$day_home/.cache/minimal/lock-day.png"
+HOME="$day_home" sh "$ROOT/scripts/lock-day.sh" link
+[[ $(readlink "$day_home/.cache/minimal/lock-day.png") == lock-blank.png ]] \
+    || fail "a stale lock-day.png must point at the blank"
+[[ $(readlink "$day_home/.cache/minimal/lock-weekday.png") == lock-blank.png ]] \
+    || fail "lock-weekday.png must point at the blank while it is missing"
+grep -F '"$SCRIPT_DIR/lock-day.sh" link 9>&-' "$ROOT/scripts/lock.sh" >/dev/null || fail "lock.sh must link the day image"
+grep -F '$LOW "$SCRIPT_DIR/lock-day.sh"' "$ROOT/scripts/lock.sh" >/dev/null \
+    && fail "lock.sh must not paint the date behind a running lock (plain, then faded)"
+# A painted set: today's files by name, linked, and the fallback steps aside.
+mkdir -p "$tmp/daybin"
+printf '#!/bin/sh\n[ "$1" = "+%%d %%u" ] && { echo "07 3"; exit 0; }\n[ "$1" = +%%d ] && { echo 07; exit 0; }\nexec /bin/date "$@"\n' > "$tmp/daybin/date"
+chmod +x "$tmp/daybin/date"
+set_dir="$day_home/.cache/minimal/lock-date/2-336699-e4ebf5"
+mkdir -p "$set_dir"
+printf 'day' > "$set_dir/day-07.png"
+printf 'weekday' > "$set_dir/weekday-3.png"
+printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
+(
+    export HOME="$day_home" PATH="$tmp/daybin:$PATH"
+    sh "$ROOT/scripts/lock-day.sh" fresh || fail "a painted set must be fresh"
+    [[ $(sh "$ROOT/scripts/lock-day.sh" path) == "$set_dir/day-07.png" ]] || fail "path must name today's day"
+    [[ $(sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$set_dir/weekday-3.png" ]] \
+        || fail "weekday-path must name today's weekday"
+    sh "$ROOT/scripts/lock-day.sh" link
+    [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "$set_dir/day-07.png" ]] || fail "lock-day.png must link today's day"
+    [[ $(readlink "$HOME/.cache/minimal/lock-weekday.png") == "$set_dir/weekday-3.png" ]] \
+        || fail "lock-weekday.png must link today's weekday"
+    # Never empty: Hyprlock keeps a label's old texture when its text is empty.
+    [[ $(sh "$ROOT/scripts/lock-date.sh" day) == $'\302\240' ]] || fail "the plain number must step aside"
+    # A missing day image: the plain number shows, and nothing is built
+    # behind it (that build used to swap the number while locked).
+    rm -f "$set_dir/day-07.png"
+    sh "$ROOT/scripts/lock-day.sh" fresh && fail "a set without today must not be fresh"
+    [[ $(sh "$ROOT/scripts/lock-date.sh" day) == *'>07<'* ]] || fail "the plain number must fill in"
+    [[ ! -e "$set_dir/day-07.png" ]] || fail "lock-date.sh must not paint"
+    exit 0
+) || fail "lock day image"
+# The no-argument form asks minimal-native to paint a missing set.
+day_root=$tmp/dayroot
+mkdir -p "$day_root/scripts" "$day_root/build"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock-day.sh" "$day_root/scripts/"
+cat > "$day_root/build/minimal-native" <<MOCK
+#!/bin/sh
+[ "\$1" = lock-date ] || exit 1
+d="\$HOME/.cache/minimal/lock-date/2-aabbcc-e4ebf5"
+mkdir -p "\$d" && : > "\$d/.complete"
+printf x > "\$d/day-07.png"; printf x > "\$d/weekday-3.png"
+printf '%s\n' "\$d" > "\$HOME/.cache/minimal/lock-date/current"
+MOCK
+chmod +x "$day_root/build/minimal-native"
+rm -rf "$day_home/.cache/minimal/lock-date"
+: > "$day_home/.cache/minimal/lock-day-1-07-a5d8c8.png"
+painted=$(HOME="$day_home" PATH="$tmp/daybin:$PATH" sh "$day_root/scripts/lock-day.sh")
+[[ $painted == "$day_home/.cache/minimal/lock-date/2-aabbcc-e4ebf5/day-07.png" ]] \
+    || fail "lock-day.sh must paint a missing set through minimal-native: $painted"
+[[ $(readlink "$day_home/.cache/minimal/lock-day.png") == "$painted" ]] || fail "the painted day must be linked"
+[[ ! -e "$day_home/.cache/minimal/lock-day-1-07-a5d8c8.png" ]] || fail "old ImageMagick images must be removed"
+# The layout: the weekday is an image with a fixed foot, not stacked text.
+grep -F 'lock-day.sh weekday-path' "$ROOT/hypr/hyprlock.conf" >/dev/null || fail "hyprlock.conf must show the weekday image"
+grep -F 'lock-date.sh weekday' "$ROOT/hypr/hyprlock.conf" >/dev/null && fail "the stacked weekday label must be gone"
+for mask in "$ROOT"/assets/lock-date/day-{01..31}.png "$ROOT"/assets/lock-date/weekday-{1..7}.png; do
+    [[ -s $mask ]] || fail "missing date mask ${mask##*/}"
+done
+
 section "lock clock"
-mkdir -p "$tmp/clockbin" "$tmp/clockconfig/zenith"
+mkdir -p "$tmp/clockbin" "$tmp/clockconfig/minimal"
 cat > "$tmp/clockbin/date" <<'MOCK'
 #!/bin/sh
 case "$1" in
   +%H) printf 13 ;;
   +%I) printf 01 ;;
   +%M) printf 05 ;;
+  '+%H %M %I') printf '13 05 01' ;;
   *) exit 1 ;;
 esac
 MOCK
 chmod +x "$tmp/clockbin/date"
 clock_env=(env PATH="$tmp/clockbin:$PATH" XDG_CONFIG_HOME="$tmp/clockconfig")
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'*'>:</span>'*'>05</span>'* ]]
-printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/zenith/settings.json"
+printf '%s\n' '{"appearance":{"use24HourClock":false}}' > "$tmp/clockconfig/minimal/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>1</span>'*'>:</span>'*'>05</span>'*' PM</span>'* ]]
-printf 'invalid\n' > "$tmp/clockconfig/zenith/settings.json"
+printf 'invalid\n' > "$tmp/clockconfig/minimal/settings.json"
 [[ $("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh") == *'>13</span>'* ]]
 
 # Clock typography follows all three palette roles and validates markup colors.
-printf '%s\n' '{"mode":"dark","dark":{"primary":"#112233","onSurface":"#ddeeff","onSurfaceVariant":"#778899"}}' > "$tmp/state/zenith/palette.json"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"#112233","onSurface":"#ddeeff","onSurfaceVariant":"#778899"}}' > "$tmp/state/minimal/palette.json"
 clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
 [[ $clock == *'foreground="#ddeeff"'* && $clock == *'foreground="#778899"'* && $clock == *'foreground="#112233"'* ]]
 # Invalid palette values cannot inject Pango markup into the clock.
-printf '%s\n' '{"mode":"dark","dark":{"primary":"<b>unsafe</b>","onSurface":"not-a-color"}}' > "$tmp/state/zenith/palette.json"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"<b>unsafe</b>","onSurface":"not-a-color"}}' > "$tmp/state/minimal/palette.json"
 clock=$("${clock_env[@]}" sh "$ROOT/scripts/lock-clock.sh")
 [[ $clock == *'#a5d8c8'* && $clock == *'#e4ebf5'* && $clock != *unsafe* ]]
 # All controls get the same hover lift; reduced motion keeps the color only.
 mkdir -p "$tmp/hover-runtime"
-printf '2\n' > "$tmp/hover-runtime/zenith-lock-hover"
+printf '2\n' > "$tmp/hover-runtime/minimal-lock-hover"
 hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2)
-reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" ZENITH_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
+reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_REDUCED_MOTION=true sh "$ROOT/scripts/lock-status.sh" power 2)
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
+# Hover names the action in the caption; nothing is shown at rest.
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
+# The icons render once per lock and stay at rest; hover lives in the caption.
+icon=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2)
+[[ $icon == *'alpha="72%"'* && $icon != *rise=* && $icon != *foreground=* ]]
+rm -f "$tmp/hover-runtime/minimal-lock-hover"
+[[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
+# The legacy V1 layout keeps its own glyph order (cell 2 is Power off there).
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2) == *$'\U000F0425'* ]]
+grep -q 'lock-status.sh power 2$' "$ROOT/hypr/legacy/hyprlock-v1.conf"
+if grep -q 'lock-status.sh power ' "$ROOT/hypr/hyprlock.conf"; then fail 'new layout uses the legacy power labels'; fi
+
+# Password field: keyhole at rest; Caps Lock swaps the icon and caption to
+# the accent. The LED read is fork-free and tolerates missing LEDs.
+mkdir -p "$tmp/leds/input3::capslock" "$tmp/leds/input3::numlock" "$tmp/fieldhome/.local/share/fonts/minimal"
+printf '0\n' > "$tmp/leds/input3::capslock/brightness"
+printf '1\n' > "$tmp/leds/input3::numlock/brightness"
+: > "$tmp/fieldhome/.local/share/fonts/minimal/lucide.ttf"
+field() { HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/leds" sh "$ROOT/scripts/lock-status.sh" "$@"; }
+[[ $(field lockglyph) == *'font_family="lucide" alpha="60%"'*$'\ue531'* ]]
+[[ $(field unlockhint) == *'>PRESS ENTER TO UNLOCK<'* ]]
+[[ $(field enterglyph) == *$'\ue0a1'* ]]
+printf '1\n' > "$tmp/leds/input3::capslock/brightness"
+[[ $(field lockglyph) == *'foreground="#'*$'\ue1e4'* ]]
+[[ $(field unlockhint) == *'>CAPS LOCK IS ON<'* ]]
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" unlockhint) == *'PRESS ENTER'* ]]
+# Without the Lucide font the Nerd Font glyphs are used instead.
+[[ $(HOME="$tmp/nofont" XDG_DATA_HOME="" MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+# The field's glyph is drawn once, so it must not follow Caps Lock there:
+# the polling caption (and the field's accent ring) show it instead.
+[[ $(field lockglyph rest) == *'alpha="60%"'*$'\ue531'* ]]
+grep -q '^  text = cmd\[update:0\] .*/lock-status.sh lockglyph rest$' "$ROOT/hypr/hyprlock.conf"
+grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
+# Idle budget: every label tick restarts a shell and redraws the whole lock
+# frame. Only the two captions may poll faster than every 10 s, no faster
+# than four times a second, and the power icons render once.
+fast=$(grep -o 'cmd\[update:[0-9]*\].*' "$ROOT/hypr/hyprlock.conf" \
+    | awk -F'[]:[]' '$3 > 0 && $3 < 10000' | sed 's/.*scripts\///' | sort | tr '\n' '|')
+[[ $fast == 'lock-status.sh powerhint|lock-status.sh unlockhint|' ]] \
+    || fail "unexpected fast-polling lock labels: $fast"
+if grep -Eq 'cmd\[update:([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9])\]' "$ROOT/hypr/hyprlock.conf"; then
+    fail 'a lock label polls faster than every 250 ms'
+fi
+[[ $(grep -c 'cmd\[update:0\] .*lock-status.sh powericon [1-4]$' "$ROOT/hypr/hyprlock.conf") == 4 ]]
+if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep 'fc-list' >/dev/null; then
+    fail 'lock labels must not query fontconfig (it runs before the first frame)'
+fi
+# The lock never touches the network: with no weather data, temp/condition
+# stay blank instead of running curl inside hyprlock's synchronous spawn.
+mkdir -p "$tmp/nonet/bin" "$tmp/nonet/state" "$tmp/nonet/cache"
+printf '#!/bin/sh\ntouch "%s"\nprintf "+20C Sunny"\n' "$tmp/nonet/called" > "$tmp/nonet/bin/curl"
+chmod +x "$tmp/nonet/bin/curl"
+for label in temp condition weather; do
+    out=$(PATH="$tmp/nonet/bin:$PATH" XDG_STATE_HOME="$tmp/nonet/state" XDG_CACHE_HOME="$tmp/nonet/cache" \
+        XDG_RUNTIME_DIR="$tmp/nonet" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" "$label")
+    [[ -z $out ]] || fail "lock $label without weather data printed: $out"
+done
+[[ ! -e $tmp/nonet/called ]] || fail 'lock labels must not fetch weather over the network'
+if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep -E '\b(curl|wget)\b' >/dev/null; then
+    fail 'lock-status.sh must not use curl/wget'
+fi
+# Sunrise/sunset in one jq pass, still validated.
+mkdir -p "$tmp/sunstate/minimal"
+printf '%s\n' '{"sunrise":"06:12","sunset":"18:40"}' > "$tmp/sunstate/minimal/weather.json"
+[[ $(XDG_STATE_HOME="$tmp/sunstate" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" sun) == 'Sunrise 06:12  ·  Sunset 18:40' ]]
+printf '%s\n' '{"sunrise":"06:12"}' > "$tmp/sunstate/minimal/weather.json"
+[[ -z $(XDG_STATE_HOME="$tmp/sunstate" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" sun) ]]
+# The weather labels share one cached jq pass; a newer weather.json, or a
+# different weather file, is never answered from the old cache.
+mkdir -p "$tmp/wxrun" "$tmp/wxa/minimal" "$tmp/wxb/minimal"
+wx() { XDG_RUNTIME_DIR="$tmp/wxrun" XDG_STATE_HOME="$1" MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" "$2"; }
+printf '%s\n' '{"temperature":21.2,"condition":"Clear","windSpeed":5,"lowTemperature":11}' > "$tmp/wxa/minimal/weather.json"
+touch -d '2020-01-01 00:00:00' "$tmp/wxa/minimal/weather.json"
+[[ $(wx "$tmp/wxa" temp) == *'>21°C<'* && $(wx "$tmp/wxa" condition) == Clear ]]
+[[ -s $tmp/wxrun/minimal-lock-weather ]]
+[[ $(wx "$tmp/wxa" tonight) == 'Wind 5 km/h · tonight 11°C' ]]
+printf '%s\n' '{"temperature":30,"condition":"Rain","temperatureUnit":"fahrenheit"}' > "$tmp/wxb/minimal/weather.json"
+touch -d '2020-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
+[[ $(wx "$tmp/wxb" temp) == *'>30°F<'* && $(wx "$tmp/wxb" condition) == Rain ]]
+printf '%s\n' '{"temperature":25,"condition":"Cloudy"}' > "$tmp/wxb/minimal/weather.json"
+touch -d '2099-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
+[[ $(wx "$tmp/wxb" temp) == *'>25°C<'* && $(wx "$tmp/wxb" condition) == Cloudy ]]
+# The greeting's first name comes from GECOS without cut pipelines.
+mkdir -p "$tmp/hellobin"
+printf '#!/bin/sh\necho "anesu:x:1000:1000:Anesu Blessed,,,:/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
+# date prints the fields lock-status.sh asks for: "%H %j %u %m%d".
+printf '#!/bin/sh\nprintf "%%s\\n" "${FAKE_DATE:-08 336 2 1202}"\n' > "$tmp/hellobin/date"
+chmod +x "$tmp/hellobin/getent" "$tmp/hellobin/date"
+hello() { PATH="$tmp/hellobin:$PATH" USER=anesu FAKE_DATE=$1 sh "$ROOT/scripts/lock-status.sh" "${2:-hello}"; }
+[[ $(hello '08 001 4 0101') == 'Happy New Year, <span weight="semibold">Anesu</span>' ]] || fail "hello: $(hello '08 001 4 0101')"
+# Tuesday 1 December, 08:00: morning line (335 + 7) % 10 = 2.
+[[ $(hello '08 335 2 1201') == 'Up with the sun, <span weight="semibold">Anesu</span>' ]] || fail "hello: $(hello '08 335 2 1201')"
+printf '#!/bin/sh\necho "anesu:x:1000:1000::/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"
+[[ $(hello '08 335 2 1201') == *'>Anesu</span>' ]]
+[[ $(hello '20 364 3 1230' greeting) == *'>The day is done, anesu</span>' ]] || fail "legacy greeting: $(hello '20 364 3 1230' greeting)"
+# The lock (lock-status.sh hello) and the power menu (services/Greetings.js)
+# pick the same line at every moment: each hour, every weekday, the dates
+# with their own line and both ends of the year.
+node -e '
+const fs = require("fs"), vm = require("vm");
+const g = {}; vm.createContext(g);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8").replace(/^\.pragma library\s*/, ""), g);
+const pad = (n, w) => String(n).padStart(w, "0");
+const seen = new Set();
+const out = [];
+const add = d => {
+  const start = new Date(d.getFullYear(), 0, 1);
+  const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - start) / 864e5) + 1;
+  const fields = [pad(d.getHours(), 2), pad(day, 3), d.getDay() || 7,
+    pad(d.getMonth() + 1, 2) + pad(d.getDate(), 2)].join(" ");
+  const line = g.greet(d, "{N}");
+  seen.add(g.pickForDate(d));
+  out.push(fields + "|" + line);
+};
+for (let i = 0; i < 160; i++) add(new Date(2026, 0, 1, 0, 0, 0, i * 53 * 3600e3));
+for (const [m, dd] of [[0, 1], [11, 25], [11, 31], [11, 30], [1, 29]])
+  for (const h of [3, 9, 14, 19, 23]) add(new Date(m === 1 ? 2028 : 2026, m, dd, h));
+const total = g.pools.reduce((n, p) => n + p.length, 0);
+if (seen.size < total * 0.6) throw new Error("too few distinct greetings: " + seen.size);
+console.log(out.join("\n"));
+' "$ROOT/services/Greetings.js" > "$tmp/greetings.expected"
+while IFS='|' read -r fields expected; do
+    got=$(hello "$fields")
+    want=${expected/\{N\}/<span weight=\"semibold\">Anesu</span>}
+    [[ $got == "$want" ]] || fail "greeting at $fields: lock '$got', power menu '$want'"
+done < "$tmp/greetings.expected"
+[[ $(wc -l < "$tmp/greetings.expected") -ge 180 ]]
+# fontconfig's answer from lock.sh wins over the font file being present.
+[[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LOCK_LUCIDE=false MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
+
+# Restart and Shut down need a deliberate second click on the lock screen.
+section "lock power confirm"
+export MINIMAL_LOCK_CONFIRM_WINDOW_MS=20000  # expiry is tested with explicit timestamps
+# A frozen clock: the runner's wall clock can step mid-test (time sync), which
+# made arms look expired or from the future on random lines.
+export MINIMAL_LOCK_CONFIRM_NOW_MS=1800000000000
+mkdir -p "$tmp/powerbin" "$tmp/power-runtime"
+chmod 700 "$tmp/power-runtime"
+cat > "$tmp/powerbin/systemctl" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "$*" >> "$POWER_CALLS"
+MOCK
+chmod +x "$tmp/powerbin/systemctl"
+power() { PATH="$tmp/powerbin:$PATH" POWER_CALLS="$tmp/power-calls" XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" "$@"; }
+calls() { cat "$tmp/power-calls" 2>/dev/null; }
+power poweroff
+[[ -z $(calls) && $(power state) == poweroff ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'CLICK AGAIN TO SHUT DOWN'* ]]
+# The armed prompt is the caption's job; the icon itself does not change.
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
+# Timing is driven by explicit timestamps (and a wide gap via the test hook)
+# so slow CI runners cannot turn a "too quick" click into a confirmation.
+export MINIMAL_LOCK_CONFIRM_GAP_MS=2000
+arm_at() {  # action, ms since arming, ms since the last click
+    local now=$MINIMAL_LOCK_CONFIRM_NOW_MS
+    printf '%s %s %s\n' "$1" "$((now - $2))" "$((now - $3))" > "$tmp/power-runtime/minimal-lock-arm"
+}
+power poweroff  # a double-click is too quick to count as the confirmation
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 0
+power poweroff  # a bounce: well after arming but right after the last click
+[[ -z $(calls) && $(power state) == poweroff ]]
+arm_at poweroff 2500 2500
+power reboot    # another button re-arms instead of confirming
+[[ -z $(calls) && $(power state) == reboot ]]
+arm_at reboot 2500 2500
+power reboot
+[[ $(calls) == reboot && -z $(power state) ]]
+# Sleep clears a pending arm, so it cannot be confirmed after resuming.
+arm_at poweroff 2500 2500
+power suspend
+[[ $(calls) == $'reboot\nsuspend' && -z $(power state) ]]
+power poweroff
+[[ $(calls) == $'reboot\nsuspend' && $(power state) == poweroff ]]
+unset MINIMAL_LOCK_CONFIRM_GAP_MS
+power clear
+# An expired or malformed arm never confirms, and is removed when seen.
+printf 'poweroff 1 1\n' > "$tmp/power-runtime/minimal-lock-arm"
+[[ -z $(power state) && ! -e $tmp/power-runtime/minimal-lock-arm ]]
+power poweroff
+[[ $(calls) == $'reboot\nsuspend' ]]
+printf 'reboot; rm\n' > "$tmp/power-runtime/minimal-lock-arm"
+[[ -z $(power state) ]]
+# Without a private runtime directory the arm lives under ~/.cache, and a
+# planted symlink is replaced rather than written through.
+mkdir -p "$tmp/powerhome/.cache/minimal"
+printf 'keep\n' > "$tmp/power-victim"
+ln -s "$tmp/power-victim" "$tmp/powerhome/.cache/minimal/lock-arm"
+HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" PATH="$tmp/powerbin:$PATH" sh "$ROOT/scripts/lock-confirm.sh" reboot
+[[ $(cat "$tmp/power-victim") == keep && ! -L $tmp/powerhome/.cache/minimal/lock-arm ]]
+[[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR="" sh "$ROOT/scripts/lock-confirm.sh" state) == reboot ]]
+# A runtime directory owned by someone else is not trusted either.
+if [[ $(id -u) != 0 ]]; then
+    [[ $(HOME="$tmp/powerhome" XDG_RUNTIME_DIR=/ sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/powerhome/.cache/minimal/lock-arm" ]]
+fi
+[[ $(XDG_RUNTIME_DIR="$tmp/power-runtime" sh "$ROOT/scripts/lock-confirm.sh" path) == "$tmp/power-runtime/minimal-lock-arm" ]]
+for action in suspend logout reboot poweroff; do
+    grep -q "^  onclick = .*/lock-confirm.sh $action$" "$ROOT/hypr/hyprlock.conf"
+done
+if grep -Eq '^  onclick = systemctl (reboot|poweroff)$' "$ROOT/hypr/hyprlock.conf"; then fail 'one-click power action on the lock screen'; fi
+unset MINIMAL_LOCK_CONFIRM_WINDOW_MS MINIMAL_LOCK_CONFIRM_NOW_MS
 
 # Pointer hitboxes use logical dimensions on scaled and rotated monitors.
 section "lock hitboxes"
@@ -201,15 +588,62 @@ cat > "$tmp/bin/hyprctl" <<'MOCK'
 MOCK
 chmod +x "$tmp/bin/hyprctl"
 export MOCK_MONITORS='[{"x":0,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":0}]'
-[[ $(ZENITH_HOVER_POS='1214,650' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
-[[ $(ZENITH_HOVER_POS='1214,500' sh "$ROOT/scripts/lock-hover.sh" state) == 0 ]]
+[[ $(MINIMAL_HOVER_POS='1214,650' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(MINIMAL_HOVER_POS='1214,500' sh "$ROOT/scripts/lock-hover.sh" state) == 0 ]]
 export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":1}]'
-[[ $(ZENITH_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+[[ $(MINIMAL_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
+
+# Performance: no process is spawned on a fixed poll while nothing shows it.
+# The NetworkManager owner poll (a busctl every 30 s, log line only) is gone,
+# the hardware probes wait for a visible System reading, and login chores
+# wait until the shell is up.
+! grep -q 'GetNameOwner' "$ROOT/services/NetworkService.qml"
+grep -A2 'id: gpuQuery\|property Process gpuQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
+grep -A2 'property Process sensorPathQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
+grep -q 'hardwareProbed = true' "$ROOT/services/SystemService.qml"
+for chore in wallpaperLibrary loginVideoLibrary appDarkTheme; do
+    ! grep -A2 "id: $chore\$" "$ROOT/shell.qml" | grep -q 'running: true'
+    grep -q "$chore.running = true" "$ROOT/shell.qml"
+done
+[[ -x $ROOT/scripts/perf-snapshot.sh ]]
+snapshot=$(bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -Eq '^new_processes_per_minute=[0-9]+$' <<< "$snapshot"
+grep -q '^shell_running=' <<< "$snapshot"
+grep -q 'perf-snapshot.sh' "$ROOT/scripts/doctor.sh"
+
+# The hover watcher slows down while the pointer rests (a long idle lock
+# must not run hyprctl 4x a second for hours) and stays fast while it moves.
+mkdir -p "$tmp/hoverwatch/bin"
+cat > "$tmp/hoverwatch/bin/hyprctl" <<'MOCK'
+#!/bin/sh
+case "$1" in
+  cursorpos)
+    n=$(($(cat "$HOVER_COUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$HOVER_COUNT"
+    if [ "${HOVER_MOVING:-0}" = 1 ]; then echo "$n, 500"; else echo "1214, 500"; fi ;;
+  monitors) echo "$MOCK_MONITORS" ;;
+esac
+MOCK
+cat > "$tmp/hoverwatch/bin/pgrep" <<'MOCK'
+#!/bin/sh
+exit 0
+MOCK
+chmod +x "$tmp/hoverwatch/bin/hyprctl" "$tmp/hoverwatch/bin/pgrep"
+hover_samples() { # moving? -> cursorpos calls in 5 s
+    rm -f "$tmp/hoverwatch/count"
+    HOVER_COUNT=$tmp/hoverwatch/count HOVER_MOVING=$1 XDG_RUNTIME_DIR=$tmp/hoverwatch \
+        PATH="$tmp/hoverwatch/bin:$PATH" timeout 5 sh "$ROOT/scripts/lock-hover.sh" watch || true
+    cat "$tmp/hoverwatch/count"
+}
+resting=$(hover_samples 0)
+moving=$(hover_samples 1)
+# Fast only: ~20 in 5 s. Resting: 8 fast ticks, then 2x a second: ~14.
+(( moving >= 16 )) || { echo "moving pointer sampled $moving times in 5 s" >&2; exit 1; }
+(( resting <= 15 && resting >= 10 )) || { echo "resting pointer sampled $resting times in 5 s" >&2; exit 1; }
 
 # Avatar conversion names a PNG explicitly and atomically mirrors it for SDDM.
 section "avatar conversion"
-mkdir -p "$tmp/avatarconfig/zenith" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
-printf 'source' > "$tmp/avatarconfig/zenith/avatar.png"
+mkdir -p "$tmp/avatarconfig/minimal" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
+printf 'source' > "$tmp/avatarconfig/minimal/avatar.png"
 cat > "$tmp/avatarbin/magick" <<'MOCK'
 #!/bin/sh
 for arg do output=$arg; done
@@ -217,9 +651,9 @@ case "$output" in png:*) printf 'png-image' > "${output#png:}" ;; *) exit 1 ;; e
 MOCK
 chmod +x "$tmp/avatarbin/magick"
 env PATH="$tmp/avatarbin:$PATH" XDG_CONFIG_HOME="$tmp/avatarconfig" \
-    XDG_CACHE_HOME="$tmp/avatarcache" ZENITH_SHARED_DIR="$tmp/avatarshared" \
+    XDG_CACHE_HOME="$tmp/avatarcache" MINIMAL_SHARED_DIR="$tmp/avatarshared" \
     sh "$ROOT/scripts/lock-avatar.sh"
-grep -qx 'png-image' "$tmp/avatarcache/zenith/avatar.png"
+grep -qx 'png-image' "$tmp/avatarcache/minimal/avatar.png"
 grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 [[ -z $(find "$tmp/avatarshared" "$tmp/avatarcache" -name '*.tmp.*' -print) ]]
 
@@ -227,8 +661,8 @@ grep -qx 'png-image' "$tmp/avatarshared/avatar.png"
 # single-instance flock alive after a lock exits.
 section "lock starts without waiting for status helpers"
 mkdir -p "$tmp/asynclock/scripts" "$tmp/asyncruntime" "$tmp/asyncbin"
-cp "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/asynclock/scripts/"
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     cat > "$tmp/asynclock/scripts/$script" <<'MOCK'
 #!/bin/sh
 printf '%s\n' "$$" >> "$ASYNC_PIDS"
@@ -255,20 +689,94 @@ unset ASYNC_PIDS ASYNC_LOG
 # A failed locker is not hidden by cleanup; notification holds are released.
 section "locker failure"
 mkdir -p "$tmp/mocklock/scripts" "$tmp/mocklock/build" "$tmp/lockruntime" "$tmp/lockbin"
-cp "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/lock.sh"
-for script in lock-avatar.sh lock-status.sh; do
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/mocklock/scripts/"
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/zenith-notifyctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/minimal-native"
 printf '#!/bin/sh\nexit 23\n' > "$tmp/lockbin/hyprlock"
-chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/zenith-notifyctl" "$tmp/lockbin/hyprlock"
+chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/minimal-native" "$tmp/lockbin/hyprlock"
 lock_rc=0
 env PATH="$tmp/lockbin:$PATH" XDG_RUNTIME_DIR="$tmp/lockruntime" LOCK_MOCK_LOG="$tmp/lock-log" \
     sh "$tmp/mocklock/scripts/lock.sh" || lock_rc=$?
 [[ $lock_rc == 23 ]]
-grep -q '^hold ' "$tmp/lock-log"
-grep -q '^release ' "$tmp/lock-log"
+grep -q '^notifyctl hold ' "$tmp/lock-log"
+grep -q '^notifyctl release ' "$tmp/lock-log"
+
+# The jq-derived layout env is cached on the lock path: a warm Super+L must
+# not fork hyprctl + jq again. Monitor/reload changes invalidate it via the
+# stamp touched by hyprland.lua.
+section "lock layout env cache"
+mkdir -p "$tmp/cachelock/scripts" "$tmp/cachelock/build" "$tmp/cachelock/bin" \
+    "$tmp/cachelock/config/minimal" "$tmp/cachelock/config/hypr" \
+    "$tmp/cachelock/state/minimal" "$tmp/cachelock/run"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/cachelock/scripts/"
+cat > "$tmp/cachelock/scripts/lock-layout.sh" <<'MOCK'
+#!/bin/sh
+printf 'env\n' >> "$ENV_CALLS"
+[ -z "${LAYOUT_FAIL:-}" ] || exit 1
+printf 'false 24 1 #bbc9e7\n'
+MOCK
+for script in lock-avatar.sh lock-status.sh lock-day.sh; do
+    printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/scripts/$script"
+done
+cat > "$tmp/cachelock/scripts/lock-hover.sh" <<'MOCK'
+#!/bin/sh
+if flock -n 9 2>/dev/null; then printf 'hover-fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'hover-fd9-free\n' >> "$ENV_LOCK_LOG"; fi
+exit 0
+MOCK
+printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/build/minimal-native"
+cat > "$tmp/cachelock/bin/hyprlock" <<'MOCK'
+#!/bin/sh
+printf 'CLOCK=%s ACCENT=%s\n' "${MINIMAL_LOCK_CLOCK:-}" "${MINIMAL_LOCK_ACCENT:-}" >> "$ENV_LOCK_LOG"
+if flock -n 9 2>/dev/null; then printf 'fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'fd9-free\n' >> "$ENV_LOCK_LOG"; fi
+MOCK
+chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-native" "$tmp/cachelock/bin/hyprlock"
+printf '{}\n' > "$tmp/cachelock/config/minimal/settings.json"
+printf '{}\n' > "$tmp/cachelock/config/hypr/monitors.lua"
+printf '{}\n' > "$tmp/cachelock/state/minimal/palette.json"
+: > "$tmp/cachelock/env-calls"; : > "$tmp/cachelock/env-lock-log"
+env_cache_run() {
+    env -u MOCK_MONITORS PATH="$tmp/cachelock/bin:$PATH" XDG_RUNTIME_DIR="$tmp/cachelock/run" \
+        XDG_CONFIG_HOME="$tmp/cachelock/config" XDG_STATE_HOME="$tmp/cachelock/state" \
+        ENV_CALLS="$tmp/cachelock/env-calls" ENV_LOCK_LOG="$tmp/cachelock/env-lock-log" \
+        timeout 4 sh "$tmp/cachelock/scripts/lock.sh"
+}
+env_cache_run
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 1 ]] || fail 'lock layout env cache missed a warm lock'
+[[ -f "$tmp/cachelock/run/minimal-lock-env-cache" ]] || fail 'no lock env cache file'
+touch "$tmp/cachelock/config/minimal/settings.json"
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 2 ]] || fail 'settings change did not invalidate lock env cache'
+touch "$tmp/cachelock/run/minimal-lock-env-stamp"
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 3 ]] || fail 'monitor stamp did not invalidate lock env cache'
+[[ $(grep -c '^CLOCK=24 ACCENT=#bbc9e7$' "$tmp/cachelock/env-lock-log") == 4 ]] \
+    || fail 'cached lock env was not exported to hyprlock'
+grep -qx 'fd9-free' "$tmp/cachelock/env-lock-log" || fail 'flock leaked into the locker'
+grep -qx 'hover-fd9-free' "$tmp/cachelock/env-lock-log" || fail 'flock leaked into the hover watcher'
+# A failed layout pass locks with fallbacks but must not cache them.
+rm -f "$tmp/cachelock/run/minimal-lock-env-cache"
+LAYOUT_FAIL=1 env_cache_run
+[[ ! -e $tmp/cachelock/run/minimal-lock-env-cache ]] || fail 'fallback lock env was cached'
+env_cache_run
+[[ $(wc -l < "$tmp/cachelock/env-calls") == 5 ]] || fail 'lock after a failed pass did not recompute'
+[[ -f $tmp/cachelock/run/minimal-lock-env-cache ]] || fail 'successful pass after a failure was not cached'
+# The stamp callback in hyprland.lua runs on monitor changes; a nil `paths`
+# there fails silently and leaves the cache stale after a hotplug.
+python3 - "$ROOT/hypr/hyprland.lua" <<'PY'
+import re, sys
+text = open(sys.argv[1]).read()
+code = re.sub(r"--[^\n]*", "", text)   # comments may mention paths.quote
+use = re.search(r"\bpaths\.\w", code)
+assert use, "hyprland.lua no longer uses paths"
+local = re.search(r'^local paths = require\("paths"\)', code, re.M)
+assert local and local.start() < use.start(), "hyprland.lua uses paths without `local paths = require(\"paths\")`"
+for event in ("monitor.added", "monitor.removed", "monitor.layout_changed", "config.reloaded"):
+    assert f'"{event}"' in text, f"lock env stamp misses {event}"
+PY
 
 # Guard the shared, modest corner values and non-pill lock input.
 section "corner values"
@@ -280,15 +788,15 @@ grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
 
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
 section "foot config"
-grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
-grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.78'
+grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
+grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
 grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 
 # A minimal PATH guarantees that mandatory desktop commands are unavailable.
 section "check.sh missing commands"
 mkdir "$tmp/minimal"
 for c in bash find wc tr dirname grep head sed; do ln -s "$(command -v "$c")" "$tmp/minimal/$c"; done
-if ZENITH_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
+if MINIMAL_REQUIRE_LUA=0 PATH="$tmp/minimal" bash "$ROOT/scripts/check.sh" >"$tmp/check.log" 2>&1; then
     echo 'verification falsely passed with missing commands' >&2; exit 1
 fi
 grep -q 'required command(s) or build artefact(s) missing' "$tmp/check.log"
@@ -297,25 +805,25 @@ section "launcher shortcuts"
 export XDG_CONFIG_HOME="$tmp/config"
 mkdir -p "$XDG_CONFIG_HOME/hypr"
 cat > "$XDG_CONFIG_HOME/hypr/shortcuts.lua" <<'OLD'
--- ZENITH-MANAGED-SHORTCUTS
-hl.bind("SUPER + A", hl.dsp.global("zenith:launcher"))
+-- MINIMAL-MANAGED-SHORTCUTS
+hl.bind("SUPER + A", hl.dsp.global("minimal:launcher"))
 bind("SUPER + V", "keep-clipboard")
 bind("SUPER + comma", "quickshell ipc call settings open")
 OLD
 bash "$ROOT/scripts/shortcutctl.sh" migrate
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + V", "keep-clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + comma", paths.script("qs-ipc.sh") .. " call settings open")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
 grep -Fxq 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'pcall(hl.unbind, "SUPER+comma")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-! grep -q 'hl.dsp.global("zenith:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+if grep -q 'hl.dsp.global("minimal:launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"; then fail 'shortcuts.lua still binds the old minimal:launcher global'; fi
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 section "lock shortcut"
 # Super+L is the only lock binding and nothing else claims L.
 [[ $(grep -Eic '"[^"]*\+ (ALT \+ )?l"' "$ROOT/hypr/keybinds.lua") == 1 ]]
-grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))' "$ROOT/hypr/keybinds.lua"
+grep -Fq 'hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(minimal_lock))' "$ROOT/hypr/keybinds.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' >/dev/null
 grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 # Quickshell IPC must name the checkout: the shell is started with
@@ -323,7 +831,11 @@ grep -Fq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XD
 [[ -x "$ROOT/scripts/qs-ipc.sh" ]]
 grep -Fq 'quickshell -p "$root" ipc' "$ROOT/scripts/qs-ipc.sh"
 grep -Fq 'paths.script("qs-ipc.sh") .. " call settings open"' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-! grep -Rqs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts"
+# The one allowed mention is shortcutctl.sh's migration, which rewrites old
+# "quickshell ipc call" bindings into the qs-ipc.sh form.
+stray_ipc=$(grep -Rs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts" \
+    | grep -v '^[^:]*scripts/shortcutctl.sh:.*sed -i ' || true)
+[[ -z $stray_ipc ]] || fail "hypr/ or scripts/ still call quickshell ipc directly: $stray_ipc"
 # Validate every default registration and the generated managed overrides using
 # the actual Lua module with a fake Hyprland API (not a real compositor).
 lua_bin=""
@@ -333,38 +845,61 @@ done
 if [[ -n $lua_bin ]]; then
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT"
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+    "$lua_bin" "$ROOT/tests/env-path-tests.lua" "$ROOT"
+    "$lua_bin" "$ROOT/tests/hyprland-events-tests.lua" "$ROOT"
 else
     skip "Lua not installed: keybinding execution tests"
 fi
-# The shortcut targets a registered IPC method and the Island's session page.
+# The shortcut targets a registered IPC method and the full-screen power menu,
+# which Hyprland blurs through its own layer namespace.
 grep -Fq 'target: "session-page"' "$ROOT/core/ShellActions.qml"
 grep -Fq 'root.sessionToggleRequested()' "$ROOT/core/ShellActions.qml"
-grep -Fq 'islandController.togglePage("session")' "$ROOT/island/Island.qml"
+# The toggle handler must really open and close the overlay.
+awk '/function onSessionToggleRequested\(\)/,/^        }$/' "$ROOT/panels/PowerOverlay.qml" > "$tmp/power-toggle"
+grep -Fq 'overlay.hide()' "$tmp/power-toggle"
+grep -Fq 'overlay.show()' "$tmp/power-toggle"
+grep -Fq 'WlrLayershell.namespace: "minimal:power"' "$ROOT/panels/PowerOverlay.qml"
+# ...and the layer rule that matches its namespace must enable blur.
+awk '/namespace = "\^\(minimal:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
+grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
+grep -Fq 'source: Qt.resolvedUrl("panels/PowerOverlay.qml")' "$ROOT/shell.qml"
 
-! grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+if grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"; then fail 'shortcuts.lua still lists ALT + L'; fi
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'pcall(hl.unbind, "SUPER+L")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# Generated capture keys move from qs-ipc to minimal-native ctl's fast path.
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' \
+    'bind("SUPER + SHIFT + S", paths.script("qs-ipc.sh") .. " call capture screenshot region copy")' \
+    'bind("SUPER + SHIFT + R", paths.script("qs-ipc.sh") .. " call capture record region")' \
+    > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+grep -Fxq 'bind("SUPER + SHIFT + S", paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture region copy")' \
+    "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "region shortcut not migrated"
+grep -Fxq 'bind("SUPER + SHIFT + R", paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture record")' \
+    "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "recording shortcut not migrated"
 
 # Older generated files omitted disabled actions rather than unbinding them.
 section "legacy shortcuts"
-printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + V", "keep-clipboard")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 bash "$ROOT/scripts/shortcutctl.sh" apply '' true >/dev/null
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/zenith-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
-# Guard the single Rofi path, fresh desktop scan and rounded thumbnail masks.
+# Guard the single Rofi path, desktop cache and rounded thumbnail masks.
 section "rofi and picker"
-grep -Fq 'drun-use-desktop-cache:      false;' "$ROOT/rofi/launcher.rasi"
-grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/zenith-ctl.c"
+# The desktop cache is on; minimal-native ctl forces a rescan when apps change
+# (tests/native-client-tests.sh covers that).
+grep -Fq 'drun-use-desktop-cache:      true;' "$ROOT/rofi/launcher.rasi"
+grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.
 # These checks do not replace real compositor/monitor placement tests.
@@ -372,19 +907,86 @@ grep -Eq '^    location:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    anchor:[[:space:]]+north east;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    x-offset:[[:space:]]+-32px;' "$ROOT/rofi/clipboard.rasi"
 grep -Eq '^    y-offset:[[:space:]]+36px;' "$ROOT/rofi/clipboard.rasi"
-! grep -q 'zenith:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"
-for layout in grid-view coverflow; do
-    grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
-done
-for layout in floating coverflow grid-view; do
-    sed -n '/id: bgImageB/,/^ *}/p' "$ROOT/picker/layouts/shell-$layout.qml" | grep -q 'sourceSize.width:'
-done
+if grep -q 'minimal:launcher\|SUPER + SHIFT + A' "$ROOT/hypr/keybinds.lua"; then fail 'keybinds.lua still binds minimal:launcher or SUPER + SHIFT + A'; fi
+# OCR must not wipe the clipboard when the selection is cancelled or no text
+# is found: both paths go through `capturectl.sh ocr`, tested above.
+ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
+[[ $ocr_bind == *'area("ocr")'* ]] \
+    || fail 'OCR binding bypasses capturectl ocr'
+
+# Every picker layout shares the quarter-resolution blurred backdrop, and
+# the gallery layout keeps its real mirror reflection and date pill.
+grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
+if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
+grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
+grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
+grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
+# The picker lives in the desktop shell: a layout that quits, or reads its
+# config relative to the Quickshell root, would take the shell down or read
+# the wrong file once hosted there.
+if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-floating.qml"; then
+    fail "picker layout floating quits or reads its config from the Quickshell root"
+fi
+grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-floating.qml"
+grep -Fq 'source: Qt.resolvedUrl("picker/PickerHost.qml")' "$ROOT/shell.qml"
+grep -q 'active: root.open$' "$ROOT/picker/PickerHost.qml"
+grep -q 'target: "picker"' "$ROOT/core/ShellActions.qml"
+if grep -q 'toggle", "picker"' "$ROOT/core/ShellActions.qml" "$ROOT/panels/DashboardQuickStrip.qml"; then
+    fail "the shell still starts a second picker process"
+fi
+# minimal-native ctl hands Super+W to the shell's socket, and only starts the
+# standalone picker when nothing (or a stale or foreign file) answers there.
+cat > "$tmp/ctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int ctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return ctl_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" "$tmp/ctl_wrapper.c" -o "$tmp/minimal-native-ctl-real"
+pick_rt="$tmp/picker-rt"
+mkdir -p "$pick_rt"
+chmod 700 "$pick_rt"
+python3 - "$tmp/minimal-native-ctl-real" "$pick_rt" <<'PY'
+import os, socket, subprocess, sys
+ctl, rt = sys.argv[1], sys.argv[2]
+sock = os.path.join(rt, "minimal-shell.sock")
+env = dict(os.environ, XDG_RUNTIME_DIR=rt, MINIMAL_ROOT=os.path.join(rt, "no-root"))
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(sock)
+server.listen(1)
+def toggle():
+    # The forked fallback child keeps stderr open, so this also collects
+    # its "picker missing" report (there is no picker under no-root).
+    result = subprocess.run([ctl, "toggle", "picker"], env=env,
+                            capture_output=True, timeout=5)
+    assert result.returncode == 0, result
+    return b"picker missing" in result.stderr
+assert not toggle(), "the shell socket was ignored"
+conn, _ = server.accept()
+conn.settimeout(2)
+assert conn.recv(64) == b"picker toggle\n"
+conn.close()
+server.close()
+# Stale socket: nothing listens, so the standalone picker starts instead.
+assert toggle(), "no fallback for a stale socket"
+os.unlink(sock)
+# A regular file is never a shell socket.
+open(sock, "w").close()
+assert toggle(), "no fallback for a non-socket"
+os.unlink(sock)
+assert toggle(), "no fallback without a socket"
+PY
 
 # Exercise the actual QML history/queue JavaScript without a compositor.
 section "notification JavaScript"
 # The daemon creates notify-state.json after the shell starts; a watcher that
 # opened before creation must retry instead of staying empty forever.
 grep -Fq 'stateRetryTimer.restart()' "$ROOT/services/NotificationBridge.qml"
+# The countdown ring repaints the whole Island (and its blur): at most 4 Hz.
+grep -Fq '? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))' "$ROOT/island/NotifyCard.qml"
+grep -Fq 'interval: root.countdownInterval' "$ROOT/island/NotifyCard.qml"
+if grep -Eq 'interval: (100|50)$' "$ROOT/island/NotifyCard.qml"; then fail "notification card polls faster than 4 Hz"; fi
 grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qml"
 # Auto hide leaves no resting Island, so popups must be free-floating: no
 # leftover pill, no drip connector, and no phantom input region on top.
@@ -401,11 +1003,12 @@ grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
     "$ROOT/island/NotifyCard.qml"
 grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
     "$ROOT/island/Island.qml"
-# A hotplugged output must be named explicitly to the wallpaper daemon, or
-# the new screen stays black until the user re-applies the wallpaper.
+# A hotplugged output must trigger a wallpaper repaint. HyprlandService
+# emits topologyChanged on monitor add/remove/reload, and WallpaperService
+# listens to it and calls repaint() directly — no separate process needed.
 section "hotplug wallpaper repaint"
-grep -Fq 'wallpaperHotplugRepaint.running = true' "$ROOT/shell.qml"
-grep -Fq '"wallpaper", "repaint"' "$ROOT/shell.qml"
+grep -Fq 'onTopologyChanged' "$ROOT/services/WallpaperService.qml"
+grep -Fq 'root.repaint()' "$ROOT/services/WallpaperService.qml"
 grep -Fq '"repaint" => wallpaper::repaint()' "$ROOT/native/src/main.rs"
 grep -Fq 'fn connected_outputs()' "$ROOT/native/src/wallpaper.rs"
 grep -Fq 'outputs.join(",")' "$ROOT/native/src/wallpaper.rs"
@@ -430,7 +1033,7 @@ function methods(path, begin, end) {
   const start = text.indexOf(begin), stop = text.indexOf(end, start);
   assert(start >= 0 && stop > start);
   return text.slice(start, stop)
-    .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string)/g, 'function $1($2)')
+    .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string|int|real)/g, 'function $1($2)')
     .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
 }
 let saved = '';
@@ -455,6 +1058,7 @@ const updates = {history:[], current:null, unread:0, pendingUpdates:{}, updateSc
   doNotDisturb:false, NotificationUrgency:{Critical:2},
   Config:{notifications:{allowCriticalAlerts:true,showPopups:true,historyLimit:50}},
   HyprlandService:{identityProvenance:()=>null},
+  SoundService:{heard:[], notificationArrived(critical, hints){this.heard.push([critical, hints])}},
   persistHistory(){}, presentationRequested(){}, presentationDismissRequested(){},
   Qt:{callLater: fn => deferred.push(fn)}};
 updates.root = updates; vm.createContext(updates);
@@ -464,7 +1068,10 @@ const notification = {id:1, summary:'Building', body:'Starting', urgency:1, acti
   appName:'Build', appIcon:'', desktopEntry:'', image:'', closed:signal()};
 for (const name of ['summaryChanged','bodyChanged','appNameChanged','appIconChanged',
   'desktopEntryChanged','imageChanged','urgencyChanged','actionsChanged']) notification[name]=signal();
+notification.hints = {'suppress-sound': true};
 updates.receive(notification);
+// Each new notification asks SoundService once, with the sender's hints.
+assert.equal(JSON.stringify(updates.SoundService.heard), JSON.stringify([[false, {'suppress-sound': true}]]));
 const originalKey = updates.history[0].key, originalTime = updates.history[0].timestamp;
 notification.summary='Complete'; notification.body='Success';
 notification.summaryChanged.emit(); notification.bodyChanged.emit();
@@ -472,6 +1079,35 @@ assert.equal(deferred.length, 1); deferred.shift()();
 assert.equal(updates.history[0].title, 'Complete');
 assert.equal(updates.history[0].key, originalKey);
 assert(updates.history[0].timestamp > originalTime);
+// Notification clicks reach the app: loose identity matching, newest window.
+const hypr = {toplevels: [], validAddress: a => /^0x[0-9a-f]+$/.test(String(a)), stableClientId: () => ''};
+hypr.root = hypr; vm.createContext(hypr);
+vm.runInContext(methods('/services/HyprlandService.qml', 'function identityKeys(', 'function snapshotToplevelForPid('), hypr);
+const top = (address, cls, focus) => ({lastIpcObject: {address, class: cls, pid: 7, focusHistoryID: focus}});
+const tops = [top('0x1', 'thunderbird', 3), top('0x2', 'google-chrome', 5), top('0x3', 'google-chrome', 1)];
+assert.equal(hypr.identityProvenance('org.mozilla.Thunderbird.desktop', 'Thunderbird', tops).address, '0x1');
+assert.equal(hypr.identityProvenance('', 'Google Chrome', tops).address, '0x3');
+assert.equal(hypr.identityProvenance('', 'notify-send', tops), null);
+const activations = [];
+const notif = {pendingExactFocus: null, activations,
+  HyprlandService: {hasValidExactProvenance: p => !!(p && p.exact),
+    identityProvenance: (entry, name) => name === 'Open' ? {address: '0x9'} : null},
+  DesktopEntries: {byId: id => id === 'closed-app' ? {noDisplay: false, execute() { activations.push('launch'); }} : null,
+    heuristicLookup: () => null},
+  requestTransientDismiss() { activations.push('dismiss'); }, activationCompleted() {},
+  queueExactFocus(p) { activations.push('focus:' + p.address); }};
+notif.root = notif; vm.createContext(notif);
+vm.runInContext(methods('/services/NotificationService.qml', 'function desktopEntryFor(', 'function invokeAction('), notif);
+const invoked = {identifier: 'default', invoke() { activations.push('action'); }};
+assert(notif.activate({provenance: {exact: true, address: '0x5'}}));
+assert(notif.activate({appName: 'Open', actions: [invoked]}));
+assert(notif.activate({appName: 'Gone', actions: [invoked]}));
+assert(notif.activate({appName: 'Closed', desktopEntry: 'closed-app.desktop', actions: []}));
+assert(!notif.activate({appName: 'notify-send', actions: []}));
+assert.deepStrictEqual(activations, ['dismiss', 'focus:0x5', 'action', 'dismiss', 'focus:0x9',
+  'action', 'dismiss', 'launch', 'dismiss']);
+assert(!notif.canActivate({appName: 'notify-send', actions: []}));
+assert(notif.canActivate({appName: 'Closed', desktopEntry: 'closed-app'}));
 const bridge = {Config: {appearance: {reducedMotion: false}, island: {mediaWidth: 720}, notifications: {
   cardHeight: 74, cardGap: 8, timeout: 5000, criticalTimeout: 9000}},
   plain: x => x, enqueue: (cmd, payload) => { bridge.sent = payload; }};
@@ -479,6 +1115,15 @@ bridge.root = bridge; vm.createContext(bridge);
 vm.runInContext(methods('/services/NotificationBridge.qml', 'function sync(entries:', 'function hold('), bridge);
 bridge.sync([{id: 2, timestamp: 2}, {id: 1, timestamp: 1}]);
 assert.deepStrictEqual(Array.from(bridge.sent.cards, card => card.id), [1, 2]);
+// notify-send -t is honoured (clamped); -1/0 and junk use the settings, and
+// a critical alert can only be made to stay longer.
+bridge.sync([{id: 1, timestamp: 1, expireTimeout: 3000}, {id: 2, timestamp: 2, expireTimeout: -1},
+  {id: 3, timestamp: 3, expireTimeout: 0}, {id: 4, timestamp: 4, expireTimeout: 120000},
+  {id: 5, timestamp: 5, expireTimeout: 200}, {id: 6, timestamp: 6, expireTimeout: 'x'},
+  {id: 7, timestamp: 7, critical: true, expireTimeout: 2000},
+  {id: 8, timestamp: 8, critical: true, expireTimeout: 12000}]);
+assert.deepStrictEqual(Object.fromEntries(Array.from(bridge.sent.cards, card => [card.id, card.timeout])),
+  {1: 3000, 2: 5000, 3: 5000, 4: 30000, 5: 1000, 6: 5000, 7: 9000, 8: 12000});
 const calls = [];
 const surface = {presentationTarget:true, notificationSurfaceHeld:false,
   NotificationBridge:{active:true, hold: value => calls.push('hold:'+value),
@@ -500,7 +1145,7 @@ assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
 // adjustments follow the active compact state, and auto-hide releases space.
 const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
-const zoneEnd = islandSource.indexOf('\n\n    // A separate namespace', zoneStart);
+const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
 const zoneExpr = islandSource.slice(zoneStart + '    exclusiveZone: '.length, zoneEnd);
 const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:30,
@@ -649,6 +1294,193 @@ net.failSavedWifiAttempt(reasons.NoSecrets);
 assert.deepStrictEqual(needs, ['Saved']);
 assert.equal(cc.wifiCredentialNetwork, freshWifi);
 
+// Audio routing: identity, ordering and automatic switching use the real
+// AudioService functions with plain node objects.
+const audio = {Config: {audio: {autoSwitchOutput: true, pauseOnDisconnect: true}}, Icons: {headphones: 'H', monitor: 'M', mic: 'I', volume: 'V'},
+  activeOutputKey: '', activeOutputKind: '', previousOutputKey: '', previousOutputKind: '', previousOutputAt: 0,
+  MediaService: {pauseAll() { audio.pauses += 1; return 1; }}, pauses: 0,
+  portLabels: {}, headphoneJacks: {}, bluetoothCards: {}, devicesSettled: true, jackStateLoaded: true,
+  knownOutputKeys: {}, settleAttempts: 0, profileSwitchAddress: '', selected: [], inputDevices: [], Pipewire: {},
+  pendingMicAddress: '', pendingInputKey: '', pendingOutputAddress: '', profileQueue: [], helperPath: 'audioctl.sh',
+  profileProcess: {running: false}, profileGuard: {restart() {}}, inputKeyGuard: {restart() {}},
+  outputSettle: {restart() { audio.settleRestarted = true; }}};
+audio.root = audio; vm.createContext(audio);
+vm.runInContext(methods('/services/AudioService.qml', 'function displayName(', 'function setVolume('), audio);
+vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevice(', 'function refreshRoutingState('), audio);
+audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
+const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
+const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+const speakers = node(40, 'alsa_output.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+const hdmi = node(41, 'alsa_output.pci-0000_00_1f.3.hdmi-stereo', 'Built-in Audio Digital Stereo (HDMI)');
+const pods = node(77, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'device.api': 'bluez5'});
+const podsCall = node(79, 'bluez_output.AA_BB_CC_DD_EE_FF.1', 'EarPods', {'api.bluez5.address': 'AA:BB:CC:DD:EE:FF'});
+const usb = node(90, 'alsa_output.usb-Logitech_G435-00.analog-stereo', 'G435 Headset');
+const easy = node(95, 'easyeffects_sink', 'Easy Effects Sink');
+assert.equal(audio.bluetoothAddress(pods), 'AA:BB:CC:DD:EE:FF');
+// Volume limit: channels above maxVolumePercent are capped one by one (balance
+// kept); in-range volumes are left alone.
+audio.Config.audio.maxVolumePercent = 100; audio.available = true;
+audio.sink = {audio: {volumes: [1.45, 1.2]}};
+assert.equal(audio.enforceVolumeLimit(), true);
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,1]');
+audio.sink = {audio: {volumes: [1.3, 0.8]}}; audio.enforceVolumeLimit();
+assert.equal(JSON.stringify(audio.sink.audio.volumes), '[1,0.8]');
+const untouched = [0.6, 0.5]; audio.sink = {audio: {volumes: untouched}};
+assert.equal(audio.enforceVolumeLimit(), false); assert.equal(audio.sink.audio.volumes, untouched);
+audio.available = false; audio.sink = undefined;
+// Keybinds never raise past 100% (software amplification distorts speakers).
+const binds = fs.readFileSync(process.env.ROOT + '/hypr/keybinds.lua', 'utf8');
+const raises = binds.split('\n').filter(line => /set-volume.*%\+/.test(line));
+assert(raises.length >= 2, 'volume raise binds found');
+for (const line of raises) assert(/set-volume -l 1\.0 /.test(line), 'uncapped volume raise: ' + line);
+assert.deepStrictEqual([speakers, hdmi, pods, usb, easy].map(audio.deviceKind),
+  ['builtin', 'hdmi', 'bluetooth', 'usb', 'virtual']);
+// HDMI on the built-in card and a headset's call profile are not new devices.
+assert.equal(audio.deviceKey(speakers), audio.deviceKey(hdmi));
+assert.equal(audio.deviceKey(pods), audio.deviceKey(podsCall));
+assert.notEqual(audio.deviceKey(usb), audio.deviceKey(speakers));
+// Current device first, then headphones-like, built-in, HDMI, virtual: earbuds
+// are never pushed out of view behind the built-in outputs.
+assert.deepStrictEqual(audio.sortDevices([easy, hdmi, speakers, usb, pods], speakers).map(n => n.id),
+  [40, 77, 90, 41, 95]);
+// Arrivals: earbuds and USB headsets take over; HDMI and virtual sinks never do.
+audio.outputDevices = [speakers]; audio.sink = speakers; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, []);
+audio.outputDevices = [speakers, hdmi, easy]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, []);
+audio.outputDevices = [speakers, hdmi, easy, pods]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, [pods.name]);
+audio.evaluateOutputs();  // already known: no repeated switching
+assert.deepStrictEqual(audio.selected, [pods.name]);
+// Taking the earbuds out and back in (reconnect without Minimal) switches again.
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
+assert.deepStrictEqual(audio.selected, [pods.name, pods.name]);
+// A profile change in flight never counts as a new arrival.
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.profileSwitchAddress = 'AA:BB:CC:DD:EE:FF';
+audio.outputDevices = [speakers, podsCall]; audio.evaluateOutputs();
+assert.equal(audio.selected.length, 2); audio.profileSwitchAddress = '';
+// Nodes still binding are waited for rather than judged half-ready.
+audio.outputDevices = [speakers, {...usb, ready: false}]; audio.settleRestarted = false;
+audio.evaluateOutputs(); assert(audio.settleRestarted); assert.equal(audio.selected.length, 2);
+// A USB headset brings its microphone along; nothing else touches the input.
+const usbMic = node(91, 'alsa_input.usb-Logitech_G435-00.mono-fallback', 'G435 Headset');
+audio.Pipewire = {}; audio.inputDevices = [mic0(), usbMic]; audio.source = audio.inputDevices[0];
+audio.outputDevices = [speakers, pods]; audio.sink = speakers; audio.settleAttempts = 0; audio.evaluateOutputs();
+audio.outputDevices = [speakers, pods, usb]; audio.evaluateOutputs();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, usbMic);
+audio.sink = speakers; audio.outputDevices = [speakers]; audio.evaluateOutputs();
+audio.Pipewire = {}; audio.outputDevices = [speakers, pods]; audio.evaluateOutputs();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, undefined);
+audio.selected.length = 2;
+// Speakers, soundbars and car kits never take over, over Bluetooth or USB.
+const btSpeaker = node(96, 'bluez_output.12_34_56_78_9A_BC.1', 'JBL Flip 5', {'device.form-factor': 'speaker'});
+const usbBar = node(97, 'alsa_output.usb-Creative_Soundbar-00.analog-stereo', 'Soundbar', {'device.icon-name': 'audio-speakers'});
+assert.deepStrictEqual([pods, usb, btSpeaker, usbBar].map(audio.shouldAutoSelect), [true, true, false, false]);
+// A manual choice settles everything present, so a pending automatic switch
+// for a device that just appeared cannot override it.
+audio.outputDevices = [speakers, pods]; audio.knownOutputKeys = audio.keySet([speakers, pods]);
+audio.outputDevices = [speakers, pods, usb]; audio.chooseOutputDevice(speakers); audio.evaluateOutputs();
+assert.equal(audio.sink, speakers); audio.selected.length = 2;
+// The switch can be turned off.
+audio.Config.audio.autoSwitchOutput = false; audio.outputDevices = [speakers, usb];
+audio.settleAttempts = 0; audio.evaluateOutputs(); assert.equal(audio.selected.length, 2);
+audio.Config.audio.autoSwitchOutput = true;
+// Wired headphones: plugging the jack moves playback back to the built-in card,
+// labelled by its port, but a Bluetooth "headset" port never counts as a jack.
+audio.sink = pods; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nsink\t' + pods.name + '\tHeadset\t1\nend\n');
+assert.equal(audio.selected.length, 2);
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nsink\t' + pods.name + '\tHeadset\t1\n'
+  + 'card\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n');
+assert.deepStrictEqual(audio.selected.slice(2), [speakers.name]);
+assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
+assert.equal(audio.kindLabel(speakers), 'Wired headphones');
+assert.equal(audio.deviceIcon(speakers, false), 'H');
+assert.equal(audio.headphoneJacks[pods.name], false);
+// A jack reported before its output node exists switches once it appears.
+const split = node(45, 'alsa_output.pci-0000_00_1f.3.analog-headphones', 'Headphones');
+audio.sink = pods; audio.outputDevices = [speakers, pods]; let n0 = audio.selected.length;
+const splitState = 'sink\t' + speakers.name + '\tHeadphones\t1\nsink\t' + split.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n';
+audio.applyRoutingState(splitState); assert.equal(audio.selected.length, n0);
+audio.outputDevices = [speakers, pods, split]; audio.applyRoutingState(splitState);
+assert.deepStrictEqual(audio.selected.slice(n0), [split.name]);
+audio.sink = speakers; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n');
+// A failed query (no "end" line) keeps the last good state.
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\n');
+assert.equal(audio.deviceLabel(speakers, ''), 'Headphones');
+// Earbuds in music mode have no microphone node: offer them as an input that
+// switches profile, but only when the card really has a call profile.
+const mic = node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
+let choices = audio.buildInputChoices([mic], [speakers, pods], audio.bluetoothCards, mic);
+assert.deepStrictEqual(choices.map(c => c.id), [50, 'bt-mic:AA:BB:CC:DD:EE:FF']);
+assert.equal(choices[1].label, 'EarPods');
+assert.equal(audio.buildInputChoices([mic], [speakers, pods], {}, mic).length, 1);
+const podsMic = node(80, 'bluez_input.AA_BB_CC_DD_EE_FF.0', 'EarPods');
+assert.equal(audio.buildInputChoices([mic, podsMic], [speakers, podsCall], audio.bluetoothCards, mic).length, 2);
+// Profile switches queue instead of being dropped, newest per card wins, and
+// choosing another microphone cancels a headset mic still on its way.
+const ran = [];
+audio.profileProcess = {running: false, set command(c) { ran.push(c.slice(2).join(' ')); }};
+audio.bluetoothCards = {'AA:BB:CC:DD:EE:FF': {headset: true, headsetActive: false},
+  '11:22:33:44:55:66': {headset: true, headsetActive: true}};
+audio.sink = pods;
+assert(audio.useBluetoothMicrophone('AA:BB:CC:DD:EE:FF'));
+assert.deepStrictEqual(ran, ['audioctl.sh profile 11:22:33:44:55:66 hifi']);
+assert.equal(audio.profileProcess.running, true);
+assert.equal(JSON.stringify(audio.profileQueue), JSON.stringify([{address: 'AA:BB:CC:DD:EE:FF', mode: 'headset'}]));
+audio.profileProcess.running = false; audio.runNextProfile();
+assert.equal(ran[1], 'audioctl.sh profile AA:BB:CC:DD:EE:FF headset');
+assert.equal(audio.pendingOutputAddress, 'AA:BB:CC:DD:EE:FF');  // music follows the earbuds
+assert.equal(audio.pendingMicAddress, 'AA:BB:CC:DD:EE:FF');
+audio.inputDevices = [mic];
+assert(audio.setInputDevice(mic));
+assert.equal(audio.pendingMicAddress, '');
+audio.inputDevices = [mic, podsMic]; audio.Pipewire = {}; audio.reconcileRouting();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, undefined);
+// A USB headset mic that appears after its output is still picked up.
+audio.pendingInputKey = audio.deviceKey(usb); audio.inputDevices = [mic]; audio.reconcileRouting();
+assert.equal(audio.pendingInputKey, audio.deviceKey(usb));
+const lateMic = node(92, 'alsa_input.usb-Logitech_G435-00.mono-fallback', 'G435 Headset');
+audio.inputDevices = [mic, lateMic]; audio.reconcileRouting();
+assert.equal(audio.Pipewire.preferredDefaultAudioSource, lateMic); assert.equal(audio.pendingInputKey, '');
+// Losing the headphones in use pauses playback instead of carrying on through
+// the speakers. Other devices coming and going, PipeWire restarting and
+// earbud profile switches never pause.
+const use = (sink, outs) => { audio.outputDevices = outs; audio.sink = sink; audio.trackActiveOutput();
+  audio.settleAttempts = 0; audio.evaluateOutputs(); };
+audio.Config.audio.autoSwitchOutput = false; audio.pauses = 0; audio.profileSwitchAddress = '';
+audio.knownOutputKeys = {}; audio.activeOutputKey = ''; audio.previousOutputKey = '';
+use(pods, [speakers, pods]); use(pods, [speakers, pods]);
+use(speakers, [speakers]);                       // earbuds died: default moved to speakers
+assert.equal(audio.pauses, 1, 'earbuds leaving did not pause');
+use(speakers, [speakers, hdmi]); use(speakers, [speakers]);
+assert.equal(audio.pauses, 1, 'an unused HDMI output leaving paused playback');
+use(usb, [speakers, usb]); use(usb, [speakers]);   // sink not yet moved: still the active one
+assert.equal(audio.pauses, 2, 'the USB headset in use leaving did not pause');
+use(speakers, [speakers, pods]); audio.previousOutputAt = Date.now() - 60000; use(speakers, [speakers]);
+assert.equal(audio.pauses, 2, 'a device used long ago leaving paused playback');
+use(pods, [speakers, pods]); audio.outputDevices = []; audio.evaluateOutputs();
+assert.equal(audio.pauses, 2, 'PipeWire restarting (everything gone) paused playback');
+audio.knownOutputKeys = audio.keySet([speakers, pods]);
+audio.profileSwitchAddress = 'AA:BB:CC:DD:EE:FF'; use(pods, [speakers]);
+assert.equal(audio.pauses, 2, 'a profile switch paused playback'); audio.profileSwitchAddress = '';
+audio.Config.audio.pauseOnDisconnect = false; use(usb, [speakers, usb]); use(speakers, [speakers]);
+assert.equal(audio.pauses, 2, 'pauseOnDisconnect off still paused'); audio.Config.audio.pauseOnDisconnect = true;
+// Wired headphones pulled out of the built-in card in use: pause; the jack
+// state of a card that is not playing does not matter.
+audio.sink = speakers; audio.outputDevices = [speakers, pods];
+audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nend\n');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'pulling the headphone plug did not pause');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'speakers staying speakers paused again');
+audio.sink = pods; audio.applyRoutingState('sink\t' + speakers.name + '\tHeadphones\t1\nend\n');
+audio.applyRoutingState('sink\t' + speakers.name + '\tSpeakers\t0\nend\n');
+assert.equal(audio.pauses, 3, 'a jack on a card not in use paused playback');
+audio.Config.audio.autoSwitchOutput = true;
 // Core reusable controls expose labels, roles, and accessibility actions.
 for (const file of ['SettingsToggle', 'SettingsSlider', 'TextButton', 'SettingsChoice', 'DeviceOption', 'ConnectivityRow']) {
   const source = fs.readFileSync(process.env.ROOT + '/components/' + file + '.qml', 'utf8');
@@ -675,6 +1507,127 @@ seekUi.seekBy(5); seekUi.seekBy(-5);
 assert.deepStrictEqual(seekCalls, [0.55, 0.45]);
 seekUi.MediaService.canSeek=false; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
 seekUi.MediaService.canSeek=true; seekUi.MediaService.duration=0; seekUi.seekBy(5); assert.equal(seekCalls.length, 2);
+// Delayed screenshots: the delay is clamped, region shots are not delayed,
+// a refused request leaves no countdown, and cancel stops the pending shot.
+const shotCalls = [];
+const shot = {probed:true, delaySeconds:0, countdownEndsAt:0, countdownRemaining:0,
+  statusMessage:'', errorMessage:'', accept:true,
+  countdownTicker:{restarts:0, stops:0, restart(){this.restarts++}, stop(){this.stops++}},
+  screenshotDelay:{running:false, stop(){this.running=false}},
+  // Called unbound from the context, so refer to the object by name.
+  scheduleScreenshot(mode, monitor, output) {
+    shotCalls.push([mode, shot.delaySeconds]);
+    if (shot.accept) shot.screenshotDelay.running = true;
+    return shot.accept;
+  }};
+vm.createContext(shot);
+vm.runInContext(methods('/services/CaptureService.qml', 'function scheduleDelayedScreenshot(',
+  'function openPath('), shot);
+assert.equal(shot.scheduleDelayedScreenshot('full', 'eDP-1', 'both', 30), true);
+assert.deepStrictEqual(shotCalls.pop(), ['full', 10]);
+assert.equal(shot.countdownRemaining, 10); assert.equal(shot.countdownTicker.restarts, 1);
+assert.equal(shot.cancelCountdown(), true);
+assert.equal(shot.countdownRemaining, 0); assert.equal(shot.delaySeconds, 0);
+assert.equal(shot.screenshotDelay.running, false);
+assert.equal(shot.cancelCountdown(), false);
+shot.scheduleDelayedScreenshot('region', 'eDP-1', 'copy', 5);
+assert.deepStrictEqual(shotCalls.pop(), ['region', 0]); assert.equal(shot.countdownRemaining, 0);
+shot.screenshotDelay.running = false; shot.accept = false;
+assert.equal(shot.scheduleDelayedScreenshot('monitor', 'eDP-1', 'save', 3), false);
+assert.equal(shot.delaySeconds, 0); assert.equal(shot.countdownRemaining, 0);
+// Artwork colours: the most vivid hue wins over a larger dull area, a grey
+// cover is not vivid, transparent pixels are ignored.
+const art = {}; vm.createContext(art);
+vm.runInContext(methods('/components/ArtworkPalette.qml', 'function analyse(', 'function finish('), art);
+const artPixels = (list) => list.flatMap(([n, px]) => Array(n).fill(px)).flat();
+const sunset = art.analyse(artPixels([[700, [40, 20, 50, 255]], [300, [240, 90, 120, 255]]]));
+assert.equal(sunset.vivid, true);
+assert(sunset.accent[0] > 0.9 && sunset.accent[1] < 0.4, 'pink accent');
+assert(Math.abs(sunset.base[0] - (0.7 * 40 + 0.3 * 240) / 255) < 0.01, 'average base');
+const fog = art.analyse(artPixels([[1000, [180, 175, 170, 255]]]));
+assert.equal(fog.vivid, false);
+assert.equal(art.analyse(artPixels([[10, [255, 0, 0, 0]]])), null);
+// Battery history: UPower's log is parsed (bad lines dropped, sorted), and
+// resampling carries the last reading forward without inventing a past.
+const charge = {}; vm.createContext(charge);
+vm.runInContext(methods('/services/BatteryService.qml', 'function parseHistory(', 'function mergeHistory('), charge);
+const chargeLog = charge.parseHistory('1200\t80.000\tdischarging\nbad line\n600\t90.0\tdischarging\n1800\t70\tcharging\n0\t50\tx\n2400\t140\tx');
+// (JSON: arrays made inside the vm context have another Array prototype.)
+assert.equal(JSON.stringify(chargeLog.map(e => [e.t, e.p, e.charging])),
+  JSON.stringify([[600, 0.9, false], [1200, 0.8, false], [1800, 0.7, true]]));
+assert.equal(JSON.stringify(charge.resampleHistory(chargeLog, 2400, 3000, 5)), '[0.9,0.8,0.7,0.7]');
+assert.equal(JSON.stringify(charge.resampleHistory([], 2400, 2400, 4)), '[]');
+// upowerd's start markers ("unknown", value 0) are not readings.
+assert.equal(charge.parseHistory('600\t0.0000\tunknown\n900\t85\tfully-charged').length, 1);
+// A steady charge writes no new readings: the newest reading before the
+// window is kept, so the graph is drawn across instead of staying empty.
+const steady = charge.windowEntries(charge.parseHistory('100\t60\tcharging\n200\t100\tfully-charged'), 5000);
+assert.equal(JSON.stringify(steady.map(e => e.t)), '[200]');
+assert.equal(JSON.stringify(charge.resampleHistory(steady, 8000, 3000, 3)), '[1,1,1]');
+assert.equal(JSON.stringify(charge.windowEntries(chargeLog, 1000).map(e => e.t)), '[600,1200,1800]');
+assert.equal(charge.windowEntries([], 1000).length, 0);
+// Battery charge limit: the status lines become choices; a change runs the
+// script (pkexec behind it) and shows the outcome or why it failed.
+const careCtx = () => ({ statusQuery: {running: false}, statusCheckedAt: 0,
+  action: {command: [], running: false}, Quickshell: {shellDir: '/shell'}, checked: false,
+  supported: false, kind: 'none', optionIds: [], limit: 'off', fixedLevel: 0, plugin: '',
+  reason: '', busy: false, pendingLimit: '', message: '', error: '', probeTried: false,
+  limitActive: true });
+const careCode = methods('/services/BatteryCareService.qml', 'function labelFor(', 'property Process statusQuery');
+const care = careCtx(); vm.createContext(care); vm.runInContext(careCode, care);
+care.applyStatus('tool=tlp\nhelper=yes\nplugin=thinkpad\nsupported=yes\nkind=percent\noptions=off,90,80,60\nfixed=\nlimit=80\nreason=');
+assert(care.checked && care.supported);
+assert.equal(JSON.stringify(care.optionIds), '["off","90","80","60"]');
+assert.equal(care.limit, '80');
+assert.equal(care.labelFor('off') + care.labelFor('60'), 'Off60%');
+care.setLimit('85'); care.setLimit('80');
+assert.equal(care.busy, false, 'only listed, changed values run');
+care.setLimit('60');
+assert(care.busy && care.action.running);
+assert.equal(JSON.stringify(care.action.command), '["/shell/scripts/battery-care.sh","set","60"]');
+care.finish(0, 'Charge limit 60%: charging stops there.\n', '');
+assert.equal(care.limit, '60'); assert.equal(care.busy, false); assert.equal(care.error, '');
+assert(care.statusQuery.running, 'a change re-reads the status');
+care.statusQuery.running = false;
+care.setLimit('90');
+care.finish(1, '', 'TLP could not set the charge limit (see: sudo tlp-stat -b).\n');
+assert.equal(care.limit, '60'); assert.equal(care.error, 'TLP could not set the charge limit (see: sudo tlp-stat -b).');
+care.setLimit('off'); care.finish(126, '', '');
+assert.equal(care.error, 'Not authorised to change the charge limit');
+care.fullChargeOnce();
+assert.equal(care.pendingLimit, 'full'); care.finish(0, 'Charging to 100% once\n', '');
+assert.equal(care.limit, '60', 'charging to full once keeps the limit');
+// Installed but never asked: probe once (no password), then report.
+const fresh = careCtx(); vm.createContext(fresh); vm.runInContext(careCode, fresh);
+fresh.applyStatus('tool=tlp\nhelper=yes\nplugin=\nsupported=unknown\nkind=none\noptions=\nlimit=off\nreason=Not checked');
+assert.equal(fresh.checked, false);
+assert.equal(JSON.stringify(fresh.action.command), '["/shell/scripts/battery-care.sh","probe"]');
+fresh.busy = false; fresh.action.command = [];
+fresh.applyStatus('tool=tlp\nhelper=yes\nplugin=\nsupported=unknown\nkind=none\noptions=\nlimit=off\nreason=Not checked');
+assert(fresh.checked && !fresh.supported); assert.equal(fresh.action.command.length, 0, 'probe only once');
+fresh.applyStatus('supported=yes\nkind=switch\noptions=off,on\nfixed=80\nlimit=on');
+assert.equal(fresh.labelFor('on'), '80%');
+// Weather outlook (Dashboard and Weather page share it).
+const wx = {feelsLikeLabel: 'Feels like 20°'}; vm.createContext(wx);
+vm.runInContext(methods('/services/WeatherService.qml', 'function outlookFor(', 'onLocationKeyChanged:'), wx);
+assert.equal(wx.outlookFor([], 20), 'Feels like 20°');
+assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
+  {time: '18:00', temperature: 19, precipitation: 60}], 20), 'Rain likely around 18:00');
+assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
+  {time: '14:00', temperature: 24, precipitation: 0}], 20), 'Dry, warming to 24° by 14:00');
+// Notification history headings.
+const nc = {}; vm.createContext(nc);
+vm.runInContext(methods('/panels/NotificationCenter.qml', 'function dayGroup(', '// Opening the center'), nc);
+const ncNow = new Date(2026, 11, 5, 16, 0);
+assert.equal(nc.dayGroup(new Date(2026, 11, 5, 9, 0).getTime(), ncNow), 'Today');
+assert.equal(nc.dayGroup(new Date(2026, 11, 4, 23, 0).getTime(), ncNow), 'Yesterday');
+assert.equal(nc.dayGroup(new Date(2026, 11, 1, 12, 0).getTime(), ncNow), 'Earlier');
+// Disk captions stay short enough for the Dashboard ring column.
+const sysCard = {}; vm.createContext(sysCard);
+vm.runInContext(methods('/panels/DashboardSystemCard.qml', 'function compactBytes(', 'ColumnLayout {'), sysCard);
+assert.equal(sysCard.compactBytes(27 * 1073741824), '27 GB');
+assert.equal(sysCard.compactBytes(4.2 * 1073741824), '4.2 GB');
+assert.equal(sysCard.compactBytes(1.5 * 1024 * 1073741824), '1.5 TB');
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
@@ -688,6 +1641,50 @@ assert(Math.abs(metrics.cpuUsage - 0.2) < 0.001);
 metrics.parseMemory('MemTotal: 100 kB\nMemAvailable: 25 kB');
 assert.equal(metrics.memoryAvailable, true); assert.equal(metrics.memoryUsage, 0.75);
 metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
+// Network rates: per-second deltas, virtual interfaces ignored, and a
+// counter reset clears the rate instead of repeating the last one.
+Object.assign(metrics, {networkDownRate:0, networkUpRate:0, networkAvailable:false,
+  networkInterface:'', previousNetworkRx:-1, previousNetworkTx:-1, previousNetworkTime:0,
+  previousInterfaceBytes:{}, historyLength:3, cpuHistory:[], downHistory:[], upHistory:[],
+  virtualInterfacePattern:/^(lo|br|veth|docker|virbr|vnet|tap|tun|wg|tailscale|zt|vmnet|vboxnet|podman|cni|flannel)/});
+const iface = (name, rx, tx) => ' ' + name + ': ' + rx + ' 1 0 0 0 0 0 0 ' + tx + ' 1 0 0 0 0 0 0\n';
+const netdev = (wlan, eth, virtualBytes) => 'Inter-|   Receive\n face |bytes\n'
+  + iface('lo', virtualBytes, virtualBytes) + iface('wlan0', wlan[0], wlan[1])
+  + iface('eth0', eth, eth) + iface('docker0', virtualBytes, virtualBytes)
+  + iface('br0', virtualBytes, virtualBytes) + iface('wg0', virtualBytes, virtualBytes);
+metrics.parseNetwork(netdev([1000, 500], 900000, 1000), 10000);
+assert.equal(metrics.networkAvailable, false);
+assert.equal(metrics.networkInterface, 'eth0');  // most traffic overall, before any deltas
+metrics.parseNetwork(netdev([5096, 2548], 900000, 7777777), 12000);
+assert.equal(metrics.networkAvailable, true);
+assert.equal(metrics.networkDownRate, 2048); assert.equal(metrics.networkUpRate, 1024);
+assert.equal(metrics.networkInterface, 'wlan0');  // the one moving bytes now
+metrics.parseNetwork(netdev([5096, 2548], 900000, 9999999), 14000);
+assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkInterface, 'wlan0');
+metrics.parseNetwork(netdev([10, 10], 10, 0), 16000);
+assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkUpRate, 0);
+metrics.parseNetwork('garbage', 18000); assert.equal(metrics.networkAvailable, false);
+assert.equal(metrics.formatRate(0), '0 KB/s'); assert.equal(metrics.formatRate(512), '512 B/s');
+assert.equal(metrics.formatRate(5427), '5.3 KB/s'); assert.equal(metrics.formatRate(3 * 1048576), '3.0 MB/s');
+// Histories keep the newest historyLength samples, oldest first, and keep
+// moving (as zeros) while a reading is unavailable.
+metrics.cpuAvailable = true; metrics.networkAvailable = true;
+metrics.networkDownRate = 100; metrics.networkUpRate = 50;
+for (const value of [0.1, 0.2, 0.3, 0.4]) { metrics.cpuUsage = value; metrics.recordHistory(); }
+assert.deepStrictEqual(metrics.cpuHistory, [0.2, 0.3, 0.4]);
+assert.deepStrictEqual(metrics.downHistory, [100, 100, 100]);
+assert.deepStrictEqual(metrics.upHistory, [50, 50, 50]);
+metrics.networkAvailable = false; metrics.recordHistory();
+assert.deepStrictEqual(metrics.downHistory, [100, 100, 0]);
+assert.deepStrictEqual(metrics.upHistory, [50, 50, 0]);
+// One reading taken while hidden stands for the intervals it averaged:
+// it fills that many points, never more than the graph holds.
+metrics.networkAvailable = true; metrics.cpuUsage = 0.9; metrics.recordHistory(2);
+assert.deepStrictEqual(metrics.cpuHistory, [0.4, 0.9, 0.9]);
+metrics.cpuUsage = 0.5; metrics.recordHistory(50);
+assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.5]);
+metrics.cpuUsage = 0.7; metrics.recordHistory(0);
+assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.7]);
 // The standalone wallpaper picker follows the same persisted corner choice.
 const picker = {validTransitions:['fade','slide'], settingsCornerStyle:'balanced',
   settingsTransition:'fade', settingsDuration:0.9, settingsReducedMotion:false,
@@ -699,6 +1696,48 @@ picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'round'}, wallpaper:
 assert.equal(picker.settingsCornerStyle, 'round'); assert.equal(picker.settingsTransition, 'slide');
 picker.loadSettings(JSON.stringify({appearance:{cornerStyle:'unexpected'}}));
 assert.equal(picker.settingsCornerStyle, 'balanced');
+// Battery health: the fuel gauge's figure swings between days (re-learns,
+// charge limits); the shown figure is a slow, stable 30-day median.
+const health = {};
+vm.createContext(health);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/services/BatteryHealth.js', 'utf8')
+  .replace(/^\.pragma library\s*/, ''), health);
+const healthDay = n => new Date(2026, 0, 1 + n, 12);
+const healthRun = (state, key, days, reading, perDay = 4, start = 0) => {
+  const shown = [];
+  for (let d = start; d < start + days; d++) {
+    for (let i = 0; i < perDay; i++) state = health.record(state, key, reading(d, i), healthDay(d));
+    const p = health.present(state, healthDay(d)); state = p.state; shown.push(p.shown);
+  }
+  return {state, shown};
+};
+// Readings jumping 81..93 around 87: after the first week it sits still.
+let jitter = healthRun({}, 'DELL|BAT0', 40, (d, i) => 87 + [6, -6, 3, -4, 5, -2][(d * 4 + i) % 6]
+  + (d % 5 === 0 ? -9 : 0));
+const settled = jitter.shown.slice(7);
+assert.ok(Math.max(...settled) - Math.min(...settled) <= 1, 'jittery gauge must not move the figure: ' + settled);
+assert.ok(settled.every(v => v >= 85 && v <= 88), 'jittery gauge: figure near 87: ' + settled);
+let changes = 0;
+for (let i = 1; i < settled.length; i++) if (settled[i] !== settled[i - 1]) changes++;
+assert.ok(changes <= 2, 'the figure must not flicker: ' + settled);
+// Real wear (90 -> 84 over 90 days) still shows, a little behind.
+let wear = healthRun({}, 'DELL|BAT0', 90, d => 90 - d * 6 / 90);
+assert.ok(wear.shown[89] <= 86 && wear.shown[89] >= 84, 'wear must show: ' + wear.shown[89]);
+for (let i = 1; i < wear.shown.length; i++)
+  assert.ok(wear.shown[i] <= wear.shown[i - 1], 'slow wear never goes up: ' + wear.shown);
+// Only 90 days are kept, one entry per day.
+assert.ok(wear.state.days.length <= 90 && new Set(wear.state.days.map(e => e.d)).size === wear.state.days.length);
+// A new battery of the same model: three days far above, then it follows.
+let swap = healthRun(wear.state, 'DELL|BAT0', 4, () => 99, 4, 90);
+assert.ok(swap.shown[3] >= 98, 'a replaced battery must show its own health: ' + swap.shown);
+// A different battery starts over; over-design readings are 100 %.
+let other = healthRun(wear.state, 'LGC|BAT1', 1, () => 104, 1, 90);
+assert.equal(other.shown[0], 100); assert.equal(other.state.days.length, 1);
+// Junk in the file or readings is ignored.
+let junk = health.record({key: 'DELL|BAT0', shown: 'x', days: [{d: 'bad', v: 50, n: 1}, null, {d: '2026-01-01', v: NaN, n: 1}]},
+  'DELL|BAT0', 0, healthDay(0));
+assert.equal(junk.days.length, 0);
+assert.equal(health.present(junk, healthDay(0)).shown, 0);
 // Display map: physical modes, negative positions, scale and rotation are
 // normalized without applying any compositor changes.
 const displayModel = {};
@@ -798,23 +1837,23 @@ assert.equal(displayModel.bounds([]).width, 1);
 assert.throws(() => displayModel.read('{}'));
 assert.throws(() => displayModel.read('not json'));
 const overview = {DisplayModel: displayModel, displays: [], selectedName: '',
-  loaded: false, errorMessage: ''};
+  loaded: false, errorMessage: '', active: true, placementCandidate: null,
+  HyprlandService: {monitors: JSON.parse(JSON.stringify(rawDisplays))}};
 vm.createContext(overview);
-vm.runInContext(methods('/panels/DisplayOverview.qml', 'function acceptResponse(',
+vm.runInContext(methods('/panels/DisplayOverview.qml', 'function refresh()',
   'onActiveChanged:'), overview);
-overview.acceptResponse(JSON.stringify(rawDisplays));
+overview.refresh();
 assert.equal(overview.selectedName, 'eDP-1');
 overview.selectedName = 'HDMI-A-1';
-overview.acceptResponse(JSON.stringify(rawDisplays));
+overview.refresh();
 assert.equal(overview.selectedName, 'HDMI-A-1');
-overview.acceptResponse('broken json');
-assert.equal(overview.selectedName, 'HDMI-A-1');
-assert(overview.errorMessage.length > 0);
-overview.acceptResponse(JSON.stringify([rawDisplays[0]]));
-assert.equal(overview.selectedName, 'eDP-1');
-assert.equal(overview.errorMessage, '');
-overview.acceptResponse('[]');
+overview.HyprlandService.monitors = [];
+overview.refresh();
 assert.equal(overview.selectedName, '');
+assert(overview.errorMessage.length === 0);
+overview.HyprlandService.monitors = [rawDisplays[0]];
+overview.refresh();
+assert.equal(overview.selectedName, 'eDP-1');
 // Saved-preset UI validates presentation and requires confirmation before
 // replacing or removing a saved entry.
 const profileActions = [];
@@ -838,6 +1877,104 @@ assert.deepStrictEqual(profileActions, ['profile-save','profile-save','profile-d
 console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
+// AlertService: battery warnings once per stage, suspend at 3% after a
+// countdown, cancelled by plugging in; disk warning once, re-armed with room.
+const sent = [], spawned = [];
+const alertTimer = () => ({running: false, restart() { this.running = true; }, stop() { this.running = false; }});
+const alerts = {lowPercent: 10, criticalPercent: 5, suspendPercent: 3, gib: 1073741824,
+  started: true, batteryStage: 0, diskWarned: false, portalWarned: false, portalProbe: 'http://neverssl.com',
+  highestSeen: -1, confirming: false,
+  BatteryService: {available: true, percentageInt: 50, onBattery: true, discharging: true, readingValid: true,
+    dischargeMeasured: true, timeToEmpty: 0, formatDuration: () => ''},
+  NetworkService: {captivePortal: false, ssid: 'Campus'},
+  Quickshell: {shellDir: '/m', execDetached(args) { spawned.push(args); }},
+  suspendCountdown: alertTimer(), resumeRearm: alertTimer(), batteryConfirm: alertTimer()};
+alerts.root = alerts; vm.createContext(alerts);
+vm.runInContext(methods('/services/AlertService.qml', 'function stageFor(', 'property Connections batteryWatch'), alerts);
+alerts.notify = (app, urgency, icon, title) => sent.push(urgency + ':' + title);
+// Battery warnings have their own sounds (they play even in Do not disturb).
+const batterySounds = [];
+alerts.notifyBattery = (urgency, icon, title, body, sound) => {
+  sent.push(urgency + ':' + title); batterySounds.push(sound);
+};
+// A new warning waits for batteryConfirm; `hold` lets it fire (the reading
+// held), as the timer would 20 s later.
+const confirmNow = () => {
+  if (!alerts.batteryConfirm.running) return;
+  alerts.batteryConfirm.running = false; alerts.confirming = true; alerts.evaluateBattery(); alerts.confirming = false;
+};
+const level = (percent, onBattery = true, hold = true) => {
+  alerts.BatteryService.percentageInt = percent; alerts.BatteryService.onBattery = onBattery;
+  alerts.BatteryService.discharging = onBattery; alerts.evaluateBattery();
+  if (hold) confirmNow();
+};
+level(40); level(11); assert.deepStrictEqual(sent, []);
+level(10); level(9); level(10); assert.deepStrictEqual(sent, ['normal:Battery low']);
+level(5); assert.equal(sent[1], 'critical:Battery very low');
+level(3); assert.equal(sent[2], 'critical:Battery almost empty'); assert(alerts.suspendCountdown.running);
+assert.deepStrictEqual(batterySounds, ['battery-low', 'battery-critical', 'battery-critical']);
+level(3); assert.equal(sent.length, 3, 'one warning per stage');
+level(3, false); assert(!alerts.suspendCountdown.running, 'plugging in cancels the suspend');
+assert.equal(sent[3], 'normal:Suspend cancelled'); assert.equal(alerts.batteryStage, 0);
+// Starting already at 4% skips the low notice; a countdown that ends on an
+// empty battery suspends, one that ends after plugging in does not.
+sent.length = 0; level(4); assert.deepStrictEqual(sent, ['critical:Battery very low']);
+level(2); alerts.suspendNow(); assert.equal(JSON.stringify(spawned.pop()), '["systemctl","suspend"]');
+assert(alerts.resumeRearm.running, 'waking on an empty battery warns again later');
+alerts.BatteryService.onBattery = false; alerts.BatteryService.discharging = false; alerts.suspendNow(); assert.equal(spawned.length, 0);
+// Noise around the threshold does not re-warn; charging back past 13% re-arms.
+level(12, false); sent.length = 0; level(10); level(11); level(10); assert.equal(sent.length, 1);
+level(13); level(10); assert.equal(sent.length, 2);
+// Boot: UPower lists the battery before its charge is known (0%, no
+// capacity), then corrects it. Neither that nor a low reading corrected
+// before the confirmation delay ends is announced.
+level(80, false); sent.length = 0;
+alerts.BatteryService.readingValid = false; level(0); assert.deepStrictEqual(sent, [], 'unknown charge is not empty');
+alerts.BatteryService.readingValid = true; level(0, true, false);
+assert(alerts.batteryConfirm.running, 'a new warning waits'); level(76, true, false);
+assert(!alerts.batteryConfirm.running); confirmNow(); assert.deepStrictEqual(sent, [], 'corrected reading');
+// A phantom battery (desktop boards) stuck at 4% without any measured draw
+// never warns; a real one without a draw reading warns once it falls.
+level(80, false); alerts.BatteryService.dischargeMeasured = false;
+level(4); level(4); assert.deepStrictEqual(sent, [], 'phantom battery');
+level(3); assert.deepStrictEqual(sent, ['critical:Battery almost empty']);
+alerts.suspendCountdown.stop(); alerts.BatteryService.dischargeMeasured = true; level(80, false); sent.length = 0;
+// Disk: 10% of the disk within 2..10 GiB.
+const G = alerts.gib;
+assert.equal(alerts.diskThreshold(16 * G), 2 * G); assert.equal(alerts.diskThreshold(32 * G), 3.2 * G);
+assert.equal(alerts.diskThreshold(1000 * G), 10 * G);
+sent.length = 0; alerts.evaluateDisk('Avail 1B-blocks\n' + 2.5 * G + ' ' + 32 * G + '\n');
+alerts.evaluateDisk(2.5 * G + ' ' + 32 * G); assert.deepStrictEqual(sent, ['normal:Disk almost full']);
+alerts.evaluateDisk(3.5 * G + ' ' + 32 * G); assert(alerts.diskWarned, 'a little room does not re-arm');
+alerts.evaluateDisk(8 * G + ' ' + 32 * G); assert(!alerts.diskWarned);
+alerts.evaluateDisk('garbage'); assert.equal(sent.length, 1);
+// Captive portal: one card with a Sign in button, again after it clears.
+alerts.evaluatePortal(); assert.equal(spawned.length, 0);
+alerts.NetworkService.captivePortal = true; alerts.evaluatePortal(); alerts.evaluatePortal();
+assert.equal(spawned.length, 1); assert.equal(spawned[0][2], 'http://neverssl.com');
+assert.equal(spawned[0][7], 'Sign in'); assert(spawned[0][6].startsWith('Campus asks you'));
+alerts.NetworkService.captivePortal = false; alerts.evaluatePortal();
+alerts.NetworkService.captivePortal = true; alerts.evaluatePortal(); assert.equal(spawned.length, 2);
+console.log('Battery, disk and captive portal alert tests passed.');
+
+// NightLightService: the night window crosses midnight; weather sunrise and
+// sunset replace 19:00..07:00; the chip cycles Off -> On -> Auto.
+const modes = [];
+const night = {defaultStart: 1140, defaultEnd: 420, mode: 'off', available: true, failures: 0,
+  SettingsStore: {setNightLightMode(m) { modes.push(m); return true; }}};
+night.root = night; vm.createContext(night);
+vm.runInContext(methods('/services/NightLightService.qml', 'function minutesOf(', 'function sync()'), night);
+const at = (h, m) => new Date(2026, 11, 9, h, m);
+assert.equal(night.minutesOf('18:42', 0), 1122); assert.equal(night.minutesOf('Unavailable', 1140), 1140);
+assert.equal(night.minutesOf('25:00', 7), 7); assert.equal(night.clockLabel(425), '07:05');
+assert(night.isNight(at(23, 0), 1140, 420)); assert(night.isNight(at(3, 0), 1140, 420));
+assert(!night.isNight(at(12, 0), 1140, 420)); assert(!night.isNight(at(7, 0), 1140, 420));
+assert(night.isNight(at(19, 0), 1140, 420)); assert(!night.isNight(at(10, 0), 600, 600));
+assert(night.isNight(at(2, 0), 60, 300), 'a window after midnight');
+night.cycleMode(); night.mode = 'on'; night.cycleMode(); night.mode = 'auto'; night.cycleMode();
+assert.deepStrictEqual(modes, ['on', 'auto', 'off']);
+console.log('Night light schedule tests passed.');
+
 JS
 else
     skip 'Node not installed: notification, Wi-Fi, display-model and metrics JavaScript tests'
@@ -845,14 +1982,19 @@ fi
 
 # Large notification payloads use stdin instead of the per-argument size limit.
 section "notification stdin transport"
-gcc -Wall -Wextra -Werror "$ROOT/native/zenith-notifyctl.c" -o "$tmp/zenith-notifyctl"
+cat > "$tmp/notifyctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int notifyctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return notifyctl_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-notifyctl.c" "$tmp/notifyctl_wrapper.c" -o "$tmp/minimal-native-notifyctl"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
 runtime = root / 'notify-runtime'
-(runtime / 'zenith').mkdir(parents=True)
+(runtime / 'minimal').mkdir(parents=True)
 server = socket.socket(socket.AF_UNIX)
-server.bind(str(runtime / 'zenith/notify.sock'))
+server.bind(str(runtime / 'minimal/notify.sock'))
 server.listen(1)
 received = []
 def accept():
@@ -867,7 +2009,7 @@ def accept():
         client.sendall(b'{"ok":true}\n')
 thread = threading.Thread(target=accept, daemon=True); thread.start()
 payload = {'cards': [{'body': 'x' * 200000}]}
-result = subprocess.run([str(root / 'zenith-notifyctl'), 'sync', '-'],
+result = subprocess.run([str(root / 'minimal-native-notifyctl'), 'sync', '-'],
     input=json.dumps(payload) + '\n', capture_output=True, text=True,
     env=dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), timeout=5)
 thread.join(1); server.close()
@@ -878,16 +2020,16 @@ PYTEST
 
 # Optional real native-daemon test (CI passes the just-built Cargo binary).
 section "native notification daemon"
-if [[ -n "${ZENITH_NOTIFY_TEST_BIN:-}" ]]; then
+if [[ -n "${MINIMAL_NOTIFY_TEST_BIN:-}" ]]; then
     BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import fcntl, json, os, pathlib, socket, subprocess, threading, time
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
 runtime = root / 'engine-runtime'
 runtime.mkdir()
 env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime))
-lock = open(runtime / ('zenith-lock-%d.lock' % os.geteuid()), 'w')
+lock = open(runtime / ('minimal-lock-%d.lock' % os.geteuid()), 'w')
 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-process = subprocess.Popen([os.environ['ZENITH_NOTIFY_TEST_BIN'], 'notify', 'daemon'],
+process = subprocess.Popen([os.environ['MINIMAL_NOTIFY_TEST_BIN'], 'notify', 'daemon'],
                            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 def wait(predicate, timeout=5):
     end = time.monotonic() + timeout
@@ -899,16 +2041,16 @@ def wait(predicate, timeout=5):
         time.sleep(.02)
     raise AssertionError('notification engine condition timed out')
 def snapshot():
-    return json.loads((runtime / 'zenith/notify-state.json').read_text())
+    return json.loads((runtime / 'minimal/notify-state.json').read_text())
 def command(name, payload):
-    return subprocess.run([str(root / 'zenith-notifyctl'), name, '-'],
+    return subprocess.run([str(root / 'minimal-native-notifyctl'), name, '-'],
         input=json.dumps(payload)+'\n', text=True, capture_output=True,
         env=env, timeout=3, check=True)
 try:
-    wait(lambda: (runtime / 'zenith/notify.sock').exists())
+    wait(lambda: (runtime / 'minimal/notify.sock').exists())
     # A local client trickling bytes cannot block the daemon indefinitely.
     slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    slow.connect(str(runtime / 'zenith/notify.sock'))
+    slow.connect(str(runtime / 'minimal/notify.sock'))
     def trickle():
         try:
             for _ in range(20):
@@ -919,21 +2061,28 @@ try:
     start = time.monotonic(); command('ping', {})
     assert time.monotonic() - start < 1.5, 'slow client blocked notification engine'
     slow.close(); thread.join(timeout=2)
-    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000}
-                               for i in range(1, 5)]})
+    # Card 4 is critical so it waits for a slot; a plain one would age in
+    # the queue and go straight to history (the burst rule).
+    command('sync', {'cards': [{'id': i, 'timestamp': i, 'timeout': 1000,
+                                'critical': i == 4} for i in range(1, 5)]})
     state = wait(lambda: (v if (v := snapshot()).get('frozen')
                           and len(v.get('cards', [])) == 3 else None))
     assert state['overflow'] == 1
     command('hold', {'source': 'hover'})
     fcntl.flock(lock, fcntl.LOCK_UN); lock.close()
-    time.sleep(1.2)
+    # Long enough for the daemon's once-a-second lock check (<= 1 s) plus
+    # every staggered entrance (~1.7 s) to finish under the hover hold, so
+    # cards 1-3 then count down together. A shorter wait made card 4's
+    # remaining time depend on where the lock check fell after the unlock.
+    time.sleep(3.0)
     assert snapshot()['frozen'], 'releasing lock must not release hover'
     command('release', {'source': 'hover'})
     state = wait(lambda: (v if len((v := snapshot()).get('expired', [])) >= 3 else None))
     assert [x['id'] for x in state['expired'][:3]] == [1, 2, 3], state
     assert [x['id'] for x in state['cards']] == [4], state
     assert state['cards'][0]['remaining'] > 0.8, state
-    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000}]})
+    command('sync', {'cards': [{'id': 4, 'timestamp': 4, 'timeout': 1000,
+                                'critical': True}]})
     wait(lambda: not snapshot()['expired'])
     print('Native notification queue, hold and lock recovery tests passed.')
 finally:
@@ -941,13 +2090,18 @@ finally:
     process.terminate(); process.wait(timeout=3)
 PYTEST
 else
-    skip 'ZENITH_NOTIFY_TEST_BIN not set: real native notification daemon test (scripts/test.sh sets it after cargo build)'
+    skip 'MINIMAL_NOTIFY_TEST_BIN not set: real native notification daemon test (scripts/test.sh sets it after cargo build)'
 fi
 
 # Test Rofi toggle dispatch against a fake Hyprland event socket.
 section "benchmark dispatch"
-gcc -Wall -Wextra -Werror "$ROOT/native/zenith-bench.c" -o "$tmp/zenith-bench"
-cat > "$tmp/bin/zenith-ctl" <<'MOCK'
+cat > "$tmp/bench_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int bench_main(int argc, char **argv);
+int main(int argc, char **argv) { return bench_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-bench.c" "$tmp/bench_wrapper.c" -o "$tmp/minimal-native-bench"
+cat > "$tmp/bin/minimal-native" <<'MOCK'
 #!/usr/bin/env python3
 import json, os, socket, sys
 sock = socket.socket(socket.AF_UNIX)
@@ -955,7 +2109,7 @@ sock.connect(os.environ['MOCK_CONTROL'])
 sock.sendall(json.dumps(sys.argv[1:]).encode())
 sock.close()
 MOCK
-chmod +x "$tmp/bin/zenith-ctl"
+chmod +x "$tmp/bin/minimal-native"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, select, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
@@ -991,9 +2145,9 @@ def server():
 thread = threading.Thread(target=server, daemon=True)
 thread.start()
 env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), HYPRLAND_INSTANCE_SIGNATURE='test-instance',
-           MOCK_CONTROL=control_path, ZENITH_CTL=str(root / 'bin/zenith-ctl'),
+           MOCK_CONTROL=control_path, MINIMAL_CTL=str(root / 'bin/minimal-native'),
            PATH=str(root / 'bin') + ':' + os.environ['PATH'])
-result = subprocess.run([str(root / 'zenith-bench'), 'launcher', '2'], env=env,
+result = subprocess.run([str(root / 'minimal-native-bench'), 'launcher', '2'], env=env,
                         capture_output=True, text=True, timeout=8)
 thread.join(timeout=1)
 events.close(); control.close()
@@ -1001,9 +2155,526 @@ assert not errors, errors
 assert result.returncode == 0, result.stderr
 assert 'launcher   median' in result.stdout, result.stdout
 assert len(commands) == 4, commands
-assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
+assert all(cmd == ['ctl', 'toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
+
+# audioctl.sh: jack/port state and Bluetooth profile switching, against a mock
+# pactl that serves real-shaped JSON (cards keyed by name and as arrays).
+mkdir -p "$tmp/audio/bin"
+cat > "$tmp/audio/bin/pactl" <<'MOCK'
+#!/bin/bash
+echo "$*" >> "$PACTL_CALLS"
+case "$*" in
+  "-f json list sinks") cat <<'J'
+[{"name":"alsa_output.pci-0000_00_1f.3.analog-stereo","active_port":"analog-output-headphones","ports":[{"name":"analog-output-speaker","description":"Speakers","type":"Speaker","availability":"availability unknown"},{"name":"analog-output-headphones","description":"Headphones","type":"Headphones","availability":"available"}]},
+ {"name":"bluez_output.AA_BB_CC_DD_EE_FF.1","active_port":"headset-output","ports":[{"name":"headset-output","description":"Headset","type":"Headset","availability":"available"}]},
+ {"name":"alsa_output.pci-0000_00_1f.3.hdmi-stereo","active_port":"hdmi-output-0","ports":[{"name":"hdmi-output-0","description":"HDMI / DisplayPort","type":"HDMI","availability":"not available"}]}]
+J
+;;
+  "-f json list cards") cat <<'J'
+[{"name":"alsa_card.pci-0000_00_1f.3","profiles":{"off":{"priority":0,"available":true}},"active_profile":"off"},
+ {"name":"bluez_card.AA_BB_CC_DD_EE_FF","profiles":{"off":{"priority":0,"available":true},"a2dp-sink":{"priority":40,"available":true},"a2dp-sink-aac":{"priority":50,"available":true},"headset-head-unit-cvsd":{"priority":20,"available":true},"headset-head-unit":{"priority":30,"available":true}},"active_profile":"a2dp-sink-aac"},
+ {"name":"bluez_card.11_22_33_44_55_66","profiles":[{"name":"a2dp-sink","priority":40,"available":true}],"active_profile":"a2dp-sink"}]
+J
+;;
+  set-card-profile*) exit 0;;
+esac
+MOCK
+chmod +x "$tmp/audio/bin/pactl"
+export PACTL_CALLS="$tmp/audio/calls"
+audioctl() { PATH="$tmp/audio/bin:$PATH" bash "$ROOT/scripts/audioctl.sh" "$@"; }
+state=$(audioctl state)
+expected=$(printf '%s\n' \
+    $'sink\talsa_output.pci-0000_00_1f.3.analog-stereo\tHeadphones\t1' \
+    $'sink\tbluez_output.AA_BB_CC_DD_EE_FF.1\tHeadset\t1' \
+    $'sink\talsa_output.pci-0000_00_1f.3.hdmi-stereo\tHDMI / DisplayPort\t0' \
+    $'card\tAA:BB:CC:DD:EE:FF\t1\t0' \
+    $'card\t11:22:33:44:55:66\t0\t0' \
+    end)
+[[ "$state" == "$expected" ]] || { printf 'audioctl state mismatch:\n%s\n' "$state" >&2; exit 1; }
+audioctl profile aa:bb:cc:dd:ee:ff headset
+grep -qx 'set-card-profile bluez_card.AA_BB_CC_DD_EE_FF headset-head-unit' "$PACTL_CALLS"
+audioctl profile AA:BB:CC:DD:EE:FF hifi
+grep -qx 'set-card-profile bluez_card.AA_BB_CC_DD_EE_FF a2dp-sink-aac' "$PACTL_CALLS"
+for case in '3 11:22:33:44:55:66 headset' '4 99:99:99:99:99:99 hifi' '2 not-an-address hifi' '2 AA:BB:CC:DD:EE:FF loud'; do
+    read -r want addr mode <<<"$case"
+    code=0; audioctl profile "$addr" "$mode" >/dev/null 2>&1 || code=$?
+    [[ "$code" == "$want" ]] || { printf 'audioctl profile %s %s: exit %s, want %s\n' "$addr" "$mode" "$code" "$want" >&2; exit 1; }
+done
+# Without pactl (or jq) the state is valid and empty, never an error loop.
+mkdir -p "$tmp/audio/nopactl"
+[[ "$(PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" state)" == end ]]
+code=0; PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" profile AA:BB:CC:DD:EE:FF hifi 2>/dev/null || code=$?
+[[ $code == 5 ]]
+# Profiles reported as "no" (older pactl) are not offered or selected.
+sed -i 's/"headset-head-unit":{"priority":30,"available":true}/"headset-head-unit":{"priority":30,"available":"no"}/;
+    s/"headset-head-unit-cvsd":{"priority":20,"available":true}/"headset-head-unit-cvsd":{"priority":20,"available":"no"}/' \
+    "$tmp/audio/bin/pactl"
+state=$(audioctl state)
+grep -qx $'card\tAA:BB:CC:DD:EE:FF\t0\t0' <<<"$state"
+code=0; audioctl profile AA:BB:CC:DD:EE:FF headset >/dev/null 2>&1 || code=$?
+[[ $code == 3 ]] || { echo "unavailable headset profile was selected (exit $code)" >&2; exit 1; }
+# A failing pactl is not an empty state: no "end" line, non-zero exit.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/audio/bin/pactl"
+code=0; out=$(audioctl state) || code=$?
+[[ $code == 1 && $out != *end* ]] || { echo "failed pactl looked like success" >&2; exit 1; }
+printf 'Audio routing helper tests passed.\n'
+
+# The shell loads a subset of Lucide (scripts/subset-icons.sh); every icon
+# named in core/Icons.qml must be in it, or it renders as a blank box.
+ROOT="$ROOT" python3 <<'PYTEST'
+import os, re, struct
+root = os.environ["ROOT"]
+data = open(os.path.join(root, "assets/fonts/lucide-shell.ttf"), "rb").read()
+tables = {data[12 + 16 * i:16 + 16 * i]: struct.unpack(">II", data[20 + 16 * i:28 + 16 * i])
+          for i in range(struct.unpack(">H", data[4:6])[0])}
+cmap = tables[b"cmap"][0]
+covered = set()
+for i in range(struct.unpack(">H", data[cmap + 2:cmap + 4])[0]):
+    offset = cmap + struct.unpack(">I", data[cmap + 8 + 8 * i:cmap + 12 + 8 * i])[0]
+    fmt = struct.unpack(">H", data[offset:offset + 2])[0]
+    if fmt == 4:
+        segs = struct.unpack(">H", data[offset + 6:offset + 8])[0] // 2
+        ends = struct.unpack(">%dH" % segs, data[offset + 14:offset + 14 + 2 * segs])
+        starts = struct.unpack(">%dH" % segs, data[offset + 16 + 2 * segs:offset + 16 + 4 * segs])
+        for start, end in zip(starts, ends):
+            covered.update(range(start, end + 1))
+    elif fmt == 12:
+        for g in range(struct.unpack(">I", data[offset + 12:offset + 16])[0]):
+            start, end, _ = struct.unpack(">III", data[offset + 16 + 12 * g:offset + 28 + 12 * g])
+            covered.update(range(start, end + 1))
+icons = open(os.path.join(root, "core/Icons.qml"), encoding="utf-8").read()
+wanted = {int(cp, 16) for cp in re.findall(r"\\u([0-9a-fA-F]{4})", icons)}
+assert len(wanted) > 50, len(wanted)
+missing = sorted("U+%04X" % cp for cp in wanted - covered)
+assert not missing, "run scripts/subset-icons.sh; lucide-shell.ttf lacks " + " ".join(missing)
+assert "lucide-shell.ttf" in icons
+PYTEST
+printf 'Icon font subset tests passed.\n'
+
+# Renaming from Zenith: an old install's folders, paths and markers move to
+# the new names; nothing outside the old installer's own paths is touched.
+mig="$tmp/migrate"
+mh="$mig/home" mroot="$mig/root"
+mkdir -p "$mroot/scripts" "$mroot/build" "$mh/.config/zenith/fastfetch" \
+    "$mh/.local/state/zenith/picker" "$mh/.local/state/zenith-backups/install-old" \
+    "$mh/.local/state/zenith-backups/clash" "$mh/.local/state/minimal-backups/clash" \
+    "$mh/.local/share/zenith/wallpapers" "$mh/Videos/Zenith Login" "$mh/.config/hypr" \
+    "$mh/.config/kitty" "$mh/.local/bin"
+git init -q "$mroot" && git -C "$mroot" remote add origin https://github.com/AnesuBlessed/zenith.git
+touch "$mroot/scripts/zenith-fetch.sh" "$mroot/build/zenith-native" "$mh/.config/kitty/zenith-theme.conf"
+printf '{"wallpaper":"%s"}\n' "$mh/.local/share/zenith/wallpapers/a.jpg" > "$mh/.config/zenith/settings.json"
+ln -s "$mh/.local/share/zenith/wallpapers/a.jpg" "$mh/.local/state/zenith/picker/a.jpg"
+ln -s "$mh/.config/zenith/fastfetch" "$mh/.config/fastfetch"
+printf '%s\n' '-- ZENITH-MANAGED-SHORTCUTS' 'bind()' > "$mh/.config/hypr/shortcuts.lua"
+printf '%s\n' 'font_size 11' '# ZENITH-MANAGED-TERMINAL' "include $mh/.config/kitty/zenith-theme.conf" \
+    > "$mh/.config/kitty/kitty.conf"
+# The checkout itself moved from $mig/zenith (minimal-update does that).
+old_root="$mig/zenith"
+printf '%s\n' "$old_root" > "$mh/.config/zenith/root"
+printf '%s\n' '# Project Zenith prompt' "[ -f \"$old_root/scripts/prompt.sh\" ] && source \"$old_root/scripts/prompt.sh\"" \
+    '# my own zenith notes' > "$mh/.bashrc"
+mkdir -p "$mh/.config/fish/functions"
+ln -s "$old_root/scripts/prompt.fish" "$mh/.config/fish/functions/fish_prompt.fish"
+mkdir -p "$mh/.config/fish/conf.d"
+printf '%s\n' 'set -g fish_greeting' "source $mh/zenith/scripts/prompt.fish" > "$mh/.config/fish/config.fish"
+printf '%s\n' "  source '~/.config/zenith/scripts/prompt.fish'" 'echo zenith' > "$mh/.config/fish/conf.d/mine.fish"
+ln -s "$old_root/scripts/minimal-fetch.sh" "$mh/.local/bin/minimal-fetch"
+printf '%s\n' "$old_root/assets/wallpapers/default.jpg" > "$mh/.local/state/zenith/current_wallpaper"
+printf '%s\n' "$mig/zenith-other/x" > "$mh/.local/state/zenith/sibling"
+ln -s "$mroot/scripts/zenith-fetch.sh" "$mh/.local/bin/zenith-fetch"
+ln -s /usr/bin/true "$mh/.local/bin/zenith-login-preview"
+run_migration() {
+    env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u XDG_DATA_HOME \
+        HOME="$mh" MINIMAL_ROOT="$mroot" bash "$ROOT/scripts/migrate-legacy.sh"
+}
+# install.sh writes its live log under the new state folder while this runs.
+mkdir -p "$mh/.local/state/minimal/install-logs"
+live_log="$mh/.local/state/minimal/install-logs/install-test.log"
+printf 'migrate: merged %s into x\n' "$mh/.local/state/zenith" > "$live_log"
+live_inode=$(stat -c %i "$live_log")
+migration_log=$(run_migration)
+[[ $(stat -c %i "$live_log") == "$live_inode" ]] \
+    || fail "the live install log must keep its file (the progress view stops otherwise)"
+grep -qF "$mh/.local/state/zenith into" "$live_log" || fail "the install log must not be rewritten"
+[[ ! -e $mh/.config/zenith && -f $mh/.config/minimal/settings.json ]] || fail "config folder not moved"
+grep -qF "$mh/.local/share/minimal/wallpapers/a.jpg" "$mh/.config/minimal/settings.json" \
+    || fail "stored wallpaper path not rewritten"
+[[ $(readlink "$mh/.local/state/minimal/picker/a.jpg") == "$mh/.local/share/minimal/wallpapers/a.jpg" ]] \
+    || fail "picker link not repointed"
+[[ $(readlink "$mh/.config/fastfetch") == "$mh/.config/minimal/fastfetch" ]] || fail "fastfetch link"
+[[ -d $mh/.local/state/minimal-backups/install-old && -d $mh/.local/state/zenith-backups/clash ]] \
+    || fail "backups must merge without overwriting"
+grep -q 'stay in' <<< "$migration_log" || fail "a clash must be reported"
+[[ -d "$mh/Videos/Minimal Login" && ! -e "$mh/Videos/Zenith Login" ]] || fail "login video folder"
+[[ $(sed -n 1p "$mh/.config/hypr/shortcuts.lua") == '-- MINIMAL-MANAGED-SHORTCUTS' ]] || fail "shortcut marker"
+grep -qxF "include $mh/.config/kitty/minimal-theme.conf" "$mh/.config/kitty/kitty.conf" || fail "kitty include"
+[[ -f $mh/.config/kitty/minimal-theme.conf && ! -e $mh/.config/kitty/zenith-theme.conf ]] || fail "kitty theme"
+[[ $(cat "$mh/.bashrc") == "# Project Minimal prompt"$'\n'"[ -f \"$mroot/scripts/prompt.sh\" ] && source \"$mroot/scripts/prompt.sh\""$'\n'"# my own zenith notes" ]] \
+    || fail "bashrc lines"
+[[ $(readlink "$mh/.config/fish/functions/fish_prompt.fish") == "$mroot/scripts/prompt.fish" ]] || fail "fish prompt link"
+[[ $(cat "$mh/.config/fish/config.fish") == $'set -g fish_greeting\nsource ~/.config/minimal/scripts/prompt.fish' ]] \
+    || fail "fish source line: $(cat "$mh/.config/fish/config.fish")"
+[[ $(cat "$mh/.config/fish/conf.d/mine.fish") == $'  source ~/.config/minimal/scripts/prompt.fish\necho zenith' ]] \
+    || fail "fish conf.d line: $(cat "$mh/.config/fish/conf.d/mine.fish")"
+[[ $(readlink "$mh/.local/bin/minimal-fetch") == "$mroot/scripts/minimal-fetch.sh" ]] || fail "command link"
+[[ $(cat "$mh/.local/state/minimal/current_wallpaper") == "$mroot/assets/wallpapers/default.jpg" ]] \
+    || fail "stored checkout path not rewritten"
+[[ $(cat "$mh/.local/state/minimal/sibling") == "$mig/zenith-other/x" ]] || fail "a sibling folder must not change"
+[[ ! -e $mh/.local/bin/zenith-fetch && -L $mh/.local/bin/zenith-login-preview ]] \
+    || fail "only links into the checkout may be removed"
+[[ ! -e $mroot/build/zenith-native ]] || fail "old binary kept"
+[[ $(git -C "$mroot" remote get-url origin) == https://github.com/AnesuBlessed/minimal.git ]] || fail "remote"
+# Leftovers that clash stay behind; later runs neither repeat the note nor
+# rewrite anything.
+[[ -d $mh/.local/state/zenith-backups/clash ]] || fail "the clashing leftover must still exist"
+printf '%s\n' "$mroot" > "$mh/.config/minimal/root"  # install.sh records the checkout
+before=$(cd "$mh" && find . -printf '%p %l\n' | sort)
+repeat_log=$(run_migration); [[ -z $repeat_log ]] || fail "a repeat run with only clashing leftovers must be silent: $repeat_log"
+[[ $(cd "$mh" && find . -printf '%p %l\n' | sort) == "$before" ]] || fail "a second migration must change nothing"
+printf 'Legacy name migration tests passed.\n'
+
+# blur-saver.sh: blur off on battery, back on with AC, but only blur it
+# turned off itself, and only within the same Hyprland instance.
+section "blur saver"
+blur=$tmp/blur
+mkdir -p "$blur/bin" "$blur/run" "$blur/build"
+cat > "$blur/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$BLUR_LOG"
+if [[ $1 == -j ]]; then cat "$BLUR_STATE"; exit 0; fi
+if [[ $1 == eval && $2 == hl.window_rule* ]]; then exit 0; fi
+if [[ $1 == eval ]]; then
+    value=true; [[ $2 == *"enabled = false"* ]] && value=false
+    printf '{"option":"decoration:blur:enabled","bool":%s,"set":true}\n' "$value" > "$BLUR_STATE"
+    echo ok
+fi
+MOCK
+chmod +x "$blur/bin/hyprctl"
+# Mock minimal-native blur: same logic as native/src/blur.rs, in shell so
+# the test runs without a Rust toolchain.
+cat > "$blur/build/minimal-native" <<'MOCKNATIVE'
+#!/usr/bin/env bash
+mode=${2:-}
+case $mode in on|off) ;; *) exit 2 ;; esac
+signature=${HYPRLAND_INSTANCE_SIGNATURE:-}
+[[ -n $signature && -n ${XDG_RUNTIME_DIR:-} && -d "$XDG_RUNTIME_DIR" ]] || exit 0
+marker="$XDG_RUNTIME_DIR/minimal-blur-saver"
+set_blur() {
+    local v=$1
+    hyprctl eval "hl.config({ decoration = { blur = { enabled = $v } } })" >/dev/null 2>&1 || return 1
+    hyprctl eval "hl.window_rule({ name = \"minimal_unblurred_opaque\", enabled = $([ "$v" = true ] && echo false || echo true) })" >/dev/null 2>&1 || true
+}
+if [[ $mode == off ]]; then
+    enabled=$(hyprctl -j getoption decoration:blur:enabled 2>/dev/null)
+    case $enabled in *'"int":1'*|*'"bool":true'*) ;; *) exit 0 ;; esac
+    set_blur false && echo "$signature" > "$marker"
+else
+    [[ -f $marker ]] || exit 0
+    [[ $(cat "$marker") == "$signature" ]] || { rm -f "$marker"; exit 0; }
+    set_blur true && rm -f "$marker"
+fi
+MOCKNATIVE
+chmod +x "$blur/build/minimal-native"
+(
+    export PATH="$blur/bin:$PATH" BLUR_LOG="$blur/log" BLUR_STATE="$blur/state"
+    export XDG_RUNTIME_DIR="$blur/run" HYPRLAND_INSTANCE_SIGNATURE=instance-a
+    saver=$blur/build/minimal-native marker=$blur/run/minimal-blur-saver
+    echo '{"option":"decoration:blur:enabled","int":1,"set":true}' > "$BLUR_STATE"
+    "$saver" blur off || fail "blur saver off"
+    grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "blur must be off on battery"
+    [[ $(cat "$marker") == instance-a ]] || fail "marker must name the instance"
+    # Without blur every window turns opaque, so no text shows through.
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = true })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must turn opaque while blur is off"
+    "$saver" blur off || fail "second off"
+    [[ $(grep -c '^eval hl.config' "$BLUR_LOG") == 1 ]] || fail "blur already off must not be set again"
+    "$saver" blur on || fail "blur saver on"
+    grep '"bool":true' "$BLUR_STATE" >/dev/null || fail "AC power must restore blur"
+    grep -F 'eval hl.window_rule({ name = "minimal_unblurred_opaque", enabled = false })' \
+        "$BLUR_LOG" >/dev/null || fail "windows must be translucent again with blur back"
+    [[ ! -e $marker ]] || fail "marker must go once blur is restored"
+    # Blur the user (or hardware.lua) turned off is never switched on.
+    echo '{"option":"decoration:blur:enabled","bool":false,"set":true}' > "$BLUR_STATE"
+    : > "$BLUR_LOG"
+    "$saver" blur off || fail "off with blur already off"
+    "$saver" blur on || fail "on with blur already off"
+    if grep '^eval' "$BLUR_LOG" >/dev/null; then fail "blur that was off must stay off"; fi
+    # A marker from an earlier Hyprland instance is dropped, not acted on.
+    echo '{"option":"decoration:blur:enabled","int":1,"set":true}' > "$BLUR_STATE"
+    "$saver" blur off || fail "off before restart"
+    HYPRLAND_INSTANCE_SIGNATURE=instance-b "$saver" blur on || fail "on after restart"
+    [[ ! -e $marker ]] || fail "stale marker must be removed"
+    grep '"bool":false' "$BLUR_STATE" >/dev/null || fail "stale marker must not restore blur"
+    rc=0; "$saver" blur sideways 2>/dev/null || rc=$?
+    [[ $rc == 2 ]] || fail "bad usage must exit 2, got $rc"
+    env -u HYPRLAND_INSTANCE_SIGNATURE "$saver" blur off || fail "outside Hyprland must be a no-op"
+)
+
+# power-saver-effects.sh: Power saver pauses window animations, another mode
+# brings them back, only when it turned them off itself.
+section "power saver effects"
+pse=$tmp/pse
+mkdir -p "$pse/bin" "$pse/run"
+cat > "$pse/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$PSE_LOG"
+if [[ $1 == -j ]]; then cat "$PSE_STATE"; exit 0; fi
+if [[ $1 == eval ]]; then
+    value=1; [[ $2 == *"enabled = false"* ]] && value=0
+    printf '{"option":"animations:enabled","int":%s,"set":true}\n' "$value" > "$PSE_STATE"
+    echo ok
+fi
+MOCK
+chmod +x "$pse/bin/hyprctl"
+(
+    export PATH="$pse/bin:$PATH" PSE_LOG="$pse/log" PSE_STATE="$pse/state"
+    export XDG_RUNTIME_DIR="$pse/run" HYPRLAND_INSTANCE_SIGNATURE=instance-a
+    effects=$ROOT/scripts/power-saver-effects.sh marker=$pse/run/minimal-power-saver-effects
+    echo '{"option":"animations:enabled","int":1,"set":true}' > "$PSE_STATE"
+    bash "$effects" on || fail "power saver effects on"
+    grep -q '"int":0' "$PSE_STATE" || fail "Power saver must pause animations"
+    bash "$effects" on || fail "second on"
+    [[ $(grep -c '^eval' "$PSE_LOG") == 1 ]] || fail "animations already paused must not be set again"
+    bash "$effects" off || fail "power saver effects off"
+    grep -q '"int":1' "$PSE_STATE" || fail "leaving Power saver must bring animations back"
+    [[ ! -e $marker ]] || fail "marker must go once animations are back"
+    # Animations the user turned off stay off.
+    echo '{"option":"animations:enabled","int":0,"set":true}' > "$PSE_STATE"
+    : > "$PSE_LOG"
+    bash "$effects" on && bash "$effects" off || fail "with animations already off"
+    if grep -q '^eval' "$PSE_LOG"; then fail "animations that were off must stay off"; fi
+    # A marker from an earlier Hyprland instance is dropped, not acted on.
+    printf 'instance-old\n' > "$marker"
+    bash "$effects" off || fail "off with a stale marker"
+    [[ ! -e $marker ]] || fail "stale marker must be removed"
+    if grep -q '^eval' "$PSE_LOG"; then fail "a stale marker must not switch animations on"; fi
+    rc=0; bash "$effects" sideways 2>/dev/null || rc=$?
+    [[ $rc == 2 ]] || fail "bad usage must exit 2, got $rc"
+)
+printf 'Power saver effects tests passed.\n'
+
+section "script modes"
+# install.sh runs `chmod +x scripts/*.sh`. A script stored without the bit
+# then looks locally modified, minimal-update stashed that "change" and
+# ~/.local/bin/minimal-update stopped being executable.
+if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
+    while read -r mode _ _ path; do
+        [[ $mode == 100755 ]] || fail "$path must be stored executable (git update-index --chmod=+x)"
+    done < <(git -C "$ROOT" ls-files -s -- 'scripts/*.sh' 'tools/*.sh' install.sh)
+fi
+grep -F 'git -c core.fileMode=false status --porcelain' "$ROOT/scripts/minimal-update.sh" >/dev/null \
+    || fail "minimal-update must ignore mode-only changes"
+
+section "fast wallpaper and library updates"
+# The new wallpaper is shown before its crops, palette and consumers are
+# built (they used to delay it by a second or more on 2-core laptops).
+python3 - "$ROOT/native/src/wallpaper.rs" <<'PY'
+import sys
+source = open(sys.argv[1]).read()
+body = source[source.index("pub fn set("):source.index("fn stage_derivatives(")]
+shown = body.index("apply_renderer(&wall, shown")
+assert shown < body.index("stage_derivatives("), "wallpaper must show before derivatives"
+assert shown < body.index("lower_priority()"), "derivatives run at lower priority"
+assert "restore_previous_screen" in body, "a failed update must put the old wallpaper back"
+PY
+# New library files are thumbnailed when they land, and the shell reloads.
+grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
+grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
+
+section "self-check"
+# The one-command device check runs end to end against stand-ins.
+sc=$tmp/selfcheck
+mkdir -p "$sc/bin" "$sc/home" "$sc/run" "$sc/state/minimal"
+export MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args"
+cat > "$sc/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *getoption* ]] && echo '{"option": "decoration:blur:enabled", "int": 1, "set": true}'
+[[ "$*" == 'monitors -j' ]] && echo '[{"name":"eDP-1","focused":true,"x":0,"y":0,"scale":1}]'
+exit 0
+MOCK
+# Capture stand-ins: grim writes a picture, wf-recorder writes its file when
+# stopped (the real one finalises on SIGTERM and SIGINT), pactl names the sink.
+printf '#!/bin/sh\nfor last; do :; done\nprintf image > "$last"\n' > "$sc/bin/grim"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/slurp"
+printf '#!/bin/sh\ncat >/dev/null\n' > "$sc/bin/wl-copy"
+cat > "$sc/bin/pactl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    info) printf 'Server Name: PulseAudio (on PipeWire 1.4.9)\n' ;;
+    "-f json list sinks") echo '[{"name":"speakers","description":"Built-in Audio"}]' ;;
+    get-sink-mute*) echo 'Mute: no' ;;
+    get-sink-volume*) echo 'Volume: front-left: 32768 /  50% / -18.06 dB' ;;
+    *) echo speakers ;;
+esac
+MOCK
+# Sound stand-ins: a card, rtkit and pipewire-alsa installed, PipeWire's audio
+# thread realtime, Minimal's tuning in place.
+printf ' 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n' > "$sc/asound-cards"
+export MINIMAL_ASOUND_CARDS="$sc/asound-cards"
+printf '#!/bin/sh\n[ "$1" = -Q ] && case " rtkit pipewire-alsa sof-firmware " in *" $2 "*) exit 0;; esac\nexit 1\n' > "$sc/bin/pacman"
+printf '#!/bin/sh\necho "     -"\necho "    88"\n' > "$sc/bin/ps"
+for audio_dir in pipewire.conf.d pipewire-pulse.conf.d; do
+    mkdir -p "$XDG_CONFIG_HOME/pipewire/$audio_dir"
+    cp "$ROOT/audio/$audio_dir/10-minimal.conf" "$XDG_CONFIG_HOME/pipewire/$audio_dir/"
+done
+cat > "$sc/bin/wf-recorder" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$WF_ARGS"
+while [[ $1 != -f ]]; do shift; done
+out=$2
+trap 'head -c 4096 /dev/zero > "$out"; exit 0' TERM
+while :; do sleep 0.1; done
+MOCK
+cat > "$sc/bin/pgrep" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
+    *library-watch*) echo 43 ;;
+    *-x\ pipewire*) echo 44 ;;
+    *-x\ hypridle*) echo 45 ;;
+    *minimal-native*usbd*) echo 46 ;;
+    *minimal-native*polkit*) echo 49 ;;
+    *-x\ gnome-keyring-d*) echo 47 ;;
+    *shell-run*) echo 48 ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$sc/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *PowerProfiles*Profiles*)
+        echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"balanced"},"Driver":{"type":"s","data":"tuned"}},{"Profile":{"type":"s","data":"performance"},"Driver":{"type":"s","data":"tuned"}}]}' ;;
+    *status*PowerProfiles*) printf 'Comm=tuned-ppd\n' ;;
+    *) echo 'b true' ;;
+esac
+MOCK
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/notify-send"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/coredumpctl"
+printf '#!/bin/sh\nexit 0\n' > "$sc/bin/playerctl"
+# Everyday care stand-ins: cache timer on, clock synced, earlyoom running,
+# plenty of disk, keyring and hyprsunset installed, apps for files.
+cat > "$sc/bin/systemctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    "cat paccache.timer"|*is-enabled*paccache.timer*|*is-active*earlyoom.service*) exit 0 ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$sc/bin/timedatectl" <<'MOCK'
+#!/bin/sh
+echo yes
+MOCK
+cat > "$sc/bin/df" <<'MOCK'
+#!/bin/sh
+echo '     Avail      1B-blocks'
+echo '64424509440 128849018880'
+MOCK
+printf '#!/bin/sh\necho org.xfce.ristretto.desktop\n' > "$sc/bin/xdg-mime"
+for tool in xdg-open gnome-keyring-daemon hyprsunset pw-play; do
+    printf '#!/bin/sh\nexit 0\n' > "$sc/bin/$tool"
+done
+chmod +x "$sc/bin/"*
+printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
+: > "$sc/home/rofi-drun-desktop.cache"
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
+[[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
+[[ $out == *'sound server: PulseAudio (on PipeWire'* && $out == *'realtime priority'* \
+    && $out == *'event sounds are installed'* && $out == *'event sounds have a player'* ]] \
+    || fail "self-check sound: $out"
+[[ $out == *'Lock and sleep'* && $out == *'locking pauses media players'* ]] \
+    || fail "self-check lock and sleep: $out"
+[[ $out == *'Everyday care'* && $out == *'old packages are cleaned from the cache every week'* \
+    && $out == *'low-memory guard: earlyoom'* && $out == *'the clock is synced over the network'* \
+    && $out == *'60 GiB free on /'* && $out == *'pictures open with org.xfce.ristretto.desktop'* \
+    && $out == *'the shell comes back by itself'* && $out == *'USB drives mount on plug-in, with'* \
+    && $out == *'password prompts (polkit) appear in the shell'* \
+    && $out == *'night light available'* && $out == *'the keyring keeps app logins'* ]] \
+    || fail "self-check everyday care: $out"
+grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
+[[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+# Right after a restart the shell takes a moment to own the notification
+# service: self-check waits for it instead of failing.
+cp "$sc/bin/busctl" "$sc/busctl.real"
+cp "$sc/bin/pgrep" "$sc/pgrep.real"
+cat > "$sc/bin/busctl" <<MOCK
+#!/usr/bin/env bash
+if [[ \$* == *NameHasOwner*Notifications* ]]; then
+    n=\$(cat "$sc/owner-calls" 2>/dev/null || echo 0); echo \$((n + 1)) > "$sc/owner-calls"
+    (( n >= 3 )) && echo 'b true' || echo 'b false'
+    exit 0
+fi
+exec "$sc/busctl.real" "\$@"
+MOCK
+cat > "$sc/bin/pgrep" <<MOCK
+#!/usr/bin/env bash
+[[ \$* == *quickshell* ]] && { echo 77; exit 0; }
+exec "$sc/pgrep.real" "\$@"
+MOCK
+chmod +x "$sc/bin/busctl" "$sc/bin/pgrep"
+late=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || true
+[[ $late == *PASS*'the shell owns the notification service'* && $(cat "$sc/owner-calls") -ge 4 ]] \
+    || fail "self-check must wait for a starting shell: $late"
+cp "$sc/busctl.real" "$sc/bin/busctl"; cp "$sc/pgrep.real" "$sc/bin/pgrep"
+[[ $out == *'power modes from tuned-ppd: balanced,performance'* ]] || fail "self-check power modes: $out"
+printf -- '--- daemon started (unix time 1)\n[INFO]  BumpPool\n' > "$sc/state/minimal/wallpaper-daemon.log"
+if PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" >/dev/null 2>&1; then
+    fail "self-check must fail on daemon log noise"
+fi
+printf -- '--- daemon started (unix time 1)\n' > "$sc/state/minimal/wallpaper-daemon.log"
+cat > "$sc/bin/coredumpctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *--since=@* ]] && echo 'Tue 2026-12-08 16:02:11 CAT 1084 1000 1000 SIGABRT present /usr/bin/awww-daemon 38.5K'
+exit 0
+MOCK
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) && fail "self-check must report a crash after the update"
+[[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11 awww-daemon)'* ]] || fail "crash report: $out"
+
+# blur-bench.sh: applies each candidate live and always restores the
+# settings it found, including blur that was off (getoption "bool": false).
+section "blur bench"
+mkdir -p "$blur/bench/bin"
+cat > "$blur/bench/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+echo "$*" >> "$BLUR_LOG"
+case "$*" in
+    "-j getoption decoration:blur:enabled") echo '{"option":"x","bool":false,"set":true}';;
+    "-j getoption decoration:blur:size") echo '{"option":"x","int":7,"set":true}';;
+    "-j getoption decoration:blur:passes") echo '{"option":"x","int":3,"set":true}';;
+    "-j getoption decoration:blur:vibrancy") echo '{"option":"x","float":0.180000,"set":true}';;
+    "-j getoption decoration:blur:noise") echo '{"option":"x","float":0.012000,"set":true}';;
+    "-j clients") echo '[{"class":"minimal-blur-bench","address":"0xabc"}]';;
+    *) echo ok;;
+esac
+MOCK
+printf '#!/usr/bin/env bash\nexec sleep 30\n' > "$blur/bench/bin/foot"
+chmod +x "$blur/bench/bin/"*
+echo 1000 > "$blur/bench/rc6"
+sleep 30 &
+fake_hypr=$!
+bench_out=$(PATH="$blur/bench/bin:$PATH" BLUR_LOG="$blur/bench/log" BLUR_BENCH_RC6="$blur/bench/rc6" \
+    BLUR_BENCH_PID=$fake_hypr ROUNDS=1 SECONDS_PER_RUN=1 bash "$ROOT/tools/blur-bench.sh") \
+    || fail "blur bench failed: $bench_out"
+kill "$fake_hypr" 2>/dev/null || true
+grep -F '1 pass, size 10' <<< "$bench_out" >/dev/null || fail "bench summary missing"
+evals=$(grep '^eval' "$blur/bench/log")
+[[ $(sed -n 1p <<< "$evals") == *"enabled = true, size = 7, passes = 3,"* ]] \
+    || fail "the current-settings run must have blur on: $evals"
+# jq 1.7 keeps the float as written (0.180000), 1.6 shortens it (0.18).
+[[ $(tail -n 1 <<< "$evals") =~ "enabled = false, size = 7, passes = 3, vibrancy = 0.18"0*", noise = 0.012"0*" }" ]] \
+    || fail "original settings not restored: $evals"
+printf 'Blur bench tests passed.\n'
 
 # The other suites (display, app theme, terminal, bench, update, backup,
 # lock layout, installer, native clients, QML) run from scripts/test.sh.

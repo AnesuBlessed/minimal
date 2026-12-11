@@ -10,6 +10,9 @@ import "DisplayModel.js" as DisplayModel
 Rectangle {
     id: root
     property bool active: false
+    // Exact alignment and coordinates live under Settings › Advanced.
+    property bool showAdvanced: false
+    readonly property bool canArrange: display !== null && placementTargets.length > 0
     property var display: null
     property var displays: []
     property string placementAnchor: ""
@@ -155,10 +158,10 @@ Rectangle {
     }
 
     implicitHeight: body.implicitHeight + Theme.space3 * 2
-    radius: Theme.radiusLarge
-    color: Qt.alpha(Theme.surfaceContainer, 0.8)
+    radius: Theme.radiusMedium
+    color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: Qt.alpha(Theme.outlineVariant, 0.48)
+    border.color: Theme.hairline
     ColumnLayout {
         id: body
         anchors.fill: parent
@@ -168,17 +171,18 @@ Rectangle {
             text: "Display settings"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(14, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
             font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true
-            text: root.display ? "Previewing " + root.display.name
+            text: root.display ? root.display.name
+                    + (root.display.description ? " · " + root.display.description : "")
                 : "Select a display to adjust"
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Text {
@@ -188,7 +192,7 @@ Rectangle {
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Text {
@@ -215,17 +219,17 @@ Rectangle {
                     enabled: root.active && root.display !== null && root.snapshotValid
                         && !root.previewing && !root.inFlight && !selected
                     opacity: enabled || selected ? 1 : 0.45
-                    color: selected ? Qt.alpha(Theme.primaryContainer, 0.85)
-                        : scaleHover.hovered || activeFocus ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    color: selected ? Theme.fillSelected
+                        : scaleHover.hovered || activeFocus ? Theme.fillHover
+                        : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview scale " + modelData + " times"
                     Text { anchors.centerIn: parent; text: modelData + "×"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: scaleHover }
                     TapHandler { onTapped: { scaleChoice.forceActiveFocus(); root.startScale(modelData) } }
                     Keys.onReturnPressed: root.startScale(modelData)
@@ -247,7 +251,7 @@ Rectangle {
             text: "This display is flipped; rotation keeps that flip."
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Flow {
@@ -268,17 +272,17 @@ Rectangle {
                     enabled: root.active && root.display !== null && root.snapshotValid
                         && !root.previewing && !root.inFlight && !selected && target >= 0
                     opacity: enabled || selected ? 1 : 0.45
-                    color: selected ? Qt.alpha(Theme.primaryContainer, 0.85)
-                        : rotationHover.hovered || activeFocus ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    color: selected ? Theme.fillSelected
+                        : rotationHover.hovered || activeFocus ? Theme.fillHover
+                        : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Preview orientation " + (modelData * 90) + " degrees"
                     Text { anchors.centerIn: parent; text: modelData * 90 + "°"; color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false) }
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: rotationHover }
                     TapHandler { onTapped: { rotationChoice.forceActiveFocus(); root.startRotation(modelData) } }
                     Keys.onReturnPressed: root.startRotation(modelData)
@@ -288,6 +292,7 @@ Rectangle {
             }
         }
         Text {
+            visible: root.canArrange
             text: "Arrange displays"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
@@ -295,15 +300,16 @@ Rectangle {
             font.weight: Font.DemiBold
         }
         Text {
+            visible: root.canArrange
             Layout.fillWidth: true
-            text: !root.display ? "Select a display above to arrange it."
-                : root.placementTargets.length === 0 ? "Connect another active display to arrange them."
-                : "Choose a reference and edge alignment, then preview a direction. "
+            text: root.showAdvanced
+                ? "Choose a reference and edge alignment, then preview a direction. "
                     + "Start means top or left; end means bottom or right."
+                : "Choose a reference display, then preview a direction."
             textFormat: Text.PlainText
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Flow {
@@ -322,11 +328,11 @@ Rectangle {
                     enabled: root.active && root.snapshotValid && !root.previewing && !root.inFlight
                     opacity: enabled ? 1 : 0.45
                     color: modelData.name === root.placementAnchor
-                        ? Qt.alpha(Theme.primaryContainer, 0.85)
-                        : anchorHover.hovered || activeFocus ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                        ? Theme.fillSelected
+                        : anchorHover.hovered || activeFocus ? Theme.fillHover
+                        : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.Button
                     Accessible.name: "Use " + modelData.name + " as reference display"
@@ -338,8 +344,10 @@ Rectangle {
                         text: modelData.name
                         textFormat: Text.PlainText
                         color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.family: Typefaces.headingSemiBold
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.6
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideRight
@@ -353,14 +361,14 @@ Rectangle {
             }
         }
         Text {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange && root.showAdvanced
             text: "Edge alignment"
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Flow {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange && root.showAdvanced
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
@@ -379,11 +387,11 @@ Rectangle {
                     radius: Theme.radiusSmall
                     enabled: root.active && root.snapshotValid && !root.previewing && !root.inFlight
                     opacity: enabled ? 1 : 0.45
-                    color: selected ? Qt.alpha(Theme.primaryContainer, 0.85)
-                        : alignmentHover.hovered || activeFocus ? Theme.surfaceContainerHigh
-                        : Qt.alpha(Theme.surfaceContainerHigh, 0.45)
-                    border.width: activeFocus ? 1 : 0
-                    border.color: Theme.primary
+                    color: selected ? Theme.fillSelected
+                        : alignmentHover.hovered || activeFocus ? Theme.fillHover
+                        : Theme.fillSubtle
+                    border.width: 1
+                    border.color: activeFocus ? Theme.primary : Theme.hairline
                     activeFocusOnTab: enabled
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.label + " edge alignment"
@@ -394,7 +402,7 @@ Rectangle {
                         text: modelData.label
                         color: Theme.surfaceText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                     HoverHandler { id: alignmentHover }
                     TapHandler { onTapped: { alignmentChoice.forceActiveFocus(); root.placementAlignment = modelData.value } }
@@ -405,7 +413,7 @@ Rectangle {
             }
         }
         Flow {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
@@ -429,14 +437,14 @@ Rectangle {
             }
         }
         Text {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange && root.showAdvanced
             Layout.fillWidth: true
             text: "Exact logical coordinates"
             wrapMode: Text.WordWrap; color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Flow {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange && root.showAdvanced
             Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: Theme.space1
             CoordinateInput { label: "X"; value: root.coordinateX; onEdited: value => root.coordinateX = value }
             CoordinateInput { label: "Y"; value: root.coordinateY; onEdited: value => root.coordinateY = value }
@@ -462,16 +470,16 @@ Rectangle {
             text: "8-bit modes only"
             color: Theme.surfaceVariantText
             font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
         }
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: root.modes.length > 0 ? Math.min(132, root.modes.length * 33 + 2) : 40
             radius: Theme.radiusSmall
-            color: Qt.alpha(Theme.surfaceContainerLow, 0.7)
+            color: Theme.fillSubtle
             border.width: 1
-            border.color: modeList.activeFocus ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.4)
+            border.color: modeList.activeFocus ? Theme.primary : Theme.hairline
             clip: true
             Text {
                 anchors.centerIn: parent
@@ -479,7 +487,7 @@ Rectangle {
                 text: root.display ? "No modes reported by Hyprland" : "Select a display"
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             }
             ListView {
                 id: modeList
@@ -507,8 +515,8 @@ Rectangle {
                     height: 33
                     radius: Theme.radiusSmall
                     color: modelData.value === root.stagedMode
-                        ? Qt.alpha(Theme.primaryContainer, 0.72)
-                        : modeHover.hovered ? Theme.surfaceContainerHigh : "transparent"
+                        ? Theme.fillSelected
+                        : modeHover.hovered ? Theme.fillHover : "transparent"
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.label
                         + (DisplayModel.isCurrentMode(modelData, root.display) ? ", current" : "")
@@ -521,7 +529,7 @@ Rectangle {
                             text: modelData.label
                             color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                             elide: Text.ElideRight
                         }
                         Text {
@@ -571,12 +579,12 @@ Rectangle {
         property string value: "0"
         signal edited(string value)
         width: 104; height: 30; radius: Theme.radiusSmall
-        color: Qt.alpha(Theme.surfaceContainerLow, 0.7)
-        border.width: 1; border.color: coordinateField.activeFocus ? Theme.primary : Qt.alpha(Theme.outlineVariant, 0.5)
+        color: Theme.fillSubtle
+        border.width: 1; border.color: coordinateField.activeFocus ? Theme.primary : Theme.hairline
         Text {
             anchors.left: parent.left; anchors.leftMargin: Theme.space2; anchors.verticalCenter: parent.verticalCenter
             text: coordinate.label; color: Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(10, false)
+            font.family: Config.appearance.fontFamily; font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         TextInput {
             id: coordinateField
@@ -584,8 +592,9 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             text: coordinate.value; selectByMouse: true
             validator: IntValidator { bottom: -100000; top: 100000 }
-            color: Theme.surfaceText; font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
+            color: Theme.surfaceText; font.family: Config.appearance.fontFamily
+            font.features: { "tnum": 1 }
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             Accessible.name: coordinate.label + " display position"
             onTextEdited: coordinate.edited(text)
         }
@@ -601,15 +610,15 @@ Rectangle {
         radius: Theme.radiusSmall
         opacity: enabled ? 1 : 0.45
         color: actionHover.hovered || activeFocus
-            ? Qt.alpha(Theme.primaryContainer, 0.95) : Qt.alpha(Theme.primaryContainer, 0.6)
-        border.width: activeFocus ? 1 : 0
-        border.color: Theme.primary
+            ? Theme.fillSelected : Theme.fillSelected
+        border.width: 1
+        border.color: activeFocus ? Theme.primary : Theme.hairline
         activeFocusOnTab: enabled
         Accessible.role: Accessible.Button
         Accessible.name: accessibilityName || label
         Text { id: labelText; anchors.centerIn: parent; text: action.label
             color: Theme.surfaceText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false) }
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
         HoverHandler { id: actionHover }
         TapHandler { onTapped: { action.forceActiveFocus(); action.activated() } }
         Keys.onReturnPressed: action.activated()

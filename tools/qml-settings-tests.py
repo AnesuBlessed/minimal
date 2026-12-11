@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PySide6.QtCore import QCoreApplication, QEventLoop, QMetaObject, QUrl, Q_RETURN_ARG
+from PySide6.QtCore import Q_RETURN_ARG, QCoreApplication, QEventLoop, QMetaObject, QUrl
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,8 @@ QtObject {
     property bool atomicWrites
     property bool watchChanges
     property bool printErrors
-    property string content: ""
+    // A saved file that is present when the store is created.
+    property string content: '{"appearance":{"material":"glass"}}'
     property var writes: []
     signal loaded()
     signal loadFailed(int error)
@@ -84,6 +85,11 @@ SCENARIO = r"""
     function timedWrites(): int { return settingsFile.writes.length }
     function run(): string {
         try {
+            // 0. The file is read while the store is created, not after the
+            // shell's first frames (that built a Solid Island, then a Glass one).
+            check(loaded && value("appearance", "material", "solid") === "glass",
+                "settings must be read when the store is created")
+
             // 1. Valid file (legacy wrapper) loads and saves normally.
             fresh()
             settingsFile.content = '{"version":1,"settings":{"appearance":{"mode":"light"}}}'
@@ -178,7 +184,7 @@ SCENARIO = r"""
     }
 """
 
-with tempfile.TemporaryDirectory(prefix="zenith-settings-qml-") as temp:
+with tempfile.TemporaryDirectory(prefix="minimal-settings-qml-") as temp:
     base = Path(temp)
     for name, text in STUBS.items():
         path = base / name

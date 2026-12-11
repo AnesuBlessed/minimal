@@ -10,11 +10,13 @@ Item {
     signal pageRequested(string page)
 
     readonly property var pages: [
-        { id: "weather", label: "Weather", icon: "󰖐" },
-        { id: "calendar", label: "Calendar", icon: "󰃭" },
-        { id: "media-center", label: "Media", icon: "󰎆" },
-        { id: "system", label: "System", icon: "󰍛" },
-        { id: "battery", label: "Battery", icon: "󰁹" }
+        { id: "weather", label: "Weather", icon: Icons.cloud },
+        { id: "calendar", label: "Calendar", icon: Icons.calendar },
+        { id: "media-center", label: "Media", icon: Icons.disc },
+        { id: "system", label: "System", icon: Icons.memory },
+        // Without a battery (a desktop PC) the same tab is the Power page.
+        { id: "battery", label: BatteryService.available ? "Battery" : "Power",
+            icon: BatteryService.available ? Icons.battery : Icons.plugZap }
     ]
     readonly property int pageIndex: Math.max(0,
         pages.findIndex(option => option.id === selectedPage))
@@ -28,11 +30,11 @@ Item {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: 38
+            Layout.preferredHeight: 34
             radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.surfaceContainerHigh, 0.58)
+            color: Theme.fillSubtle
             border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.34)
+            border.color: Theme.hairline
 
             RowLayout {
                 anchors.fill: parent
@@ -45,13 +47,11 @@ Item {
                         required property var modelData
                         readonly property bool selected:
                             modelData.id === root.selectedPage
-                        visible: modelData.id !== "battery"
-                            || BatteryService.available
-                        Layout.fillWidth: visible
+                        Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: Theme.radiusSmall
-                        color: selected ? Theme.primaryContainer
-                            : tabHover.hovered ? Theme.surfaceContainerHigh : "transparent"
+                        radius: height / 2
+                        color: selected ? Theme.fillSelected
+                            : tabHover.hovered ? Theme.fillHover : "transparent"
 
                         RowLayout {
                             anchors.centerIn: parent
@@ -61,18 +61,20 @@ Item {
                                 Math.max(0, parent.height - 6) / Math.max(1, implicitHeight))
                             Text {
                                 text: modelData.icon
-                                color: selected ? Theme.primaryContainerText
+                                color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
-                                font.family: Config.appearance.monoFontFamily
+                                font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(12, true)
                             }
                             Text {
                                 text: modelData.label
-                                color: selected ? Theme.primaryContainerText
+                                color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                                font.weight: selected ? Font.DemiBold : Font.Medium
+                                font.family: Typefaces.headingSemiBold
+                                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                                font.weight: Font.DemiBold
+                                font.capitalization: Font.AllUppercase
+                                font.letterSpacing: 1.2
                             }
                         }
 
@@ -123,53 +125,57 @@ Item {
                 }
             }
 
-            Loader {
-                anchors.fill: parent
+            // Each page comes from its file, so a mistake in one shows
+            // "Unable to load this page" in its place; the others still open.
+            PageLoader {
                 objectName: "page-weather"
                 active: root.selectedPage === "weather" || pageContent.visited.weather === true
                 visible: root.selectedPage === "weather"
-                sourceComponent: WeatherPage {}
+                source: Qt.resolvedUrl("WeatherPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-calendar"
                 active: root.selectedPage === "calendar" || pageContent.visited.calendar === true
                 visible: root.selectedPage === "calendar"
-                sourceComponent: CalendarPage {}
+                source: Qt.resolvedUrl("CalendarPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-media-center"
                 active: root.selectedPage === "media-center" || pageContent.visited["media-center"] === true
                 visible: root.selectedPage === "media-center"
-                sourceComponent: MediaPage {}
+                source: Qt.resolvedUrl("MediaPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-system"
                 active: root.selectedPage === "system" || pageContent.visited.system === true
                 visible: root.selectedPage === "system"
-                sourceComponent: SystemPage {}
+                source: Qt.resolvedUrl("SystemPage.qml")
             }
 
-            Loader {
-                anchors.fill: parent
+            PageLoader {
                 objectName: "page-battery"
                 active: root.selectedPage === "battery" || pageContent.visited.battery === true
                 visible: root.selectedPage === "battery"
-                sourceComponent: BatteryPage {}
+                source: Qt.resolvedUrl(BatteryService.available ? "BatteryPage.qml" : "PowerPage.qml")
             }
         }
     }
 
-    Connections {
-        target: BatteryService
-        function onAvailableChanged(): void {
-            if (!BatteryService.available && root.selectedPage === "battery")
-                root.pageRequested("weather")
+    // A page whose file failed to load says so in its place.
+    component PageLoader: Loader {
+        id: pageLoader
+        anchors.fill: parent
+
+        Text {
+            anchors.centerIn: parent
+            visible: pageLoader.visible && pageLoader.status === Loader.Error
+            text: "Unable to load this page"
+            color: Theme.surfaceVariantText
+            font.family: Typefaces.soft
+            font.pixelSize: Theme.textBody
         }
     }
 

@@ -1,13 +1,13 @@
 -- =============================================================================
---  ZENITH — KEYBINDINGS CONFIGURATION (LUA)
+--  MINIMAL — KEYBINDINGS CONFIGURATION (LUA)
 -- =============================================================================
---  Strictly conflict-free, deduplicated keybindings derived from Zenith.
+--  Strictly conflict-free, deduplicated keybindings derived from Minimal.
 -- =============================================================================
 local mainMod = "SUPER"
 local paths   = require("paths")
 
-local zenith_ctl = paths.quote(paths.root .. "/build/zenith-ctl")
-local zenith_lock = paths.script("lock.sh")
+local minimal_ctl = paths.quote(paths.root .. "/build/minimal-native") .. " ctl"
+local minimal_lock = paths.script("lock.sh")
 -- Quickshell runs with `-p <checkout>`, so plain `quickshell ipc` cannot find
 -- the instance. This wrapper always passes the same checkout directory.
 local qs_ipc = paths.script("qs-ipc.sh")
@@ -67,6 +67,11 @@ hl.bind(mainMod .. " + h",     hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + k",     hl.dsp.focus({ direction = "up" }))
 hl.bind(mainMod .. " + j",     hl.dsp.focus({ direction = "down" }))
 
+-- Displays: Super + . jumps to the next display (the pointer goes along),
+-- Super + Shift + . takes the focused window there.
+hl.bind(mainMod .. " + period",         hl.dsp.focus({ monitor = "+1" }))
+hl.bind(mainMod .. " + SHIFT + period", hl.dsp.window.move({ monitor = "+1" }))
+
 -- Directional Window Moving (Super + Ctrl + Arrows)
 hl.bind(mainMod .. " + CTRL + left",  hl.dsp.window.move({ direction = "left" }))
 hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.move({ direction = "right" }))
@@ -102,12 +107,13 @@ hl.bind(mainMod .. " + mouse_up",   hl.dsp.focus({ workspace = "e-1" }))
 hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("foot"))
 
 -- Original dual-pane Rofi launcher.
-hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(zenith_ctl .. " toggle launcher"))
-hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(zenith_ctl .. " toggle window"))
+hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(minimal_ctl .. " toggle launcher"))
+hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(minimal_ctl .. " toggle window"))
 
--- Clipboard (0ms Anchored Rofi via C zenith-ctl)
-hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(zenith_ctl .. " toggle clipboard"))
-hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(shell("cliphist wipe")))
+-- Clipboard (0ms Anchored Rofi via minimal-native ctl)
+hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(minimal_ctl .. " toggle clipboard"))
+-- Clearing the history cannot be undone, so it asks first.
+hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(paths.script("clipboard-wipe.sh")))
 
 -- File Manager (Thunar with Phone Cable Sharing Stack)
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("thunar"))
@@ -124,54 +130,77 @@ hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(shell(qs_ipc .. " call control-ce
 hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell(qs_ipc .. " call settings open")))
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifications toggle")))
 
--- Wallpaper picker (standalone hyprquickpaper layouts + native backend)
-hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(zenith_ctl .. " toggle picker"))
-hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("zenith-native") .. " wallpaper random"))
+-- Wallpaper picker (hosted by the desktop shell; minimal-native ctl uses its socket)
+hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(minimal_ctl .. " toggle picker"))
+hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("minimal-native") .. " wallpaper random"))
 
--- System & Session (Island Session Overlay)
+-- System & Session (full-screen power menu)
 -- Super+L is the only lock shortcut (so L is not used for focus).
-hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(zenith_lock))
+hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(minimal_lock))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-page toggle")))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
-    "hyprctl reload && " .. paths.quote(paths.root .. "/build/zenith-native") .. " align")))
+    "hyprctl reload && " .. paths.quote(paths.root .. "/build/minimal-native") .. " align")))
 
--- Laptop Lid Switch (always route through lock.sh so the SDDM snapshot exists)
-hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(zenith_lock), { locked = true })
-hl.bind("switch:off:Lid Switch", hl.dsp.dpms({ action = "on" }), { locked = true })
+-- Laptop lid. Closing locks (through lock.sh, so media pauses and the SDDM
+-- snapshot exists); with another display in use it only switches the
+-- built-in panel off. Opening brings the panel back and wakes the screen.
+local awayctl = paths.script("awayctl.sh")
+hl.bind("switch:on:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid close"), { locked = true })
+hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid open"), { locked = true })
 
 -- =====================================================
 -- 3. Media, Audio & Hardware Controls
 -- =====================================================
--- Screenshots & Region OCR
--- Route clipboard captures through the same cancellation/error handling used
--- by the Island. Print still works even if the Quickshell process is down.
+-- Screenshots, recordings, mark-up and copy-text
+-- Area keys open the shell's own selector (panels/RegionSelect.qml) through
+-- its socket: it is already loaded, so it shows on the next frame. Drag an
+-- area, click a window (or the screen), Enter for what is under the
+-- pointer, Esc to cancel. When the shell is not running, minimal-native ctl runs
+-- capturectl.sh itself and slurp asks for the area.
 local capture = paths.script("capturectl.sh")
-hl.bind("Print",               hl.dsp.exec_cmd(capture .. " screenshot region '' copy"))
-hl.bind("SHIFT + Print",       hl.dsp.exec_cmd(shell("set -o pipefail; geometry=$(slurp) && [ -n \"$geometry\" ] && grim -g \"$geometry\" - | swappy -f -")))
-hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
-hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot full '' both"))
-hl.bind(mainMod .. " + SHIFT + S", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture screenshot region copy")))
-hl.bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd(shell(qs_ipc .. " call capture record region")))
-hl.bind(mainMod .. " + SHIFT + O", hl.dsp.exec_cmd(shell("grim -g \"$(slurp)\" - | tesseract - - | wl-copy")))
+local function area(request)
+    return hl.dsp.exec_cmd(minimal_ctl .. " capture " .. request)
+end
+hl.bind("Print",               area("region copy"))
+hl.bind(mainMod .. " + SHIFT + S", area("region copy"))
+hl.bind("SHIFT + Print",       area("annotate"))
+hl.bind(mainMod .. " + SHIFT + O", area("ocr"))
+hl.bind(mainMod .. " + SHIFT + R", area("record"))
+-- The screen in use (the focused display, where the pointer is), straight
+-- to the helper: no selection, works even without the shell.
+hl.bind(mainMod .. " + S",     hl.dsp.exec_cmd(capture .. " screenshot monitor '' both"))
+hl.bind(mainMod .. " + Print", hl.dsp.exec_cmd(capture .. " screenshot monitor '' copy"))
+-- Every display at once.
+hl.bind("CTRL + Print",        hl.dsp.exec_cmd(capture .. " screenshot full '' copy"))
 
 -- Audio Hardware Controls
-hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+"),  { locked = true, repeating = true })
+-- `-l 1.0` caps raising at 100%: past that PipeWire amplifies in software and
+-- laptop speakers clip and distort. (AudioService enforces the same limit.)
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"),  { locked = true, repeating = true })
 hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"),  { locked = true, repeating = true })
 hl.bind("XF86AudioMute",        hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"), { locked = true })
 hl.bind("XF86AudioMicMute",     hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"), { locked = true })
 
 -- Fallback volume controls (without Fn key)
-hl.bind(mainMod .. " + equal",     hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true })
+hl.bind(mainMod .. " + equal",     hl.dsp.exec_cmd("wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+"), { repeating = true })
 hl.bind(mainMod .. " + minus",     hl.dsp.exec_cmd("wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"), { repeating = true })
 hl.bind(mainMod .. " + backslash", hl.dsp.exec_cmd("wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"))
 
 -- Screen Brightness
+-- Down stops at 1%, like the Island slider: at 0 many panels switch the
+-- backlight off and the screen looks dead. (brightnessctl 0.5.1 takes the
+-- minimum as a raw value, so work it out from the maximum.)
 hl.bind("XF86MonBrightnessUp",   hl.dsp.exec_cmd("brightnessctl set 5%+"), { locked = true, repeating = true })
-hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("brightnessctl set 5%-"), { locked = true, repeating = true })
+hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd(shell(
+    "max=$(brightnessctl max) || exit; brightnessctl --min-value=$(( max >= 100 ? max / 100 : 1 )) set 5%-")),
+    { locked = true, repeating = true })
 
 -- Media Playback
 hl.bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd("playerctl play-pause"))
 hl.bind("XF86AudioPlay",       hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
+-- Some keyboards send a separate Pause key, or Pause and Stop.
+hl.bind("XF86AudioPause",      hl.dsp.exec_cmd("playerctl pause"),      { locked = true })
+hl.bind("XF86AudioStop",       hl.dsp.exec_cmd("playerctl stop"),       { locked = true })
 hl.bind("XF86AudioNext",       hl.dsp.exec_cmd("playerctl next"),       { locked = true })
 hl.bind("XF86AudioPrev",       hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
 -- Managed by Settings > Shortcuts (scripts/shortcutctl.sh). Missing file is fine.

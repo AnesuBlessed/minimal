@@ -41,7 +41,8 @@ QtObject {
         "fade", "slide", "wipe", "wave", "expand", "contract",
         "spotlight", "random"
     ]
-    readonly property var validIslandPolicies: ["all", "primary"]
+    readonly property var validIslandPolicies: ["all", "focused", "primary"]
+    readonly property var validNightLightModes: ["off", "on", "auto"]
     readonly property var validRestIslandItems: [
         "PowerProfile", "Weather"
     ]
@@ -87,17 +88,6 @@ QtObject {
         if (!updated[section] || typeof updated[section] !== "object")
             updated[section] = {}
         updated[section][key] = nextValue
-        values = updated
-        save()
-    }
-
-    function removeValue(section: string, key: string): void {
-        const updated = JSON.parse(JSON.stringify(values || {}))
-        if (!updated[section] || updated[section][key] === undefined)
-            return
-        delete updated[section][key]
-        if (Object.keys(updated[section]).length === 0)
-            delete updated[section]
         values = updated
         save()
     }
@@ -172,6 +162,10 @@ QtObject {
 
     function setReducedMotion(enabled: bool): void {
         setValue("appearance", "reducedMotion", enabled)
+    }
+
+    function setBlurOffOnBattery(enabled: bool): void {
+        setValue("appearance", "blurOffOnBattery", enabled)
     }
 
     function setMotionSpeed(speed: string): bool {
@@ -361,8 +355,21 @@ QtObject {
         return true
     }
 
-    function setPowerSoundsEnabled(enabled: bool): void {
-        setValue("idle", "powerSoundsEnabled", enabled)
+    function setNightLightMode(mode: string): bool {
+        return setValidatedValue("nightLight", "mode", mode, validNightLightModes)
+    }
+
+    function setNightLightTemperature(kelvin: real): bool {
+        const numeric = Number(kelvin)
+        if (!Number.isFinite(numeric))
+            return false
+        setValue("nightLight", "temperature",
+            Math.round(Math.max(2500, Math.min(5500, numeric)) / 100) * 100)
+        return true
+    }
+
+    function setSaverEffects(enabled: bool): void {
+        setValue("idle", "saverEffects", enabled)
     }
 
     function resetIdlePolicy(): void {
@@ -419,6 +426,30 @@ QtObject {
 
     function resetNotifications(): void {
         resetSection("notifications")
+    }
+
+    readonly property var soundToggles: ["enabled", "notifications", "critical",
+        "capture", "charger", "battery", "volumeKeys", "lock", "login",
+        "devices", "errors"]
+
+    function setSoundToggle(key: string, enabled: bool): bool {
+        if (soundToggles.indexOf(key) < 0)
+            return false
+        setValue("sounds", key, enabled)
+        return true
+    }
+
+    function setSoundVolume(level: real): bool {
+        const numeric = Number(level)
+        if (!Number.isFinite(numeric))
+            return false
+        setValue("sounds", "volume",
+            Math.round(Math.max(0.1, Math.min(1, numeric)) * 20) / 20)
+        return true
+    }
+
+    function resetSounds(): void {
+        resetSection("sounds")
     }
 
     function setMediaToggle(key: string, enabled: bool): bool {
@@ -614,7 +645,7 @@ QtObject {
             savesBlocked = false
         } catch (error) {
             values = ({})
-            console.warn("Zenith SettingsStore:", error)
+            console.warn("Minimal SettingsStore:", error)
             quarantine("Settings file is not valid JSON")
         }
         loaded = true
@@ -624,6 +655,18 @@ QtObject {
         interval: root.saveDelay
         repeat: false
         onTriggered: root.flush()
+    }
+
+    // Read the file before anything binds to the store. FileView otherwise
+    // reads it in the background, so the shell's first frames ran on the
+    // defaults: the Island was built as Solid and rebuilt as Glass a moment
+    // later, and Hyprland faded the discarded one out, a ghost Island at
+    // every shell start (sizes and the reserved space jumped too). With
+    // blockLoading, text() reads at once and emits loaded/loadFailed itself.
+    Component.onCompleted: {
+        const raw = settingsFile.text()
+        if (!loaded && raw.length > 0)
+            load(raw)
     }
 
     Component.onDestruction: flush()
@@ -640,14 +683,14 @@ QtObject {
             } else {
                 root.errorMessage = "Settings file is unreadable and could not be"
                     + " backed up; changes will not be saved until it is fixed"
-                console.warn("Zenith SettingsStore: backup of unreadable settings failed")
+                console.warn("Minimal SettingsStore: backup of unreadable settings failed")
             }
         }
     }
 
     property FileView settingsFile: FileView {
         path: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
-            + "/zenith/settings.json"
+            + "/minimal/settings.json"
         blockLoading: true
         blockWrites: true
         atomicWrites: true
@@ -658,7 +701,7 @@ QtObject {
         onLoadFailed: error => {
             root.loaded = true
             if (error !== FileViewError.FileNotFound) {
-                console.warn("Zenith SettingsStore:",
+                console.warn("Minimal SettingsStore:",
                     FileViewError.toString(error))
                 root.quarantine("Settings could not be loaded")
             } else {
@@ -667,7 +710,7 @@ QtObject {
         }
         onSaveFailed: error => {
             root.errorMessage = "Settings could not be saved"
-            console.warn("Zenith SettingsStore:",
+            console.warn("Minimal SettingsStore:",
                 FileViewError.toString(error))
         }
     }

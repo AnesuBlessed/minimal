@@ -7,11 +7,11 @@ Rectangle {
 
     property string title: ""
     property string detail: ""
-    property string icon: "󰡺"
+    property string icon: Icons.bluetooth
     property bool selected: false
     property bool available: true
     property bool busy: false
-    property color accent: Theme.primary
+    property color accent: Theme.surfaceText
 
     signal activated()
 
@@ -22,12 +22,11 @@ Rectangle {
     Accessible.onPressAction: if (available) activated()
     opacity: available ? 1 : 0.46
     radius: Theme.radiusSmall
-    color: selected ? Qt.alpha(accent, Theme.dark ? 0.19 : 0.13)
+    color: selected ? Theme.fillSelected
         : optionHover.hovered || activeFocus
-            ? Theme.surfaceContainerHigh : "transparent"
-    border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
-    border.color: selected ? Qt.alpha(accent, 0.56)
-        : activeFocus ? Qt.alpha(Theme.primary, 0.44) : "transparent"
+            ? Theme.fillHover : "transparent"
+    border.width: activeFocus || selected ? 1 : 0
+    border.color: activeFocus ? Theme.primary : Theme.hairline
 
     RowLayout {
         anchors.fill: parent
@@ -35,9 +34,9 @@ Rectangle {
         spacing: Theme.space2
 
         Text {
-            text: root.busy ? "󰡌" : root.icon
+            text: root.busy ? Icons.spinner : root.icon
             color: root.selected ? root.accent : Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
+            font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
             RotationAnimation on rotation {
@@ -58,26 +57,25 @@ Rectangle {
                 text: root.title
                 color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, false)
-                font.weight: Font.DemiBold
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
+                font.weight: Font.Medium
             }
             Text {
                 Layout.fillWidth: true
                 text: root.detail
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(9, false)
             }
         }
 
         Text {
-            text: root.selected ? "✓" : "›"
+            text: root.selected ? Icons.check : Icons.chevronRight
             color: root.selected ? root.accent : Theme.surfaceVariantText
-            font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(root.selected ? 12 : 17, false)
-            font.weight: Font.DemiBold
+            font.family: Icons.family
+            font.pixelSize: Config.island.expandedPixelSize(13, true)
         }
     }
 

@@ -1,4 +1,5 @@
 pragma Singleton
+import QtCore
 import QtQuick
 import Quickshell
 import Quickshell.Io
@@ -104,20 +105,63 @@ QtObject {
         setQuery.running = true
     }
 
+    // Power saver dims the screen; leaving it brings back the brightness
+    // from before, unless it was changed in between (then that one stays).
+    // These writes are marked like idlectl's, so they show no brightness
+    // OSD on top of the power mode's own.
+    property int saverRestorePercent: -1
+    property int saverTarget: -1
+    function applyPowerSaver(active: bool): void {
+        if (!available)
+            return
+        if (active) {
+            const target = Config.idle.saverBrightness
+            if (percentage <= target || saverRestorePercent > 0)
+                return
+            saverRestorePercent = percentage
+            saverTarget = target
+            setManagedBrightness("dim", target)
+        } else {
+            const restore = saverRestorePercent
+            const untouched = Math.abs(percentage - saverTarget) <= 1
+            saverRestorePercent = -1
+            saverTarget = -1
+            if (restore > 0 && untouched)
+                setManagedBrightness("restore", restore)
+        }
+    }
+    function setManagedBrightness(operation: string, percent: int): void {
+        managedOperation = operation
+        managedOperationAt = Date.now()
+        managedTarget = percent
+        managedMarker = "power " + operation + " " + managedOperationAt
+        setBrightness(percent)
+    }
     property Timer refreshDebounce: Timer {
         interval: 60
         onTriggered: root.refresh()
     }
 
+    // One-shot: flips eventsEnabled on once.
     property Timer startupGuard: Timer {
         interval: 900
-        running: true
+        repeat: false
+        running: !root.eventsEnabled
         onTriggered: root.eventsEnabled = true
     }
 
+    // idlectl.sh publishes the managed-brightness marker in the private
+    // runtime directory. Without one, use the user's own cache directory:
+    // /tmp is world-writable, so another user could create the file the shell
+    // then follows. With neither, the marker simply never appears.
+    readonly property string runtimeRoot: {
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR") || ""
+        return runtime.length > 0 ? runtime
+            : StandardPaths.writableLocation(StandardPaths.CacheLocation)
+    }
+
     property FileView managedOperationFile: FileView {
-        path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp")
-            + "/zenith/idle-brightness"
+        path: root.runtimeRoot + "/minimal/idle-brightness"
         watchChanges: true
         blockLoading: true
         preload: true

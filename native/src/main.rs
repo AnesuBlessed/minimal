@@ -1,7 +1,12 @@
+mod blur;
 mod clipboard;
 mod config;
+mod daemon_watch;
+mod library_watch;
+mod lock_date;
 mod notify;
 mod palette;
+mod sensors;
 mod theme;
 mod thumbs;
 mod transaction;
@@ -11,10 +16,42 @@ mod wallpaper_align;
 use config::*;
 use std::path::{Path, PathBuf};
 
+// FFI to the C helper binaries, compiled into a static library by build.rs.
+// Each C file's main() was renamed so all five live in one binary.
+extern "C" {
+    fn ctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn usbd_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn polkit_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn notifyctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn bench_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+}
+
+/// Run a C main function with the current process's arguments.
+/// The C code reads argv[0] for usage messages; we pass the full argv
+/// through so it sees the correct binary name and subcommand structure.
+fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i32) -> Result {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let c_argv: Vec<CString> = argv
+        .iter()
+        .map(|s| CString::new(s.as_bytes().to_vec()).unwrap())
+        .collect();
+    let c_ptrs: Vec<*mut std::ffi::c_char> =
+        c_argv.iter().map(|s| s.as_ptr() as *mut std::ffi::c_char).collect();
+    let code = unsafe { c_main(c_ptrs.len() as i32, c_ptrs.as_ptr()) };
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(error(format!("C helper exited with code {code}")))
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = dispatch(&args) {
-        eprintln!("Zenith-Native Error: {e}");
+        eprintln!("Minimal-Native Error: {e}");
         std::process::exit(1);
     }
 }
@@ -22,6 +59,38 @@ fn main() {
 fn flag(args: &[String], name: &str) -> Option<String> {
     let index = args.iter().position(|a| a == name)?;
     args.get(index + 1).cloned()
+}
+
+/// Value-taking options of `wallpaper set`. Their values are never taken for
+/// the wallpaper path.
+const SET_VALUE_FLAGS: [&str; 3] = ["--transition", "--duration", "--monitor"];
+
+/// Positional arguments with the value options above removed. `--` ends option
+/// parsing, so a file whose name starts with a dash can be passed after it.
+/// Without this, `wallpaper set --transition fade wall.png` (the option order
+/// the help text invites) treated `--transition` as the wallpaper path.
+fn positionals<'a>(args: &'a [String], value_flags: &[&str]) -> Vec<&'a str> {
+    let mut out = Vec::new();
+    let mut iter = args.iter();
+    let mut literal = false;
+    // A `for` loop borrows the iterator for the whole body, so the value of a
+    // value option could not be consumed here.
+    while let Some(arg) = iter.next() {
+        if !literal && arg == "--" {
+            literal = true;
+            continue;
+        }
+        if !literal && value_flags.contains(&arg.as_str()) {
+            // Drop the option's value, whether or not it is present.
+            let _ = iter.next();
+            continue;
+        }
+        if !literal && arg.starts_with("--") {
+            continue;
+        }
+        out.push(arg.as_str());
+    }
+    out
 }
 
 fn dispatch(args: &[String]) -> Result {
@@ -38,8 +107,12 @@ fn dispatch(args: &[String]) -> Result {
                 "list" => {
                     // `path<TAB>thumb`: the island gallery decodes the shared
                     // 500px JPEG thumbnails instead of the full originals.
-                    let names = thumbs::unique_names_public();
+                    // One discovery feeds both columns: a second walk cost a
+                    // full library scan on every picker refresh, and a file
+                    // that appeared between the two walks could pair an entry
+                    // with the wrong thumbnail name.
                     let items = wallpaper::discover();
+                    let names = thumbs::unique_names_for(&items);
                     for (item, name) in items.iter().zip(names.iter()) {
                         let thumb = if wallpaper::is_video(&item.path) {
                             let stem = Path::new(name)
@@ -65,8 +138,11 @@ fn dispatch(args: &[String]) -> Result {
                     Ok(())
                 }
                 "set" | "apply" => {
-                    let path = rest.get(1).ok_or("Expected wallpaper path")?;
-                    let transition = flag(rest, "--transition").unwrap_or_else(|| "fade".into());
+                    let path = positionals(&rest[1..], &SET_VALUE_FLAGS)
+                        .first()
+                        .copied()
+                        .ok_or("Expected wallpaper path")?;
+                    let transition = flag(rest, "--transition").unwrap_or_else(|| "random".into());
                     let duration = flag(rest, "--duration").unwrap_or_else(|| "1.0".into());
                     let monitor = flag(rest, "--monitor").unwrap_or_default();
                     let reduced = rest.iter().any(|a| a == "--reduced-motion");
@@ -88,6 +164,11 @@ fn dispatch(args: &[String]) -> Result {
                 }
                 "ensure" => wallpaper::ensure(),
                 "repaint" => wallpaper::repaint(),
+                "library" => wallpaper::library(),
+                // Long-running: restarts the wallpaper daemon if it dies.
+                "watch" => daemon_watch::watch(),
+                // Long-running: thumbnails new library files as they land.
+                "library-watch" => library_watch::watch(),
                 "thumbs" => {
                     let force = rest.iter().any(|a| a == "--force");
                     wallpaper::thumbnails(force)
@@ -103,6 +184,13 @@ fn dispatch(args: &[String]) -> Result {
                 _ => Err(error(format!("Unknown notify subcommand: {sub}"))),
             }
         }
+        // C helper binaries, now subcommands of the single minimal-native
+        // binary. The C code is compiled into a static library by build.rs.
+        "ctl" => run_c_main(ctl_main),
+        "usbd" => run_c_main(usbd_main),
+        "polkit" => run_c_main(polkit_main),
+        "notifyctl" => run_c_main(notifyctl_main),
+        "bench" => run_c_main(bench_main),
         "align" => {
             let _lock = MutationLock::acquire()?;
             wallpaper::recover_pending()?;
@@ -122,6 +210,11 @@ fn dispatch(args: &[String]) -> Result {
                 wallpaper::publish_files(&mut tx)
             }
         }
+        "blur" => {
+            let sub = rest.first().map(String::as_str).unwrap_or("");
+            blur::blur(sub)
+        }
+        "sensors" => sensors::sensors(),
         "theme" => {
             let _lock = MutationLock::acquire()?;
             wallpaper::recover_pending()?;
@@ -135,9 +228,14 @@ fn dispatch(args: &[String]) -> Result {
                 _ => Err(error(format!("Unknown theme subcommand: {sub}"))),
             }
         }
+        "lock-date" => {
+            let _lock = MutationLock::acquire()?;
+            wallpaper::recover_pending()?;
+            lock_date::refresh()
+        }
         "help" | "--help" | "-h" => {
-            println!("Zenith Native Engine\n");
-            println!("Usage: zenith-native <subcommand> [args]\n");
+            println!("Minimal Native Engine\n");
+            println!("Usage: minimal-native <subcommand> [args]\n");
             println!("Subcommands:");
             println!(
                 "  wallpaper list                  List discovered wallpapers (absolute paths)"
@@ -151,13 +249,68 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper probe                 Report wallpaper daemon availability");
             println!("  wallpaper recover               Recover an interrupted wallpaper or theme update");
             println!("  wallpaper current               Print the active wallpaper path");
+            println!("  wallpaper watch                 Restart the wallpaper daemon if it exits");
             println!("  wallpaper thumbs [--force]      Generate picker thumbnails");
+            println!("  wallpaper library               Create and seed the wallpaper folder");
+            println!("  wallpaper library-watch         Thumbnail new library files as they land");
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");
             println!("  align                           Regenerate launcher/clipboard crops");
+            println!("  lock-date                       Paint the lock screen date in the palette colours");
             println!("  notify daemon                   Run the notification presentation engine");
             println!("  notify snapshot                 Print the current notification snapshot");
+            println!("  ctl toggle <target>             Toggle launcher/clipboard/window/picker");
+            println!("  ctl capture <action> [output]  Capture area/window/screen");
+            println!("  usbd [--file-manager CMD]      USB drives mount on plug-in");
+            println!("  polkit                         Polkit authentication agent");
+            println!("  notifyctl <command>            Notification bridge client");
+            println!("  bench <target> [runs]          Toggle latency benchmark (developer)");
             Ok(())
         }
         _ => Err(error(format!("Unknown command: {cmd}"))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    fn the_documented_path_first_form_parses() {
+        let values = args(&["wall.png", "--transition", "fade"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
+        assert_eq!(flag(&values, "--transition").as_deref(), Some("fade"));
+    }
+
+    #[test]
+    fn options_before_the_path_do_not_become_the_path() {
+        let values = args(&["--transition", "fade", "--duration", "0.4", "wall.png"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
+        assert_eq!(flag(&values, "--monitor"), None);
+    }
+
+    #[test]
+    fn a_value_option_at_the_end_is_not_a_path() {
+        let values = args(&["--transition"]);
+        assert!(positionals(&values, &SET_VALUE_FLAGS).is_empty());
+        assert_eq!(flag(&values, "--transition"), None);
+    }
+
+    #[test]
+    fn a_path_starting_with_a_dash_needs_the_terminator() {
+        let values = args(&["--", "--odd-name.png"]);
+        assert_eq!(
+            positionals(&values, &SET_VALUE_FLAGS).first().copied(),
+            Some("--odd-name.png")
+        );
+    }
+
+    #[test]
+    fn boolean_options_do_not_shift_the_path() {
+        let values = args(&["--reduced-motion", "wall.png"]);
+        assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
     }
 }

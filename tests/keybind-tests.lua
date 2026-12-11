@@ -47,11 +47,19 @@ local function command(combo, fragment)
 end
 command("SUPER+Escape", "qs-ipc.sh")
 command("SUPER+Escape", "session-page toggle")
-command("SUPER+S", "capturectl.sh' screenshot full '' both")
-command("SUPER+SHIFT+S", "qs-ipc.sh")
-command("SUPER+SHIFT+S", "capture screenshot region copy")
-command("SUPER+SHIFT+R", "qs-ipc.sh")
-command("SUPER+SHIFT+R", "capture record region")
+-- The screen in use: an empty monitor means the focused one.
+command("SUPER+S", "capturectl.sh' screenshot monitor '' both")
+command("SUPER+Print", "capturectl.sh' screenshot monitor '' copy")
+command("CTRL+Print", "capturectl.sh' screenshot full '' copy")
+-- Area keys open the shell's selector at once through minimal-native ctl (which
+-- runs capturectl.sh itself when the shell is down).
+for combo, request in pairs({
+    ["Print"] = "capture region copy", ["SUPER+SHIFT+S"] = "capture region copy",
+    ["SHIFT+Print"] = "capture annotate", ["SUPER+SHIFT+O"] = "capture ocr",
+    ["SUPER+SHIFT+R"] = "capture record",
+}) do
+    command(combo, "build/minimal-native" .. " ctl' " .. request)
+end
 -- Plain `quickshell ipc` cannot find a shell started with `-p <checkout>`.
 for combo, binding in pairs(binds) do
     if binding.action.type == "exec" then
@@ -59,15 +67,24 @@ for combo, binding in pairs(binds) do
             combo .. " must route IPC through qs-ipc.sh")
     end
 end
-command("Print", "capturectl.sh' screenshot region '' copy")
-command("SUPER+Print", "capturectl.sh' screenshot full '' copy")
 command("SUPER+L", "lock.sh")
-local lid = assert(binds["switch:off:Lid Switch"], "missing lid wake binding")
-assert(lid.action.type == "dpms" and lid.action.value.action == "on",
-    "lid wake must turn DPMS on, not toggle it")
+-- Next display, and the window to it.
+assert(binds["SUPER+period"].action.type == "focus" and binds["SUPER+period"].action.value.monitor == "+1")
+assert(binds["SUPER+SHIFT+period"].action.type == "move" and binds["SUPER+SHIFT+period"].action.value.monitor == "+1")
+-- The lid goes through awayctl.sh: closing locks (or, docked, turns only the
+-- built-in panel off); opening restores the panel and turns DPMS on.
+command("switch:on:Lid Switch", "awayctl.sh' lid close")
+command("switch:off:Lid Switch", "awayctl.sh' lid open")
+assert(binds["switch:on:Lid Switch"].options.locked and binds["switch:off:Lid Switch"].options.locked,
+    "the lid must work on the lock screen")
+command("SUPER+SHIFT+C", "clipboard-wipe.sh")
 for i = 1, 9 do
     assert(binds["SUPER+" .. i] and binds["SUPER+SHIFT+" .. i], "workspace " .. i)
 end
 assert(binds["XF86AudioMute"].options.locked)
 assert(binds["XF86MonBrightnessUp"].options.repeating)
+-- Brightness down never reaches 0 (a dark, seemingly dead panel).
+command("XF86MonBrightnessDown", "--min-value=")
+assert(binds["XF86MonBrightnessDown"].options.locked and binds["XF86MonBrightnessDown"].options.repeating)
+command("XF86AudioPause", "playerctl pause")
 print("Hyprland default and managed shortcut wiring passed (mock API).")

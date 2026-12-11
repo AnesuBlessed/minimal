@@ -14,21 +14,24 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 from PySide6.QtCore import QObject, QPointF, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
-from PySide6.QtQuick import QQuickItem, QQuickWindow  # register visual item wrappers
+from PySide6.QtQuick import QQuickWindow  # register visual item wrappers
 from PySide6.QtTest import QTest
 
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
 
-with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
+with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     base = Path(temp)
-    for folder in ("island", "panels", "core", "services", "components"):
-        (base / folder).mkdir()
-    for src in ("island/IslandDormant.qml", "island/IslandRestItem.qml", "island/IslandHover.qml",
+    for folder in ("island", "panels", "core", "services", "components", "assets/fonts"):
+        (base / folder).mkdir(parents=True)
+    for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
                 "components/ControlTile.qml",
-                "panels/InsightCenter.qml", "panels/SessionPage.qml"):
+                "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
+                "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
+    with (base / "core" / "qmldir").open("a") as f:
+        f.write("singleton Icons 1.0 Icons.qml\n")
 
     def write(path, text):
         (base / path).write_text(text)
@@ -40,7 +43,6 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
 
     singleton("core", "Config", '''
         property QtObject island: QtObject {
-            property var restItemOrder: ["PowerProfile", "Weather"]
             property real restItemSpacing: 6
             property real restIconScale: 1
             property real restTextScale: 1
@@ -57,12 +59,12 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         }
         property QtObject weather: QtObject { property bool enabled: true }
         property QtObject insights: QtObject { property int pageTransition: 0 }
-        property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace" }
+        property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace"; property bool reducedMotion: true }
     ''')
     singleton("core", "Theme", '''
         property int space1: 4; property int space2: 8; property int space3: 12
         property int space4: 16; property int space5: 24
-        property int textBody: 13; property int textSmall: 11; property int textTitle: 20
+        property int textBody: 14; property int textSmall: 12; property int textTitle: 18; property int textCaption: 11
         property int iconSmall: 15; property int iconMedium: 20
         property color outline: "gray"; property color surface: "black"; property color secondary: "gray"
         property int radiusSmall: 4; property int radiusMedium: 8; property int radiusLarge: 16
@@ -73,9 +75,14 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         property color primaryContainer: "navy"; property color primaryContainerText: "white"
         property color surfaceContainerHigh: "gray"; property color surfaceContainerLow: "black"
         property color outlineVariant: "gray"; property color primaryText: "white"
+        property color hairline: "#20ffffff"; property color fillSubtle: "#0affffff"
+        property color fillHover: "#14ffffff"; property color fillSelected: "#24ffffff"
+        property color track: "#1fffffff"
     ''')
-    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int emphasizedEase: Easing.Linear')
-    singleton("core", "ShellState", 'property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
+    singleton("core", "Typefaces", 'property string numeral: "Sans"; property string heading: "Sans"; property string headingSemiBold: "Sans"; property string soft: "Sans"; property string softMedium: "Sans"')
+    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int large: 0; property int emphasizedEase: Easing.Linear')
+    singleton("core", "ShellState", 'property date now: new Date(2026, 11, 30, 19, 5); property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
+    singleton("services", "SystemService", 'property string uptimeLabel: "3h 12m"; property string userName: "anesu"')
     singleton("services", "SessionService", """
         property bool executing: false
         property bool available: true
@@ -85,47 +92,72 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         function isAvailable(action) { return available }
         function schedule(action) { scheduled = action; return available }
     """)
-    singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"')
+    singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
-    singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100')
+    singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
     singleton("services", "IdleService", 'property bool inhibited: false')
     singleton("services", "HyprlandService", 'property var occupiedWorkspaces: []; property var urgentWorkspaces: []')
-    singleton("services", "CaptureService", 'property bool recording: false')
+    singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"; property int countdownRemaining: 0; property int cancels: 0; function cancelCountdown() { cancels++; countdownRemaining = 0; return true }')
+    singleton("services", "NotificationService", 'property bool doNotDisturb: false')
     singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
-    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true')
+    singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false; property bool readingValid: true; property bool dischargeMeasured: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     (base / "Quickshell/Widgets").mkdir(parents=True)
     write("Quickshell/Widgets/qmldir", "module Quickshell.Widgets\nClippingRectangle 1.0 ClippingRectangle.qml\n")
     write("Quickshell/Widgets/ClippingRectangle.qml", "import QtQuick\nRectangle { clip: true }\n")
-    for name in ("Weather", "Calendar", "Media", "System", "Battery"):
-        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { }')
+    for name in ("Weather", "Calendar", "Media", "System", "Battery", "Power"):
+        write(f"panels/{name}Page.qml", 'import QtQuick\nItem { objectName: "stub-%s" }' % name)
+    # Switches the BatteryService stub between a laptop and a desktop PC.
+    write("panels/BatteryHarness.qml", '''
+        import QtQuick
+        import "../services"
+        Item {
+            property bool hasBattery: true
+            onHasBatteryChanged: BatteryService.available = hasBattery
+        }
+    ''')
 
     # Harness files are written before the engine starts: Qt caches directory
     # listings, and a file added later fails with "File name case mismatch".
     # Bindings must follow the persisted order and availability, including an empty order.
+    # The resting Island shows the clock plus one automatically chosen slot.
     write("island/DormantHarness.qml", '''
         import QtQuick
         import "../core"
         import "../services"
         IslandDormant {
             width: 300; height: 28
-            function setOrder(items) { Config.island.restItemOrder = items }
-            function setWeather(available) { WeatherService.available = available }
+            function setState(recording, playing, battery, onBattery, awake, weather) {
+                CaptureService.countdownRemaining = 0
+                BatteryService.charging = false
+                AudioService.muted = false
+                NotificationService.doNotDisturb = false
+                CaptureService.recording = recording
+                MediaService.playing = playing
+                BatteryService.percentageInt = battery
+                BatteryService.onBattery = onBattery
+                IdleService.inhibited = awake
+                WeatherService.available = weather
+            }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
-            function resetItems() { Config.island.restItemOrder = ["PowerProfile", "Weather"]; WeatherService.available = true }
+            function resetItems() { setState(false, true, 100, true, false, true) }
+            function setTitle(value) { MediaService.title = value }
         }
     ''')
     write("island/HoverHarness.qml", '''
         import QtQuick
         import "../core"
+        import "../services"
         IslandHover {
             width: 470; height: 54
             monitor: ({ activeWorkspace: { id: 1 } })
             function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
+            function setAwake(value) { IdleService.inhibited = value }
         }
     ''')
+    write("core/IconsProbe.qml", 'import QtQuick\nQtObject { property string moon: Icons.moon; property string bell: Icons.bell }\n')
     write("panels/SessionHarness.qml", """
         import QtQuick
         import "../services"
@@ -138,17 +170,58 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         }
     """)
     # Invoke through a QML test driver, avoiding Python conversion of QJSValue arrays.
+    # Slot priority: countdown > recording > critical battery > media >
+    # charging notice > low battery > weather > none. Keep awake, mute and
+    # Do Not Disturb live in the tray, not the slot.
     write("island/Driver.qml", '''
         import QtQuick
+        import "../services"
         DormantHarness {
+            function expect(kind, label) { if (slotKind !== kind) throw Error(label + ": got " + slotKind) }
             Component.onCompleted: {
-                if (leftDisplayOrder[0] !== "PowerProfile" || rightDisplayOrder[0] !== "Weather") throw Error("default order")
-                setOrder(["Weather", "PowerProfile"])
-                if (leftDisplayOrder[0] !== "Weather" || rightDisplayOrder[0] !== "PowerProfile") throw Error("reordered")
-                setWeather(false)
-                if (leftDisplayOrder.length !== 0 || rightDisplayOrder[0] !== "PowerProfile") throw Error("weather unavailable")
-                setOrder([])
-                if (leftDisplayOrder.length !== 0 || rightDisplayOrder.length !== 0) throw Error("empty order")
+                setState(true, true, 5, true, true, true); expect("recording", "recording wins")
+                CaptureService.countdownRemaining = 3; expect("countdown", "countdown beats recording")
+                setState(false, true, 5, true, true, true); expect("battery", "critical battery before media")
+                setState(false, true, 15, true, true, true); expect("media", "media before low battery")
+                setState(false, false, 20, true, true, true); expect("battery", "low battery")
+                setState(false, false, 20, false, true, true); expect("weather", "charging is not low")
+                // Desktop boards can report a phantom battery stuck low, and
+                // UPower lists 0% before the charge is known: neither is low.
+                setState(false, false, 5, true, true, true); BatteryService.dischargeMeasured = false
+                expect("weather", "phantom battery"); BatteryService.dischargeMeasured = true
+                BatteryService.readingValid = false; expect("weather", "unknown charge")
+                BatteryService.readingValid = true; setState(false, false, 20, false, true, true)
+                function trayKeys() { return trayItems.map(item => item.key).join(",") }
+                if (trayKeys() !== "awake") throw Error("keep awake in tray: " + trayKeys())
+                AudioService.muted = true; NotificationService.doNotDisturb = true
+                if (trayKeys() !== "muted,dnd,awake") throw Error("tray order: " + trayKeys())
+                setState(false, false, 21, true, false, true); expect("weather", "weather fallback")
+                if (trayVisible) throw Error("empty tray visible")
+                chargingNotice = true; BatteryService.charging = true
+                expect("charging", "charging notice")
+                setState(false, true, 50, false, false, true); chargingNotice = true; BatteryService.charging = true
+                expect("media", "media before charging notice")
+                setState(false, false, 100, true, false, false); expect("", "clock only")
+                if (slotVisible) throw Error("idle slot visible")
+                // Rain due within three hours, while it is dry now.
+                const dry = { code: 2, precipitation: 10 }
+                const rain = hour => ({ time: hour, code: 61, precipitation: 70 })
+                let soon = upcomingPrecipitation([dry, dry, rain("16:00")], 2)
+                if (!soon || soon.label !== "Rain" || soon.time !== "16:00") throw Error("rain soon")
+                if (upcomingPrecipitation([dry, dry, rain("16:00")], 61) !== null) throw Error("already raining")
+                if (upcomingPrecipitation([dry, dry, dry, dry, rain("18:00")], 2) !== null) throw Error("too far ahead")
+                soon = upcomingPrecipitation([dry, { time: "15:00", code: 95, precipitation: 80 }], 2)
+                if (!soon || soon.label !== "Storm") throw Error("storm")
+                if (upcomingPrecipitation([dry, { time: "15:00", code: 61, precipitation: 30 }], 2) !== null)
+                    throw Error("unlikely rain")
+                // An app recording the microphone adds a dot before the clock,
+                // whatever the slot shows; it goes away with the recording.
+                const widthBefore = naturalContentWidth
+                AudioService.microphoneUsers = ["Firefox"]; AudioService.microphoneInUse = true
+                if (!micVisible || naturalContentWidth <= widthBefore) throw Error("microphone dot")
+                AudioService.microphoneInUse = false; AudioService.microphoneUsers = []
+                if (micVisible || naturalContentWidth !== widthBefore) throw Error("microphone dot stays")
+                resetItems()
                 passed = true
             }
             property bool passed: false
@@ -184,10 +257,21 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         assert obj.findChild(QObject, "page-calendar").property("item") is not None
         obj.setProperty("visible", False)
 
-    # Bindings must follow the persisted order and availability, including an empty order.
+    # Without a battery (a desktop PC) the Battery tab is the Power page.
+    battery_harness = make("panels/BatteryHarness.qml", {})
+    for has_battery, stub in ((False, "stub-Power"), (True, "stub-Battery")):
+        battery_harness.setProperty("hasBattery", has_battery)
+        app.processEvents()
+        obj = make("panels/InsightCenter.qml", {"selectedPage": "battery", "width": 700, "height": 260})
+        item = obj.findChild(QObject, "page-battery").property("item")
+        assert item is not None and item.objectName() == stub, (has_battery, item and item.objectName())
+        label = obj.property("pages").property(4).property("label").toString()
+        assert label == ("Battery" if has_battery else "Power"), label
+        obj.setProperty("visible", False)
+
     obj = make("island/DormantHarness.qml", {})
     obj = make("island/Driver.qml", {})
-    assert obj.property("passed"), "dormant item behavior"
+    assert obj.property("passed"), "smart slot priority"
 
     rest = make("island/DormantHarness.qml", {"width": 150, "height": 28})
     rest.resetItems()
@@ -201,6 +285,15 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
         assert 0 < scale <= 1, scale
         assert rest.property("naturalContentWidth") * scale <= max(0, width - 16) + 0.1
         assert rest.property("naturalContentHeight") * scale <= max(0, height - 4) + 0.1
+    # A long track title elides inside the resting width instead of shrinking
+    # the clock: the Island keeps its normal scale.
+    rest.setScales(1.0)
+    rest.setTitle("An extremely long track title that would never fit in the Island")
+    rest.setProperty("width", 214)
+    rest.setProperty("height", 28)
+    app.processEvents()
+    assert rest.property("slotKind") == "media"
+    assert rest.property("fitScale") > 0.99, rest.property("fitScale")
     def find_visual(item, name):
         if item.objectName() == name:
             return item
@@ -217,6 +310,10 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
     window.show()
     hover.setScales(1.3)
     QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
+    # Keep awake only takes hover space while it is actually on.
+    assert not find_visual(hover, "hover-item-KeepAwake").property("visible"), "idle keep-awake shown"
+    hover.setAwake(True)
+    QTest.qWait(50)
     for width, height in ((470, 54), (760, 86), (220, 35)):
         hover.setProperty("width", width)
         hover.setProperty("height", height)
@@ -232,25 +329,30 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             assert child.property("width") >= child.property("minimumWidth") - 0.1, (
                 item, width, height, child.property("width"), child.property("minimumWidth"),
                 child.property("implicitWidth"), hover.property("implicitWidth"), scale)
-    tile = make("components/ControlTile.qml", {"width": 230, "height": 52, "icon": "󰃜"})
+    icons = make("core/IconsProbe.qml", {})
+    moon, bell = icons.property("moon"), icons.property("bell")
+    tile = make("components/ControlTile.qml", {"width": 230, "height": 52, "icon": moon})
     tile.setParentItem(window.contentItem())
     QTest.qWait(50)
     icon = find_visual(tile, "control-tile-icon")
     box = find_visual(tile, "control-tile-icon-box")
     assert icon is not None and box is not None
-    for glyph in ("󰃜", "󰂚"):
+    for glyph in (moon, bell):
         tile.setProperty("icon", glyph)
         QTest.qWait(30)
         centre = icon.mapToItem(box, QPointF(icon.width() / 2, icon.height() / 2))
         assert abs(centre.x() - box.width() / 2) <= 0.51, (glyph, centre.x(), box.width())
         assert abs(centre.y() - box.height() / 2) <= 0.51, (glyph, centre.y(), box.height())
-        if glyph == "󰃜":
-            right = icon.mapToItem(box, QPointF(icon.width() / 2 + 4, icon.height() / 2))
-            assert right.x() < centre.x() and abs(right.y() - centre.y()) > 0.1, "moon should be mirrored and tilted"
+        assert icon.property("width") * icon.property("scale") <= box.width() + 0.1, glyph
     session = make("panels/SessionHarness.qml", {})
     session.setParentItem(window.contentItem())
     QTest.qWait(50)
     assert session.property("currentIndex") == -1, "session page must not arm an action on open"
+    # The greeting follows the clock and the user name (services/Greetings.js:
+    # Wednesday 30 December, 19:05 is evening line (364 + 21) % 9 = 7);
+    # details show the uptime.
+    assert session.property("greeting") == "The day is done, Anesu", session.property("greeting")
+    assert session.property("sessionDetails").startswith("Up 3h 12m"), session.property("sessionDetails")
     session.setAvailable(False)
     session.requestAction(0)
     assert session.scheduled() == "" and session.property("dismissals") == 0
@@ -267,4 +369,16 @@ with tempfile.TemporaryDirectory(prefix="zenith-qml-") as temp:
             session.chooseConfirmation(True)
         assert session.scheduled() == action, action
         assert session.property("dismissals") == index + 1
+    # A second press on the armed key confirms; arrows step and disarm.
+    session.cancelConfirmation()
+    session.requestAction(5)
+    assert session.property("confirmationVisible")
+    session.moveSelection(-1)
+    assert not session.property("confirmationVisible") and session.property("currentIndex") == 4
+    session.requestAction(4)
+    session.requestAction(4)
+    assert session.scheduled() == "reboot" and session.property("dismissals") == 7
+    session.moveSelection(1)
+    session.moveSelection(1)
+    assert session.property("currentIndex") == 0, "selection wraps around"
     print("Offscreen Island, Control Center and session action tests passed.")

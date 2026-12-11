@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH"
 mkdir -p "$HOME" "$tmp/bin" "$tmp/seed/scripts" "$tmp/seed/native" "$tmp/seed/picker"
-printf '{"active_layout":"default"}\n' > "$tmp/seed/picker/config.json"
+printf '{"number_of_pictures":7}\n' > "$tmp/seed/picker/config.json"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
 cat > "$tmp/bin/gcc" <<'MOCK'
@@ -20,20 +20,20 @@ MOCK
 cat > "$tmp/bin/cargo" <<'MOCK'
 #!/usr/bin/env bash
 if [[ ${MOCK_PICKER_CHANGE:-0} == 1 ]]; then printf 'changed during build\n' > picker/config.json; fi
-while [[ $# -gt 0 ]]; do if [[ $1 == --target-dir ]]; then mkdir -p "$2/release"; printf 'new rust binary\n' > "$2/release/zenith-native"; exit; fi; shift; done
+while [[ $# -gt 0 ]]; do if [[ $1 == --target-dir ]]; then mkdir -p "$2/release"; printf 'new rust binary\n' > "$2/release/minimal-native"; exit; fi; shift; done
 exit 1
 MOCK
 chmod +x "$tmp/bin/"*
-cp "$ROOT/scripts/update.sh" "$tmp/seed/scripts/"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/update.sh" "$ROOT/scripts/build-native.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
-touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/zenith-ctl.c" "$tmp/seed/native/zenith-notifyctl.c"
+touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/build.rs"
 git -C "$tmp/seed" init -q -b main
 git -C "$tmp/seed" add .; git -C "$tmp/seed" commit -qm initial
 git clone -q --bare "$tmp/seed" "$tmp/remote.git"
 git clone -q "$tmp/remote.git" "$tmp/client"
 git clone -q "$tmp/remote.git" "$tmp/author"
 mkdir -p "$tmp/client/build" "$tmp/config"
-printf 'original\n' > "$tmp/client/build/zenith-native"
+printf 'original\n' > "$tmp/client/build/minimal-native"
 printf 'personal\n' > "$tmp/config/untouched"
 printf 'upstream\n' > "$tmp/author/new-feature"
 git -C "$tmp/author" add .; git -C "$tmp/author" commit -qm update; git -C "$tmp/author" push -q
@@ -41,7 +41,7 @@ cd "$tmp/client"
 old=$(git rev-parse HEAD)
 scripts/update.sh --check > "$tmp/check"
 grep -q 'Preview only' "$tmp/check"
-[[ $(git rev-parse HEAD) == "$old" && $(cat build/zenith-native) == original ]]
+[[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
 printf 'local work\n' > local-untracked
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'dirty tree updated' >&2; exit 1; fi
 rm local-untracked
@@ -50,14 +50,16 @@ if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'modified tracked
 git checkout -- .gitignore
 if scripts/update.sh --apply > /dev/null 2>&1; then echo 'unconfirmed update accepted' >&2; exit 1; fi
 if MOCK_FAIL_BUILD=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'failed build updated' >&2; exit 1; fi
-[[ $(git rev-parse HEAD) == "$old" && $(cat build/zenith-native) == original ]]
-ln -s "$tmp/config/untouched" build/zenith-ctl
+[[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
+rm -f build/minimal-native
+ln -s "$tmp/config/untouched" build/minimal-native
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'symlink binary updated' >&2; exit 1; fi
 [[ $(cat "$tmp/config/untouched") == personal ]]
-rm build/zenith-ctl
-# Zenith itself edits this tracked setting. Preserve it when upstream does not
+rm build/minimal-native
+printf 'original\n' > build/minimal-native
+# Minimal itself edits this tracked setting. Preserve it when upstream does not
 # change the file, but continue rejecting any other edit or staged change.
-printf '{"active_layout":"chosen"}\n' > picker/config.json
+printf '{"number_of_pictures":9}\n' > picker/config.json
 printf x > local-untracked
 if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'extra untracked file accepted'; fi
 rm local-untracked
@@ -66,24 +68,24 @@ if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'staged picker cha
 git reset -q HEAD -- picker/config.json
 if MOCK_PICKER_CHANGE=1 scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'concurrent picker change accepted'; fi
 [[ $(git rev-parse HEAD) == "$old" && $(cat picker/config.json) == 'changed during build' ]]
-printf '{"active_layout":"chosen"}\n' > picker/config.json
+printf '{"number_of_pictures":9}\n' > picker/config.json
 scripts/update.sh --apply --yes > "$tmp/applied"
 grep -q 'Preserving your wallpaper picker configuration' "$tmp/applied"
-[[ $(cat picker/config.json) == '{"active_layout":"chosen"}' ]]
-[[ $(git rev-parse HEAD) != "$old" && $(cat build/zenith-native) == 'new rust binary' ]]
-[[ $(cat build/zenith-ctl) == 'new c binary' && $(cat "$tmp/config/untouched") == personal ]]
-backup=$(find "$XDG_STATE_HOME/zenith-backups" -name previous-commit -print | head -n1)
-[[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/zenith-native") == original ]]
+[[ $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
+[[ $(git rev-parse HEAD) != "$old" && $(cat build/minimal-native) == 'new rust binary' ]]
+[[ $(cat "$tmp/config/untouched") == personal ]]
+backup=$(find "$XDG_STATE_HOME/minimal-backups" -name previous-commit -print | head -n1)
+[[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/minimal-native") == original ]]
 # Rebuild is a recovery path even without a reachable configured remote.
 git remote set-url origin "$tmp/does-not-exist"
 scripts/update.sh --rebuild --yes > /dev/null
 git remote set-url origin "$tmp/remote.git"
 # Incoming changes to the same file must never be overwritten or merged.
-printf '{"active_layout":"upstream"}\n' > "$tmp/author/picker/config.json"
+printf '{"number_of_pictures":3}\n' > "$tmp/author/picker/config.json"
 git -C "$tmp/author" add picker/config.json; git -C "$tmp/author" commit -qm picker; git -C "$tmp/author" push -q
 picker_head=$(git rev-parse HEAD)
 if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'conflicting picker update accepted'; fi
-[[ $(git rev-parse HEAD) == "$picker_head" && $(cat picker/config.json) == '{"active_layout":"chosen"}' ]]
+[[ $(git rev-parse HEAD) == "$picker_head" && $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
 # A local commit and an upstream commit are never merged by the update tool.
 git checkout -- picker/config.json
 printf local > local-file; git add local-file; git commit -qm local
@@ -91,4 +93,133 @@ printf remote > "$tmp/author/remote-file"; git -C "$tmp/author" add .; git -C "$
 local_head=$(git rev-parse HEAD)
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'diverged tree updated' >&2; exit 1; fi
 [[ $(git rev-parse HEAD) == "$local_head" ]]
+
+# minimal-update: the one-step update. A pre-rename checkout in ~/zenith
+# moves to ~/minimal, local edits are stashed, the picker choice survives,
+# install.sh gets the arguments, and a failed install moves the folder back.
+mu="$tmp/mu"
+mkdir -p "$mu/seed/scripts" "$mu/seed/picker" "$mu/home/.config/zenith"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/minimal-update.sh" "$ROOT/scripts/reboot-after.sh" "$mu/seed/scripts/"
+printf '{"number_of_pictures":5}\n' > "$mu/seed/picker/config.json"
+cat > "$mu/seed/install.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$PWD" "$*" "reboot-by-caller=${MINIMAL_REBOOT_BY_CALLER:-0}" > "$MU_LOG"
+[[ ${MU_INSTALL_FAIL:-0} != 1 ]] || exit 3
+[[ ${MU_INSTALL_DEPLOY:-1} != 1 ]] || { mkdir -p "$XDG_CONFIG_HOME/minimal"; printf '%s\n' "$PWD" > "$XDG_CONFIG_HOME/minimal/root"; }
+MOCK
+chmod +x "$mu/seed/install.sh" "$mu/seed/scripts/minimal-update.sh"
+git -C "$mu/seed" init -q -b main
+git -C "$mu/seed" add .; git -C "$mu/seed" commit -qm initial
+git clone -q --bare "$mu/seed" "$mu/remote.git"
+git clone -q "$mu/remote.git" "$mu/home/zenith"
+git clone -q "$mu/remote.git" "$mu/author"
+printf 'upstream\n' > "$mu/author/feature"
+git -C "$mu/author" add .; git -C "$mu/author" commit -qm feature; git -C "$mu/author" push -q
+printf '%s\n' "$mu/home/zenith" > "$mu/home/.config/zenith/root"
+printf '{"number_of_pictures":9}\n' > "$mu/home/zenith/picker/config.json"
+printf 'my notes\n' > "$mu/home/zenith/notes.txt"
+run_update() {
+    ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
+        MU_LOG="$mu/log" MINIMAL_NO_REBOOT=1 bash "$1" --yes --plain "${@:2}" )
+}
+# Fail before deploying: the checkout returns to ~/zenith, untouched otherwise.
+if MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 run_update "$mu/home/zenith/scripts/minimal-update.sh" > "$mu/fail-out" 2>&1; then
+    fail "a failed install must fail the update"
+fi
+if grep -q 'Reboot' "$mu/fail-out"; then fail "a failed update must not reboot (its error stays readable)"; fi
+[[ -d $mu/home/zenith/.git && ! -e $mu/home/minimal ]] || fail "failed install must move the checkout back"
+[[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] || fail "install.sh must run from the moved checkout"
+git -C "$mu/home/zenith" stash pop -q
+[[ $(cat "$mu/home/zenith/notes.txt") == 'my notes' ]] || fail "stashed notes"
+printf '{"number_of_pictures":9}\n' > "$mu/home/zenith/picker/config.json"
+# A successful update.
+update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fail "update failed: $update_log"
+[[ -d $mu/home/minimal/.git && ! -e $mu/home/zenith ]] || fail "checkout not moved to ~/minimal"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$(git -C "$mu/author" rev-parse HEAD)" ]] || fail "not at origin/main"
+[[ -f $mu/home/minimal/feature && ! -e $mu/home/minimal/notes.txt ]] || fail "worktree not updated"
+[[ $(cat "$mu/home/minimal/picker/config.json") == '{"number_of_pictures":9}' ]] || fail "picker choice lost"
+git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
+# The system upgrade is skipped by default (install.sh decides whether it is
+# safe); the user's arguments follow.
+[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain' ]] || fail "install.sh arguments not passed through"
+# minimal-update reboots itself after its summary, so install.sh must not.
+[[ $(sed -n 3p "$mu/log") == 'reboot-by-caller=1' ]] || fail "install.sh was not told that the update reboots"
+grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
+grep -q 'Reboot skipped' <<< "$update_log" || fail "a successful update must end in the reboot step"
+# Already renamed: runs in place from the new root file.
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
+[[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
+    || fail "an already renamed checkout must stay put"
+# --full asks for the whole system upgrade and is not passed on itself.
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
+[[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
+# Every update reboots the machine, also inside Hyprland: the shell is not
+# restarted in place (the countdown can be cancelled, see below). Mocks stand in
+# for systemctl, sudo and the shell tools.
+mkdir -p "$mu/hyprbin" "$mu/systemd"
+for tool in pkill setsid systemctl sudo; do
+    printf '#!/bin/sh\necho "%s $*" >> "$MU_ORDER_LOG"\nexit 0\n' "$tool" > "$mu/hyprbin/$tool"
+done
+printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/quickshell"
+chmod +x "$mu/hyprbin/"*
+update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
+    HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
+    MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
+    || fail "update inside Hyprland failed: $update_log"
+[[ $(cat "$mu/order-log") == 'systemctl reboot --no-block' ]] \
+    || fail "update must reboot (and only reboot): $(tr '\n' ' ' < "$mu/order-log")"
+grep -q 'Rebooting to load the update' <<< "$update_log" || fail "no reboot notice: $update_log"
+# Without the logind permission it falls back to sudo.
+: > "$mu/order-log"
+printf '#!/bin/sh\necho "systemctl $*" >> "$MU_ORDER_LOG"\nexit 1\n' > "$mu/hyprbin/systemctl"
+( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" bash "$ROOT/scripts/reboot-after.sh" install ) > /dev/null \
+    || fail "reboot via sudo failed"
+[[ $(tr '\n' ' ' < "$mu/order-log") == 'systemctl reboot --no-block sudo -n systemctl reboot --no-block ' ]] \
+    || fail "sudo fallback: $(tr '\n' ' ' < "$mu/order-log")"
+# After an update C cancels the countdown (the update stays installed),
+# Enter reboots at once; without keys it counts down and reboots. After an
+# install a key changes nothing.
+reboot_with_keys() { # what, keys, delay
+    printf '%b' "$2" > "$mu/keys"
+    : > "$mu/order-log"
+    ( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=$3 \
+        MINIMAL_REBOOT_TTY="$mu/keys" MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
+        bash "$ROOT/scripts/reboot-after.sh" "$1" 2>&1 )
+}
+started=$SECONDS
+out=$(reboot_with_keys update 'c' 30) || fail "cancelled reboot must succeed: $out"
+[[ ! -s $mu/order-log && $out == *'Reboot cancelled'*'systemctl reboot'* ]] || fail "C must cancel: $out"
+(( SECONDS - started < 5 )) || fail "cancelling must not wait for the countdown"
+[[ $(reboot_with_keys update 'C' 30) == *'Reboot cancelled'* ]] || fail "capital C must cancel"
+reboot_with_keys update '\n' 30 > /dev/null
+grep -q 'reboot' "$mu/order-log" || fail "Enter must reboot now"
+(( SECONDS - started < 8 )) || fail "Enter must not wait for the countdown"
+reboot_with_keys update '' 1 > /dev/null
+grep -q 'reboot' "$mu/order-log" || fail "no key: the countdown must end in a reboot"
+out=$(reboot_with_keys install 'c' 1)
+grep -q 'reboot' "$mu/order-log" && [[ $out != *cancelled* ]] || fail "an install reboot cannot be cancelled: $out"
+# No systemd (a chroot): nothing is run, and the step still succeeds.
+: > "$mu/order-log"
+( PATH="$mu/hyprbin:$PATH" MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/no-systemd" bash "$ROOT/scripts/reboot-after.sh" install ) > /dev/null \
+    || fail "chroot reboot step failed"
+[[ ! -s $mu/order-log ]] || fail "rebooted without systemd"
+# A local commit on main is not protected by `git stash`. The updater must
+# refuse instead of deleting it with `git reset --hard`.
+printf 'my own commit\n' > "$mu/home/minimal/local-only.txt"
+git -C "$mu/home/minimal" add local-only.txt
+git -C "$mu/home/minimal" commit -qm 'local work'
+local_commit=$(git -C "$mu/home/minimal" rev-parse HEAD)
+: > "$mu/log"
+if run_update "$mu/home/minimal/scripts/minimal-update.sh" > "$mu/ahead-out" 2>&1; then
+    fail "update accepted a branch with local commits"
+fi
+grep -q 'local commits' "$mu/ahead-out" || fail "no explanation for refusing the update"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$local_commit" ]] \
+    || fail "local commit was reset away"
+[[ -f "$mu/home/minimal/local-only.txt" ]] || fail "local file was deleted"
+
 echo 'Update tool tests passed.'

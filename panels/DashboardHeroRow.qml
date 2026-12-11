@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 import "../services"
 
@@ -11,6 +12,14 @@ RowLayout {
 
     readonly property var latestNotification: NotificationService.history.length > 0
         ? NotificationService.history[0] : null
+
+    function isoWeek(date): int {
+        const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+        const day = d.getUTCDay() || 7
+        d.setUTCDate(d.getUTCDate() + 4 - day)
+        const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1))
+        return Math.ceil(((d - yearStart) / 86400000 + 1) / 7)
+    }
 
     function timeAgo(timestamp, now): string {
         if (!timestamp)
@@ -24,183 +33,164 @@ RowLayout {
         return hours < 24 ? hours + "h" : Math.floor(hours / 24) + "d"
     }
 
+    // Date as a small poster, echoing the Calendar page and the lock
+    // screen: a big day number (Bebas Neue) fading out towards the bottom,
+    // with the weekday, month and week laid over its right half. The header
+    // shows the time.
     DashboardCard {
-        Layout.preferredWidth: 174
+        id: dateCard
+        Layout.preferredWidth: 196
         Layout.fillHeight: true
-        accent: Theme.primary
-        accessibleName: "Open calendar"
+        accessibleName: "Open calendar, " + Qt.formatDate(ShellState.now, "dddd d MMMM")
         onActivated: root.pageRequested("calendar")
 
-        RowLayout {
+        Item {
+            id: poster
             anchors.fill: parent
-            anchors.margins: Theme.space3
-            spacing: Theme.space3
+            anchors.margins: Theme.space3 + 2
+            clip: true
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 0
-                Text {
-                    text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    font.letterSpacing: 1
-                }
-                Text {
-                    text: Qt.formatDate(ShellState.now, "d")
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(34, false)
-                    font.weight: Font.DemiBold
-                }
-                Text {
-                    text: Qt.formatDate(ShellState.now, "MMMM yyyy")
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
+            // Sized to the card's height and centred on the digits' ink.
+            readonly property real numberSize: Math.min(
+                Config.island.expandedPixelSize(120, false), height / 0.76)
+
+            PosterNumber {
+                id: dayNumber
+                x: -Math.round(poster.numberSize * 0.02)
+                y: Math.round((poster.height - height) / 2)
+                text: Qt.formatDate(ShellState.now, "dd")
+                pixelSize: poster.numberSize
+                fadeFrom: 0.3
+                fadeTo: 1
+                color: Qt.alpha(Theme.primary, Theme.dark ? 0.62 : 0.5)
             }
 
             ColumnLayout {
-                Layout.alignment: Qt.AlignVCenter
-                spacing: 0
+                anchors.left: parent.left
+                anchors.leftMargin: Math.round(dayNumber.implicitWidth * 0.6)
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: Math.round(poster.numberSize * 0.04)
+                spacing: 1
+
                 Text {
-                    text: ShellState.time
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(17, false)
-                    font.weight: Font.Bold
+                    Layout.fillWidth: true
+                    text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.headingSemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption - 1, false)
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 1.5
                 }
                 Text {
-                    Layout.alignment: Qt.AlignRight
-                    text: "Calendar  ›"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Config.island.expandedPixelSize(24, false)
+                    text: Qt.formatDate(ShellState.now, "MMMM").toUpperCase()
+                    color: Theme.surfaceText
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 11
+                    verticalAlignment: Text.AlignVCenter
+                    font.family: Typefaces.heading
+                    font.pixelSize: Config.island.expandedPixelSize(19, false)
+                    font.weight: Font.Bold
+                    font.letterSpacing: 0.6
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: Qt.formatDate(ShellState.now, "yyyy") + "  ·  Week "
+                        + root.isoWeek(ShellState.now)
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
+                    elide: Text.ElideRight
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                 }
             }
         }
     }
 
     DashboardCard {
-        id: weatherCard
-        property bool weatherHovered: false
-
         Layout.fillWidth: true
         Layout.fillHeight: true
-        accent: Theme.tertiary
         accessibleName: "Open weather"
-        color: weatherHovered
-            ? Qt.alpha(Theme.primaryContainer, Theme.dark ? 0.48 : 0.72)
-            : Qt.alpha(Theme.primaryContainer, Theme.dark ? 0.30 : 0.52)
         onActivated: root.pageRequested("weather")
-
-        HoverHandler { onHoveredChanged: weatherCard.weatherHovered = hovered }
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Theme.space3
-            spacing: Theme.space1
+            anchors.margins: Theme.space3 + 2
+            spacing: 0
 
+            DashboardLabel {
+                Layout.fillWidth: true
+                text: Config.weather.locationName || "Weather"
+                trailing: WeatherService.available ? WeatherService.highLowLabel : ""
+            }
+            Item { Layout.fillHeight: true }
             RowLayout {
                 Layout.fillWidth: true
-                Layout.fillHeight: true
                 spacing: Theme.space3
                 Text {
-                    text: WeatherService.available ? WeatherService.icon : "󰖐"
-                    color: Theme.tertiary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(40, true)
+                    Layout.alignment: Qt.AlignVCenter
+                    text: WeatherService.available ? WeatherService.icon : Icons.cloud
+                    color: Theme.surfaceText
+                    font.family: Icons.family
+                    font.pixelSize: Config.island.expandedPixelSize(28, true)
                 }
+                Text {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: WeatherService.available
+                        ? WeatherService.temperatureLabel : "—"
+                    color: Theme.surfaceText
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(44, false)
+                    font.letterSpacing: 0.5
+                }
+                // The condition, then what the next hours bring.
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 0
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: 1
                     Text {
-                        text: WeatherService.available
-                            ? WeatherService.temperatureLabel : "—"
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(28, false)
-                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
+                        text: WeatherService.statusLabel
+                        color: WeatherService.available ? Theme.surfaceText : Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.softMedium
+                        font.weight: Font.Medium
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
                     }
                     Text {
                         Layout.fillWidth: true
-                        Layout.topMargin: -4
-                        text: WeatherService.statusLabel
+                        objectName: "dashboard-weather-outlook"
+                        visible: WeatherService.available && text.length > 0
+                        text: WeatherService.outlook
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                    }
-                }
-                ColumnLayout {
-                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    spacing: 0
-                    Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: Config.weather.locationName
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(16, false)
-                        font.weight: Font.DemiBold
-                    }
-                    Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: WeatherService.highLowLabel
-                        color: Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    }
-                    Text {
-                        Layout.alignment: Qt.AlignRight
-                        text: "Rise " + WeatherService.sunrise + "  ·  Set "
-                            + WeatherService.sunset
-                        color: Theme.surfaceVariantText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                     }
                 }
             }
-
         }
     }
 
     DashboardCard {
         Layout.preferredWidth: 184
         Layout.fillHeight: true
-        accent: Theme.primary
         accessibleName: "Open notifications, " + NotificationService.unread + " unread"
         onActivated: root.pageRequested("notifications")
 
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: Theme.space3
+            anchors.margins: Theme.space3 + 2
             spacing: 2
 
-            RowLayout {
+            DashboardLabel {
                 Layout.fillWidth: true
-                Text {
-                    text: NotificationService.doNotDisturb ? "󰂛" : "󰂚"
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(14, true)
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: "NOTIFICATIONS"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    font.letterSpacing: 1
-                }
-                Text {
-                    visible: NotificationService.unread > 0
-                    text: NotificationService.unread.toString()
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    font.weight: Font.Bold
-                }
+                text: NotificationService.doNotDisturb ? "Do not disturb" : "Notifications"
+                trailing: NotificationService.unread > 0
+                    ? NotificationService.unread + " new" : ""
+                trailingColor: Theme.primary
             }
             Item { Layout.fillHeight: true }
             Text {
@@ -209,44 +199,19 @@ RowLayout {
                 color: Theme.surfaceText
                 elide: Text.ElideRight
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(11, false)
-                font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                font.weight: Font.Medium
             }
             Text {
                 Layout.fillWidth: true
                 text: root.latestNotification
                     ? root.latestNotification.appName + " · "
                         + root.timeAgo(root.latestNotification.timestamp, ShellState.now)
-                    : "No recent notifications"
+                    : "Nothing new"
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-            }
-        }
-    }
-
-    component WeatherDatum: Item {
-        id: datum
-        property string icon: ""
-        property string value: ""
-        implicitHeight: 14
-
-        RowLayout {
-            anchors.centerIn: parent
-            spacing: Theme.space1
-            Text {
-                text: datum.icon
-                color: Theme.primary
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(10, true)
-            }
-            Text {
-                text: datum.value
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.weight: Font.DemiBold
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             }
         }
     }

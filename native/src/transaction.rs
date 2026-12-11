@@ -61,7 +61,7 @@ fn prepare_sibling(source: &Path, target: &Path, mode: u32, serial: usize) -> Re
         .parent()
         .ok_or_else(|| error("Target has no parent"))?;
     fs::create_dir_all(parent)?;
-    let temp = parent.join(format!(".zenith-txn-{}-{serial}.tmp", std::process::id()));
+    let temp = parent.join(format!(".minimal-txn-{}-{serial}.tmp", std::process::id()));
     let result = (|| {
         let mut input = File::open(source)?;
         let mut output = OpenOptions::new()
@@ -108,7 +108,7 @@ impl FileTransaction {
         fs::create_dir_all(base)?;
         let dir = base.join("pending-transaction");
         if fs::symlink_metadata(&dir).is_ok() {
-            return Err(error("An unfinished Zenith transaction needs recovery"));
+            return Err(error("An unfinished Minimal transaction needs recovery"));
         }
         fs::DirBuilder::new().mode(0o700).create(&dir)?;
         sync_dir(base)?;
@@ -202,7 +202,7 @@ impl FileTransaction {
         write_journal(&self.dir, &journal)?;
         // A committed journal may safely be cleaned up by the next run.
         if let Err(err) = fs::remove_dir_all(&self.dir) {
-            eprintln!("zenith-native: committed transaction cleanup deferred: {err}");
+            eprintln!("minimal-native: committed transaction cleanup deferred: {err}");
         }
         self.prepared = false;
         Ok(())
@@ -298,7 +298,7 @@ pub fn recover(base: &Path) -> Result<Option<Option<(String, String)>>> {
         let is_our_new_file = metadata.as_ref().is_some_and(|m| m.is_file())
             && fs::read(&target)? == fs::read(dir.join(format!("new-{i}")))?;
         if !is_our_new_file {
-            return Err(error(format!("Recovery conflict: {} was changed outside Zenith; preserve it and resolve the pending journal manually", target.display())));
+            return Err(error(format!("Recovery conflict: {} was changed outside Minimal; preserve it and resolve the pending journal manually", target.display())));
         }
         match Some(kind) {
             Some("file") => replace_file(
@@ -317,7 +317,7 @@ pub fn recover(base: &Path) -> Result<Option<Option<(String, String)>>> {
                     .parent()
                     .ok_or_else(|| error("Target has no parent"))?;
                 fs::create_dir_all(parent)?;
-                let temp = parent.join(format!(".zenith-txn-{}-link-{i}", std::process::id()));
+                let temp = parent.join(format!(".minimal-txn-{}-link-{i}", std::process::id()));
                 symlink(old, &temp)?;
                 if let Err(err) = fs::rename(&temp, &target) {
                     let _ = fs::remove_file(temp);
@@ -374,7 +374,7 @@ mod tests {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     fn temp() -> PathBuf {
         let root = std::env::temp_dir().join(format!(
-            "zenith-transaction-{}-{}",
+            "minimal-transaction-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));

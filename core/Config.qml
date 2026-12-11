@@ -17,7 +17,7 @@ QtObject {
             return SettingsStore.validMaterials.indexOf(candidate) >= 0
                 ? candidate : "solid"
         }
-        readonly property string fontFamily: "Adwaita Sans"
+        readonly property string fontFamily: "Inter"
         readonly property string monoFontFamily: "JetBrainsMono Nerd Font"
         readonly property string stateRoot: {
             const configured = Quickshell.env("XDG_STATE_HOME") || ""
@@ -25,7 +25,7 @@ QtObject {
                 : Quickshell.env("HOME") + "/.local/state"
         }
         // Runtime palettes are mutable user state; this packaged file is fallback only.
-        readonly property string activePalettePath: stateRoot + "/zenith/palette.json"
+        readonly property string activePalettePath: stateRoot + "/minimal/palette.json"
         readonly property string fallbackPalettePath: Qt.resolvedUrl("../generated/palette.json")
         readonly property real surfaceOpacity: SettingsStore.numberValue(
             "appearance", "surfaceOpacity", 0.96, 0.72, 1)
@@ -58,6 +58,10 @@ QtObject {
         }
         readonly property bool reducedMotion: SettingsStore.boolValue(
             "appearance", "reducedMotion", false)
+        // Compositor blur off while on battery (scripts/blur-saver.sh). Off
+        // by default: without blur, glass must turn nearly opaque.
+        readonly property bool blurOffOnBattery: SettingsStore.boolValue(
+            "appearance", "blurOffOnBattery", false)
         readonly property string motionSpeed: {
             const candidate = SettingsStore.value("appearance", "motionSpeed",
                 "balanced")
@@ -160,10 +164,10 @@ QtObject {
             return Math.max(1, Math.round(baseSize * expandedIconScale
                 / expandedScale))
         }
-        readonly property int osdWidth: 360
-        readonly property int osdHeight: 72
+        readonly property int osdWidth: 320
+        readonly property int osdHeight: 46
         readonly property int mediaWidth: 460
-        readonly property int mediaHeight: 88
+        readonly property int mediaHeight: 76
         readonly property int collapseDelay: 420
         readonly property bool autoHide: SettingsStore.boolValue(
             "island", "autoHide", false)
@@ -197,18 +201,59 @@ QtObject {
             "idle", "hibernateMinutes", 90, 1, 999)
         readonly property int dimPercent: SettingsStore.numberValue(
             "idle", "dimPercent", 10, 5, 90)
-        readonly property bool powerSoundsEnabled: SettingsStore.boolValue(
-            "idle", "powerSoundsEnabled", false)
+        // Power saver also dims the screen to saverBrightness (when it is
+        // brighter) and pauses window animations; another mode undoes both.
+        readonly property bool saverEffects: SettingsStore.boolValue(
+            "idle", "saverEffects", true)
+        readonly property int saverBrightness: 40
     }
 
     readonly property QtObject audio: QtObject {
         readonly property int maxVolumePercent: 100
+        // Move playback to headphones, earbuds and USB headsets when they
+        // connect or are plugged in. Speakers, HDMI and virtual outputs never
+        // take over by themselves.
+        readonly property bool autoSwitchOutput: true
+        // Pause playback when the headphones, earbuds or USB headset in use
+        // are unplugged or disconnect, instead of carrying on through the
+        // speakers.
+        readonly property bool pauseOnDisconnect: true
+    }
+
+    // Event sounds (services/SoundService.qml, scripts/sound.sh): soft
+    // generated tones, all on by default at a quiet level. They follow the
+    // output's mute and volume like any other sound.
+    readonly property QtObject sounds: QtObject {
+        readonly property bool enabled: SettingsStore.boolValue(
+            "sounds", "enabled", true)
+        // Their own level on top of the output volume, 10-100 %.
+        readonly property real volume: SettingsStore.numberValue(
+            "sounds", "volume", 0.6, 0.1, 1)
+        readonly property bool notifications: SettingsStore.boolValue(
+            "sounds", "notifications", true)
+        readonly property bool critical: SettingsStore.boolValue(
+            "sounds", "critical", true)
+        readonly property bool capture: SettingsStore.boolValue(
+            "sounds", "capture", true)
+        readonly property bool charger: SettingsStore.boolValue(
+            "sounds", "charger", true)
+        readonly property bool battery: SettingsStore.boolValue(
+            "sounds", "battery", true)
+        readonly property bool volumeKeys: SettingsStore.boolValue(
+            "sounds", "volumeKeys", true)
+        readonly property bool lock: SettingsStore.boolValue(
+            "sounds", "lock", true)
+        readonly property bool login: SettingsStore.boolValue(
+            "sounds", "login", true)
+        readonly property bool devices: SettingsStore.boolValue(
+            "sounds", "devices", true)
+        readonly property bool errors: SettingsStore.boolValue(
+            "sounds", "errors", true)
     }
 
     readonly property QtObject controlCenter: QtObject {
         readonly property int detailExpandedHeight: 560
         readonly property int detailHeight: 244
-        readonly property int detailResultLimit: 4
         readonly property int detailAnimation: 340
         readonly property int levelConfirmationTimeout: 600
     }
@@ -217,6 +262,9 @@ QtObject {
         readonly property int metricsInterval: 2000
         readonly property int temperatureInterval: 5000
         readonly property int storageInterval: 30000
+        // Keep sampling CPU and network while the island is closed so the
+        // System page graphs open full instead of empty.
+        readonly property bool backgroundHistory: true
         readonly property string temperaturePath: "/sys/class/thermal/thermal_zone0/temp"
         readonly property string storagePath: "/"
     }
@@ -230,14 +278,10 @@ QtObject {
             : Math.round(300 * root.appearance.motionScale)
         readonly property int surfaceMorph: root.appearance.reducedMotion ? 1
             : Math.round(340 * root.appearance.motionScale)
-        readonly property int profileMorph: root.appearance.reducedMotion ? 1
-            : Math.round(340 * root.appearance.motionScale)
         readonly property int profileFeedbackRise: root.appearance.reducedMotion ? 1
             : Math.round(220 * root.appearance.motionScale)
         readonly property int profileFeedbackHold: root.appearance.reducedMotion ? 1
             : Math.round(300 * root.appearance.motionScale)
-        readonly property int profileFeedbackSettle: root.appearance.reducedMotion ? 1
-            : Math.round(260 * root.appearance.motionScale)
         readonly property int profileFeedbackFade: root.appearance.reducedMotion ? 1
             : Math.round(480 * root.appearance.motionScale)
     }
@@ -254,15 +298,15 @@ QtObject {
     readonly property QtObject dashboard: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
-        readonly property int transition: 220
         readonly property bool showHero: SettingsStore.boolValue(
             "dashboard", "showHero", true)
         readonly property bool showMedia: SettingsStore.boolValue(
             "dashboard", "showMedia", true)
         readonly property bool showSystem: SettingsStore.boolValue(
             "dashboard", "showSystem", true) || !showMedia
+        // Off by default: the strip repeats what Controls already shows.
         readonly property bool showQuickStrip: SettingsStore.boolValue(
-            "dashboard", "showQuickStrip", true)
+            "dashboard", "showQuickStrip", false)
     }
 
     readonly property QtObject notifications: QtObject {
@@ -287,11 +331,6 @@ QtObject {
         readonly property int cardHeight: 74
         readonly property int cardGap: 8
         readonly property int stackMax: 3
-    }
-
-    readonly property QtObject hyprland: QtObject {
-        // Matches the numeric workspace bindings discovered on this machine.
-        readonly property int workspaceCount: 10
     }
 
     readonly property QtObject displays: QtObject {
@@ -326,16 +365,21 @@ QtObject {
     readonly property QtObject capture: QtObject {
         readonly property int width: root.island.expandedWidth
         readonly property int height: 440
-        readonly property int frameRate: 60
         readonly property int shellClearDelay: root.animations.fast
             + root.animations.surfaceMorph + 120
+        // Before a region selection: only the Island's focus grab has to go.
+        readonly property int selectionDelay: 90
+        // After it: the selector has to leave the screen before the capture.
+        readonly property int afterSelectionDelay: 120
         readonly property int completionTimeout: 3200
+        // Longest a screenshot or recording-preparation helper may run,
+        // including an unanswered region selection.
+        readonly property int helperTimeout: 120000
     }
 
     readonly property QtObject session: QtObject {
-        readonly property int width: root.island.expandedWidth
-        readonly property int height: 440
-        readonly property int shellClearDelay: 520
+        // Time for the power menu to fade before the action runs.
+        readonly property int shellClearDelay: 260
     }
 
     readonly property QtObject settings: QtObject {
@@ -367,7 +411,6 @@ QtObject {
     }
 
     readonly property QtObject wallpaper: QtObject {
-        readonly property string backend: "swww"
         readonly property string target: {
             const candidate = SettingsStore.value("wallpaper", "target", "current")
             return SettingsStore.validWallpaperTargets.indexOf(candidate) >= 0
@@ -379,37 +422,38 @@ QtObject {
             return SettingsStore.validSchemes.indexOf(candidate) >= 0
                 ? candidate : "scheme-content"
         }
-        readonly property var directories: [
-            "wallpapers",
-            "Pictures/Wallpapers",
-            "Pictures/wallpapers"
-        ]
+        // The only wallpaper folder (native wallpaper::roots).
+        readonly property var directories: ["Pictures/Wallpapers"]
         readonly property string transition: {
-            const candidate = SettingsStore.value("wallpaper", "transition", "fade")
+            const candidate = SettingsStore.value("wallpaper", "transition", "random")
             return SettingsStore.validWallpaperTransitions.indexOf(candidate) >= 0
-                ? candidate : "fade"
+                ? candidate : "random"
         }
-        readonly property int cardHeight: 126
-        readonly property string fitMode: "cover"
         readonly property real transitionDuration: SettingsStore.numberValue(
             "wallpaper", "transitionDuration", 0.9, 0.3, 2.5)
     }
 
     readonly property QtObject externalThemes: QtObject {
-        // Hyprlock is the first approved active export; the remaining integrations
-        // stay settings-owned and inactive until reversible controls exist.
+        // Hyprlock is the one opt-in theme export.
         readonly property bool exportEnabled: true
-        readonly property bool hyprlandEnabled: false
         readonly property bool hyprlockEnabled: SettingsStore.boolValue(
             "externalThemes", "hyprlock", false)
-        readonly property bool gtkEnabled: false
-        readonly property bool qtEnabled: false
-        readonly property bool kittyEnabled: false
+    }
+
+    // Night light: warmer screen colours through hyprsunset. "auto" follows
+    // sunset and sunrise (from the weather location, else 19:00 to 07:00).
+    readonly property QtObject nightLight: QtObject {
+        readonly property string mode: {
+            const candidate = SettingsStore.value("nightLight", "mode", "off")
+            return SettingsStore.validNightLightModes.indexOf(candidate) >= 0
+                ? candidate : "off"
+        }
+        readonly property int temperature: Math.round(SettingsStore.numberValue(
+            "nightLight", "temperature", 4000, 2500, 5500))
     }
 
     readonly property QtObject weather: QtObject {
         readonly property bool enabled: true
-        readonly property string provider: "open-meteo"
         readonly property string locationName: {
             const candidate = SettingsStore.value("weather", "locationName", "")
             return typeof candidate === "string" ? candidate.trim() : ""
@@ -419,7 +463,6 @@ QtObject {
         readonly property string temperatureUnit: "celsius"
         readonly property int refreshInterval: 1200000
         readonly property int requestTimeout: 8
-        readonly property int headerSlotWidth: 56
 
         function coordinate(key: string, minimum: real, maximum: real): real {
             const stored = SettingsStore.value("weather", key, "")

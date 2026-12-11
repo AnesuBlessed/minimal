@@ -10,9 +10,11 @@ Item {
     property bool atmospheric: false
     property url shownSource: ""
     property url outgoingSource: ""
-    // Cover art is displayed in small cards; don't decode multi-megapixel
-    // album images twice during a crossfade. 512 px leaves room for HiDPI.
-    readonly property int decodeSize: atmospheric ? 128 : 512
+    // Cover art is displayed in small cards (230 px at most); don't decode
+    // multi-megapixel album images twice during a crossfade. 256 px per
+    // device pixel covers the largest card, up to 512 px on HiDPI.
+    readonly property int decodeSize: atmospheric ? 128
+        : Math.min(512, Math.ceil(256 * Math.max(1, Screen.devicePixelRatio || 1)))
     readonly property bool hasArtwork: shownSource.toString().length > 0
     readonly property bool ready: newImage.status === Image.Ready
         || (outgoing.visible && oldImage.status === Image.Ready)

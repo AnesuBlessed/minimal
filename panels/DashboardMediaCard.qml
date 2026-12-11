@@ -12,7 +12,6 @@ DashboardCard {
 
     readonly property bool hasArt: MediaService.available
         && MediaService.artwork.toString().length > 0
-    readonly property color detailAccent: Theme.tertiary
     readonly property string trackKey: MediaService.available
         ? MediaService.identity + "\n" + MediaService.title + "\n"
             + MediaService.artist + "\n" + MediaService.album : ""
@@ -29,9 +28,6 @@ DashboardCard {
     keyboardInteractive: true
     accessibleName: "Open media center"
     onActivated: root.pageRequested()
-    color: SurfaceMaterial.fill(Theme.surfaceContainerHigh)
-    border.color: activeFocus ? Theme.primary
-        : SurfaceMaterial.outline(Qt.alpha(Theme.outlineVariant, 0.5))
     onTrackKeyChanged: metadataTransition.restart()
 
     SequentialAnimation {
@@ -54,6 +50,14 @@ DashboardCard {
     }
 
 
+    // The cover's colours (see components/ArtworkPalette.qml).
+    readonly property color mediaAccent: artPalette.ready ? artPalette.accent : Theme.surfaceText
+    ArtworkPalette {
+        id: artPalette
+        source: root.visible && root.hasArt ? MediaService.artwork : ""
+        fallbackBase: Theme.surface
+    }
+
     function formatPosition(seconds): string {
         if (!Number.isFinite(seconds) || seconds < 0)
             return "0:00"
@@ -65,17 +69,15 @@ DashboardCard {
     Item {
         anchors.fill: parent
 
-        ClippingRectangle {
+        // The cover's colours wash the card; MediaBackdrop clips itself.
+        MediaBackdrop {
             anchors.fill: parent
             anchors.margins: 1
             radius: Math.max(0, root.radius - 1)
-            color: SurfaceMaterial.fill(Theme.surfaceContainer)
-
-            MediaBackdrop {
-                anchors.fill: parent
-                artworkSource: MediaService.artwork
-                active: root.visible && root.hasArt
-            }
+            artworkSource: MediaService.artwork
+            active: root.visible && root.hasArt
+            tint: artPalette.base
+            glow: artPalette.ready ? artPalette.accent : "transparent"
         }
 
         MouseArea {
@@ -89,27 +91,38 @@ DashboardCard {
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
-            ClippingRectangle {
-                Layout.preferredWidth: Math.min(118, Math.max(76, root.width * 0.26))
-                Layout.fillHeight: true
-                radius: Theme.radiusMedium
-                color: Qt.alpha(Theme.primaryContainer, 0.5)
-                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                border.color: Qt.alpha(Theme.outlineVariant, 0.55)
+            // Album art sits in a circle inside the music ring; a video
+            // thumbnail keeps its 16:9 frame, which a circle would crop, and
+            // has no ring. Never stretched to the card's height.
+            Item {
+                id: coverFrame
+                objectName: "dashboard-media-cover"
+                readonly property bool round: !artPalette.video
+                readonly property real side: Math.max(72, Math.min(mediaRow.height,
+                    root.width * 0.38, 172))
+                readonly property real frameWidth: round ? side
+                    : Math.max(side, Math.min(root.width * 0.42, side * 16 / 9))
+                readonly property real coverSize: round ? Math.round(side * 0.66) : frameWidth
+                Layout.preferredWidth: frameWidth
+                Layout.preferredHeight: round ? side : Math.round(frameWidth * 9 / 16)
+                Layout.alignment: Qt.AlignVCenter
 
-                MediaArtwork {
-                    id: coverArtwork
+                MediaRing {
                     anchors.fill: parent
+                    visible: coverFrame.round && MediaService.available
+                    coverSize: coverFrame.coverSize
+                    accent: root.mediaAccent
+                }
+
+                ClippedArtwork {
+                    anchors.centerIn: parent
+                    width: coverFrame.round ? coverFrame.coverSize : parent.width
+                    height: coverFrame.round ? coverFrame.coverSize : parent.height
+                    radius: coverFrame.round ? width / 2 : Theme.radiusMedium
+                    fillColor: Theme.fillSubtle
                     artworkSource: MediaService.artwork
                     active: root.visible && root.hasArt
-                }
-                Text {
-                    anchors.centerIn: parent
-                    visible: !coverArtwork.ready
-                    text: MediaService.available ? "󰝚" : "󰎆"
-                    color: Theme.primary
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(36, true)
+                    fallbackIcon: MediaService.available ? Icons.music : Icons.disc
                 }
             }
 
@@ -119,15 +132,12 @@ DashboardCard {
                 Layout.fillHeight: true
                 spacing: Theme.space1
 
-                RowLayout {
+                DashboardLabel {
                     Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
-                    Text {
-                        text: "Media  ›"
-                        color: root.hasArt ? root.detailAccent : Theme.primary
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                    }
+                    text: !MediaService.available ? "Media"
+                        : MediaService.playing ? (artPalette.video ? "Now watching" : "Now playing")
+                        : "Paused"
+                    trailing: MediaService.available ? MediaService.identity : ""
                 }
                 Item { Layout.fillHeight: true }
                 ColumnLayout {
@@ -142,42 +152,55 @@ DashboardCard {
                         maximumLineCount: 2
                         wrapMode: Text.Wrap
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(19, false)
+                        font.pixelSize: Config.island.expandedPixelSize(18, false)
                         font.weight: Font.DemiBold
                     }
                     Text {
                         Layout.fillWidth: true
                         text: root.shownArtist
-                        color: Qt.alpha(Theme.surfaceText, 0.88)
+                        color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(12, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     }
                     Text {
                         Layout.fillWidth: true
                         visible: MediaService.available && text.length > 0
                         text: root.shownAlbum
-                        color: Qt.alpha(Theme.surfaceText, 0.72)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
                         elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        visible: MediaService.available && MediaService.duration > 0
-                        text: root.formatPosition(MediaService.position) + " / "
-                            + root.formatPosition(MediaService.duration)
-                        color: Qt.alpha(Theme.surfaceText, 0.72)
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
                 }
                 Item { Layout.fillHeight: true }
-                LevelTrack {
+                // Elapsed and total time at the two ends of the track.
+                RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 4
-                    value: MediaService.progress
-                    accent: root.hasArt ? root.detailAccent : Theme.primary
+                    spacing: Theme.space2
+                    Text {
+                        visible: MediaService.available && MediaService.duration > 0
+                        text: root.formatPosition(MediaService.position)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.features: { "tnum": 1 }
+                    }
+                    LevelTrack {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 3
+                        Layout.alignment: Qt.AlignVCenter
+                        value: MediaService.progress
+                        accent: root.mediaAccent
+                    }
+                    Text {
+                        visible: MediaService.available && MediaService.duration > 0
+                        text: root.formatPosition(MediaService.duration)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.features: { "tnum": 1 }
+                    }
                 }
                 Item {
                     Layout.preferredHeight: MediaService.available ? 56 : 0
@@ -186,6 +209,7 @@ DashboardCard {
         }
 
         MediaTransport {
+            accent: root.mediaAccent
             x: mediaRow.x + infoColumn.x + (infoColumn.width - width) / 2
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Theme.space3 + 10

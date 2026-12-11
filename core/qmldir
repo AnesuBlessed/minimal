@@ -1,8 +1,13 @@
-module Zenith.Core
+module Minimal.Core
 singleton Animations 1.0 Animations.qml
+FrostedCard 1.0 FrostedCard.qml
+SafePanel 1.0 SafePanel.qml
+SectionHeader 1.0 SectionHeader.qml
 singleton Config 1.0 Config.qml
+singleton Icons 1.0 Icons.qml
 singleton SettingsStore 1.0 SettingsStore.qml
 singleton ShellActions 1.0 ShellActions.qml
 singleton ShellState 1.0 ShellState.qml
 singleton SurfaceMaterial 1.0 SurfaceMaterial.qml
 singleton Theme 1.0 Theme.qml
+singleton Typefaces 1.0 Typefaces.qml

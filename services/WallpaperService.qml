@@ -6,8 +6,8 @@ import "../core"
 
 // Sole owner of the wallpaper + palette transaction.
 //
-// Every mutation goes through `build/zenith-native`, which applies the
-// wallpaper with swww, regenerates the Material palette, rewrites the
+// Every mutation goes through `build/minimal-native`, which applies the
+// wallpaper with awww (formerly swww), regenerates the Material palette, rewrites the
 // Hyprland / foot / rofi consumers, refreshes the launcher crops and records
 // the current selection. The QML side never shells out to ad-hoc helpers, so
 // there is exactly one implementation of "apply a wallpaper".
@@ -26,7 +26,7 @@ QtObject {
     property bool applying: false
     property bool backendAvailable: false
     property string backendState: "starting"
-    property string backendDetail: "Checking the swww renderer…"
+    property string backendDetail: "Checking the awww renderer…"
     property string operationState: "idle"
     property string operationKind: ""
     property string operationOutput: ""
@@ -35,7 +35,7 @@ QtObject {
     property bool paletteAvailable: Theme.generatedAvailable
 
     readonly property string helperPath:
-        Quickshell.shellDir + "/build/zenith-native"
+        Quickshell.shellDir + "/build/minimal-native"
     readonly property var searchPaths: Config.wallpaper.directories.map(path =>
         path.startsWith("/") ? path : Quickshell.env("HOME") + "/" + path)
     readonly property string currentName: displayName(currentWallpaper)
@@ -57,71 +57,12 @@ QtObject {
             .join("/") : ""
     }
 
-    function filterWallpapers(query: string): var {
-        const normalized = query.trim().toLowerCase()
-        return !normalized ? wallpapers : wallpapers.filter(item =>
-            item.name.toLowerCase().includes(normalized)
-                || item.path.toLowerCase().includes(normalized))
-    }
-
     function setTarget(target: string): bool {
         return SettingsStore.setWallpaperTarget(target)
     }
 
     function setTransition(transition: string): bool {
         return SettingsStore.setWallpaperTransition(transition)
-    }
-
-    // Picker layout selection lives in picker/config.json (active_layout),
-    // which the standalone picker watches, so changes apply without a restart.
-    readonly property var pickerLayouts: [
-        "shell-coverflow.qml",
-        "shell-floating.qml",
-        "shell-grid-view.qml"
-    ]
-    property string pickerLayout: "shell-floating.qml"
-
-    function pickerLayoutLabel(name: string): string {
-        return name.replace(/\\.qml$/, "").replace(/^shell-/, "")
-            .split("-")
-            .map(part => part.charAt(0).toUpperCase() + part.slice(1))
-            .join(" ")
-    }
-
-    property FileView pickerConfigFile: FileView {
-        path: Quickshell.shellDir + "/picker/config.json"
-        blockLoading: true
-        blockWrites: true
-        atomicWrites: true
-        preload: true
-        printErrors: false
-        onLoaded: root.readPickerConfig(text())
-    }
-
-    function readPickerConfig(raw: string): void {
-        try {
-            const parsed = JSON.parse(raw || "{}")
-            const layout = String(parsed?.active_layout || "")
-            if (pickerLayouts.includes(layout))
-                pickerLayout = layout
-        } catch (error) {
-            console.warn("Zenith could not read picker config:", error)
-        }
-    }
-
-    function setPickerLayout(name: string): bool {
-        if (!pickerLayouts.includes(name) || name === pickerLayout)
-            return false
-        try {
-            const parsed = JSON.parse(pickerConfigFile.text() || "{}")
-            parsed.active_layout = name
-            pickerConfigFile.setText(JSON.stringify(parsed, null, 2) + "\n")
-            pickerLayout = name
-            return true
-        } catch (error) {
-            console.warn("Zenith could not update the picker layout:", error)
-            return false
-        }
     }
 
     function setTransitionDuration(duration: real): bool {
@@ -141,13 +82,13 @@ QtObject {
             backendState = line.substring(6).trim()
             backendAvailable = backendState === "ready"
             if (backendState === "ready")
-                backendDetail = "swww renderer ready"
+                backendDetail = "awww renderer ready"
             else if (backendState === "starting")
-                backendDetail = "Starting the swww renderer…"
+                backendDetail = "Starting the awww renderer…"
             else if (backendState === "missing")
-                backendDetail = "swww is required for Zenith wallpapers (sudo pacman -S swww)"
+                backendDetail = "awww is missing; run minimal-update to install it"
             else
-                backendDetail = "swww is unavailable; Retry to check again"
+                backendDetail = "awww is unavailable; Retry to check again"
         }
     }
 
@@ -177,31 +118,14 @@ QtObject {
         if (busy || applying)
             return
         backendState = manual ? "starting" : "starting"
-        backendDetail = manual ? "Re-checking the swww renderer…"
-            : "Starting the swww renderer…"
+        backendDetail = manual ? "Re-checking the awww renderer…"
+            : "Starting the awww renderer…"
         errorMessage = ""
         beginOperation("probe", [helperPath, "wallpaper", "probe"])
     }
 
     function retry(): void {
         bootstrap(true)
-    }
-
-    function applyWallpaper(path: string, monitorName: string): bool {
-        if (busy || applying || !wallpapers.some(item => item.path === path))
-            return false
-        if (Config.wallpaper.target === "all")
-            monitorName = "all"
-        pendingWallpaper = path
-        applying = true
-        errorMessage = ""
-        operationState = "applying"
-        return beginOperation("apply", [helperPath, "wallpaper", "set", path,
-            "--transition", Config.wallpaper.transition,
-            "--duration", String(Config.wallpaper.transitionDuration),
-            "--monitor", monitorName || "",
-            Config.appearance.reducedMotion ? "--reduced-motion" : ""].filter(
-                argument => argument.length > 0))
     }
 
     function changeScheme(scheme: string): void {
@@ -361,7 +285,7 @@ QtObject {
                     if (!line.trim())
                         continue
                     // `path<TAB>thumb-name` — the shared 500px JPEG thumbnail
-                    // generated by `zenith-native wallpaper thumbs`.
+                    // generated by `minimal-native wallpaper thumbs`.
                     const sep = line.indexOf("\t")
                     const path = (sep >= 0 ? line.substring(0, sep)
                         : line).trim()
@@ -371,7 +295,7 @@ QtObject {
                     const thumbName = sep >= 0
                         ? line.substring(sep + 1).trim() : ""
                     const thumb = thumbName
-                        ? root.imageSource(thumbDir + "/zenith/thumbs/"
+                        ? root.imageSource(thumbDir + "/minimal/thumbs/"
                             + thumbName) : ""
                     rows.push({
                         path: path,
@@ -414,5 +338,17 @@ QtObject {
     property Timer recoveryTimer: Timer {
         interval: 600
         onTriggered: root.bootstrap(true)
+    }
+
+    // Wallpaper repaint on display topology changes: HyprlandService fires
+    // topologyChanged on monitor add/remove/reload. The wallpaper service
+    // repaints itself here, so shell.qml does not need a separate
+    // wallpaperHotplugRepaint process.
+    Connections {
+        target: HyprlandService
+        function onTopologyChanged(): void {
+            if (!root.busy && !root.applying)
+                root.repaint()
+        }
     }
 }

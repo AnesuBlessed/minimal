@@ -1,4 +1,4 @@
-# Contributing to Zenith
+# Contributing to Minimal
 
 Thanks for helping. This page covers the repository layout, the tools you
 need, how to run the tests and the rules a change has to follow. User
@@ -10,15 +10,16 @@ live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | Path | What lives there |
 | --- | --- |
 | `shell.qml`, `island/`, `panels/`, `components/`, `services/`, `core/` | The Quickshell shell: the Island, its pages, shared controls, services and settings (`core/SettingsStore.qml`) |
-| `picker/` | Zenith's wallpaper picker (`Super + W`) |
+| `picker/` | Minimal's wallpaper picker (`Super + W`) |
 | `hypr/` | Hyprland configuration in Lua, plus Hyprlock and Hypridle |
-| `native/src/` | `zenith-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
-| `native/*.c` | Small C helpers: `zenith-ctl` (toggles Rofi and the picker), `zenith-notifyctl` (notification client) and `zenith-bench` |
+| `native/src/` | `minimal-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
+| `native/*.c` | Small C helpers: `minimal-native ctl` (toggles Rofi and the picker), `minimal-native notifyctl` (notification client) and `minimal-native bench` |
 | `scripts/` | Shell helpers used at runtime (displays, lock, capture, backup, update, ...) and `test.sh` / `check.sh` |
 | `rofi/`, `foot/`, `fastfetch/` | App configuration that the palette engine themes |
 | `sddm/silent/` | The vendored SDDM greeter theme |
 | `tests/` | Shell test suites; `tests/lib.sh` holds the shared helpers |
-| `tools/` | Developer-only Python tests (installer UI, QML, terminal prompt) |
+| `tools/` | Developer-only Python tests (installer UI, QML, terminal prompt) and `requirements-dev.txt` |
+| `docs/` | Implementation notes (`DEVELOPMENT.md`), proposals, and past measurements (`docs/performance/`) |
 | `install.sh` | The installer |
 
 ## Tools
@@ -30,10 +31,11 @@ To run the full test suite you need:
 - **Python 3**, for `tools/` and several mocks in the shell tests
 - **Node.js**, for the QML JavaScript model tests
 - **Lua 5.4**, for the Hyprland configuration syntax check
-- **shellcheck**: `pip install shellcheck-py`
-- **PySide6**: `pip install PySide6-Essentials`, for the QML tests. It provides
-  `pyside6-qmlformat`. The Island tests also need the system GL/EGL libraries
-  (`mesa` on Arch, `libgl1 libegl1` on Debian/Ubuntu).
+- **shellcheck**, **PySide6** and **ruff**: `pip install -r tools/requirements-dev.txt`
+  (or the system packages of the same name). PySide6 provides
+  `pyside6-qmlformat` for the QML syntax check. The Island tests also need the
+  system GL/EGL libraries (`mesa` on Arch, `libgl1 libegl1` on Debian/Ubuntu).
+  ruff lints `tools/`; the runtime itself stays Python-free.
 
 Missing optional tools make their checks print `SKIP:` locally. They are never
 silently passed over.
@@ -48,14 +50,14 @@ silently passed over.
 
 The script runs every suite even after a failure, then prints a summary with
 skipped and failed checks. CI runs exactly this script with
-`ZENITH_TEST_STRICT=1`, which turns every skip into a failure, plus:
+`MINIMAL_TEST_STRICT=1`, which turns every skip into a failure, plus:
 
 ```bash
 cargo fmt --manifest-path native/Cargo.toml --check
 cargo clippy --locked --manifest-path native/Cargo.toml --all-targets -- -D warnings
 ```
 
-Run both before pushing Rust changes. Use `ZENITH_TEST_VERBOSE=1` to print
+Run both before pushing Rust changes. Use `MINIMAL_TEST_VERBOSE=1` to print
 each section name as a suite runs.
 
 None of these tests needs Hyprland, Quickshell or a display: helpers run
@@ -77,6 +79,18 @@ has the checklist.
 - Rust tests go next to the code (`#[cfg(test)] mod tests`). Tests that run the
   binary go in `native/tests/`.
 
+## Checking an installed desktop
+
+Four read-only scripts answer different questions; none of them changes
+anything, and a warning can mean a deliberately customized file:
+
+| Script | Answers |
+| --- | --- |
+| `./scripts/check.sh` | Is the installed desktop complete? Required and optional commands, build artefacts, the SDDM theme, and differences in deployed configuration. Only a missing *required* command or artefact fails it. |
+| `./scripts/check-deployment.sh` | What differs between this checkout and what is deployed? A single comparison with no verdict. |
+| `./scripts/self-check.sh` | Is the running session healthy? Wallpaper daemon, crash reports, the notification service, and (unless `QUICK=1`) launcher/picker timings. |
+| `./scripts/check.sh --source` | Is the checkout structurally intact? No runtime commands; CI runs this. |
+
 ## Rules for changes
 
 - **No Python at runtime.** Python is only for `tools/` and test mocks.
@@ -92,10 +106,26 @@ has the checklist.
   Non-interactive runs (`--yes`) never remove packages unless told to.
 - **Do not replace the Rofi launcher** with a resident launcher, and do not
   add clipboard or wallpaper pages to the Island.
-- **Visual language:** subtle rounded rectangles rather than pills, colours
-  from the palette, Noto Sans and JetBrainsMono Nerd Font.
+- **Visual language ("Quiet"):** subtle rounded rectangles rather than pills;
+  near-monochrome surfaces built from the `Theme` tokens (`fillSubtle`,
+  `fillHover`, `fillSelected`, `hairline`, `track`), with the wallpaper accent
+  (`Theme.primary`) kept for one small signal per view (today, an active
+  toggle, unread). Red/amber only for real warnings. Text uses
+  `Config.appearance.fontFamily` (Inter, installed by `install.sh` as
+  `inter-font`) with tabular numbers (`font.features:
+  { "tnum": 1 }`) for changing figures and sentence-case labels, not
+  spaced-out capitals.
+- **Icons:** use the bundled Lucide font through the `Icons` singleton
+  (`text: Icons.wifi`, `font.family: Icons.family`). Do not paste raw
+  Nerd Font glyphs into shell QML; add a named entry to `core/Icons.qml`
+  (codepoints from lucide-static `font/codepoints.json`) instead, then run
+  `scripts/subset-icons.sh` (needs fontTools) to rebuild
+  `assets/fonts/lucide-shell.ttf`. The shell loads that small subset, not
+  the full `lucide.ttf`; the tests fail if an icon is missing from it.
 - Shell scripts must pass `shellcheck -S warning`. Rust must pass `cargo fmt`
-  and clippy with no warnings.
+  and clippy with no warnings (`rust-toolchain.toml` pins the compiler, so
+  rustfmt and clippy results do not drift between machines). Python in
+  `tools/` must pass `ruff check tools/`.
 
 ## Pull requests
 

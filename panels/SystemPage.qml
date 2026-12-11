@@ -4,281 +4,329 @@ import "../components"
 import "../core"
 import "../services"
 
+// System detail, Quiet style. Left: live graphs for the processor and the
+// network (the last two minutes, recorded in the background by
+// SystemService). Right: memory, storage and graphics as usage rings, then
+// the machine's identity. Rings warn from 75% and turn red at 90%.
 Item {
     id: root
 
-    ColumnLayout {
-        anchors.fill: parent
-        spacing: Theme.space3
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 34
-            spacing: 0
-
-            Text {
-                text: "System overview"
-                color: Theme.surfaceText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                font.weight: Font.DemiBold
-            }
-            Text {
-                text: "Live system health · temperature scale 0–100°C"
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-            }
-        }
-
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            columns: 3
-            rows: 2
-            columnSpacing: Theme.space3
-            rowSpacing: Theme.space3
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Processor"
-                value: SystemService.cpuAvailable
-                    ? SystemService.cpuPercent + "%" : "Unavailable"
-                detail: SystemService.cpuAvailable
-                    ? "Current CPU load" : "Waiting for CPU samples"
-                icon: "󰘚"
-                level: SystemService.cpuUsage
-                accent: SystemService.cpuPercent >= 90
-                    ? Theme.error : Theme.primary
-            }
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Memory"
-                value: SystemService.memoryAvailable
-                    ? SystemService.memoryPercent + "%" : "Unavailable"
-                detail: SystemService.memoryAvailable
-                    ? SystemService.memoryLabel : "No readable memory data"
-                icon: "󰍛"
-                level: SystemService.memoryUsage
-                accent: SystemService.memoryPercent >= 90
-                    ? Theme.error : Theme.tertiary
-            }
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "Storage used"
-                value: SystemService.storageAvailable
-                    ? SystemService.diskPercent + "%" : "Unavailable"
-                detail: SystemService.diskLabel
-                icon: "󰋊"
-                level: SystemService.diskUsage
-                accent: SystemService.diskPercent >= 90
-                    ? Theme.error : Theme.secondary
-            }
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "CPU temperature"
-                value: SystemService.temperatureAvailable
-                    ? SystemService.temperatureInt + "°C" : "Unavailable"
-                detail: SystemService.temperatureAvailable
-                    ? "CPU sensor · 0–100°C scale" : "No readable sensor"
-                icon: "󰔏"
-                level: SystemService.temperatureAvailable
-                    ? Math.max(0, Math.min(1,
-                        SystemService.temperature / 100)) : 0
-                accent: SystemService.temperatureInt >= 90
-                    ? Theme.error : Theme.warning
-            }
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "GPU load"
-                value: SystemService.gpuUsageAvailable
-                    ? SystemService.gpuPercent + "%" : "Unavailable"
-                detail: SystemService.gpuUsageAvailable
-                    ? "Current graphics load" : "No readable load sensor"
-                icon: "󰢮"
-                level: SystemService.gpuUsage
-                accent: SystemService.gpuPercent >= 90
-                    ? Theme.error : Theme.secondary
-            }
-
-            SystemGauge {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                label: "GPU temperature"
-                value: SystemService.gpuTemperatureAvailable
-                    ? SystemService.gpuTemperatureInt + "°C" : "Unavailable"
-                detail: SystemService.gpuTemperatureAvailable
-                    ? "GPU sensor · 0–100°C scale" : "No readable sensor"
-                icon: "󰔏"
-                level: SystemService.gpuTemperatureAvailable
-                    ? Math.max(0, Math.min(1,
-                        SystemService.gpuTemperature / 100)) : 0
-                accent: SystemService.gpuTemperatureInt >= 90
-                    ? Theme.error : Theme.tertiary
-            }
-        }
-
-        Rectangle {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 98
-            radius: Theme.radiusMedium
-            color: Qt.alpha(Theme.surfaceContainerHigh, 0.52)
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Qt.alpha(Theme.outlineVariant, 0.34)
-
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: Theme.space3
-                anchors.rightMargin: Theme.space4
-                spacing: Theme.space3
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 3
-
-                    SystemInfoRow {
-                        Layout.fillWidth: true
-                        label: "CPU"
-                        value: SystemService.cpuModel
-                        accent: Theme.primary
-                    }
-                    SystemInfoRow {
-                        Layout.fillWidth: true
-                        label: "GPU"
-                        value: SystemService.gpuModel
-                        accent: Theme.tertiary
-                    }
-                    SystemInfoRow {
-                        Layout.fillWidth: true
-                        label: "OS"
-                        value: SystemService.osName
-                        accent: Theme.secondary
-                    }
-                    SystemInfoRow {
-                        Layout.fillWidth: true
-                        label: "UPTIME"
-                        value: SystemService.uptimeLabel
-                        accent: Theme.warning
-                    }
-                }
-            }
-        }
+    function px(size: real): real {
+        return Config.island.expandedPixelSize(size, false)
     }
 
-    // Kept local to the System page so the Battery page keeps its own layout.
-    // The arc is a bounded fraction of the live value, not a fabricated graph.
-    component SystemGauge: Rectangle {
-        id: gauge
-        property string label: ""
-        property string value: "Unavailable"
-        property string detail: ""
-        property string icon: ""
-        property real level: 0
-        property color accent: Theme.primary
-        readonly property real fraction: Number.isFinite(level)
-            ? Math.max(0, Math.min(1, level)) : 0
-        readonly property bool unavailable: value === "Unavailable"
-        radius: Theme.radiusLarge
-        color: Qt.alpha(Theme.surfaceContainerHigh, 0.56)
-        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-        border.color: Qt.alpha(Theme.outlineVariant, 0.36)
-        clip: true
-        Accessible.role: Accessible.StaticText
-        Accessible.name: label + ": " + value + ", " + detail
+    readonly property bool cpuHot: SystemService.temperatureAvailable
+        && SystemService.temperatureInt >= 90
+
+    RowLayout {
+        anchors.fill: parent
+        spacing: Theme.space2
 
         ColumnLayout {
-            anchors.fill: parent
-            anchors.margins: Theme.space1
-            spacing: 1
-            Item { Layout.fillHeight: true }
-            Item {
-                id: dial
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.max(32, Math.min(68, gauge.height - 37, gauge.width - 12))
-                Layout.preferredHeight: Layout.preferredWidth
-                Canvas {
-                    id: arc
-                    anchors.fill: parent
-                    antialiasing: true
-                    property real fraction: gauge.fraction
-                    property color accent: gauge.accent
-                    property color track: Qt.alpha(Theme.outlineVariant, 0.42)
-                    property bool unavailable: gauge.unavailable
-                    onFractionChanged: requestPaint()
-                    onAccentChanged: requestPaint()
-                    onTrackChanged: requestPaint()
-                    onUnavailableChanged: requestPaint()
-                    onPaint: {
-                        const ctx = getContext("2d")
-                        ctx.clearRect(0, 0, width, height)
-                        const start = Math.PI * 0.75
-                        const span = Math.PI * 1.5
-                        const radius = Math.max(0, width / 2 - 3)
-                        ctx.lineWidth = Math.max(2, Math.min(3, width * 0.045))
-                        ctx.lineCap = "round"
-                        ctx.strokeStyle = track
-                        ctx.beginPath()
-                        ctx.arc(width / 2, height / 2, radius, start, start + span)
-                        ctx.stroke()
-                        if (!unavailable && fraction > 0) {
-                            ctx.strokeStyle = accent
-                            ctx.beginPath()
-                            ctx.arc(width / 2, height / 2, radius, start, start + span * fraction)
-                            ctx.stroke()
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1.15
+            Layout.fillHeight: true
+            spacing: Theme.space2
+
+            Panel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
+                title: "Processor"
+                trailing: SystemService.temperatureAvailable
+                    ? SystemService.temperatureInt + "°C" : ""
+                trailingAlert: root.cpuHot
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space2
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: "Processor load: " + (SystemService.cpuAvailable
+                        ? SystemService.cpuPercent + " percent" : "waiting for samples")
+
+                    BigReading {
+                        text: SystemService.cpuAvailable ? SystemService.cpuPercent + "%" : "—"
+                        alert: SystemService.cpuAvailable && SystemService.cpuPercent >= 90
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignBaseline
+                        text: SystemService.cpuModel
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: root.px(Theme.textCaption)
+                    }
+                }
+                HistoryGraph {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 28
+                    capacity: SystemService.historyLength
+                    values: SystemService.cpuHistory
+                    maxValue: 1
+                    lineColor: root.cpuHot || SystemService.cpuPercent >= 90
+                        ? Theme.error : Theme.surfaceText
+
+                    // The scale, on the guide lines (25, 50, 75%).
+                    Repeater {
+                        model: [75, 50, 25]
+                        Text {
+                            required property int modelData
+                            anchors.right: parent.right
+                            y: Math.round(parent.height * (1 - modelData / 100)) - height - 1
+                            text: modelData + "%"
+                            color: Qt.alpha(Theme.surfaceVariantText, 0.55)
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: root.px(Theme.textCaption - 2)
+                            font.features: { "tnum": 1 }
                         }
                     }
                 }
-                Column {
-                    anchors.centerIn: parent
-                    spacing: 1
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: gauge.icon
-                        color: gauge.accent
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Math.max(8, Math.min(12, dial.width * 0.19))
+            }
+
+            Panel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
+                title: "Network"
+                trailing: SystemService.networkInterface
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space4
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: SystemService.networkAvailable
+                        ? "Download " + SystemService.downRateLabel
+                            + ", upload " + SystemService.upRateLabel
+                        : "Network: waiting for samples"
+
+                    Rate {
+                        arrow: "↓"
+                        value: SystemService.networkAvailable ? SystemService.downRateLabel : "—"
+                        tint: Theme.primary
                     }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: gauge.unavailable ? "—" : gauge.value
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.monoFontFamily
-                        font.pixelSize: Math.max(9, Math.min(14, dial.width * 0.22))
-                        font.weight: Font.DemiBold
+                    Rate {
+                        arrow: "↑"
+                        value: SystemService.networkAvailable ? SystemService.upRateLabel : "—"
+                        tint: Theme.surfaceVariantText
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+                HistoryGraph {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 28
+                    capacity: SystemService.historyLength
+                    values: SystemService.downHistory
+                    secondValues: SystemService.upHistory
+                    maxValue: 0
+                    minimumScale: 16384
+                    lineColor: Theme.primary
+                    secondColor: Qt.alpha(Theme.surfaceVariantText, 0.85)
+                    showHead: false
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.fillHeight: true
+            spacing: Theme.space2
+
+            Panel {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1.7
+                title: "Usage"
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: Theme.space3
+
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+                        label: "Memory"
+                        icon: Icons.memory
+                        figureSize: 24
+                        available: SystemService.memoryAvailable
+                        level: SystemService.memoryUsage
+                        detail: SystemService.memoryAvailable ? SystemService.memoryLabel : "No readable data"
+                    }
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+                        label: "Storage"
+                        icon: Icons.hardDrive
+                        figureSize: 24
+                        available: SystemService.storageAvailable
+                        level: SystemService.diskUsage
+                        detail: SystemService.diskLabel
+                    }
+                    UsageRing {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: 1
+                        label: "Graphics"
+                        icon: Icons.gpu
+                        figureSize: 24
+                        available: SystemService.gpuUsageAvailable
+                        level: SystemService.gpuUsage
+                        alert: SystemService.gpuTemperatureAvailable
+                            && SystemService.gpuTemperatureInt >= 90
+                        detail: SystemService.gpuTemperatureAvailable
+                            ? SystemService.gpuTemperatureInt + "°C"
+                            : SystemService.gpuUsageAvailable ? "Current load" : "No readable sensor"
                     }
                 }
             }
-            Text {
+
+            // Takes exactly the height its rows need, whatever the text
+            // size; the usage rings above give up the difference.
+            Panel {
                 Layout.fillWidth: true
-                text: gauge.label
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.weight: Font.Medium
+                Layout.preferredHeight: implicitHeight
+                title: "This device"
+
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "GPU"
+                    value: SystemService.gpuModel
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "Display"
+                    value: Math.round(Screen.width * Screen.devicePixelRatio) + " × "
+                        + Math.round(Screen.height * Screen.devicePixelRatio)
+                        + (Screen.devicePixelRatio !== 1 ? "  ·  " + Screen.devicePixelRatio + "×" : "")
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "OS"
+                    value: SystemService.osName
+                        + (SystemService.kernelRelease ? "  ·  " + SystemService.kernelRelease : "")
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    visible: BatteryService.healthAvailable
+                    label: "Battery"
+                    value: BatteryService.healthPercentageInt + "% health  ·  " + BatteryService.healthLabel
+                }
+                SystemInfoRow {
+                    Layout.fillWidth: true
+                    labelWidth: root.infoLabelWidth
+                    label: "Uptime"
+                    value: SystemService.uptimeLabel
+                }
             }
-            Text {
-                Layout.fillWidth: true
-                visible: gauge.height >= 105
-                text: gauge.detail
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                color: Theme.outline
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
-            }
-            Item { Layout.fillHeight: true }
         }
     }
 
+    // The headline number of a graph panel: a tall Bebas Neue figure.
+    // Width of the widest "This device" label at the current text size.
+    readonly property real infoLabelWidth: Math.ceil(Math.max(displayMetrics.advanceWidth,
+        batteryMetrics.advanceWidth, uptimeMetrics.advanceWidth))
+    TextMetrics {
+        id: displayMetrics
+        font.family: Config.appearance.fontFamily
+        font.pixelSize: root.px(Theme.textCaption)
+        text: "Display"
+    }
+    TextMetrics {
+        id: batteryMetrics
+        font: displayMetrics.font
+        text: "Battery"
+    }
+    TextMetrics {
+        id: uptimeMetrics
+        font: displayMetrics.font
+        text: "Uptime"
+    }
+
+    component BigReading: Text {
+        property bool alert: false
+        Layout.alignment: Qt.AlignBaseline
+        color: alert ? Theme.error : Theme.surfaceText
+        font.family: Typefaces.numeral
+        font.pixelSize: root.px(38)
+        font.letterSpacing: 0.5
+    }
+
+    // One direction of network throughput: a tinted arrow and the rate.
+    component Rate: Row {
+        property string arrow: ""
+        property string value: ""
+        property color tint: Theme.surfaceText
+        spacing: 4
+        Text {
+            anchors.baseline: rateText.baseline
+            text: parent.arrow
+            color: parent.tint
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: root.px(Theme.textBody)
+            font.weight: Font.DemiBold
+        }
+        Text {
+            id: rateText
+            text: parent.value
+            color: Theme.surfaceText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: root.px(Theme.textBody + 2)
+            font.weight: Font.Medium
+            font.features: { "tnum": 1 }
+        }
+    }
+
+    component Panel: Rectangle {
+        id: panel
+        property string title: ""
+        property string trailing: ""
+        property bool trailingAlert: false
+        default property alias content: body.data
+        implicitHeight: body.implicitHeight + heading.implicitHeight + Theme.space3 * 2 + Theme.space2
+        radius: Theme.radiusLarge
+        color: Theme.fillSubtle
+        border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+        border.color: Theme.hairline
+
+        RowLayout {
+            id: heading
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Theme.space3
+            Kicker {
+                Layout.fillWidth: true
+                text: panel.title
+            }
+            Text {
+                visible: panel.trailing.length > 0
+                text: panel.trailing
+                color: panel.trailingAlert ? Theme.error : Qt.alpha(Theme.surfaceVariantText, 0.75)
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: root.px(Theme.textCaption - 1)
+            }
+        }
+        ColumnLayout {
+            id: body
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: heading.bottom
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Theme.space3
+            anchors.rightMargin: Theme.space3
+            anchors.topMargin: Theme.space2
+            anchors.bottomMargin: Theme.space3
+            spacing: Theme.space2
+        }
+    }
 }

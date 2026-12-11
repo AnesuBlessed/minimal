@@ -1,5 +1,5 @@
 use crate::config::*;
-use image::{imageops::FilterType, ImageEncoder};
+use image::ImageEncoder;
 use std::{
     fs::File,
     io::BufWriter,
@@ -20,7 +20,10 @@ fn thumbnail(source: &Path, target: &Path) -> Result {
     let scaled = if image.height() > 500 {
         let ratio = 500.0 / image.height() as f64;
         let width = (image.width() as f64 * ratio).round().max(1.0) as u32;
-        image.resize(width, 500, FilterType::Triangle)
+        // `thumbnail` averages whole source pixels per target pixel: several
+        // times faster than a Triangle resize of a full-size photo, and the
+        // same look at 500 px.
+        image.thumbnail_exact(width, 500)
     } else {
         image
     };
@@ -64,9 +67,11 @@ pub fn picker_dir() -> PathBuf {
 /// recurse into the bundled wallpaper subdirectories. Names are de-duplicated
 /// because two categories may contain a file with the same basename.
 /// Public wrapper: `wallpaper list` reports each item's thumbnail file name
-/// (the picker index naming, which dedupes collisions).
-pub fn unique_names_public() -> Vec<String> {
-    unique_names(&crate::wallpaper::discover())
+/// (the picker index naming, which dedupes collisions) for a list the caller
+/// already discovered. Taking the items avoids a second full library walk,
+/// which the picker paid on every refresh.
+pub fn unique_names_for(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String> {
+    unique_names(items)
 }
 
 fn unique_names(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String> {
@@ -166,6 +171,15 @@ pub fn link_for(path: &Path) -> Option<PathBuf> {
 }
 
 pub fn generate(force: bool) -> Result {
+    generate_reporting(force, true)
+}
+
+/// `generate(false)` without the progress lines, for the library watcher.
+pub fn generate_quiet() -> Result {
+    generate_reporting(false, false)
+}
+
+fn generate_reporting(force: bool, report: bool) -> Result {
     let dir = thumb_dir();
     std::fs::create_dir_all(&dir)?;
     let mut generated = 0usize;
@@ -195,12 +209,16 @@ pub fn generate(force: bool) -> Result {
         match thumbnail(&item.path, &target) {
             Ok(()) => {
                 generated += 1;
-                println!("THUMB {name}");
+                if report {
+                    println!("THUMB {name}");
+                }
             }
-            Err(err) => eprintln!("Zenith: thumbnail failed for {name}: {err}"),
+            Err(err) => eprintln!("Minimal: thumbnail failed for {name}: {err}"),
         }
     }
-    println!("THUMBS={generated}");
+    if report {
+        println!("THUMBS={generated}");
+    }
     Ok(())
 }
 #[cfg(test)]
@@ -233,7 +251,7 @@ mod tests {
 
     #[test]
     fn thumbnails_are_bounded_and_written_atomically() {
-        let dir = std::env::temp_dir().join(format!("zenith-thumb-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("minimal-thumb-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let source = dir.join("tall.png");

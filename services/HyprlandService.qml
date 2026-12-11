@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Quickshell
 import Quickshell.Hyprland
 import Quickshell.Io
 import "../core"
@@ -66,28 +67,51 @@ QtObject {
     // Provenance by app identity: match a notification's desktopEntry/appName
     // against live toplevel classes. Exact-window focus stays honest because
     // activate() revalidates the snapshot against the live toplevel list.
+    // Names an app may go by: "org.mozilla.Thunderbird.desktop" also matches
+    // a window class "thunderbird", "Google Chrome" also "google-chrome".
+    function identityKeys(desktopEntry, appName): var {
+        const keys = []
+        const add = value => {
+            const key = String(value || "").trim().toLowerCase()
+            if (key.length > 0 && keys.indexOf(key) < 0)
+                keys.push(key)
+        }
+        const entry = String(desktopEntry || "").replace(/\.desktop$/i, "")
+        const name = String(appName || "")
+        add(entry)
+        add(entry.split(".").pop())
+        add(name)
+        add(name.replace(/\s+/g, "-"))
+        add(name.replace(/\s+/g, ""))
+        return keys
+    }
+
     function identityProvenance(desktopEntry, appName, availableToplevels): var {
-        const wanted = String(desktopEntry || "").toLowerCase()
-            .replace(/\.desktop$/, "")
-        const wantedName = String(appName || "").toLowerCase()
-        if (!wanted && !wantedName)
+        const keys = identityKeys(desktopEntry, appName)
+        if (keys.length === 0)
             return null
+        const matches = value => {
+            const text = String(value || "").toLowerCase()
+            return text.length > 0 && (keys.indexOf(text) >= 0
+                || keys.indexOf(text.split(".").pop()) >= 0)
+        }
         const candidates = (availableToplevels || toplevels).filter(toplevel => {
             const ipc = toplevel?.lastIpcObject || {}
             if (!validAddress(toplevel?.lastIpcObject?.address || toplevel?.address))
                 return false
-            const cls = String(ipc.class || "").toLowerCase()
-            const initial = String(ipc.initialClass || "").toLowerCase()
-            const appId = String(toplevel?.wayland?.appId || "").toLowerCase()
-            return (wanted && (cls === wanted || initial === wanted || appId === wanted))
-                || (wantedName && (cls === wantedName || initial === wantedName
-                    || appId === wantedName))
+            return matches(ipc.class) || matches(ipc.initialClass)
+                || matches(toplevel?.wayland?.appId)
         })
         if (candidates.length === 0)
             return null
-        // Prefer the focused window of the app, then any candidate.
+        // Prefer the app's focused window, then the one used most recently.
+        const recency = toplevel => {
+            const id = Number(toplevel?.lastIpcObject?.focusHistoryID)
+            return Number.isFinite(id) && id >= 0 ? id : Number.MAX_SAFE_INTEGER
+        }
         const focused = candidates.find(candidate => candidate?.activated)
-        const candidate = focused || candidates[0]
+        const candidate = focused
+            || candidates.slice().sort((a, b) => recency(a) - recency(b))[0]
         return { address: String(candidate.lastIpcObject?.address || candidate.address),
             pid: Number(candidate.lastIpcObject?.pid) || 0,
             stableId: stableClientId(candidate) }
@@ -162,10 +186,6 @@ QtObject {
         return fullscreenModeOn(workspace) === 1
     }
 
-    function workspaceFillOn(workspace): bool {
-        return fullscreenModeOn(workspace) === 2
-    }
-
     function monitorIsFocused(monitor): bool {
         return monitor !== null && monitor !== undefined
             && focusedMonitor !== null && focusedMonitor !== undefined
@@ -192,20 +212,41 @@ QtObject {
             && monitor.id === primaryMonitor.id
     }
 
-    function islandEnabledFor(monitor): bool {
-        return Config.displays.islandPolicy === "all" || monitorIsPrimary(monitor)
+    // all: an Island on every display, popups on the one in use.
+    // focused: the Island shows on the display in use and moves with you
+    // (Island.qml parks the others, keeping their space so windows never
+    // resize when you change display).
+    // primary: one Island, always on the primary display.
+    //
+    // Until Hyprland reports a focused monitor (Hyprland not answering yet,
+    // or another compositor, as in the CI smoke test) the first screen stands
+    // in as both focused and primary. Otherwise the Island, the password
+    // dialog and the power menu would have nowhere to appear. (The monitor
+    // list itself is no sign: Quickshell's monitorFor() adds a placeholder
+    // per screen before Hyprland has answered.)
+    readonly property bool monitorsKnown: focusedMonitor !== null && focusedMonitor !== undefined
+    function isFallbackScreen(screen): bool {
+        const first = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
+        return !!screen && !!first && screen.name === first.name
     }
 
-    function shouldPresentOn(monitor): bool {
+    function islandEnabledFor(monitor, screen): bool {
+        if (!monitorsKnown)
+            return Config.displays.islandPolicy !== "primary" || isFallbackScreen(screen)
+        return Config.displays.islandPolicy !== "primary" || monitorIsPrimary(monitor)
+    }
+
+    function islandParkedOn(monitor, screen): bool {
+        if (!monitorsKnown)
+            return Config.displays.islandPolicy === "focused" && !isFallbackScreen(screen)
+        return Config.displays.islandPolicy === "focused" && !monitorIsFocused(monitor)
+    }
+
+    function shouldPresentOn(monitor, screen): bool {
+        if (!monitorsKnown)
+            return isFallbackScreen(screen)
         return Config.displays.islandPolicy === "primary"
             ? monitorIsPrimary(monitor) : monitorIsFocused(monitor)
-    }
-
-    function monitorLabel(monitor): string {
-        if (!monitor)
-            return "Display"
-        const name = monitor.name || "Display"
-        return /^(eDP|LVDS|DSI)-/i.test(name) ? name + " · Built-in" : name
     }
 
     function setIslandPolicy(policy: string): bool {
@@ -218,45 +259,6 @@ QtObject {
 
     function resetDisplayPreferences(): void {
         SettingsStore.resetDisplays()
-    }
-
-    function workspacesFor(monitor): var {
-        if (!monitor)
-            return []
-        return workspaces.filter(workspace => workspace?.monitor?.id === monitor.id)
-            .sort((left, right) => left.id - right.id)
-    }
-
-    function workspaceById(workspaceId: int): var {
-        for (const workspace of workspaces) {
-            if (workspace?.id === workspaceId)
-                return workspace
-        }
-        return null
-    }
-
-    function workspaceWindowCount(workspace: var): int {
-        return workspace?.toplevels?.values?.length || 0
-    }
-
-    function activateWorkspace(workspaceId: int): bool {
-        const id = Number(workspaceId)
-        if (!Number.isInteger(id) || id < 1
-                || id > Config.hyprland.workspaceCount) {
-            console.warn("Zenith refused invalid workspace id:", workspaceId)
-            return false
-        }
-
-        const existing = workspaceById(id)
-        if (existing) {
-            existing.activate()
-            return true
-        }
-
-        // Hyprland creates an empty numeric workspace on demand. The id is
-        // validated above before it becomes part of the native IPC request.
-        Hyprland.dispatch(`workspace ${id}`)
-        return true
     }
 
     property Connections hyprlandEvents: Connections {

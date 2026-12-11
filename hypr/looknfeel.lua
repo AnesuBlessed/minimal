@@ -1,5 +1,5 @@
 -- =============================================================================
---  ZENITH — LOOK & FEEL AND PERFORMANCE COMPOSITION (LUA)
+--  MINIMAL — LOOK & FEEL AND PERFORMANCE COMPOSITION (LUA)
 -- =============================================================================
 local colors   = require("colors")
 local hardware = require("hardware")
@@ -21,7 +21,7 @@ hl.config({
     },
 
     decoration = {
-        -- Matches Zenith's default softly rounded, rectangular surfaces.
+        -- Matches Minimal's default softly rounded, rectangular surfaces.
         rounding         = 8,
         active_opacity   = 1.0,
         inactive_opacity = 1.0,
@@ -30,14 +30,29 @@ hl.config({
             enabled      = false,
         },
 
-        -- Dual-pass optimized blur: ~70% lower GPU shader load than 4-pass Gaussian
+        -- Frosted glass: a wider three-pass Kawase blur, lifted a touch with
+        -- vibrancy so colour survives the frosting, and a whisper of noise
+        -- that keeps large soft areas from banding. Still dual-filter (not
+        -- Gaussian) and only redrawn when something behind changes.
+        -- hardware.lua turns it off on weak GPUs.
+        --
+        -- xray: glass shows the blurred wallpaper rather than re-blurring
+        -- whatever window sits behind it. Tiled windows rarely overlap, so it
+        -- looks the same, but the blur is computed once and cached instead of
+        -- every frame while windows move or animate (the audit measured blur
+        -- at +50% GPU on an Intel UHD 600). The third pass runs at 1/8
+        -- resolution and costs little, so the frosting stays as it is.
         blur = {
             enabled           = (hardware.blur ~= false),
-            size              = 5,
-            passes            = 2,
+            size              = 7,
+            passes            = 3,
+            vibrancy          = 0.18,
+            noise             = 0.012,
+            contrast          = 0.95,
+            brightness        = 0.92,
             new_optimizations = true,
             ignore_opacity    = true,
-            xray              = false,
+            xray              = true,
         },
     },
 

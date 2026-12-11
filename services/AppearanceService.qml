@@ -133,10 +133,10 @@ QtObject {
         statusMessage = "Island and motion defaults restored"
     }
 
-    function setZenithPaletteEnabled(enabled: bool): void {
+    function setMinimalPaletteEnabled(enabled: bool): void {
         SettingsStore.setWallpaperPaletteEnabled(enabled)
-        statusMessage = enabled ? "Zenith follows the wallpaper palette"
-            : "Zenith uses its built-in semantic palette"
+        statusMessage = enabled ? "Minimal follows the wallpaper palette"
+            : "Minimal uses its built-in semantic palette"
         ThemeExportService.refresh()
     }
 
@@ -253,7 +253,7 @@ QtObject {
             if (root.pendingIntegration === "terminal") {
                 if (exitCode === 0) {
                     root.statusMessage = root.pendingIntegrationEnabled
-                        ? "Available terminal tools follow Zenith"
+                        ? "Available terminal tools follow Minimal"
                         : "Terminal tools are under manual control"
                     root.errorMessage = ""
                     ThemeExportService.refresh()
@@ -271,7 +271,7 @@ QtObject {
                     root.pendingIntegrationEnabled)
                 ThemeExportService.refresh()
                 root.statusMessage = root.pendingIntegrationEnabled
-                    ? "Hyprlock follows Zenith" : "Hyprlock is under manual control"
+                    ? "Hyprlock follows Minimal" : "Hyprlock is under manual control"
                 root.errorMessage = ""
             } else {
                 root.statusMessage = ""

@@ -1,10 +1,24 @@
 -- =============================================================================
---  ZENITH — WINDOW & LAYER RULES (LUA)
+--  MINIMAL — WINDOW & LAYER RULES (LUA)
 -- =============================================================================
 
 -- =====================================================
 -- 1. Window Rules
 -- =====================================================
+
+-- No blur, no see-through windows. Without blur, a translucent window (foot's
+-- 70 % background) would show the text of the windows behind it, so every
+-- window is drawn opaque instead. On when hardware.lua turns blur off;
+-- scripts/blur-saver.sh switches it on and off with the battery saver.
+local hardware = require("hardware")
+hl.window_rule({
+    name    = "minimal_unblurred_opaque",
+    match   = {
+        class = ".*",
+    },
+    opaque  = true,
+    enabled = hardware.blur == false,
+})
 
 -- Mobile Phone File Sharing & Volume Mount Dialogs
 hl.window_rule({
@@ -31,11 +45,23 @@ hl.window_rule({
 hl.window_rule({
     name  = "floating_utilities",
     match = {
-        class = "^(pavucontrol|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|file-roller|org\\.gnome\\.FileRoller|hyprpolkitagent)$",
+        class = "^(pavucontrol|org\\.pulseaudio\\.pavucontrol|blueman-manager|nm-connection-editor|file-roller|org\\.gnome\\.FileRoller|hyprpolkitagent|xarchiver|[Xx]archiver)$",
     },
     float  = true,
     center = true,
     size   = "760 520",
+})
+
+-- Scripts run from Thunar (scripts/run-file.sh): a terminal over the
+-- folder they came from, not a new tile.
+hl.window_rule({
+    name  = "script_runner",
+    match = {
+        class = "^(minimal-run)$",
+    },
+    float  = true,
+    center = true,
+    size   = "860 540",
 })
 
 -- File Pickers
@@ -63,11 +89,69 @@ hl.layer_rule({
     ignore_alpha = 0.5,
 })
 
--- Quickshell Dynamic Island & Overlays: Frosted Glass
+-- slurp (region selection for screenshots and recordings): appear at once,
+-- and vanish at once so its dimming never lands in the capture taken right
+-- after the selection.
+hl.layer_rule({
+    name  = "slurp_selection_no_anim",
+    match = {
+        namespace = "^(selection)$",
+    },
+    no_anim = true,
+})
+
+-- Capture area selector (panels/RegionSelect.qml): no fade either way, so
+-- it is there at once and already gone when the capture is taken. Not
+-- blurred: you select from the real screen under it.
+hl.layer_rule({
+    name  = "minimal_select_no_anim",
+    match = {
+        namespace = "^(minimal:select)$",
+    },
+    no_anim = true,
+})
+
+-- Power menu: the whole screen frosts behind the keys. ignore_alpha 0 blurs
+-- under the faint tint too, so the desktop melts rather than just dims.
+hl.layer_rule({
+    name  = "minimal_power_menu",
+    match = {
+        namespace = "^(minimal:power)$",
+    },
+    blur         = true,
+    ignore_alpha = 0,
+})
+
+-- Password dialog (polkit): frosted like the power menu.
+hl.layer_rule({
+    name  = "minimal_polkit_dialog",
+    match = {
+        namespace = "^(minimal:polkit)$",
+    },
+    blur         = true,
+    ignore_alpha = 0,
+})
+
+-- Quickshell Dynamic Island & Overlays: Frosted Glass. Both Island
+-- namespaces are frosted: Solid's translucent parts (the dormant pill is 88 %
+-- opaque) are blurred too, so nothing behind the Island is ever readable.
+-- `quickshell` is the default namespace of the in-shell picker layouts.
+-- The Island is mapped once per shell start and animates itself in QML.
+-- Hyprland's layer fade only ever showed as a ghost: on every restart the
+-- old shell's Island faded out over the new one (and a Solid/Glass switch
+-- cross-faded two Islands).
+hl.layer_rule({
+    name  = "minimal_island_no_fade",
+    match = {
+        namespace = "^(minimal:island|minimal:island:glass)$",
+    },
+    no_anim = true,
+})
+
 hl.layer_rule({
     name  = "quickshell_island",
     match = {
-        namespace = "^(quickshell|zenith:island|zenith:island:glass)$",
+        namespace = "^(quickshell|minimal:island|minimal:island:glass)$",
     },
     blur         = true,
     ignore_alpha = 0.5,

@@ -6,17 +6,17 @@ Item {
     id: root
     property string context: "rest"
     readonly property var definitions: context === "rest" ? [
-        { id: "Weather", icon: "󰖐", label: "Weather" },
-        { id: "PowerProfile", icon: "󰓅", label: "Power" }
+        { id: "Weather", icon: Icons.cloud, label: "Weather" },
+        { id: "PowerProfile", icon: Icons.zap, label: "Power" }
     ] : [
-        { id: "Workspaces", icon: "󰍹", label: "Spaces" },
-        { id: "Clock", icon: "󰥔", label: "Clock" },
-        { id: "Media", icon: "󰝚", label: "Media" },
-        { id: "Audio", icon: "󰕾", label: "Audio" },
-        { id: "Network", icon: "󰤨", label: "Network" },
-        { id: "Bluetooth", icon: "󰂯", label: "Bluetooth" },
-        { id: "KeepAwake", icon: "󰅶", label: "Awake" },
-        { id: "Battery", icon: "󰁹", label: "Battery" }
+        { id: "Workspaces", icon: Icons.monitor, label: "Spaces" },
+        { id: "Clock", icon: Icons.clock, label: "Clock" },
+        { id: "Media", icon: Icons.music, label: "Media" },
+        { id: "Audio", icon: Icons.volume, label: "Audio" },
+        { id: "Network", icon: Icons.wifi, label: "Network" },
+        { id: "Bluetooth", icon: Icons.bluetooth, label: "Bluetooth" },
+        { id: "KeepAwake", icon: Icons.coffee, label: "Awake" },
+        { id: "Battery", icon: Icons.battery, label: "Battery" }
     ]
     readonly property var order: context === "rest"
         ? Config.island.restItemOrder : Config.island.hoverItemOrder
@@ -53,10 +53,11 @@ Item {
         Text {
             visible: context !== "rest"
             text: "ISLAND SLOTS"
-            color: Theme.primary
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
-            font.weight: Font.Bold
+            color: Theme.surfaceVariantText
+            font.family: Typefaces.headingSemiBold
+            font.pixelSize: Config.island.expandedPixelSize(8, false)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
             font.letterSpacing: 1.1
         }
 
@@ -74,7 +75,7 @@ Item {
                         index < root.order.length ? root.order[index] : ""
                     Layout.fillWidth: true
                     Layout.preferredHeight: 62
-                    keys: ["zenith-island-item"]
+                    keys: ["minimal-island-item"]
                     onDropped: drop => {
                         if (drop.source?.itemId)
                             root.place(drop.source.itemId, index)
@@ -84,18 +85,20 @@ Item {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
                         color: slot.containsDrag
-                            ? Qt.alpha(Theme.primaryContainer, 0.78)
-                            : Qt.alpha(Theme.surfaceContainerLow, 0.66)
+                            ? Theme.fillSelected
+                            : Theme.fillSubtle
                         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
                         border.color: slot.containsDrag ? Theme.primary
-                            : Qt.alpha(Theme.outlineVariant, 0.48)
+                            : Theme.hairline
                         Text {
                             anchors.centerIn: parent
                             visible: slot.currentId.length === 0
                             text: (slot.index + 1).toString()
                             color: Theme.surfaceVariantText
-                            font.family: Config.appearance.monoFontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(9, false)
+                            font.family: Typefaces.numeral
+                            font.pixelSize: Config.island.expandedPixelSize(16, false)
+                            font.capitalization: Font.AllUppercase
+                            font.letterSpacing: 0.8
                         }
                     }
 
@@ -120,16 +123,17 @@ Item {
                 Layout.fillWidth: true
                 text: "AVAILABLE ITEMS"
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.weight: Font.Bold
+                font.family: Typefaces.headingSemiBold
+                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
                 font.letterSpacing: 1.1
             }
             Text {
                 text: "Drag into a slot · click to add/remove"
                 color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(10, false)
             }
         }
 
@@ -158,7 +162,7 @@ Item {
                     anchors.centerIn: parent
                     text: "All items are in the Island"
                     color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(10, false)
                 }
             }
@@ -167,7 +171,7 @@ Item {
         DropArea {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            keys: ["zenith-island-item"]
+            keys: ["minimal-island-item"]
             onDropped: drop => {
                 if (drop.source?.itemId)
                     root.remove(drop.source.itemId)
@@ -185,7 +189,7 @@ Item {
                     text: "Drag here to remove from this phase"
                     color: parent.parent.containsDrag ? Theme.error
                         : Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
+                    font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(9, false)
                 }
             }
@@ -204,18 +208,18 @@ Item {
         implicitWidth: 56
         implicitHeight: 52
         radius: Theme.radiusSmall
-        color: tileDrag.drag.active ? Theme.primaryContainer
-            : tileHover.hovered ? Theme.surfaceContainerHigh
-            : Qt.alpha(Theme.surfaceContainer, 0.9)
+        color: tileDrag.drag.active ? Theme.fillSelected
+            : tileHover.hovered ? Theme.fillHover
+            : Theme.fillSubtle
         border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
         border.color: activeFocus ? Theme.primary
             : tileDrag.drag.active ? Theme.primary
-            : Qt.alpha(Theme.outlineVariant, 0.54)
+            : Theme.hairline
         z: tileDrag.drag.active ? 100 : 1
 
         Drag.active: tileDrag.drag.active
         Drag.source: tile
-        Drag.keys: ["zenith-island-item"]
+        Drag.keys: ["minimal-island-item"]
         Drag.hotSpot.x: width / 2
         Drag.hotSpot.y: height / 2
 
@@ -229,18 +233,18 @@ Item {
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: tile.icon
-                color: tileDrag.drag.active ? Theme.primaryContainerText
-                    : Theme.surfaceText
-                font.family: Config.appearance.monoFontFamily
+                color: Theme.surfaceText
+                font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: tile.label
-                color: tileDrag.drag.active ? Theme.primaryContainerText
+                color: tileDrag.drag.active ? Theme.surfaceText
                     : Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
+                font.family: Typefaces.softMedium
                 font.pixelSize: Config.island.expandedPixelSize(8, false)
+                font.weight: Font.Medium
             }
         }
         HoverHandler { id: tileHover }
