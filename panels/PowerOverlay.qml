@@ -17,7 +17,7 @@ PanelWindow {
     id: overlay
 
     readonly property var monitor: Hyprland.monitorFor(screen)
-    readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor)
+    readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor, screen)
     property bool open: false
     property real reveal: open ? 1 : 0
     // The wallpaper is decoded on the first opening and then kept (one

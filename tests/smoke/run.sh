@@ -80,7 +80,6 @@ trap cleanup EXIT
 # --- compositor -------------------------------------------------------------
 cat > "$work/sway.conf" <<'EOF'
 output HEADLESS-1 resolution 1920x1080 position 0 0 scale 1
-output * bg #20242c solid_color
 default_border none
 EOF
 sway -c "$work/sway.conf" > "$OUT/sway.log" 2>&1 &

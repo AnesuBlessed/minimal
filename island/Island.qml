@@ -16,12 +16,12 @@ PanelWindow {
 
     readonly property var monitor: Hyprland.monitorFor(screen)
     readonly property bool monitorEnabled:
-        HyprlandService.islandEnabledFor(monitor)
+        HyprlandService.islandEnabledFor(monitor, screen)
     readonly property bool presentationTarget:
-        HyprlandService.shouldPresentOn(monitor)
+        HyprlandService.shouldPresentOn(monitor, screen)
     // "Display in use": this display is not the one in use, so the Island
     // tucks into the top edge; its space stays reserved.
-    readonly property bool parked: HyprlandService.islandParkedOn(monitor)
+    readonly property bool parked: HyprlandService.islandParkedOn(monitor, screen)
     onParkedChanged: if (parked) islandController.deactivateForMonitorPolicy()
     // Only entries eligible for a popup are sent to the native stack. History
     // cards suppressed by DND stay in the Notification Center but never arrive.
