@@ -593,6 +593,53 @@ export MOCK_MONITORS='[{"x":0,"y":0,"width":1920,"height":1080,"scale":1.5,"tran
 export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"transform":1}]'
 [[ $(MINIMAL_HOVER_POS='-66,1210' sh "$ROOT/scripts/lock-hover.sh" state) == 4 ]]
 
+# Performance: no process is spawned on a fixed poll while nothing shows it.
+# The NetworkManager owner poll (a busctl every 30 s, log line only) is gone,
+# the hardware probes wait for a visible System reading, and login chores
+# wait until the shell is up.
+! grep -q 'GetNameOwner' "$ROOT/services/NetworkService.qml"
+grep -A2 'id: gpuQuery\|property Process gpuQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
+grep -A2 'property Process sensorPathQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
+grep -q 'hardwareProbed = true' "$ROOT/services/SystemService.qml"
+for chore in wallpaperLibrary loginVideoLibrary appDarkTheme; do
+    ! grep -A2 "id: $chore\$" "$ROOT/shell.qml" | grep -q 'running: true'
+    grep -q "$chore.running = true" "$ROOT/shell.qml"
+done
+[[ -x $ROOT/scripts/perf-snapshot.sh ]]
+snapshot=$(bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -Eq '^new_processes_per_minute=[0-9]+$' <<< "$snapshot"
+grep -q '^shell_running=' <<< "$snapshot"
+grep -q 'perf-snapshot.sh' "$ROOT/scripts/doctor.sh"
+
+# The hover watcher slows down while the pointer rests (a long idle lock
+# must not run hyprctl 4x a second for hours) and stays fast while it moves.
+mkdir -p "$tmp/hoverwatch/bin"
+cat > "$tmp/hoverwatch/bin/hyprctl" <<'MOCK'
+#!/bin/sh
+case "$1" in
+  cursorpos)
+    n=$(($(cat "$HOVER_COUNT" 2>/dev/null || echo 0) + 1)); echo "$n" > "$HOVER_COUNT"
+    if [ "${HOVER_MOVING:-0}" = 1 ]; then echo "$n, 500"; else echo "1214, 500"; fi ;;
+  monitors) echo "$MOCK_MONITORS" ;;
+esac
+MOCK
+cat > "$tmp/hoverwatch/bin/pgrep" <<'MOCK'
+#!/bin/sh
+exit 0
+MOCK
+chmod +x "$tmp/hoverwatch/bin/hyprctl" "$tmp/hoverwatch/bin/pgrep"
+hover_samples() { # moving? -> cursorpos calls in 5 s
+    rm -f "$tmp/hoverwatch/count"
+    HOVER_COUNT=$tmp/hoverwatch/count HOVER_MOVING=$1 XDG_RUNTIME_DIR=$tmp/hoverwatch \
+        PATH="$tmp/hoverwatch/bin:$PATH" timeout 5 sh "$ROOT/scripts/lock-hover.sh" watch || true
+    cat "$tmp/hoverwatch/count"
+}
+resting=$(hover_samples 0)
+moving=$(hover_samples 1)
+# Fast only: ~20 in 5 s. Resting: 8 fast ticks, then 2x a second: ~14.
+(( moving >= 16 )) || { echo "moving pointer sampled $moving times in 5 s" >&2; exit 1; }
+(( resting <= 15 && resting >= 10 )) || { echo "resting pointer sampled $resting times in 5 s" >&2; exit 1; }
+
 # Avatar conversion names a PNG explicitly and atomically mirrors it for SDDM.
 section "avatar conversion"
 mkdir -p "$tmp/avatarconfig/minimal" "$tmp/avatarcache" "$tmp/avatarshared" "$tmp/avatarbin"
@@ -1631,6 +1678,14 @@ assert.deepStrictEqual(metrics.upHistory, [50, 50, 50]);
 metrics.networkAvailable = false; metrics.recordHistory();
 assert.deepStrictEqual(metrics.downHistory, [100, 100, 0]);
 assert.deepStrictEqual(metrics.upHistory, [50, 50, 0]);
+// One reading taken while hidden stands for the intervals it averaged:
+// it fills that many points, never more than the graph holds.
+metrics.networkAvailable = true; metrics.cpuUsage = 0.9; metrics.recordHistory(2);
+assert.deepStrictEqual(metrics.cpuHistory, [0.4, 0.9, 0.9]);
+metrics.cpuUsage = 0.5; metrics.recordHistory(50);
+assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.5]);
+metrics.cpuUsage = 0.7; metrics.recordHistory(0);
+assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.7]);
 // The standalone wallpaper picker follows the same persisted corner choice.
 const picker = {validTransitions:['fade','slide'], settingsCornerStyle:'balanced',
   settingsTransition:'fade', settingsDuration:0.9, settingsReducedMotion:false,

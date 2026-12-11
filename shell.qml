@@ -29,8 +29,6 @@ ShellRoot {
         WallpaperService.refresh()
         WallpaperService.bootstrap(false)
         displayAutostart.running = true
-        appDarkTheme.running = true
-        wallpaperLibrary.running = true
         blurSaver.request(shellRoot.blurSaverActive)
         blurMarker.update()
         AlertService.start()
@@ -145,10 +143,22 @@ ShellRoot {
         }
     }
 
+    // Chores that need not compete with the first frame: on a dual-core
+    // machine every process started at login delays the Island. They run
+    // a few seconds after the shell is up.
+    Timer {
+        interval: 4000
+        running: true
+        onTriggered: {
+            appDarkTheme.running = true
+            wallpaperLibrary.running = true
+            loginVideoLibrary.running = true
+        }
+    }
+
     // Also prepares the directory for existing installations after an update.
     Process {
         id: wallpaperLibrary
-        running: true
         command: [Quickshell.shellDir + "/scripts/wallpaper-library.sh"]
         onExited: code => { if (code !== 0) console.warn("Minimal: could not create ~/Pictures/Wallpapers") }
     }
@@ -156,7 +166,6 @@ ShellRoot {
     // Keep a dedicated library available on upgrades as well as fresh installs.
     Process {
         id: loginVideoLibrary
-        running: true
         command: [Quickshell.shellDir + "/scripts/login-videoctl.sh", "library"]
         onExited: code => { if (code !== 0) console.warn("Minimal: could not create ~/Videos/Minimal Login") }
     }
