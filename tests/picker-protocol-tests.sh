@@ -11,7 +11,7 @@ mkdir -p "$tmp/runtime" "$tmp/build"
 chmod 700 "$tmp/runtime"
 gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" -o "$tmp/build/minimal-ctl"
 
-section "minimal-ctl writes the picker toggle command to the shell socket"
+section "minimal-native ctl writes the picker toggle command to the shell socket"
 cat > "$tmp/server.py" <<'PY'
 import os, socket, sys
 path = os.environ["SOCKET_PATH"]
@@ -30,7 +30,7 @@ export SOCKET_PATH="$tmp/runtime/minimal-shell.sock" RECEIVED="$tmp/received"
 python3 "$tmp/server.py" &
 server=$!
 for _ in {1..50}; do [[ -S $SOCKET_PATH ]] && break; sleep 0.1; done
-XDG_RUNTIME_DIR="$tmp/runtime" "$tmp/build/minimal-ctl" toggle picker
+XDG_RUNTIME_DIR="$tmp/runtime" "$tmp/build/minimal-native" ctl toggle picker
 wait "$server"
 [[ $(cat "$tmp/received") == 'picker toggle' ]] || fail "wrong control command"
 

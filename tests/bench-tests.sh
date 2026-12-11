@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/root/scripts" "$tmp/root/build" "$tmp/bin"
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/bench.sh" "$tmp/root/scripts/"
-printf '#!/bin/sh\nexit 0\n' > "$tmp/root/build/minimal-ctl"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/root/build/minimal-native ctl"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/hyprctl"
 printf '#!/bin/sh\nprintf "250\\n"\n' > "$tmp/bin/getconf"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
@@ -32,7 +32,7 @@ case "$file" in
   *) exec /usr/bin/awk "$@" ;;
 esac
 MOCK
-chmod +x "$tmp/root/build/minimal-ctl" "$tmp/bin/"*
+chmod +x "$tmp/root/build/minimal-native ctl" "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" TEST_PID=$$ TEST_DIR="$tmp"
 output=$(IDLE=10 bash "$tmp/root/scripts/bench.sh" idle)
 grep -F 'vol_cs' <<< "$output" >/dev/null

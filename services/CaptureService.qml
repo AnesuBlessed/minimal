@@ -275,7 +275,7 @@ QtObject {
         return true
     }
 
-    // One entry for the capture keys (minimal-ctl capture ...). Pressing a
+    // One entry for the capture keys (minimal-native ctl capture ...). Pressing a
     // capture key while the selector is open closes it.
     function request(action: string, outputMode: string): bool {
         const monitor = HyprlandService.focusedMonitor?.name || ""

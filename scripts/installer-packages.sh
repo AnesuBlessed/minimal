@@ -32,8 +32,8 @@ PACKAGES=(
     # set; scripts and AppImages run through scripts/run-file.sh).
     xdg-utils ristretto mpv mpv-mpris mousepad xarchiver unzip '7zip|p7zip'
     # USB sticks and SD cards mount on plug-in, with a notification
-    # (build/minimal-usbd talks to UDisks2; polkit asks through the shell's
-    # dialog, build/minimal-polkit).
+    # (build/minimal-native usbd talks to UDisks2; polkit asks through the
+    # shell's dialog, build/minimal-native polkit).
     udisks2
     # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
     gnome-keyring

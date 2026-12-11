@@ -234,7 +234,7 @@ ShellRoot {
         }
     }
 
-    // Wallpaper picker (Super+W): built only while open. minimal-ctl reaches
+    // Wallpaper picker (Super+W): built only while open. minimal-native ctl reaches
     // it through ShellActions' control socket, so no second Quickshell starts.
     SafePanel {
         id: picker

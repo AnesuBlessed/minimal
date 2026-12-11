@@ -277,10 +277,10 @@ if pgrep -f 'scripts/shell-run\.sh' >/dev/null 2>&1; then
 else
     note 'the shell restarts itself after a crash from the next login (or minimal-update)'
 fi
-if pgrep -x minimal-usbd >/dev/null 2>&1; then
+if pgrep -f "minimal-native usbd" >/dev/null 2>&1; then
     pass 'USB drives mount on plug-in, with an Open/Eject card'
-elif [[ ! -x $ROOT_DIR/build/minimal-usbd ]]; then
-    fail 'USB drives do not mount on plug-in: build/minimal-usbd is missing (run minimal-update)'
+elif [[ ! -x $ROOT_DIR/build/minimal-native ]]; then
+    fail 'USB drives do not mount on plug-in: build/minimal-native is missing (run minimal-update)'
 else
     note 'USB drives mount on plug-in from the next login'
 fi
@@ -296,12 +296,12 @@ done < <(bash "$ROOT_DIR/scripts/session-services.sh" status 2>/dev/null)
 # gets every password prompt (or ours never registers).
 other_polkit=$(pgrep -l -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit' 2>/dev/null \
     | awk '{ print $2 }' | sort -u | paste -sd, -) || true
-if pgrep -x minimal-polkit >/dev/null 2>&1 && [[ -n $other_polkit ]]; then
+if pgrep -f "minimal-native polkit" >/dev/null 2>&1 && [[ -n $other_polkit ]]; then
     fail "password prompts (polkit) may go to another agent ($other_polkit); it stops at the next login"
-elif pgrep -x minimal-polkit >/dev/null 2>&1; then
+elif pgrep -f "minimal-native polkit" >/dev/null 2>&1; then
     pass 'password prompts (polkit) appear in the shell'
-elif [[ ! -x $ROOT_DIR/build/minimal-polkit ]]; then
-    fail 'password prompts (polkit) use the fallback agent: build/minimal-polkit is missing (run minimal-update)'
+elif [[ ! -x $ROOT_DIR/build/minimal-native ]]; then
+    fail 'password prompts (polkit) use the fallback agent: build/minimal-native is missing (run minimal-update)'
 else
     note 'password prompts (polkit) move into the shell from the next login'
 fi

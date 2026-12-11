@@ -26,7 +26,7 @@ MOCK
 chmod +x "$tmp/bin/"*
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/update.sh" "$ROOT/scripts/build-native.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
-touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/minimal-ctl.c" "$tmp/seed/native/minimal-notifyctl.c"
+touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/build.rs"
 git -C "$tmp/seed" init -q -b main
 git -C "$tmp/seed" add .; git -C "$tmp/seed" commit -qm initial
 git clone -q --bare "$tmp/seed" "$tmp/remote.git"
@@ -51,10 +51,12 @@ git checkout -- .gitignore
 if scripts/update.sh --apply > /dev/null 2>&1; then echo 'unconfirmed update accepted' >&2; exit 1; fi
 if MOCK_FAIL_BUILD=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'failed build updated' >&2; exit 1; fi
 [[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
-ln -s "$tmp/config/untouched" build/minimal-ctl
+rm -f build/minimal-native
+ln -s "$tmp/config/untouched" build/minimal-native
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'symlink binary updated' >&2; exit 1; fi
 [[ $(cat "$tmp/config/untouched") == personal ]]
-rm build/minimal-ctl
+rm build/minimal-native
+printf 'original\n' > build/minimal-native
 # Minimal itself edits this tracked setting. Preserve it when upstream does not
 # change the file, but continue rejecting any other edit or staged change.
 printf '{"number_of_pictures":9}\n' > picker/config.json
@@ -71,7 +73,7 @@ scripts/update.sh --apply --yes > "$tmp/applied"
 grep -q 'Preserving your wallpaper picker configuration' "$tmp/applied"
 [[ $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
 [[ $(git rev-parse HEAD) != "$old" && $(cat build/minimal-native) == 'new rust binary' ]]
-[[ $(cat build/minimal-ctl) == 'new c binary' && $(cat "$tmp/config/untouched") == personal ]]
+[[ $(cat "$tmp/config/untouched") == personal ]]
 backup=$(find "$XDG_STATE_HOME/minimal-backups" -name previous-commit -print | head -n1)
 [[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/minimal-native") == original ]]
 # Rebuild is a recovery path even without a reachable configured remote.

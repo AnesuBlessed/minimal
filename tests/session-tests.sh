@@ -95,24 +95,23 @@ rm -f "$tmp/units/minimal-session.target"
 [[ $(bash "$script" status) == "NOTE "*minimal-update* ]] || fail "no units yet: $(bash "$script" status)"
 
 section "what the units run"
-printf '#!/bin/sh\necho "agent $*"\n' > "$tmp/root/build/minimal-polkit"
-printf '#!/bin/sh\necho "usbd $*"\n' > "$tmp/root/build/minimal-usbd"
+printf '#!/bin/sh\necho "$*"\n' > "$tmp/root/build/minimal-native"
 printf '#!/bin/sh\necho "wl-paste $*"\n' > "$tmp/bin/wl-paste"
 printf '#!/bin/sh\n' > "$tmp/bin/cliphist"
 chmod +x "$tmp/root/build/"* "$tmp/bin/wl-paste" "$tmp/bin/cliphist"
 : > "$log"
-[[ $(bash "$script" run-polkit) == "agent " ]] || fail "run-polkit must exec the agent"
+[[ $(bash "$script" run-polkit) == "polkit" ]] || fail "run-polkit must exec the agent"
 grep -qF "pkill -x hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit" "$log" \
     || fail "other polkit agents are stopped first: $(cat "$log")"
 grep -q 'stop hyprpolkitagent.service' "$log" || fail "hyprpolkitagent's unit is stopped"
 [[ $(bash "$script" run-usbd) == "usbd --file-manager thunar" ]] || fail "run-usbd"
 [[ $(bash "$script" run-clipboard text) == "wl-paste --type text --watch cliphist store" ]] || fail "clipboard text"
 [[ $(bash "$script" run-clipboard image) == "wl-paste --type image --watch cliphist store" ]] || fail "clipboard image"
-rm "$tmp/root/build/minimal-polkit"
+rm "$tmp/root/build/minimal-native"
 status=0; err=$(bash "$script" run-polkit 2>&1) || status=$?
 # No fallback agent exists in the test environment (unless the host has one).
 if [[ ! -x /usr/lib/hyprpolkitagent/hyprpolkitagent && ! -x /usr/lib/polkit-kde-authentication-agent-1 ]]; then
-    (( status == 1 )) && [[ $err == *"minimal-polkit is missing"*"no polkit agent"* ]] \
+    (( status == 1 )) && [[ $err == *"minimal-native is missing"*"no polkit agent"* ]] \
         || fail "a missing agent must fail loudly (status $status): $err"
 fi
 
@@ -156,7 +155,7 @@ rb confirm
 rb pending && fail "a confirmed update is not pending"
 [[ $(rb status) == AVAILABLE* ]] || fail "a confirmed update can still be rolled back by hand"
 echo local > "$repo/version"                # a local edit
-echo '{"layout":"mine"}' > "$repo/picker/config.json"
+echo '{"number_of_pictures":3}' > "$repo/picker/config.json"
 out=$(rb shell) || fail "rollback: $out"
 [[ $out == *"local changes set aside"* && $out == *"ROLLED_BACK on main from ${B:0:7} to ${A:0:7}"* ]] || fail "rollback output: $out"
 [[ $(git -C "$repo" rev-parse HEAD) == "$A" && $(cat "$repo/version") == 1 ]] || fail "the checkout must be back at A"

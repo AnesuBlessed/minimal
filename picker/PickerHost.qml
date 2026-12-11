@@ -6,7 +6,7 @@ import "theme"
 // The wallpaper picker's windows, one per screen, built only while `open`.
 //
 // The desktop shell hosts this directly (shell.qml), toggled by
-// `minimal-ctl toggle picker` through the shell socket: no second Quickshell
+// `minimal-native ctl toggle picker` through the shell socket: no second Quickshell
 // process, so no ~300 ms cold start and no second copy of Qt in memory. The
 // standalone picker/shell.qml uses the same host as a fallback for when the
 // desktop shell is not running.

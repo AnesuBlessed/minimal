@@ -631,7 +631,7 @@ static int on_signal(sd_event_source *src, const struct signalfd_siginfo *info, 
     return 0;
 }
 
-int main(int argc, char **argv) {
+int usbd_main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--file-manager") == 0 && i + 1 < argc) {
             file_manager = argv[++i];

@@ -13,7 +13,7 @@ live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | `picker/` | Minimal's wallpaper picker (`Super + W`) |
 | `hypr/` | Hyprland configuration in Lua, plus Hyprlock and Hypridle |
 | `native/src/` | `minimal-native`, the Rust engine for wallpapers, palettes, thumbnails, the clipboard view and the notification daemon |
-| `native/*.c` | Small C helpers: `minimal-ctl` (toggles Rofi and the picker), `minimal-notifyctl` (notification client) and `minimal-bench` |
+| `native/*.c` | Small C helpers: `minimal-native ctl` (toggles Rofi and the picker), `minimal-native notifyctl` (notification client) and `minimal-native bench` |
 | `scripts/` | Shell helpers used at runtime (displays, lock, capture, backup, update, ...) and `test.sh` / `check.sh` |
 | `rofi/`, `foot/`, `fastfetch/` | App configuration that the palette engine themes |
 | `sddm/silent/` | The vendored SDDM greeter theme |

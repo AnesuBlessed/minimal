@@ -73,7 +73,7 @@ static int usage(void) {
     return 2;
 }
 
-int main(int argc, char **argv) {
+int notifyctl_main(int argc, char **argv) {
     if (argc < 2)
         return usage();
 

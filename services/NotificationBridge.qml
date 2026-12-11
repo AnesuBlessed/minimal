@@ -9,7 +9,7 @@ import "../core"
 //
 // Quickshell keeps owning the D-Bus NotificationServer, history, actions and
 // DND. This singleton forwards the active popup entries to the Rust engine in
-// `minimal-native notify daemon` through the C client, then mirrors the engine's
+// `minimal-native notify daemon` through the built-in notifyctl client, then mirrors the engine's
 // atomic JSON snapshot into QML. No notification data is rendered here.
 Singleton {
     id: root
@@ -23,7 +23,7 @@ Singleton {
     // so binaries always match the QML that drives them.
     readonly property string repoRoot: Quickshell.shellDir
     readonly property string nativeBinary: repoRoot + "/build/minimal-native"
-    readonly property string clientBinary: repoRoot + "/build/minimal-notifyctl"
+    readonly property string clientBinary: repoRoot + "/build/minimal-native"
     readonly property string statePath: runtimeDir + "/notify-state.json"
 
     property var cards: []
@@ -55,7 +55,7 @@ Singleton {
             return
         root.currentRequest = root.pending.shift()
         root.sending = true
-        commandProcess.command = [root.clientBinary, root.currentRequest.cmd, "-"]
+        commandProcess.command = [root.clientBinary, "notifyctl", root.currentRequest.cmd, "-"]
         commandProcess.running = true
     }
 

@@ -2,7 +2,7 @@
  *  MINIMAL-BENCH: honest toggle latency (C)
  * =============================================================================
  *  Measures dispatch to the compositor reporting a layer surface, using its
- *  event socket. All targets use minimal-ctl; this does not measure a physical
+ *  event socket. All targets use minimal-native ctl; this does not measure a physical
  *  keypress or the first displayed frame.
  *  Polling `hyprctl layers`
  *  instead costs ~18 ms per call on low-end hardware and steals CPU from the
@@ -117,7 +117,7 @@ static int wait_event(int fd, const char *prefix, const char *needle,
 static void spawn_toggle(const char *ctl, const char *target) {
     pid_t pid = fork();
     if (pid == 0) {
-        execlp(ctl, ctl, "toggle", target, (char *)NULL);
+        execlp(ctl, ctl, "ctl", "toggle", target, (char *)NULL);
         _exit(127);
     }
     if (pid > 0) {
@@ -131,7 +131,7 @@ static int cmp_double(const void *a, const void *b) {
     return (x > y) - (x < y);
 }
 
-int main(int argc, char **argv) {
+int bench_main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: %s <launcher|clipboard|picker> [runs]\n", argv[0]);
         return 2;
@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
     else { fprintf(stderr, "%s: unknown target\n", argv[0]); return 2; }
 
     const char *ctl_env = getenv("MINIMAL_CTL");
-    const char *ctl = (ctl_env && *ctl_env) ? ctl_env : "minimal-ctl";
+    const char *ctl = (ctl_env && *ctl_env) ? ctl_env : "minimal-native";
 
     char sock_path[PATH_MAX];
     if (find_socket(sock_path, sizeof(sock_path)) != 0) {

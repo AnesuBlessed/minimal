@@ -11,8 +11,8 @@
 # systemd user services, so a crash is restarted within seconds (not at the
 # next login) and their messages land in the journal:
 #
-#   minimal-polkit.service           password prompts (native/minimal-polkit.c)
-#   minimal-usbd.service             USB drives mount on plug-in (native/minimal-usbd.c)
+#   minimal-polkit.service           password prompts (minimal-native polkit)
+#   minimal-usbd.service             USB drives mount on plug-in (minimal-native usbd)
 #   minimal-clipboard-text.service   clipboard history: text
 #   minimal-clipboard-image.service  clipboard history: images
 #
@@ -173,16 +173,16 @@ status() {
 # --- what the units run ----------------------------------------------------------
 
 run_polkit() {
-    local agent=$ROOT/build/minimal-polkit
+    local agent=$ROOT/build/minimal-native
     if [[ -x $agent ]]; then
         # polkitd takes one agent per session and refuses the rest. Process
         # names (cut at 15 characters), never command lines.
         have systemctl && systemctl --user stop hyprpolkitagent.service plasma-polkit-agent.service \
             polkit-gnome-authentication-agent-1.service >/dev/null 2>&1
         have pkill && pkill -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit' 2>/dev/null
-        exec "$agent"
+        exec "$agent" polkit
     fi
-    echo "build/minimal-polkit is missing; using a fallback agent (run minimal-update)" >&2
+    echo "build/minimal-native is missing; using a fallback agent (run minimal-update)" >&2
     for agent in /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
         /usr/libexec/hyprpolkitagent /usr/lib/polkit-kde-authentication-agent-1; do
         [[ -f $agent && -x $agent ]] && exec "$agent"
@@ -192,9 +192,9 @@ run_polkit() {
 }
 
 run_usbd() {
-    local usbd=$ROOT/build/minimal-usbd
-    [[ -x $usbd ]] && exec "$usbd" --file-manager thunar
-    echo "build/minimal-usbd is missing; using udiskie (run minimal-update)" >&2
+    local usbd=$ROOT/build/minimal-native
+    [[ -x $usbd ]] && exec "$usbd" usbd --file-manager thunar
+    echo "build/minimal-native is missing; using udiskie (run minimal-update)" >&2
     have udiskie && exec udiskie --automount --notify --no-tray --file-manager thunar
     echo "no USB drive helper available" >&2
     exit 1

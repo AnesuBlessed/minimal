@@ -23,7 +23,7 @@ QtObject {
     signal pickerToggleRequested()
     signal pickerOpenRequested()
     signal pickerCloseRequested()
-    // `minimal-ctl capture <action> [output]` (the capture keys).
+    // `minimal-native ctl capture <action> [output]` (the capture keys).
     signal captureRequested(string action, string output)
 
 
@@ -226,10 +226,10 @@ QtObject {
         }
     }
 
-    // `minimal-ctl toggle picker` (Super+W) writes one line here instead of
+    // `minimal-native ctl toggle picker` (Super+W) writes one line here instead of
     // starting `quickshell ipc`, which is a whole process start on the
     // keybind's hot path. $XDG_RUNTIME_DIR is private to the user; without
-    // it the socket stays off and minimal-ctl starts the standalone picker.
+    // it the socket stays off and minimal-native ctl starts the standalone picker.
     readonly property string controlSocketPath: {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR")
         return runtime ? runtime + "/minimal-shell.sock" : ""

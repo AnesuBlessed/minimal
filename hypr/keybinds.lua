@@ -6,7 +6,7 @@
 local mainMod = "SUPER"
 local paths   = require("paths")
 
-local minimal_ctl = paths.quote(paths.root .. "/build/minimal-ctl")
+local minimal_ctl = paths.quote(paths.root .. "/build/minimal-native") .. " ctl"
 local minimal_lock = paths.script("lock.sh")
 -- Quickshell runs with `-p <checkout>`, so plain `quickshell ipc` cannot find
 -- the instance. This wrapper always passes the same checkout directory.
@@ -110,7 +110,7 @@ hl.bind(mainMod .. " + T", hl.dsp.exec_cmd("foot"))
 hl.bind(mainMod .. " + A", hl.dsp.exec_cmd(minimal_ctl .. " toggle launcher"))
 hl.bind(mainMod .. " + Tab", hl.dsp.exec_cmd(minimal_ctl .. " toggle window"))
 
--- Clipboard (0ms Anchored Rofi via C minimal-ctl)
+-- Clipboard (0ms Anchored Rofi via minimal-native ctl)
 hl.bind(mainMod .. " + V", hl.dsp.exec_cmd(minimal_ctl .. " toggle clipboard"))
 -- Clearing the history cannot be undone, so it asks first.
 hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(paths.script("clipboard-wipe.sh")))
@@ -130,7 +130,7 @@ hl.bind(mainMod .. " + SPACE", hl.dsp.exec_cmd(shell(qs_ipc .. " call control-ce
 hl.bind(mainMod .. " + comma", hl.dsp.exec_cmd(shell(qs_ipc .. " call settings open")))
 hl.bind(mainMod .. " + SHIFT + N", hl.dsp.exec_cmd(shell(qs_ipc .. " call notifications toggle")))
 
--- Wallpaper picker (hosted by the desktop shell; minimal-ctl uses its socket)
+-- Wallpaper picker (hosted by the desktop shell; minimal-native ctl uses its socket)
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd(minimal_ctl .. " toggle picker"))
 hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("minimal-native") .. " wallpaper random"))
 
@@ -155,7 +155,7 @@ hl.bind("switch:off:Lid Switch", hl.dsp.exec_cmd(awayctl .. " lid open"), { lock
 -- Area keys open the shell's own selector (panels/RegionSelect.qml) through
 -- its socket: it is already loaded, so it shows on the next frame. Drag an
 -- area, click a window (or the screen), Enter for what is under the
--- pointer, Esc to cancel. When the shell is not running, minimal-ctl runs
+-- pointer, Esc to cancel. When the shell is not running, minimal-native ctl runs
 -- capturectl.sh itself and slurp asks for the area.
 local capture = paths.script("capturectl.sh")
 local function area(request)

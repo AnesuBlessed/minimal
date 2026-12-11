@@ -396,7 +396,7 @@ static int capture_command(int argc, char **argv) {
     return 1;
 }
 
-int main(int argc, char **argv) {
+int ctl_main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "capture") == 0)
         return capture_command(argc, argv);
     if (argc < 3 || strcmp(argv[1], "toggle") != 0) {

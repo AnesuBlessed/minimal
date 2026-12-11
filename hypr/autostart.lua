@@ -24,8 +24,8 @@ hl.on("hyprland.start", function()
     -- 4. Idle management (lock, DPMS, suspend)
     hl.exec_cmd("hypridle")
 
-    -- 5. Session helpers: password prompts (build/minimal-polkit, whose
-    --    dialog is the shell), USB drives (build/minimal-usbd) and the
+    -- 5. Session helpers: password prompts (build/minimal-native polkit, whose
+    --    dialog is the shell), USB drives (build/minimal-native usbd) and the
     --    clipboard history watchers. They run as systemd user services under
     --    minimal-session.target, so one that crashes is back within seconds
     --    and its messages are in the journal; `start` hands this login's
