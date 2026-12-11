@@ -43,9 +43,7 @@ pub fn current_scheme() -> String {
 pub fn scheme_from_settings(raw: &str) -> String {
     let value = match serde_json::from_str::<serde_json::Value>(raw) {
         Ok(v) => v,
-        _ => {
-        return DEFAULT_SCHEME.into();
-        }
+        _ => return DEFAULT_SCHEME.into(),
     };
     let sections = if value["settings"].is_object() {
         &value["settings"]

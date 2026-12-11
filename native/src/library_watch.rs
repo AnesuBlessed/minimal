@@ -109,9 +109,7 @@ fn folders(roots: &[PathBuf], limit: usize) -> Vec<PathBuf> {
         }
         let canonical = match dir.canonicalize() {
             Ok(v) => v,
-            _ => {
-            continue;
-            }
+            _ => continue,
         };
         if !canonical.is_dir() || !seen.insert(canonical) {
             continue;
@@ -135,9 +133,7 @@ fn add_watches(fd: c_int, dirs: &[PathBuf]) {
     for dir in dirs {
         let path = match CString::new(dir.as_os_str().as_bytes()) {
             Ok(v) => v,
-            _ => {
-            continue;
-            }
+            _ => continue,
         };
         // SAFETY: a valid inotify descriptor and a NUL-terminated path.
         // Watching a folder twice returns the same watch.

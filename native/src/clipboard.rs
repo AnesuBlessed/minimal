@@ -185,9 +185,7 @@ fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
 fn prune_thumbnails(dir: &Path, keep: &HashSet<String>) {
     let entries = match std::fs::read_dir(dir) {
         Ok(v) => v,
-        _ => {
-        return;
-        }
+        _ => return,
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();

@@ -230,9 +230,7 @@ fn build(root: &Path, dir: &Path, accent: [u8; 3], text: [u8; 3]) -> Result {
 fn prune(root: &Path, keep: &[&Path]) {
     let entries = match fs::read_dir(root) {
         Ok(v) => v,
-        _ => {
-        return;
-        }
+        _ => return,
     };
     for entry in entries.flatten() {
         let path = entry.path();

@@ -205,9 +205,7 @@ pub fn walk(dir: &Path) -> Vec<PathBuf> {
     fn visit(dir: &Path, seen: &mut HashSet<PathBuf>, files: &mut Vec<PathBuf>) {
         let canonical = match dir.canonicalize() {
             Ok(v) => v,
-            _ => {
-            return;
-            }
+            _ => return,
         };
         if !seen.insert(canonical) {
             return;
@@ -217,9 +215,7 @@ pub fn walk(dir: &Path) -> Vec<PathBuf> {
                 let path = entry.path();
                 let kind = match entry.file_type() {
                     Ok(v) => v,
-                    _ => {
-                    continue;
-                    }
+                    _ => continue,
                 };
                 if kind.is_dir() {
                     visit(&path, seen, files);

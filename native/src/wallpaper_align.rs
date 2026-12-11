@@ -40,9 +40,7 @@ impl MonitorGeometry {
 pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
     let list = match monitors.as_array() {
         Some(v) => v,
-        None => {
-        return FALLBACK;
-        }
+        None => return FALLBACK,
     };
     let monitor = match list
         .iter()
@@ -50,9 +48,7 @@ pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
         .or_else(|| list.first())
     {
         Some(v) => v,
-        None => {
-            return FALLBACK;
-        }
+        None => return FALLBACK,
     };
     let dimension = |key: &str, fallback: u32| {
         monitor[key]

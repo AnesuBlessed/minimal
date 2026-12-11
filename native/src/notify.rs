@@ -432,7 +432,7 @@ impl Engine {
                 card.entrance_ms += portion;
                 elapsed -= portion;
             }
-            if let exit = match card.exit_ms.as_mut() {
+            if let Some(exit) = card.exit_ms.as_mut() {
                 *exit += elapsed;
                 if *exit >= drop_out {
                     expired_keys.push((card.id, card.timestamp, card.finish_reason));
@@ -488,7 +488,7 @@ impl Engine {
                     "width": card.width,
                     "height": card.height,
                     "morph": match card.exit_ms {
-                        Some(exit) => (1.0 - exit / if card.reduced_motion { 1.0 } { Some(v) => v, None => { DROP_OUT_MS }).clamp(0.0, 1.0),
+                        Some(exit) => (1.0 - exit / if card.reduced_motion { 1.0 } else { DROP_OUT_MS }).clamp(0.0, 1.0),
                         None => (card.entrance_ms / if card.reduced_motion { 1.0 } else { DROP_IN_MS }).clamp(0.0, 1.0),
                     },
                     "remaining": (1.0 - card.age_ms / card.timeout_ms as f64).clamp(0.0, 1.0),
@@ -656,7 +656,7 @@ fn minimal_lock_held() -> Option<bool> {
         fn geteuid() -> u32;
         fn flock(fd: i32, operation: i32) -> i32;
     }
-    let uid = unsafe { geteuid() } };
+    let uid = unsafe { geteuid() };
     // The same directory lock.sh picks: the runtime directory when it is a
     // real directory, otherwise the user's own cache (never world-writable
     // /tmp).

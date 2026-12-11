@@ -121,15 +121,11 @@ pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
         let file_name = entry.file_name();
         let pid = match file_name.to_str().and_then(|s| s.parse::<i32>().ok()) {
             Some(v) => v,
-            None => {
-            continue;
-            }
+            None => continue,
         };
         let comm = match fs::read_to_string(entry.path().join("comm")) {
             Ok(v) => v,
-            _ => {
-            continue;
-            }
+            _ => continue,
         };
         let owner = entry.metadata().map(|meta| meta.uid()).ok();
         if comm.trim_end() != name || owner != Some(uid) {
@@ -291,16 +287,16 @@ pub fn watch() -> Result {
         let pid = match daemon_pid(daemon) {
             Some(v) => v,
             None => {
-            // At login the shell starts the daemon itself; give it time
-            // before starting one here.
-            thread::sleep(Duration::from_secs(10));
-            if daemon_pid(daemon).is_none() && !session_gone(parent) {
-                restore();
-                if daemon_pid(daemon).is_none() {
-                    thread::sleep(Duration::from_secs(30));
+                // At login the shell starts the daemon itself; give it time
+                // before starting one here.
+                thread::sleep(Duration::from_secs(10));
+                if daemon_pid(daemon).is_none() && !session_gone(parent) {
+                    restore();
+                    if daemon_pid(daemon).is_none() {
+                        thread::sleep(Duration::from_secs(30));
+                    }
                 }
-            }
-            continue;
+                continue;
             }
         };
         let waited = wait_for_exit(pid, parent);
