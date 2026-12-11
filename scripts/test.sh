@@ -27,7 +27,7 @@ if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
 fi
 
 suites=(lint rust native-clients agents qml installer app-theme avatar backup bench display
-    lock-layout lock-runtime terminal theme-integration update idle power audio away care wallpaper-library shell)
+    lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library shell)
 slow=(display)
 
 usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -148,6 +148,7 @@ suite_power() { bash tests/power-tests.sh; }
 suite_audio() { bash tests/audio-tests.sh; }
 suite_away() { bash tests/away-tests.sh; }
 suite_care() { bash tests/care-tests.sh; }
+suite_session() { bash tests/session-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.

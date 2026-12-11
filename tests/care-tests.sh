@@ -287,8 +287,10 @@ grep -q '^open' "$MOCK_LOG" && fail "an ignored card must open nothing"
 # --- wiring -----------------------------------------------------------------------
 section "wiring"
 grep -q 'paths.script("shell-run.sh")' "$ROOT/hypr/autostart.lua" || fail "Hyprland must start the shell through shell-run.sh"
-grep -q 'build/minimal-usbd' "$ROOT/hypr/autostart.lua" || fail "USB drive watcher autostart"
-grep -q 'build/minimal-polkit' "$ROOT/hypr/autostart.lua" || fail "polkit agent autostart"
+grep -q 'paths.script("session-services.sh") .. " start"' "$ROOT/hypr/autostart.lua" \
+    || fail "Hyprland must start the session helpers (polkit, USB drives, clipboard) through session-services.sh"
+grep -q 'cliphist store' "$ROOT/hypr/autostart.lua" && fail "clipboard watchers run as user services, not from autostart"
+grep -q 'scripts/session-services.sh" install' "$ROOT/install.sh" || fail "install.sh must write the session helper units"
 for package in xdg-utils ristretto mpv xarchiver unzip udisks2 gnome-keyring pacman-contrib earlyoom hyprsunset; do
     grep -qE "^    (.* )?$package( |\$)" "$ROOT/install.sh" || fail "install.sh must install $package"
 done

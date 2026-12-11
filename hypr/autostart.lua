@@ -24,42 +24,13 @@ hl.on("hyprland.start", function()
     -- 4. Idle management (lock, DPMS, suspend)
     hl.exec_cmd("hypridle")
 
-    -- 5. Wayland Clipboard History Daemons
-    hl.exec_cmd("wl-paste --type text --watch cliphist store")
-    hl.exec_cmd("wl-paste --type image --watch cliphist store")
-
-    -- 6. Polkit authentication agent (password prompts for pkexec, mounting
-    --    and the like): build/minimal-polkit, a small C agent whose dialog
-    --    is the shell (panels/PolkitDialog.qml), with rofi asking while the
-    --    shell restarts. A build that failed falls back to hyprpolkitagent,
-    --    which installs into a libexec directory that differs between builds.
-    --    polkitd takes one agent per session and refuses the rest, so any
-    --    other agent (a hyprpolkitagent or Plasma unit a package enabled, an
-    --    XDG autostart one) is stopped first; minimal-polkit retries its
-    --    registration until the other is gone.
-    local polkit = [[agent=]] .. paths.quote(paths.root .. "/build/minimal-polkit") .. [[
-
-if [ -x "$agent" ]; then
-    systemctl --user stop hyprpolkitagent.service plasma-polkit-agent.service \
-        polkit-gnome-authentication-agent-1.service >/dev/null 2>&1
-    # Process names (cut at 15 characters), never command lines: this
-    # script's own command line names the fallback agents below.
-    pkill -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit'
-    exec "$agent"
-fi
-for agent in /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/hyprpolkitagent \
-    /usr/libexec/hyprpolkitagent /usr/lib/polkit-kde-authentication-agent-1; do
-    [ -f "$agent" ] && [ -x "$agent" ] && exec "$agent"
-done
-exec systemctl --user start hyprpolkitagent.service]]
-    hl.exec_cmd("bash -c " .. paths.quote(polkit))
-
-    -- 7. Removable drives: build/minimal-usbd mounts USB sticks and SD cards
-    --    when they are plugged in and shows one card with Open (Thunar) and
-    --    Eject. udiskie is only the fallback for a failed build.
-    local drives = [[usbd=]] .. paths.quote(paths.root .. "/build/minimal-usbd") .. [[
-
-[ -x "$usbd" ] && exec "$usbd" --file-manager thunar
-command -v udiskie >/dev/null && exec udiskie --automount --notify --no-tray --file-manager thunar]]
-    hl.exec_cmd("bash -c " .. paths.quote(drives))
+    -- 5. Session helpers: password prompts (build/minimal-polkit, whose
+    --    dialog is the shell), USB drives (build/minimal-usbd) and the
+    --    clipboard history watchers. They run as systemd user services under
+    --    minimal-session.target, so one that crashes is back within seconds
+    --    and its messages are in the journal; `start` hands this login's
+    --    environment to the user manager and restarts them fresh. Without a
+    --    user manager it starts them directly. scripts/session-services.sh
+    --    has the details and each helper's fallback.
+    hl.exec_cmd("bash " .. paths.script("session-services.sh") .. " start")
 end)

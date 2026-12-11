@@ -62,7 +62,9 @@ for action in lock logout suspend hibernate reboot shutdown; do
     XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
         bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-stop="pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon|hypridle"
+# The session helpers (systemd user services) stop with the session too.
+stop="systemctl --user stop minimal-session.target
+pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon|hypridle"
 printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
     'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
     > "$tmp/expected-session"

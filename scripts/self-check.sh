@@ -280,6 +280,14 @@ elif [[ ! -x $ROOT_DIR/build/minimal-usbd ]]; then
 else
     note 'USB drives mount on plug-in from the next login'
 fi
+# The session helpers run as systemd user services (session-services.sh).
+while IFS= read -r line; do
+    case $line in
+        OK\ *) pass "${line#OK }" ;;
+        FAIL\ *) fail "${line#FAIL }" ;;
+        NOTE\ *) note "${line#NOTE }" ;;
+    esac
+done < <(bash "$ROOT_DIR/scripts/session-services.sh" status 2>/dev/null)
 # polkitd takes one agent per session: another one running beside ours
 # gets every password prompt (or ours never registers).
 other_polkit=$(pgrep -l -x 'hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit' 2>/dev/null \
