@@ -180,14 +180,14 @@ export MINIMAL_LOCK_REDUCED_MOTION="$reduced"
 # (timers stop, nothing expires) and replay whatever is queued on unlock.
 # The hold is sent in the background so it overlaps hyprlock's start-up;
 # the release waits for it, so a hold can never land after its release.
-NOTIFYCTL="$SCRIPT_DIR/../build/minimal-notifyctl"
+NOTIFYCTL="$SCRIPT_DIR/../build/minimal-native"
 HOLD_PID=
 if [ -x "$NOTIFYCTL" ]; then
     # A stalled notification daemon must not use the whole sleep-delay budget.
     if command -v timeout >/dev/null 2>&1; then
-        timeout 1 "$NOTIFYCTL" hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
+        timeout 1 "$NOTIFYCTL" notifyctl hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
     else
-        "$NOTIFYCTL" hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
+        "$NOTIFYCTL" notifyctl hold '{"source":"lock"}' 9>&- >/dev/null 2>&1 &
     fi
     HOLD_PID=$!
 fi
@@ -196,7 +196,7 @@ fi
 release_lock_resources() {
     if [ -x "$NOTIFYCTL" ]; then
         [ -z "$HOLD_PID" ] || wait "$HOLD_PID" 2>/dev/null || true
-        "$NOTIFYCTL" release '{"source":"lock"}' >/dev/null 2>&1 || true
+        "$NOTIFYCTL" notifyctl release '{"source":"lock"}' >/dev/null 2>&1 || true
     fi
     [ -z "$LOCK_TEMP" ] || rm -f -- "$LOCK_TEMP"
     [ -z "$LOCK_UPGRADE" ] || rm -f -- "$LOCK_UPGRADE"

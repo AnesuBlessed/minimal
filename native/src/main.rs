@@ -14,6 +14,38 @@ mod wallpaper_align;
 use config::*;
 use std::path::{Path, PathBuf};
 
+// FFI to the C helper binaries, compiled into a static library by build.rs.
+// Each C file's main() was renamed so all five live in one binary.
+extern "C" {
+    fn ctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn usbd_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn polkit_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn notifyctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn bench_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+}
+
+/// Run a C main function with the current process's arguments.
+/// The C code reads argv[0] for usage messages; we pass the full argv
+/// through so it sees the correct binary name and subcommand structure.
+fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i32) -> Result {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStringExt;
+
+    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let c_argv: Vec<CString> = argv
+        .iter()
+        .map(|s| CString::new(s.as_bytes().to_vec()).unwrap())
+        .collect();
+    let c_ptrs: Vec<*mut std::ffi::c_char> =
+        c_argv.iter().map(|s| s.as_ptr() as *mut std::ffi::c_char).collect();
+    let code = unsafe { c_main(c_ptrs.len() as i32, c_ptrs.as_ptr()) };
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(error(format!("C helper exited with code {code}")))
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = dispatch(&args) {
@@ -149,6 +181,13 @@ fn dispatch(args: &[String]) -> Result {
                 _ => Err(error(format!("Unknown notify subcommand: {sub}"))),
             }
         }
+        // C helper binaries, now subcommands of the single minimal-native
+        // binary. The C code is compiled into a static library by build.rs.
+        "ctl" => run_c_main(ctl_main),
+        "usbd" => run_c_main(usbd_main),
+        "polkit" => run_c_main(polkit_main),
+        "notifyctl" => run_c_main(notifyctl_main),
+        "bench" => run_c_main(bench_main),
         "align" => {
             let _lock = MutationLock::acquire()?;
             wallpaper::recover_pending()?;
@@ -210,6 +249,12 @@ fn dispatch(args: &[String]) -> Result {
             println!("  lock-date                       Paint the lock screen date in the palette colours");
             println!("  notify daemon                   Run the notification presentation engine");
             println!("  notify snapshot                 Print the current notification snapshot");
+            println!("  ctl toggle <target>             Toggle launcher/clipboard/window/picker");
+            println!("  ctl capture <action> [output]  Capture area/window/screen");
+            println!("  usbd [--file-manager CMD]      USB drives mount on plug-in");
+            println!("  polkit                         Polkit authentication agent");
+            println!("  notifyctl <command>            Notification bridge client");
+            println!("  bench <target> [runs]          Toggle latency benchmark (developer)");
             Ok(())
         }
         _ => Err(error(format!("Unknown command: {cmd}"))),

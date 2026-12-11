@@ -12,7 +12,8 @@
 #   CYCLES=15 IDLE=60 tools/picker-memory.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
-CTL="$ROOT/build/minimal-ctl"
+CTL="$ROOT/build/minimal-native"
+CTL_SUB="ctl"
 CYCLES=${CYCLES:-8}
 IDLE=${IDLE:-35}
 [[ $CYCLES =~ ^[1-9][0-9]?$ ]] || { echo 'picker-memory: CYCLES must be 1-99' >&2; exit 2; }
@@ -52,9 +53,9 @@ printf 'quickshell pid %s; MB\n' "$pid"
 printf '%-14s %8s %8s %8s %8s %8s\n' state pss anon file shmem gpu
 measure baseline
 for ((i = 1; i <= CYCLES; i++)); do
-    "$CTL" toggle picker
+    "$CTL" "$CTL_SUB" toggle picker
     sleep 2.5
-    "$CTL" toggle picker
+    "$CTL" "$CTL_SUB" toggle picker
     sleep 3
     measure "after close $i"
 done

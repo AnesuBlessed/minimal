@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" XDG_STATE_HOME="$tmp/state" PATH="$tmp/bin:$PATH"
 mkdir -p "$HOME" "$tmp/bin" "$tmp/seed/scripts" "$tmp/seed/native" "$tmp/seed/picker"
-printf '{"active_layout":"default"}\n' > "$tmp/seed/picker/config.json"
+printf '{"number_of_pictures":7}\n' > "$tmp/seed/picker/config.json"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
 cat > "$tmp/bin/gcc" <<'MOCK'
@@ -26,7 +26,7 @@ MOCK
 chmod +x "$tmp/bin/"*
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/update.sh" "$ROOT/scripts/build-native.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
-touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/minimal-ctl.c" "$tmp/seed/native/minimal-notifyctl.c"
+touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/build.rs"
 git -C "$tmp/seed" init -q -b main
 git -C "$tmp/seed" add .; git -C "$tmp/seed" commit -qm initial
 git clone -q --bare "$tmp/seed" "$tmp/remote.git"
@@ -51,13 +51,15 @@ git checkout -- .gitignore
 if scripts/update.sh --apply > /dev/null 2>&1; then echo 'unconfirmed update accepted' >&2; exit 1; fi
 if MOCK_FAIL_BUILD=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'failed build updated' >&2; exit 1; fi
 [[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
-ln -s "$tmp/config/untouched" build/minimal-ctl
+rm -f build/minimal-native
+ln -s "$tmp/config/untouched" build/minimal-native
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'symlink binary updated' >&2; exit 1; fi
 [[ $(cat "$tmp/config/untouched") == personal ]]
-rm build/minimal-ctl
+rm build/minimal-native
+printf 'original\n' > build/minimal-native
 # Minimal itself edits this tracked setting. Preserve it when upstream does not
 # change the file, but continue rejecting any other edit or staged change.
-printf '{"active_layout":"chosen"}\n' > picker/config.json
+printf '{"number_of_pictures":9}\n' > picker/config.json
 printf x > local-untracked
 if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'extra untracked file accepted'; fi
 rm local-untracked
@@ -66,12 +68,12 @@ if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'staged picker cha
 git reset -q HEAD -- picker/config.json
 if MOCK_PICKER_CHANGE=1 scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'concurrent picker change accepted'; fi
 [[ $(git rev-parse HEAD) == "$old" && $(cat picker/config.json) == 'changed during build' ]]
-printf '{"active_layout":"chosen"}\n' > picker/config.json
+printf '{"number_of_pictures":9}\n' > picker/config.json
 scripts/update.sh --apply --yes > "$tmp/applied"
 grep -q 'Preserving your wallpaper picker configuration' "$tmp/applied"
-[[ $(cat picker/config.json) == '{"active_layout":"chosen"}' ]]
+[[ $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
 [[ $(git rev-parse HEAD) != "$old" && $(cat build/minimal-native) == 'new rust binary' ]]
-[[ $(cat build/minimal-ctl) == 'new c binary' && $(cat "$tmp/config/untouched") == personal ]]
+[[ $(cat "$tmp/config/untouched") == personal ]]
 backup=$(find "$XDG_STATE_HOME/minimal-backups" -name previous-commit -print | head -n1)
 [[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/minimal-native") == original ]]
 # Rebuild is a recovery path even without a reachable configured remote.
@@ -79,11 +81,11 @@ git remote set-url origin "$tmp/does-not-exist"
 scripts/update.sh --rebuild --yes > /dev/null
 git remote set-url origin "$tmp/remote.git"
 # Incoming changes to the same file must never be overwritten or merged.
-printf '{"active_layout":"upstream"}\n' > "$tmp/author/picker/config.json"
+printf '{"number_of_pictures":3}\n' > "$tmp/author/picker/config.json"
 git -C "$tmp/author" add picker/config.json; git -C "$tmp/author" commit -qm picker; git -C "$tmp/author" push -q
 picker_head=$(git rev-parse HEAD)
 if scripts/update.sh --apply --yes >/dev/null 2>&1; then fail 'conflicting picker update accepted'; fi
-[[ $(git rev-parse HEAD) == "$picker_head" && $(cat picker/config.json) == '{"active_layout":"chosen"}' ]]
+[[ $(git rev-parse HEAD) == "$picker_head" && $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
 # A local commit and an upstream commit are never merged by the update tool.
 git checkout -- picker/config.json
 printf local > local-file; git add local-file; git commit -qm local
@@ -98,7 +100,7 @@ if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'diverged tree up
 mu="$tmp/mu"
 mkdir -p "$mu/seed/scripts" "$mu/seed/picker" "$mu/home/.config/zenith"
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/minimal-update.sh" "$ROOT/scripts/reboot-after.sh" "$mu/seed/scripts/"
-printf '{"active_layout":"default"}\n' > "$mu/seed/picker/config.json"
+printf '{"number_of_pictures":5}\n' > "$mu/seed/picker/config.json"
 cat > "$mu/seed/install.sh" <<'MOCK'
 #!/usr/bin/env bash
 printf '%s\n' "$PWD" "$*" "reboot-by-caller=${MINIMAL_REBOOT_BY_CALLER:-0}" > "$MU_LOG"
@@ -114,7 +116,7 @@ git clone -q "$mu/remote.git" "$mu/author"
 printf 'upstream\n' > "$mu/author/feature"
 git -C "$mu/author" add .; git -C "$mu/author" commit -qm feature; git -C "$mu/author" push -q
 printf '%s\n' "$mu/home/zenith" > "$mu/home/.config/zenith/root"
-printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
+printf '{"number_of_pictures":9}\n' > "$mu/home/zenith/picker/config.json"
 printf 'my notes\n' > "$mu/home/zenith/notes.txt"
 run_update() {
     ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
@@ -129,13 +131,13 @@ if grep -q 'Reboot' "$mu/fail-out"; then fail "a failed update must not reboot (
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] || fail "install.sh must run from the moved checkout"
 git -C "$mu/home/zenith" stash pop -q
 [[ $(cat "$mu/home/zenith/notes.txt") == 'my notes' ]] || fail "stashed notes"
-printf '{"active_layout":"chosen"}\n' > "$mu/home/zenith/picker/config.json"
+printf '{"number_of_pictures":9}\n' > "$mu/home/zenith/picker/config.json"
 # A successful update.
 update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fail "update failed: $update_log"
 [[ -d $mu/home/minimal/.git && ! -e $mu/home/zenith ]] || fail "checkout not moved to ~/minimal"
 [[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$(git -C "$mu/author" rev-parse HEAD)" ]] || fail "not at origin/main"
 [[ -f $mu/home/minimal/feature && ! -e $mu/home/minimal/notes.txt ]] || fail "worktree not updated"
-[[ $(cat "$mu/home/minimal/picker/config.json") == '{"active_layout":"chosen"}' ]] || fail "picker choice lost"
+[[ $(cat "$mu/home/minimal/picker/config.json") == '{"number_of_pictures":9}' ]] || fail "picker choice lost"
 git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
 # The system upgrade is skipped by default (install.sh decides whether it is
 # safe); the user's arguments follow.

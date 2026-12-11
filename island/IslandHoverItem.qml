@@ -121,12 +121,11 @@ Item {
                     Layout.preferredWidth: Math.round(28
                         * Config.island.hoverIconScale)
                     Layout.preferredHeight: Layout.preferredWidth
-                    ClippingRectangle {
+                    FrostedCard {
                         anchors.fill: parent
-                        radius: Theme.radiusMedium
-                        color: Theme.fillSubtle
-                        border.width: artworkImage.status === Image.Ready ? 0 : 1
-                        border.color: Theme.hairline
+                        hoverable: false
+                        borderWidthOverride: artworkImage.status === Image.Ready ? 0 : 1
+                        clipCard: true
                         Image {
                             id: artworkImage
                             anchors.fill: parent

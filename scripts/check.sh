@@ -230,10 +230,8 @@ fi
 log_info "Checking compiled artefacts..."
 if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
 else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ -x "$MINIMAL_ROOT/build/minimal-ctl" ]]; then log_ok "build/minimal-ctl present"
-else log_warn "build/minimal-ctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ -x "$MINIMAL_ROOT/build/minimal-notifyctl" ]]; then log_ok "build/minimal-notifyctl present"
-else log_warn "build/minimal-notifyctl missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
+else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 for agent in minimal-usbd minimal-polkit; do
     if [[ -x "$MINIMAL_ROOT/build/$agent" ]]; then log_ok "build/$agent present"
     else log_warn "build/$agent missing; run minimal-update"; required_failures=$((required_failures + 1)); fi

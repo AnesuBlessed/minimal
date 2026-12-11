@@ -21,7 +21,7 @@
 # `sudo pacman -Syu`, or pass --full. Other install.sh options (such as
 # --plain) are passed through. Local edits
 # are set aside with `git stash` (listed by `git stash list`), never lost; the
-# wallpaper picker's layout choice is kept when the update leaves that file
+# wallpaper picker's settings are kept when the update leaves that file
 # alone. install.sh backs up configuration before it changes anything.
 #
 # A checkout still in a folder named after the project's old name (~/zenith)
@@ -118,7 +118,7 @@ main() {
     before=$(git rev-parse --short HEAD 2>/dev/null || printf 'unknown')
     before_full=$(git rev-parse HEAD 2>/dev/null || true)
 
-    # The picker writes its layout choice into a tracked file; keep it unless
+    # The picker stores user settings in a tracked file; keep them unless
     # the update changes that file itself.
     local picker="picker/config.json" picker_copy="" stashed=false
     if [[ -f $picker && ! -L $picker ]] && ! git diff --quiet HEAD -- "$picker" 2>/dev/null; then
@@ -167,7 +167,7 @@ main() {
         if git diff --quiet "$before" HEAD -- "$picker" 2>/dev/null; then
             cp -- "$picker_copy" "$picker"
         else
-            note "the wallpaper picker's settings changed upstream; choose your layout again."
+            note "the wallpaper picker's settings changed upstream; review them again."
         fi
         rm -f -- "$picker_copy"
     fi

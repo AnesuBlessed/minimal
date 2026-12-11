@@ -1,6 +1,8 @@
 module Minimal.Core
 singleton Animations 1.0 Animations.qml
+FrostedCard 1.0 FrostedCard.qml
 SafePanel 1.0 SafePanel.qml
+SectionHeader 1.0 SectionHeader.qml
 singleton Config 1.0 Config.qml
 singleton Icons 1.0 Icons.qml
 singleton SettingsStore 1.0 SettingsStore.qml

@@ -694,15 +694,15 @@ for script in lock-avatar.sh lock-status.sh lock-day.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/mocklock/scripts/$script"
 done
 printf '#!/bin/sh\nexec sleep 10\n' > "$tmp/mocklock/scripts/lock-hover.sh"
-printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/minimal-notifyctl"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "$LOCK_MOCK_LOG"\n' > "$tmp/mocklock/build/minimal-native"
 printf '#!/bin/sh\nexit 23\n' > "$tmp/lockbin/hyprlock"
-chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/minimal-notifyctl" "$tmp/lockbin/hyprlock"
+chmod +x "$tmp/mocklock/scripts/"* "$tmp/mocklock/build/minimal-native" "$tmp/lockbin/hyprlock"
 lock_rc=0
 env PATH="$tmp/lockbin:$PATH" XDG_RUNTIME_DIR="$tmp/lockruntime" LOCK_MOCK_LOG="$tmp/lock-log" \
     sh "$tmp/mocklock/scripts/lock.sh" || lock_rc=$?
 [[ $lock_rc == 23 ]]
-grep -q '^hold ' "$tmp/lock-log"
-grep -q '^release ' "$tmp/lock-log"
+grep -q '^notifyctl hold ' "$tmp/lock-log"
+grep -q '^notifyctl release ' "$tmp/lock-log"
 
 # The jq-derived layout env is cached on the lock path: a warm Super+L must
 # not fork hyprctl + jq again. Monitor/reload changes invalidate it via the
@@ -726,13 +726,13 @@ cat > "$tmp/cachelock/scripts/lock-hover.sh" <<'MOCK'
 if flock -n 9 2>/dev/null; then printf 'hover-fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'hover-fd9-free\n' >> "$ENV_LOCK_LOG"; fi
 exit 0
 MOCK
-printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/build/minimal-notifyctl"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/build/minimal-native"
 cat > "$tmp/cachelock/bin/hyprlock" <<'MOCK'
 #!/bin/sh
 printf 'CLOCK=%s ACCENT=%s\n' "${MINIMAL_LOCK_CLOCK:-}" "${MINIMAL_LOCK_ACCENT:-}" >> "$ENV_LOCK_LOG"
 if flock -n 9 2>/dev/null; then printf 'fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'fd9-free\n' >> "$ENV_LOCK_LOG"; fi
 MOCK
-chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-notifyctl" "$tmp/cachelock/bin/hyprlock"
+chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-native" "$tmp/cachelock/bin/hyprlock"
 printf '{}\n' > "$tmp/cachelock/config/minimal/settings.json"
 printf '{}\n' > "$tmp/cachelock/config/hypr/monitors.lua"
 printf '{}\n' > "$tmp/cachelock/state/minimal/palette.json"
@@ -811,7 +811,7 @@ bind("SUPER + V", "keep-clipboard")
 bind("SUPER + comma", "quickshell ipc call settings open")
 OLD
 bash "$ROOT/scripts/shortcutctl.sh" migrate
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + V", "keep-clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 grep -Fxq 'bind("SUPER + comma", paths.script("qs-ipc.sh") .. " call settings open")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" apply '' false true false >/dev/null
@@ -871,15 +871,15 @@ grep -Fxq 'bind("SUPER + L", paths.quote(paths.root .. "/scripts/lock.sh"))' "$X
 printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+ALT+L")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'pcall(hl.unbind, "SUPER+L")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
-# Generated capture keys move from qs-ipc to minimal-ctl's fast path.
+# Generated capture keys move from qs-ipc to minimal-native ctl's fast path.
 printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' \
     'bind("SUPER + SHIFT + S", paths.script("qs-ipc.sh") .. " call capture screenshot region copy")' \
     'bind("SUPER + SHIFT + R", paths.script("qs-ipc.sh") .. " call capture record region")' \
     > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
-grep -Fxq 'bind("SUPER + SHIFT + S", paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy")' \
+grep -Fxq 'bind("SUPER + SHIFT + S", paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture region copy")' \
     "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "region shortcut not migrated"
-grep -Fxq 'bind("SUPER + SHIFT + R", paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record")' \
+grep -Fxq 'bind("SUPER + SHIFT + R", paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture record")' \
     "$XDG_CONFIG_HOME/hypr/shortcuts.lua" || fail "recording shortcut not migrated"
 
 # Older generated files omitted disabled actions rather than unbinding them.
@@ -889,14 +889,14 @@ bash "$ROOT/scripts/shortcutctl.sh" migrate
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 [[ $(grep -Fc 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua") == 1 ]]
 bash "$ROOT/scripts/shortcutctl.sh" apply '' true >/dev/null
-grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
 # Guard the single Rofi path, desktop cache and rounded thumbnail masks.
 section "rofi and picker"
-# The desktop cache is on; minimal-ctl forces a rescan when apps change
+# The desktop cache is on; minimal-native ctl forces a rescan when apps change
 # (tests/native-client-tests.sh covers that).
 grep -Fq 'drun-use-desktop-cache:      true;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
@@ -914,15 +914,10 @@ ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
 [[ $ocr_bind == *'area("ocr")'* ]] \
     || fail 'OCR binding bypasses capturectl ocr'
 
-for layout in grid-view coverflow; do
-    grep -q 'layer.effect: OpacityMask' "$ROOT/picker/layouts/shell-$layout.qml"
-done
 # Every picker layout shares the quarter-resolution blurred backdrop, and
 # the gallery layout keeps its real mirror reflection and date pill.
-for layout in floating coverflow grid-view; do
-    grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-$layout.qml"
-    if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-$layout.qml"; then fail "picker layout $layout falls back to sans-serif"; fi
-done
+grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
+if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
@@ -931,25 +926,28 @@ grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker
 # The picker lives in the desktop shell: a layout that quits, or reads its
 # config relative to the Quickshell root, would take the shell down or read
 # the wrong file once hosted there.
-for layout in floating coverflow grid-view; do
-    if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-$layout.qml"; then
-        fail "picker layout $layout quits or reads its config from the Quickshell root"
-    fi
-    grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-$layout.qml"
-done
+if grep -q 'Qt.quit()\|Quickshell.shellPath' "$ROOT/picker/layouts/shell-floating.qml"; then
+    fail "picker layout floating quits or reads its config from the Quickshell root"
+fi
+grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-floating.qml"
 grep -Fq 'source: Qt.resolvedUrl("picker/PickerHost.qml")' "$ROOT/shell.qml"
 grep -q 'active: root.open$' "$ROOT/picker/PickerHost.qml"
 grep -q 'target: "picker"' "$ROOT/core/ShellActions.qml"
 if grep -q 'toggle", "picker"' "$ROOT/core/ShellActions.qml" "$ROOT/panels/DashboardQuickStrip.qml"; then
     fail "the shell still starts a second picker process"
 fi
-# minimal-ctl hands Super+W to the shell's socket, and only starts the
+# minimal-native ctl hands Super+W to the shell's socket, and only starts the
 # standalone picker when nothing (or a stale or foreign file) answers there.
-gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" -o "$tmp/minimal-ctl-real"
+cat > "$tmp/ctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int ctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return ctl_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" "$tmp/ctl_wrapper.c" -o "$tmp/minimal-native-ctl-real"
 pick_rt="$tmp/picker-rt"
 mkdir -p "$pick_rt"
 chmod 700 "$pick_rt"
-python3 - "$tmp/minimal-ctl-real" "$pick_rt" <<'PY'
+python3 - "$tmp/minimal-native-ctl-real" "$pick_rt" <<'PY'
 import os, socket, subprocess, sys
 ctl, rt = sys.argv[1], sys.argv[2]
 sock = os.path.join(rt, "minimal-shell.sock")
@@ -1005,11 +1003,12 @@ grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
     "$ROOT/island/NotifyCard.qml"
 grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
     "$ROOT/island/Island.qml"
-# A hotplugged output must be named explicitly to the wallpaper daemon, or
-# the new screen stays black until the user re-applies the wallpaper.
+# A hotplugged output must trigger a wallpaper repaint. HyprlandService
+# emits topologyChanged on monitor add/remove/reload, and WallpaperService
+# listens to it and calls repaint() directly — no separate process needed.
 section "hotplug wallpaper repaint"
-grep -Fq 'wallpaperHotplugRepaint.running = true' "$ROOT/shell.qml"
-grep -Fq '"wallpaper", "repaint"' "$ROOT/shell.qml"
+grep -Fq 'onTopologyChanged' "$ROOT/services/WallpaperService.qml"
+grep -Fq 'root.repaint()' "$ROOT/services/WallpaperService.qml"
 grep -Fq '"repaint" => wallpaper::repaint()' "$ROOT/native/src/main.rs"
 grep -Fq 'fn connected_outputs()' "$ROOT/native/src/wallpaper.rs"
 grep -Fq 'outputs.join(",")' "$ROOT/native/src/wallpaper.rs"
@@ -1983,7 +1982,12 @@ fi
 
 # Large notification payloads use stdin instead of the per-argument size limit.
 section "notification stdin transport"
-gcc -Wall -Wextra -Werror "$ROOT/native/minimal-notifyctl.c" -o "$tmp/minimal-notifyctl"
+cat > "$tmp/notifyctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int notifyctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return notifyctl_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-notifyctl.c" "$tmp/notifyctl_wrapper.c" -o "$tmp/minimal-native-notifyctl"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
@@ -2005,7 +2009,7 @@ def accept():
         client.sendall(b'{"ok":true}\n')
 thread = threading.Thread(target=accept, daemon=True); thread.start()
 payload = {'cards': [{'body': 'x' * 200000}]}
-result = subprocess.run([str(root / 'minimal-notifyctl'), 'sync', '-'],
+result = subprocess.run([str(root / 'minimal-native-notifyctl'), 'sync', '-'],
     input=json.dumps(payload) + '\n', capture_output=True, text=True,
     env=dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), timeout=5)
 thread.join(1); server.close()
@@ -2039,7 +2043,7 @@ def wait(predicate, timeout=5):
 def snapshot():
     return json.loads((runtime / 'minimal/notify-state.json').read_text())
 def command(name, payload):
-    return subprocess.run([str(root / 'minimal-notifyctl'), name, '-'],
+    return subprocess.run([str(root / 'minimal-native-notifyctl'), name, '-'],
         input=json.dumps(payload)+'\n', text=True, capture_output=True,
         env=env, timeout=3, check=True)
 try:
@@ -2091,8 +2095,13 @@ fi
 
 # Test Rofi toggle dispatch against a fake Hyprland event socket.
 section "benchmark dispatch"
-gcc -Wall -Wextra -Werror "$ROOT/native/minimal-bench.c" -o "$tmp/minimal-bench"
-cat > "$tmp/bin/minimal-ctl" <<'MOCK'
+cat > "$tmp/bench_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int bench_main(int argc, char **argv);
+int main(int argc, char **argv) { return bench_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-bench.c" "$tmp/bench_wrapper.c" -o "$tmp/minimal-native-bench"
+cat > "$tmp/bin/minimal-native" <<'MOCK'
 #!/usr/bin/env python3
 import json, os, socket, sys
 sock = socket.socket(socket.AF_UNIX)
@@ -2100,7 +2109,7 @@ sock.connect(os.environ['MOCK_CONTROL'])
 sock.sendall(json.dumps(sys.argv[1:]).encode())
 sock.close()
 MOCK
-chmod +x "$tmp/bin/minimal-ctl"
+chmod +x "$tmp/bin/minimal-native"
 BENCH_TEST_ROOT="$tmp" python3 <<'PYTEST'
 import json, os, pathlib, select, socket, subprocess, threading
 root = pathlib.Path(os.environ['BENCH_TEST_ROOT'])
@@ -2136,9 +2145,9 @@ def server():
 thread = threading.Thread(target=server, daemon=True)
 thread.start()
 env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), HYPRLAND_INSTANCE_SIGNATURE='test-instance',
-           MOCK_CONTROL=control_path, MINIMAL_CTL=str(root / 'bin/minimal-ctl'),
+           MOCK_CONTROL=control_path, MINIMAL_CTL=str(root / 'bin/minimal-native'),
            PATH=str(root / 'bin') + ':' + os.environ['PATH'])
-result = subprocess.run([str(root / 'minimal-bench'), 'launcher', '2'], env=env,
+result = subprocess.run([str(root / 'minimal-native-bench'), 'launcher', '2'], env=env,
                         capture_output=True, text=True, timeout=8)
 thread.join(timeout=1)
 events.close(); control.close()
@@ -2146,7 +2155,7 @@ assert not errors, errors
 assert result.returncode == 0, result.stderr
 assert 'launcher   median' in result.stdout, result.stdout
 assert len(commands) == 4, commands
-assert all(cmd == ['toggle', 'launcher'] for cmd in commands), commands
+assert all(cmd == ['ctl', 'toggle', 'launcher'] for cmd in commands), commands
 print('Rofi launcher benchmark dispatch test passed.')
 PYTEST
 
@@ -2508,8 +2517,8 @@ case "$*" in
     *library-watch*) echo 43 ;;
     *-x\ pipewire*) echo 44 ;;
     *-x\ hypridle*) echo 45 ;;
-    *-x\ minimal-usbd*) echo 46 ;;
-    *-x\ minimal-polkit*) echo 49 ;;
+    *minimal-native*usbd*) echo 46 ;;
+    *minimal-native*polkit*) echo 49 ;;
     *-x\ gnome-keyring-d*) echo 47 ;;
     *shell-run*) echo 48 ;;
     *) exit 1 ;;

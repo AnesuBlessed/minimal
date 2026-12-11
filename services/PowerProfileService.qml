@@ -189,9 +189,13 @@ QtObject {
         }
     }
 
+    // One-shot: flips eventsEnabled on and does the first status read.
+    // After that the PowerProfileChooser calls refreshStatus() on visible,
+    // so the steady-state poll is not needed.
     property Timer startupGuard: Timer {
         interval: 900
-        running: true
+        repeat: false
+        running: !root.eventsEnabled
         onTriggered: {
             root.eventsEnabled = true
             root.refreshStatus()

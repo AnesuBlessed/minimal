@@ -21,15 +21,15 @@ MARKER="-- MINIMAL-MANAGED-SHORTCUTS"
 IDs=(launcher clipboard settings notifications wallpaper controlCenter lock regionScreenshot regionRecording)
 Combos=("SUPER + A" "SUPER + V" "SUPER + comma" "SUPER + SHIFT + N" "SUPER + W" "SUPER + SPACE" "SUPER + L" "SUPER + SHIFT + S" "SUPER + SHIFT + R")
 Commands=(
-    'paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher"'
-    'paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle clipboard"'
+    'paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher"'
+    'paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle clipboard"'
     'paths.script("qs-ipc.sh") .. " call settings open"'
     'paths.script("qs-ipc.sh") .. " call notifications toggle"'
-    'paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle picker"'
+    'paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle picker"'
     'paths.script("qs-ipc.sh") .. " call control-center toggle"'
     'paths.quote(paths.root .. "/scripts/lock.sh")'
-    'paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy"'
-    'paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record"'
+    'paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture region copy"'
+    'paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture record"'
 )
 
 case "$cmd" in
@@ -75,7 +75,7 @@ case "$cmd" in
     migrate)
         # Migrate only Minimal-generated files, preserving all other bindings.
         if [[ -f "$TARGET" && ! -L "$TARGET" ]] && grep -qF -- "$MARKER" "$TARGET"; then
-            sed -i 's|^hl.bind("SUPER + A", hl.dsp.global("minimal:launcher"))$|bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-ctl") .. " toggle launcher")|' "$TARGET"
+            sed -i 's|^hl.bind("SUPER + A", hl.dsp.global("minimal:launcher"))$|bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")|' "$TARGET"
             # Older generated files called plain `quickshell ipc`, which cannot
             # find a shell started with `-p <checkout>`.
             sed -i 's|"quickshell ipc call |paths.script("qs-ipc.sh") .. " call |g' "$TARGET"
@@ -83,10 +83,10 @@ case "$cmd" in
                     && ! grep -qF 'pcall(hl.unbind, "SUPER+A")' "$TARGET"; then
                 printf 'pcall(hl.unbind, "SUPER+A")\n' >> "$TARGET"
             fi
-            # Capture keys moved to minimal-ctl, which opens the shell's area
+            # Capture keys moved to minimal-native ctl, which opens the shell's area
             # selector at once (qs-ipc starts a second Quickshell first).
-            sed -i -e 's|paths.script("qs-ipc.sh") .. " call capture screenshot region copy"|paths.quote(paths.root .. "/build/minimal-ctl") .. " capture region copy"|' \
-                -e 's|paths.script("qs-ipc.sh") .. " call capture record region"|paths.quote(paths.root .. "/build/minimal-ctl") .. " capture record"|' "$TARGET"
+            sed -i -e 's|paths.script("qs-ipc.sh") .. " call capture screenshot region copy"|paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture region copy"|' \
+                -e 's|paths.script("qs-ipc.sh") .. " call capture record region"|paths.quote(paths.root .. "/build/minimal-native") .. " ctl capture record"|' "$TARGET"
             # Lock moved from Super+Alt+L to Super+L.
             sed -i -e 's|^bind("SUPER + ALT + L", |bind("SUPER + L", |' \
                 -e 's|^pcall(hl.unbind, "SUPER+ALT+L")$|pcall(hl.unbind, "SUPER+L")|' "$TARGET"

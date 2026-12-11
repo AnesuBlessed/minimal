@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Behavior of the C clients (minimal-ctl, minimal-notifyctl) with fake rofi and
+# Behavior of the C clients (minimal-native ctl, minimal-native notifyctl) with fake rofi and
 # a fake notification daemon. No desktop, compositor or real daemon needed.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
@@ -18,8 +18,20 @@ mkdir -p "$tmp/bin" "$tmp/runtime" "$tmp/root/build" "$tmp/root/rofi"
 chmod 700 "$tmp/runtime"
 
 CFLAGS=(-Wall -Wextra -Werror)
-gcc "${CFLAGS[@]}" "$ROOT/native/minimal-ctl.c" -o "$tmp/root/build/minimal-ctl"
-gcc "${CFLAGS[@]}" "$ROOT/native/minimal-notifyctl.c" -o "$tmp/minimal-notifyctl"
+# The C main() functions were renamed (ctl_main, notifyctl_main) so they can
+# be linked into the Rust binary. These wrappers restore a main() for testing.
+cat > "$tmp/ctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int ctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return ctl_main(argc, argv); }
+CW
+cat > "$tmp/notifyctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int notifyctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return notifyctl_main(argc, argv); }
+CW
+gcc "${CFLAGS[@]}" "$ROOT/native/minimal-ctl.c" "$tmp/ctl_wrapper.c" -o "$tmp/root/build/minimal-native"
+gcc "${CFLAGS[@]}" "$ROOT/native/minimal-notifyctl.c" "$tmp/notifyctl_wrapper.c" -o "$tmp/minimal-native-notifyctl"
 
 # A fake rofi. Its process name must be `rofi` for the toggle to recognize
 # it, so it is a compiled program (an `env` script would be named `bash`).
@@ -49,8 +61,8 @@ wait_for() {
     return 1
 }
 
-section "minimal-ctl toggle"
-ctl="$tmp/root/build/minimal-ctl"
+section "minimal-native ctl toggle"
+ctl="$tmp/root/build/minimal-native"
 "$ctl" toggle launcher
 wait_for '[[ -s $tmp/rofi.log ]]' || fail "launcher did not start"
 grep -q -- "-theme $tmp/root/rofi/launcher.rasi" "$tmp/rofi.log" || fail "root not derived from the executable"
@@ -97,7 +109,7 @@ grep -F 'main-bg-unblurred:' "$ROOT/rofi/theme.rasi" >/dev/null || fail "rofi fa
 
 section "launcher desktop cache"
 # Rofi's desktop cache makes the launcher open without parsing every
-# .desktop file; minimal-ctl forces a rescan whenever an app directory
+# .desktop file; minimal-native ctl forces a rescan whenever an app directory
 # changed after the cache was written, and only then.
 launch_launcher() {
     local before
@@ -139,7 +151,7 @@ touch "$tmp/data/applications"
 launch_launcher
 [[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a removed user app must rescan"
 
-section "minimal-ctl stale pid"
+section "minimal-native ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.
 launches=$(wc -l < "$tmp/rofi.log")
 sleep 30 &
@@ -151,7 +163,7 @@ kill "$unrelated"
 wait_for "[[ \$(wc -l < \"$tmp/rofi.log\") -gt $launches ]]" || fail "launcher did not start after stale pid"
 "$ctl" toggle launcher
 
-section "minimal-ctl unsafe runtime directory"
+section "minimal-native ctl unsafe runtime directory"
 mkdir -p "$tmp/evil"
 mkdir -p "$tmp/runtime2"
 ln -s "$tmp/evil" "$tmp/runtime2/minimal"
@@ -162,7 +174,7 @@ grep -q 'unsafe or unavailable runtime directory' "$tmp/err" || fail "missing un
 [[ -z $(ls -A "$tmp/evil") ]] || fail "wrote through a symlinked runtime directory"
 "$ctl" toggle bogus 2>/dev/null && fail "unknown target accepted"
 
-section "minimal-ctl capture"
+section "minimal-native ctl capture"
 # Capture keys go to the shell's socket. Without a shell, screenshots run
 # capturectl.sh directly (here a fake that records its arguments); a
 # recording needs the shell (exit 3). Only known words are ever sent.
@@ -203,8 +215,8 @@ wait "$shell_pid"
 [[ ! -s $CAPTURE_LOG ]] || fail "a running shell must not fall back"
 rm -f "$tmp/runtime/minimal-shell.sock"
 
-section "minimal-notifyctl"
-nctl="$tmp/minimal-notifyctl"
+section "minimal-native notifyctl"
+nctl="$tmp/minimal-native-notifyctl"
 "$nctl" bogus 2>/dev/null && fail "unknown command accepted"
 "$nctl" ping '[1]' 2>/dev/null && fail "non-object payload accepted"
 mkdir -p "$tmp/notify/minimal"

@@ -946,7 +946,7 @@ static int on_signal(sd_event_source *src, const struct signalfd_siginfo *info, 
     return 0;
 }
 
-int main(int argc, char **argv) {
+int polkit_main(int argc, char **argv) {
     setlocale(LC_ALL, "");
     if (argc > 1 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
         printf("Usage: minimal-polkit\n"

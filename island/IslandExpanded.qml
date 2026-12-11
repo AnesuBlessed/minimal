@@ -34,9 +34,26 @@ Item {
         }
         updateMetricsConsumer()
     }
+    // Pre-warm: after the Island paints its first dormant frame, the heavy
+    // panels start loading in the background. By the time the user opens
+    // one, it is already ready — no "Loading…" flash. The dormant surface
+    // paints first; these load a moment later so they don't compete with it.
+    Timer {
+        id: prewarmTimer
+        interval: 1500
+        repeat: false
+        onTriggered: {
+            root.markWarm("control-center")
+            root.markWarm("insight")
+            root.markWarm("overview")
+            root.markWarm("settings")
+        }
+    }
+
     Timer {
         id: evictionTimer
         interval: 60000
+        running: root.active
         onTriggered: {
             // Every page releases, Settings included: it now builds only the
             // open section, so a cold open is quick and pinning it all day
@@ -51,6 +68,7 @@ Item {
     Timer {
         id: reclaimTimer
         interval: 1500
+        running: root.active
         onTriggered: gc()
     }
     // Stored on the root (not aliased) so Island can write it even while

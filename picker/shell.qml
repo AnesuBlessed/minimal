@@ -1,7 +1,7 @@
 import Quickshell
 import QtQuick
 
-// Standalone wallpaper picker: the fallback `minimal-ctl toggle picker` uses
+// Standalone wallpaper picker: the fallback `minimal-native ctl toggle picker` uses
 // when the desktop shell is not running (or does not answer on its socket).
 // The desktop shell normally hosts the same PickerHost itself. Both reuse the
 // hyprquickpaper layouts (ported to the Minimal palette) and the shell's

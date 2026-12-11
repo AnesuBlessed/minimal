@@ -241,17 +241,13 @@ Item {
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
-            Rectangle {
+            FrostedCard {
                 visible: root.showsIcon
                 Layout.preferredWidth: 44
                 Layout.preferredHeight: 44
-                radius: Theme.radiusMedium
-                color: root.cardCritical
-                    ? Qt.alpha(Theme.error, 0.14) : Theme.fillSubtle
-                border.width: 1
-                border.color: root.cardCritical
-                    ? Qt.alpha(Theme.error, 0.35) : Theme.hairline
-                clip: true
+                critical: root.cardCritical
+                borderEnabled: true
+                clipCard: true
                 TapHandler { onTapped: root.activateCard() }
 
                 Image {

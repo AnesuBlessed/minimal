@@ -51,14 +51,14 @@ command("SUPER+Escape", "session-page toggle")
 command("SUPER+S", "capturectl.sh' screenshot monitor '' both")
 command("SUPER+Print", "capturectl.sh' screenshot monitor '' copy")
 command("CTRL+Print", "capturectl.sh' screenshot full '' copy")
--- Area keys open the shell's selector at once through minimal-ctl (which
+-- Area keys open the shell's selector at once through minimal-native ctl (which
 -- runs capturectl.sh itself when the shell is down).
 for combo, request in pairs({
     ["Print"] = "capture region copy", ["SUPER+SHIFT+S"] = "capture region copy",
     ["SHIFT+Print"] = "capture annotate", ["SUPER+SHIFT+O"] = "capture ocr",
     ["SUPER+SHIFT+R"] = "capture record",
 }) do
-    command(combo, "build/minimal-ctl' " .. request)
+    command(combo, "build/minimal-native" .. " ctl' " .. request)
 end
 -- Plain `quickshell ipc` cannot find a shell started with `-p <checkout>`.
 for combo, binding in pairs(binds) do

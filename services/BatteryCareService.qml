@@ -171,9 +171,11 @@ QtObject {
         }
     }
 
+    // One-shot: flips eventsEnabled on and does the first status read.
     property Timer startupGuard: Timer {
         interval: 1500
-        running: true
+        repeat: false
+        running: !root.eventsEnabled
         onTriggered: root.refreshStatus(true)
     }
 }

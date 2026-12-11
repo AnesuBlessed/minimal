@@ -142,9 +142,11 @@ QtObject {
         onTriggered: root.refresh()
     }
 
+    // One-shot: flips eventsEnabled on once.
     property Timer startupGuard: Timer {
         interval: 900
-        running: true
+        repeat: false
+        running: !root.eventsEnabled
         onTriggered: root.eventsEnabled = true
     }
 

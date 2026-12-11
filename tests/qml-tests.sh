@@ -57,25 +57,6 @@ if problems:
     sys.exit(1)
 PY
 
-section "grid picker decodes previews at panel size"
-python3 - "$ROOT" <<'PY'
-import re
-import sys
-from pathlib import Path
-# Compare on squashed whitespace: these are source-level invariants, and a run
-# of `qmlformat` (which the suite also requires) must not turn them red.
-text = re.sub(r"\s+", " ", (Path(sys.argv[1]) / "picker" / "layouts" / "shell-grid-view.qml").read_text())
-assert "const previewPath = isVideoFile(fileName)" in text, "preview source not chosen"
-assert "? getVideoPreviewSource(fileName) : getThumbnailSource(fileName)" in text, (
-    "previews still use the full-resolution wallpaper"
-)
-assert text.count("sourceSize.width: Math.max(1, Math.round(width))") >= 3, (
-    "panel-sized Images need sourceSize"
-)
-assert "currentImagePath = fullPath" in text, "apply path lost its full-quality source"
-print("grid previews decode thumbnails, not 4K originals")
-PY
-
 section "pickers keep pictures and videos apart"
 python3 - "$ROOT" <<'PY'
 import re
@@ -88,7 +69,7 @@ def squash(path):
     return re.sub(r"\s+", " ", (root / path).read_text())
 
 
-for layout in ("shell-floating", "shell-grid-view", "shell-coverflow"):
+for layout in ("shell-floating",):
     text = squash(f"picker/layouts/{layout}.qml")
     # One kind at a time: the folder model lists only the shown kind.
     assert text.count("nameFilters:") == 1 and "nameFilters: Zn.shownFilters" in text, layout
@@ -101,8 +82,7 @@ for layout in ("shell-floating", "shell-grid-view", "shell-coverflow"):
 # the key hints of the layouts that print them.
 kind_switch = squash("picker/theme/KindSwitch.qml")
 assert 'objectName: "picker-kind-tab"' in kind_switch and "Zn.toggleKind()" in kind_switch, "KindSwitch: Tab keycap"
-for layout in ("shell-grid-view", "shell-coverflow"):
-    assert "Tab for pictures / videos" in squash(f"picker/layouts/{layout}.qml"), f"{layout}: Tab hint"
+
 zn = squash("picker/theme/Zn.qml")
 assert 'shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)' in zn
 

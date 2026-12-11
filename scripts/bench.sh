@@ -20,7 +20,8 @@
 set -uo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CTL="$ROOT_DIR/build/minimal-ctl"
+CTL="$ROOT_DIR/build/minimal-native"
+CTL_SUB="ctl"
 RUNS="${RUNS:-3}"
 IDLE="${IDLE:-10}"
 MODE="${1:-all}"
@@ -41,7 +42,7 @@ layer_present() {
 # Leave the surface closed so the next measurement starts from zero.
 close_if_open() {
     if layer_present "$1"; then
-        "$CTL" toggle "$2" >/dev/null 2>&1
+        "$CTL" "$CTL_SUB" toggle "$2" >/dev/null 2>&1
         sleep 0.25
     fi
 }
@@ -51,9 +52,19 @@ close_if_open() {
 # steals CPU from the process being measured.
 ensure_bench_helper() {
     local src="$ROOT_DIR/native/minimal-bench.c"
-    local bin="$ROOT_DIR/build/minimal-bench"
+    local bin="$ROOT_DIR/build/minimal-native-bench"
+    local wrapper="$ROOT_DIR/build/.bench-wrapper.c"
+
     if [[ ! -x "$bin" || "$src" -nt "$bin" ]]; then
-        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src"; then
+        # The C main() was renamed to bench_main() so it can be linked into
+        # the Rust binary. This wrapper restores a main() for the standalone
+        # developer benchmark build.
+        cat > "$wrapper" <<'CW'
+#include <stdlib.h>
+extern int bench_main(int argc, char **argv);
+int main(int argc, char **argv) { return bench_main(argc, argv); }
+CW
+        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src" "$wrapper"; then
             echo "bench: could not build the latency helper (gcc missing?)" >&2
             return 1
         fi
@@ -72,7 +83,7 @@ run_latency() {
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"
-        MINIMAL_CTL="$CTL" "$ROOT_DIR/build/minimal-bench" "$target" "$RUNS" || failed=1
+        MINIMAL_CTL="$CTL" "$ROOT_DIR/build/minimal-native" bench "$target" "$RUNS" || failed=1
     done
     printf '\nThe picker is hosted by the running desktop shell (no Quickshell\n'
     printf 'cold start). Without the shell it falls back to a standalone\n'

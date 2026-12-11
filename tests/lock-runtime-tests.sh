@@ -16,13 +16,13 @@ cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/lock.sh" "$tmp/scripts/"
 for script in lock-avatar.sh lock-status.sh lock-day.sh lock-hover.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/scripts/$script"
 done
-printf '#!/bin/sh\nexit 0\n' > "$tmp/build/minimal-notifyctl"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/build/minimal-native notifyctl"
 cat > "$tmp/bin/hyprlock" <<'MOCK'
 #!/bin/sh
 printf 'started\n' >> "$LOCK_START_LOG"
 exec sleep 2
 MOCK
-chmod +x "$tmp/scripts/"* "$tmp/build/minimal-notifyctl" "$tmp/bin/hyprlock"
+chmod +x "$tmp/scripts/"* "$tmp/build/minimal-native notifyctl" "$tmp/bin/hyprlock"
 : > "$tmp/lock-starts"
 run_lock() {
     env PATH="$tmp/bin:$PATH" XDG_RUNTIME_DIR="$tmp/run" LOCK_START_LOG="$tmp/lock-starts" \
