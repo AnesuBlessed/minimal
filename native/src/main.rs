@@ -57,7 +57,7 @@ fn main() {
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
-    let index = args.iter().position(|a| a == name)?;
+    let index = args.iter().position(|a| a.as_str() == name)?;
     args.get(index + 1).cloned()
 }
 
@@ -145,7 +145,7 @@ fn dispatch(args: &[String]) -> Result {
                     let transition = flag(rest, "--transition").unwrap_or_else(|| "random".into());
                     let duration = flag(rest, "--duration").unwrap_or_else(|| "1.0".into());
                     let monitor = flag(rest, "--monitor").unwrap_or_default();
-                    let reduced = rest.iter().any(|a| a == "--reduced-motion");
+                    let reduced = rest.iter().any(|a| a.as_str() == "--reduced-motion");
                     wallpaper::set(
                         &PathBuf::from(path),
                         &transition,
@@ -170,7 +170,7 @@ fn dispatch(args: &[String]) -> Result {
                 // Long-running: thumbnails new library files as they land.
                 "library-watch" => library_watch::watch(),
                 "thumbs" => {
-                    let force = rest.iter().any(|a| a == "--force");
+                    let force = rest.iter().any(|a| a.as_str() == "--force");
                     wallpaper::thumbnails(force)
                 }
                 _ => Err(error(format!("Unknown wallpaper subcommand: {sub}"))),

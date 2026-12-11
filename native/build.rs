@@ -45,10 +45,10 @@ fn main() {
             .arg("-o")
             .arg(&obj);
 
-        // usbd and polkit use libsystemd (sd-bus, sd-event, sd-login).
-        if src == "minimal-usbd.c" || src == "minimal-polkit.c" {
-            cmd.arg("-lsystemd");
-        }
+        // usbd and polkit include libsystemd headers at compile time and are
+        // linked against libsystemd at link time via the
+        // cargo:rustc-link-lib directive below; -lsystemd is a linker flag and
+        // must not be passed to `cc -c` here.
 
         if !cmd.status().unwrap().success() {
             panic!("Failed to compile {src}");
@@ -68,7 +68,7 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=minimal_c");
     // usbd and polkit need libsystemd at link time.
-    if sources.iter().any(|s| s == "minimal-usbd.c" || s == "minimal-polkit.c") {
+    if sources.iter().any(|s| *s == "minimal-usbd.c" || *s == "minimal-polkit.c") {
         println!("cargo:rustc-link-lib=systemd");
     }
 }
