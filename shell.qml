@@ -213,6 +213,7 @@ ShellRoot {
     Timer {
         id: displayHotplugTimer
         interval: 1200
+        running: shellRoot.hotplugPending
         onTriggered: shellRoot.maybeRunHotplugRestore()
     }
 

@@ -37,6 +37,7 @@ Item {
     Timer {
         id: evictionTimer
         interval: 60000
+        running: root.active
         onTriggered: {
             // Every page releases, Settings included: it now builds only the
             // open section, so a cold open is quick and pinning it all day
@@ -51,6 +52,7 @@ Item {
     Timer {
         id: reclaimTimer
         interval: 1500
+        running: root.active
         onTriggered: gc()
     }
     // Stored on the root (not aliased) so Island can write it even while

@@ -230,8 +230,12 @@ Singleton {
         onTriggered: root.presentationRequested()
     }
 
+    // Safety-net poll: onPlayersChanged and the per-player Instantiator
+    // already catch list and metadata changes, so this only needs to run
+    // fast while media is active. When idle it drops to a slow crawl — new
+    // players are still caught by the signal, which flips available to true.
     Timer {
-        interval: 1000
+        interval: root.available ? 1000 : 5000
         running: true
         onTriggered: {
             root.resolveActivePlayer()
