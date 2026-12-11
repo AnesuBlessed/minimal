@@ -218,11 +218,13 @@ QtObject {
     // resize when you change display).
     // primary: one Island, always on the primary display.
     //
-    // Until Hyprland's monitor list arrives (Hyprland not answering yet, or
-    // another compositor, as in the CI smoke test) the first screen stands in
-    // as both focused and primary. Otherwise the Island, the password dialog
-    // and the power menu would have nowhere to appear.
-    readonly property bool monitorsKnown: connectedMonitors.length > 0
+    // Until Hyprland reports a focused monitor (Hyprland not answering yet,
+    // or another compositor, as in the CI smoke test) the first screen stands
+    // in as both focused and primary. Otherwise the Island, the password
+    // dialog and the power menu would have nowhere to appear. (The monitor
+    // list itself is no sign: Quickshell's monitorFor() adds a placeholder
+    // per screen before Hyprland has answered.)
+    readonly property bool monitorsKnown: focusedMonitor !== null && focusedMonitor !== undefined
     function isFallbackScreen(screen): bool {
         const first = Quickshell.screens.length > 0 ? Quickshell.screens[0] : null
         return !!screen && !!first && screen.name === first.name
