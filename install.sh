@@ -419,6 +419,9 @@ PACKAGES=(
     # rtkit gives PipeWire realtime priority, so sound does not crackle while
     # a slow CPU is busy. pavucontrol is the full mixer (per-app volume).
     pipewire pipewire-pulse pipewire-alsa wireplumber libpulse playerctl
+    # The music ring around the media cover (scripts/cava-feed.sh); it runs
+    # only while music plays and the ring is on screen.
+    cava
     alsa-utils alsa-ucm-conf sof-firmware rtkit pavucontrol
     bluez bluez-utils networkmanager upower power-profiles-daemon
     brightnessctl pciutils wireless_tools curl polkit
