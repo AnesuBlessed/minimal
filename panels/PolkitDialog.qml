@@ -19,6 +19,7 @@ PanelWindow {
     readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor)
     readonly property bool open: PolkitService.active && presentationTarget
     property real reveal: open ? 1 : 0
+    readonly property int padding: 28
     readonly property string promptLabel: {
         const text = String(PolkitService.prompt || "Password").trim().replace(/:$/, "")
         return text.length > 0 ? text : "Password"
@@ -72,13 +73,17 @@ PanelWindow {
         onClicked: PolkitService.cancel()
     }
 
+    // The card: a centred column, like the lock screen's composition. The
+    // lock badge, a small tracked kicker, polkit's sentence as the title,
+    // whose password it wants, then the field and two equal buttons.
     Surface {
         id: card
+        objectName: "polkit-card"
         anchors.centerIn: parent
         anchors.horizontalCenterOffset: shake.offset
-        width: Math.min(420, parent.width - Theme.space4 * 2)
-        height: content.implicitHeight + Theme.space5 * 2
-        radius: Theme.radiusLarge
+        width: Math.min(416, parent.width - Theme.space5 * 2)
+        height: content.implicitHeight + dialog.padding * 2
+        radius: Theme.radiusLarge + 6
         opacity: dialog.reveal
         scale: 0.96 + dialog.reveal * 0.04
         enabled: dialog.open
@@ -113,78 +118,82 @@ PanelWindow {
         ColumnLayout {
             id: content
             anchors.fill: parent
-            anchors.margins: Theme.space5
-            spacing: Theme.space3
+            anchors.margins: dialog.padding
+            spacing: 0
 
-            RowLayout {
+            // Lock badge.
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: 52
+                Layout.preferredHeight: 52
+                radius: width / 2
+                color: Qt.alpha(Theme.primary, 0.16)
+                border.width: 1
+                border.color: Qt.alpha(Theme.primary, 0.34)
+
+                Text {
+                    anchors.centerIn: parent
+                    text: Icons.lock
+                    color: Theme.primary
+                    font.family: Icons.family
+                    font.pixelSize: 22
+                }
+            }
+
+            Text {
+                objectName: "polkit-kicker"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.topMargin: 16
+                // polkit's sentence already says what needs it; this says
+                // what is asked.
+                text: PolkitService.user === "root" ? "Administrator password" : "Password needed"
+                color: Theme.surfaceVariantText
+                font.family: Typefaces.headingSemiBold
+                font.weight: Font.DemiBold
+                font.pixelSize: 11
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 1.6
+            }
+
+            // polkit's own sentence; long ones wrap (centred), never clip.
+            Text {
+                objectName: "polkit-message"
                 Layout.fillWidth: true
-                spacing: Theme.space3
+                Layout.topMargin: 8
+                text: PolkitService.message
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
+                lineHeight: 1.12
+                color: Theme.surfaceText
+                font.family: Typefaces.softMedium
+                font.weight: Font.Medium
+                font.pixelSize: 18
+            }
 
-                Rectangle {
-                    Layout.preferredWidth: 44
-                    Layout.preferredHeight: 44
-                    Layout.alignment: Qt.AlignTop
-                    radius: Theme.radiusMedium
-                    color: Qt.alpha(Theme.primary, 0.14)
-                    border.width: 1
-                    border.color: Qt.alpha(Theme.primary, 0.32)
-
-                    Text {
-                        anchors.centerIn: parent
-                        text: Icons.lock
-                        color: Theme.primary
-                        font.family: Icons.family
-                        font.pixelSize: Theme.iconMedium
-                    }
-                }
-
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: "AUTHENTICATION"
-                        color: Theme.surfaceVariantText
-                        font.family: Typefaces.headingSemiBold
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.3
-                    }
-
-                    // polkit's own sentence; long ones wrap, never clip.
-                    Text {
-                        Layout.fillWidth: true
-                        text: PolkitService.message
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        maximumLineCount: 4
-                        elide: Text.ElideRight
-                        color: Theme.surfaceText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Theme.textBody
-                        font.weight: Font.DemiBold
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        visible: PolkitService.user.length > 0
-                        text: PolkitService.user === "root"
-                            ? "Enter the administrator (root) password"
-                            : "Enter the password for " + PolkitService.user
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: Theme.surfaceVariantText
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Theme.textSmall
-                    }
-                }
+            Text {
+                objectName: "polkit-user"
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                visible: PolkitService.user.length > 0
+                text: PolkitService.user === "root" ? "Enter the administrator (root) password"
+                    : "Enter the password for " + PolkitService.user
+                textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: 13
             }
 
             Rectangle {
                 id: fieldFrame
+                objectName: "polkit-field"
                 Layout.fillWidth: true
-                Layout.topMargin: Theme.space1
-                Layout.preferredHeight: 40
+                Layout.topMargin: 22
+                Layout.preferredHeight: 46
                 radius: height / 2
                 color: Theme.fillSubtle
                 border.width: 1
@@ -194,20 +203,36 @@ PanelWindow {
 
                 Behavior on border.color { ColorAnimation { duration: Animations.fast } }
 
+                Text {
+                    id: fieldIcon
+                    anchors.left: parent.left
+                    anchors.leftMargin: 17
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: Icons.lock
+                    color: field.activeFocus ? Theme.primary : Theme.surfaceVariantText
+                    font.family: Icons.family
+                    font.pixelSize: 15
+                }
+
                 TextInput {
                     id: field
-                    anchors.fill: parent
-                    anchors.leftMargin: Theme.space4
-                    anchors.rightMargin: Theme.space4
+                    anchors.left: fieldIcon.right
+                    anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 18
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
                     verticalAlignment: TextInput.AlignVCenter
                     echoMode: PolkitService.echo ? TextInput.Normal : TextInput.Password
-                    passwordCharacter: "•"
+                    passwordCharacter: "\u25cf"
+                    clip: true
                     readOnly: !PolkitService.responseRequired || PolkitService.waiting
                     color: Theme.surfaceText
                     selectionColor: Theme.primary
                     selectedTextColor: Theme.primaryText
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Theme.textBody
+                    font.pixelSize: PolkitService.echo ? 15 : 12
+                    font.letterSpacing: PolkitService.echo ? 0 : 3
                     focus: dialog.open
                     Accessible.role: Accessible.EditableText
                     Accessible.name: dialog.promptLabel
@@ -222,46 +247,73 @@ PanelWindow {
                     anchors.fill: field
                     verticalAlignment: Text.AlignVCenter
                     visible: field.text.length === 0
-                    text: PolkitService.waiting ? "Checking…" : dialog.promptLabel
+                    text: PolkitService.waiting ? "Checking\u2026" : dialog.promptLabel
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: Qt.alpha(Theme.surfaceVariantText, 0.7)
+                    color: Qt.alpha(Theme.surfaceVariantText, 0.75)
                     font.family: Config.appearance.fontFamily
-                    font.pixelSize: Theme.textBody
+                    font.pixelSize: 15
                 }
             }
 
             // Reserved line, so a message does not make the card jump.
             Text {
+                objectName: "polkit-status"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(implicitHeight, 16)
+                Layout.topMargin: 8
+                Layout.preferredHeight: Math.max(implicitHeight, 17)
                 text: PolkitService.errorText || PolkitService.infoText
                 textFormat: Text.PlainText
+                horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
                 color: PolkitService.errorText.length > 0 ? Theme.error : Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Theme.textSmall
+                font.pixelSize: 12
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Theme.space2
+                Layout.topMargin: 10
+                spacing: 10
 
-                Item { Layout.fillWidth: true }
+                Rectangle {
+                    id: cancel
+                    objectName: "polkit-cancel"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 42
+                    radius: height / 2
+                    color: cancelPointer.hovered ? Theme.fillHover : Theme.fillSubtle
+                    border.width: 1
+                    border.color: Theme.hairline
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Cancel"
+                    Accessible.onPressAction: PolkitService.cancel()
 
-                TextButton {
-                    text: "Cancel"
-                    implicitHeight: 34
-                    onClicked: PolkitService.cancel()
+                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "Cancel"
+                        color: Theme.surfaceText
+                        font.family: Typefaces.softMedium
+                        font.weight: Font.Medium
+                        font.pixelSize: 14
+                    }
+
+                    HoverHandler { id: cancelPointer; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: PolkitService.cancel() }
                 }
 
                 Rectangle {
                     id: confirm
+                    objectName: "polkit-confirm"
                     readonly property bool ready: PolkitService.responseRequired && !PolkitService.waiting
-                    implicitWidth: confirmLabel.implicitWidth + Theme.space4 * 2
-                    implicitHeight: 34
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 42
                     radius: height / 2
                     color: confirmPointer.hovered && ready ? Qt.lighter(Theme.primary, 1.08) : Theme.primary
                     opacity: ready ? 1 : 0.55
@@ -269,17 +321,18 @@ PanelWindow {
                     Accessible.name: "Authenticate"
                     Accessible.onPressAction: dialog.submit()
 
+                    Behavior on color { ColorAnimation { duration: Animations.fast } }
+
                     Text {
-                        id: confirmLabel
                         anchors.centerIn: parent
-                        text: PolkitService.waiting ? "Checking…" : "Authenticate"
+                        text: PolkitService.waiting ? "Checking\u2026" : "Authenticate"
                         color: Theme.primaryText
                         font.family: Typefaces.softMedium
-                        font.pixelSize: Theme.textSmall
                         font.weight: Font.Medium
+                        font.pixelSize: 14
                     }
 
-                    HoverHandler { id: confirmPointer }
+                    HoverHandler { id: confirmPointer; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dialog.submit() }
                 }
             }
