@@ -629,17 +629,14 @@ Item {
             }
         }
 
-        Rectangle {
+        FrostedCard {
             id: detailPanel
             Layout.fillWidth: true
             Layout.preferredHeight: Config.controlCenter.detailHeight
                 * root.detailProgress
             opacity: root.detailOpen ? 1 : 0
-            clip: true
-            radius: Theme.radiusMedium
-            color: Theme.fillSubtle
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Theme.hairline
+            hoverable: false
+            clipCard: true
 
             ColumnLayout {
                 anchors.fill: parent

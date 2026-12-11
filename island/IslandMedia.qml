@@ -40,13 +40,13 @@ Item {
         anchors.bottomMargin: Theme.space2 + 2
         spacing: Theme.space3
 
-        ClippingRectangle {
+        FrostedCard {
             Layout.preferredWidth: height
             Layout.fillHeight: true
-            radius: Theme.radiusMedium + 2
-            color: Theme.fillSubtle
-            border.width: islandArtwork.status === Image.Ready ? 0 : 1
-            border.color: Theme.hairline
+            radiusOverride: Theme.radiusMedium + 2
+            hoverable: false
+            borderWidthOverride: islandArtwork.status === Image.Ready ? 0 : 1
+            clipCard: true
 
             Image {
                 id: islandArtwork
