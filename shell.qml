@@ -2,9 +2,6 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import "core"
-import "island"
-import "panels"
-import "picker"
 import "services"
 
 ShellRoot {
@@ -210,34 +207,47 @@ ShellRoot {
         onTriggered: shellRoot.maybeRunHotplugRestore()
     }
 
+    // Each part below is built from its file by SafePanel (core/), so a
+    // mistake in one of them costs only that part: the password dialog and
+    // the power menu keep working when the Island does not load, and the
+    // other way round.
     Variants {
         model: Quickshell.screens
 
-        IslandHost {
+        SafePanel {
             required property var modelData
-            screen: modelData
+            label: "The Island"
+            source: Qt.resolvedUrl("island/IslandHost.qml")
+            properties: ({ screen: modelData })
+            notify: modelData === Quickshell.screens[0]
+            showOnScreen: true
         }
     }
 
     // Wallpaper picker (Super+W): built only while open. minimal-ctl reaches
     // it through ShellActions' control socket, so no second Quickshell starts.
-    PickerHost {
+    SafePanel {
         id: picker
+        label: "The wallpaper picker"
+        source: Qt.resolvedUrl("picker/PickerHost.qml")
     }
     Connections {
         target: ShellActions
-        function onPickerToggleRequested(): void { picker.toggle() }
-        function onPickerOpenRequested(): void { picker.open = true }
-        function onPickerCloseRequested(): void { picker.open = false }
+        function onPickerToggleRequested(): void { if (picker.object) picker.object.toggle() }
+        function onPickerOpenRequested(): void { if (picker.object) picker.object.open = true }
+        function onPickerCloseRequested(): void { if (picker.object) picker.object.open = false }
     }
 
     // Full-screen power menu (Super+Escape, the Island's power icon).
     Variants {
         model: Quickshell.screens
 
-        PowerOverlay {
+        SafePanel {
             required property var modelData
-            screen: modelData
+            label: "The power menu"
+            source: Qt.resolvedUrl("panels/PowerOverlay.qml")
+            properties: ({ screen: modelData })
+            notify: modelData === Quickshell.screens[0]
         }
     }
 
@@ -246,9 +256,12 @@ ShellRoot {
     Variants {
         model: Quickshell.screens
 
-        PolkitDialog {
+        SafePanel {
             required property var modelData
-            screen: modelData
+            label: "The password dialog"
+            source: Qt.resolvedUrl("panels/PolkitDialog.qml")
+            properties: ({ screen: modelData })
+            notify: modelData === Quickshell.screens[0]
         }
     }
 
@@ -256,9 +269,12 @@ ShellRoot {
     Variants {
         model: Quickshell.screens
 
-        RegionSelect {
+        SafePanel {
             required property var modelData
-            screen: modelData
+            label: "The area selector"
+            source: Qt.resolvedUrl("panels/RegionSelect.qml")
+            properties: ({ screen: modelData })
+            notify: modelData === Quickshell.screens[0]
         }
     }
     Connections {

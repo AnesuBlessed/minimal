@@ -5,6 +5,14 @@
 #                            (press C during the countdown to reboot later)
 #   minimal-update --yes     the same without install.sh's confirmation prompt
 #   minimal-update --full    also upgrade the whole system (pacman -Syu)
+#   minimal-update --rollback  go back to the version before the last update
+#                            (configs redeployed, then the same reboot)
+#   minimal-update --force   install the newest version even when it is the
+#                            one you went back from
+#
+# Each update records the version it replaces (scripts/rollback.sh). If the
+# new shell will not start after the reboot, shell-run.sh goes back to it by
+# itself; a version you went back from is skipped until main has a newer one.
 #
 # By default the system upgrade is skipped when every package Minimal needs
 # is already installed (install.sh --skip-upgrade), so an update takes
@@ -62,12 +70,35 @@ main() {
     fi
     cd "$root"
 
-    local before
+    local arg rollback=false force=false
+    local -a passthrough=()
+    for arg in "$@"; do
+        case $arg in
+            --rollback) rollback=true ;;
+            --force) force=true ;;
+            *) passthrough+=("$arg") ;;
+        esac
+    done
+    set -- "${passthrough[@]}"
+
+    if $rollback; then
+        [[ -f scripts/rollback.sh ]] || fail "this version cannot roll back yet; update once first."
+        bash scripts/rollback.sh shell || fail "nothing was changed."
+        note "redeploying the earlier version with install.sh..."
+        MINIMAL_REBOOT_BY_CALLER=1 ./install.sh --skip-upgrade "$@" \
+            || fail "install.sh stopped (see above). The checkout is already back; run ./install.sh in $root to finish."
+        printf '\nMinimal went back to %s. minimal-update skips the version you left until a newer one is out.\n' \
+            "$(git log --oneline -1)"
+        exec bash "$root/scripts/reboot-after.sh" update
+    fi
+
+    local before before_full
     before=$(git rev-parse --short HEAD 2>/dev/null || printf 'unknown')
+    before_full=$(git rev-parse HEAD 2>/dev/null || true)
 
     # The picker writes its layout choice into a tracked file; keep it unless
     # the update changes that file itself.
-    local picker="picker/config.json" picker_copy=""
+    local picker="picker/config.json" picker_copy="" stashed=false
     if [[ -f $picker && ! -L $picker ]] && ! git diff --quiet HEAD -- "$picker" 2>/dev/null; then
         picker_copy=$(mktemp)
         cp -- "$picker" "$picker_copy"
@@ -76,11 +107,25 @@ main() {
     # local changes; stashing them would strip the executable bit again.
     if [[ -n $(git -c core.fileMode=false status --porcelain -- . ":(exclude)$picker") ]]; then
         git -c core.fileMode=false stash push -q -u -m "minimal-update $(date +%F-%H%M) from $before" -- . ":(exclude)$picker"
+        stashed=true
         note "set your local changes aside: git stash list (newest first)"
     fi
 
     note "fetching the latest version..."
     git fetch -q origin || fail "could not reach origin; check the network and try again."
+    # A version you rolled back from is not installed again by itself.
+    local held=""
+    [[ -f scripts/rollback.sh ]] && held=$(bash scripts/rollback.sh held 2>/dev/null || true)
+    if [[ -n $held ]]; then
+        if [[ $(git rev-parse origin/main) == "$held" ]] && ! $force; then
+            note "the newest version (${held:0:7}) is the one you went back from; nothing newer yet."
+            note "minimal-update --force installs it anyway."
+            if $stashed; then git stash pop -q && note "your local changes are back in place."; fi
+            [[ -n $picker_copy ]] && rm -f -- "$picker_copy"
+            exit 0
+        fi
+        bash scripts/rollback.sh release
+    fi
     git checkout -q main 2>/dev/null || git checkout -q -B main origin/main
     # `git stash` only protects the worktree. A local commit on main is not
     # stashed, and reset --hard would delete it without a trace. Refuse to
@@ -90,6 +135,12 @@ main() {
              "Back them up (git branch backup/\$(date +%F)) or rebase before updating."
     fi
     git reset -q --hard origin/main
+    # Remember the version just replaced (commit and binaries, before
+    # install.sh rebuilds them) for --rollback and the automatic undo.
+    if [[ -n $before_full && $before_full != "$(git rev-parse HEAD)" && -f scripts/rollback.sh ]]; then
+        bash scripts/rollback.sh record "$before_full" >/dev/null \
+            || note "could not record the previous version; --rollback will not be available."
+    fi
     if [[ -n $picker_copy ]]; then
         if git diff --quiet "$before" HEAD -- "$picker" 2>/dev/null; then
             cp -- "$picker_copy" "$picker"
@@ -102,7 +153,6 @@ main() {
     # Every update ends with a reboot (below, after the summary), so the
     # installer must not reboot by itself half way through this script.
     local -a install_args=(--skip-upgrade)
-    local arg
     for arg in "$@"; do
         if [[ $arg == --full ]]; then
             install_args=()

@@ -66,6 +66,19 @@ Here is what it does, step by step:
    (packages, drivers, services, keybinds and the shell) starts fresh. Save
    open work first, or press C during the countdown to reboot later.
 
+**If an update goes wrong.** Each update remembers the version it replaced.
+
+- If the new shell will not start after the reboot, Minimal goes back to the
+  previous version by itself and tells you.
+- To go back yourself, run `minimal-update --rollback` (it redeploys the
+  older version, then reboots). A version you went back from is skipped
+  until a newer one is out; `minimal-update --force` installs it anyway.
+- If the shell keeps stopping for another reason, a small **safe mode** pill
+  takes its place: the clock, workspaces and battery, plus Try again, Undo
+  last update, Save a report and the power buttons.
+- If one part of the shell is broken (a page, the power menu), only that part
+  is missing; everything else keeps working and a notice names it.
+
 **Coming from Zenith?** The project was renamed. Your install predates the
 `minimal-update` command, so run it once straight from GitHub. This works from
 any shell, fish included:

@@ -815,7 +815,7 @@ grep -Fq 'WlrLayershell.namespace: "minimal:power"' "$ROOT/panels/PowerOverlay.q
 # ...and the layer rule that matches its namespace must enable blur.
 awk '/namespace = "\^\(minimal:power\)\$"/,/^}\)$/' "$ROOT/hypr/rules.lua" > "$tmp/power-rule"
 grep -Eq '^ *blur *= *true,' "$tmp/power-rule"
-grep -Fq 'PowerOverlay {' "$ROOT/shell.qml"
+grep -Fq 'source: Qt.resolvedUrl("panels/PowerOverlay.qml")' "$ROOT/shell.qml"
 
 if grep -q 'ALT + L' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"; then fail 'shortcuts.lua still lists ALT + L'; fi
 printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'bind("SUPER + ALT + L", paths.quote(paths.root .. "/scripts/lock.sh"))' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
@@ -890,7 +890,7 @@ for layout in floating coverflow grid-view; do
     fi
     grep -q 'Zn.close()' "$ROOT/picker/layouts/shell-$layout.qml"
 done
-grep -q '^    PickerHost {' "$ROOT/shell.qml"
+grep -Fq 'source: Qt.resolvedUrl("picker/PickerHost.qml")' "$ROOT/shell.qml"
 grep -q 'active: root.open$' "$ROOT/picker/PickerHost.qml"
 grep -q 'target: "picker"' "$ROOT/core/ShellActions.qml"
 if grep -q 'toggle", "picker"' "$ROOT/core/ShellActions.qml" "$ROOT/panels/DashboardQuickStrip.qml"; then

@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
 import "../core"
-import "../panels"
 import "../services"
 
 Item {
@@ -206,6 +205,9 @@ Item {
         }
 
         // Pages are loaded on demand and retained briefly after closing.
+        // Each comes from its file (source:, not an inline type), so a
+        // mistake in one page shows "Unable to load this page" there instead
+        // of stopping the whole Island from loading.
 
         Loader {
             asynchronous: true
@@ -220,10 +222,7 @@ Item {
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
             onLoaded: item.visible = Qt.binding(() => root.notificationsOpen)
-            sourceComponent: NotificationCenter {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+            source: Qt.resolvedUrl("../panels/NotificationCenter.qml")
         }
 
         Loader {
@@ -238,14 +237,12 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.captureOpen)
-            sourceComponent: CapturePage {
-                monitor: root.monitor
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onDismissRequested: forceDormant =>
-                    root.dismissRequested(forceDormant)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.captureOpen)
+                item.monitor = Qt.binding(() => root.monitor)
+                item.dismissRequested.connect(forceDormant => root.dismissRequested(forceDormant))
             }
+            source: Qt.resolvedUrl("../panels/CapturePage.qml")
         }
 
         Loader {
@@ -260,14 +257,14 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.settingsOpen)
-            sourceComponent: SettingsPage {
-                section: root.settingsSection
-                onSectionChanged: root.settingsSection = section
-                monitor: root.monitor
-                Layout.fillWidth: true
-                Layout.fillHeight: true
+            onLoaded: {
+                const page = item
+                page.visible = Qt.binding(() => root.settingsOpen)
+                page.section = Qt.binding(() => root.settingsSection)
+                page.sectionChanged.connect(() => root.settingsSection = page.section)
+                page.monitor = Qt.binding(() => root.monitor)
             }
+            source: Qt.resolvedUrl("../panels/SettingsPage.qml")
         }
 
         Loader {
@@ -282,12 +279,11 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.overviewOpen)
-            sourceComponent: Dashboard {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onPageRequested: page => root.pageSelected(page)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.overviewOpen)
+                item.pageRequested.connect(page => root.pageSelected(page))
             }
+            source: Qt.resolvedUrl("../panels/Dashboard.qml")
         }
 
         Loader {
@@ -303,10 +299,7 @@ Item {
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
             onLoaded: item.visible = Qt.binding(() => root.controlCenterOpen)
-            sourceComponent: ControlCenter {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
+            source: Qt.resolvedUrl("../panels/ControlCenter.qml")
         }
 
         Loader {
@@ -321,13 +314,12 @@ Item {
             // confirmation state or mark notifications read in
             // onVisibleChanged, which never fires if the item stays
             // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.insightOpen)
-            sourceComponent: InsightCenter {
-                selectedPage: root.page
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                onPageRequested: page => root.pageSelected(page)
+            onLoaded: {
+                item.visible = Qt.binding(() => root.insightOpen)
+                item.selectedPage = Qt.binding(() => root.page)
+                item.pageRequested.connect(page => root.pageSelected(page))
             }
+            source: Qt.resolvedUrl("../panels/InsightCenter.qml")
         }
 
     }
