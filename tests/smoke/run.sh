@@ -177,7 +177,9 @@ for entry in "${pages[@]}"; do
     shot "$file"
     if ! alive; then fail "$name: the shell exited"; break; fi
     pixels=$(changed "$file")
-    if (( ${pixels:-0} < 5000 )); then
+    # 1000 px is far above the noise floor of a resting screen (a few px)
+    # and below even a dark overlay sitting on a dark background.
+    if (( ${pixels:-0} < 1000 )); then
         fail "$name: opening it did not change the screen (${pixels:-0} px)"
     else
         pass "$name opens (${pixels} px changed)"
