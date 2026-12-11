@@ -178,21 +178,22 @@ QtObject {
         previousNetworkTime = now
     }
 
-    function appendHistory(list, value): var {
-        const next = list.length >= historyLength
-            ? list.slice(list.length - historyLength + 1) : list.slice()
-        next.push(value)
-        return next
+    // `count` copies: one reading taken while no graph was visible stands
+    // for every interval it averaged (see historyTimer).
+    function appendHistory(list, value, count): var {
+        const copies = Math.max(1, Math.min(historyLength, Math.round(count || 1)))
+        const next = list.concat(Array(copies).fill(value))
+        return next.length > historyLength ? next.slice(next.length - historyLength) : next
     }
 
     // Unavailable readings record as zero once a history exists, so old
     // samples keep scrolling out instead of posing as recent ones.
-    function recordHistory(): void {
+    function recordHistory(count): void {
         if (cpuAvailable || cpuHistory.length)
-            cpuHistory = appendHistory(cpuHistory, cpuAvailable ? cpuUsage : 0)
+            cpuHistory = appendHistory(cpuHistory, cpuAvailable ? cpuUsage : 0, count)
         if (networkAvailable || downHistory.length) {
-            downHistory = appendHistory(downHistory, networkAvailable ? networkDownRate : 0)
-            upHistory = appendHistory(upHistory, networkAvailable ? networkUpRate : 0)
+            downHistory = appendHistory(downHistory, networkAvailable ? networkDownRate : 0, count)
+            upHistory = appendHistory(upHistory, networkAvailable ? networkUpRate : 0, count)
         }
     }
 
@@ -361,8 +362,13 @@ QtObject {
 
     // FileView.reload() is asynchronous; record the previous tick's samples
     // first so each history entry pairs CPU and network from the same read.
+    property real lastHistorySample: 0
     function sampleHistory(): void {
-        recordHistory()
+        const now = Date.now()
+        const steps = lastHistorySample > 0
+            ? Math.round((now - lastHistorySample) / Config.system.metricsInterval) : 1
+        lastHistorySample = now
+        recordHistory(Math.max(1, Math.min(historyHiddenFactor, steps)))
         cpuStats.reload()
         networkStats.reload()
     }
@@ -475,8 +481,13 @@ QtObject {
 
     // The one always-on timer: two small /proc reads per tick for the CPU
     // and network graphs. Everything else above stays dormant while hidden.
+    // While no graph is on screen it wakes 5x less often: CPU use and network
+    // rates are differences between two reads, so one read every 10 s is the
+    // true average of those 10 s, and it fills the graph's 5 points.
+    readonly property int historyHiddenFactor: 5
     property Timer historyTimer: Timer {
-        interval: Config.system.metricsInterval
+        interval: root.consumerVisible ? Config.system.metricsInterval
+            : Config.system.metricsInterval * root.historyHiddenFactor
         running: Config.system.backgroundHistory || root.consumerVisible
         repeat: true
         triggeredOnStart: true
@@ -531,9 +542,20 @@ QtObject {
         }
     }
 
+    // The GPU and sensor probes feed only what a visible reading shows, so
+    // they run the first time one appears instead of at every login.
+    property bool hardwareProbed: false
+    onConsumerVisibleChanged: {
+        if (consumerVisible && !hardwareProbed) {
+            hardwareProbed = true
+            gpuQuery.running = true
+            sensorPathQuery.running = true
+        }
+    }
+
     property Process gpuQuery: Process {
         command: ["lspci", "-mm"]
-        running: true
+        running: false
 
         stdout: StdioCollector {
             onStreamFinished: root.parseGpuModels(text)
@@ -547,7 +569,7 @@ QtObject {
 
     property Process sensorPathQuery: Process {
         command: [Quickshell.shellDir + "/scripts/system-sensor-paths.sh"]
-        running: true
+        running: false
 
         stdout: StdioCollector {
             onStreamFinished: root.applySensorPaths(text)

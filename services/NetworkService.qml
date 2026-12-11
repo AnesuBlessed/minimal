@@ -489,51 +489,10 @@ QtObject {
 
     property string runtimeQueryOutput: ""
 
-    // Quickshell 0.3.1 binds its NetworkManager backend only once. A daemon
-    // restart replaces its D-Bus owner, leaving the old device objects stale.
-    property string networkManagerOwner: ""
-    property bool networkManagerChecked: false
-    property string queriedNetworkManagerOwner: ""
-    //
-    // The owner is polled rather than watched: an unprivileged session cannot
-    // `busctl monitor` the system bus (BecomeMonitor is denied), so a signal
-    // subscription is not available here. Each check is a fork + busctl call
-    // (~5 ms on this class of hardware), so the cadence is a compromise: fast
-    // enough that a restarted daemon is picked up without the user noticing,
-    // slow enough that a permanently idle shell is not forking 20 times a
-    // minute. It fires once immediately at login.
-    property Timer networkManagerCheck: Timer {
-        interval: 30000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!networkManagerQuery.running)
-                networkManagerQuery.running = true
-        }
-    }
-    property Process networkManagerQuery: Process {
-        command: ["busctl", "--system", "call", "org.freedesktop.DBus",
-            "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetNameOwner",
-            "s", "org.freedesktop.NetworkManager"]
-        stdout: StdioCollector {
-            onStreamFinished: root.queriedNetworkManagerOwner = text.trim()
-        }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0) {
-                root.networkManagerChecked = true
-                return
-            }
-            const match = /^s "([^"]+)"$/.exec(root.queriedNetworkManagerOwner)
-            if (!match)
-                return
-            const owner = match[1]
-            if (root.networkManagerChecked && owner !== root.networkManagerOwner)
-                console.info("Minimal: NetworkManager was restarted")
-            root.networkManagerOwner = owner
-            root.networkManagerChecked = true
-        }
-    }
+    // (A 30-second busctl poll of NetworkManager's D-Bus owner used to live
+    // here. It only ever wrote "NetworkManager was restarted" to the log, at
+    // the cost of ~2,900 processes a day; it was removed for performance.)
+
     property Process runtimeQuery: Process {
         running: false
         stdout: StdioCollector {

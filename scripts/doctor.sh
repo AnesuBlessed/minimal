@@ -60,6 +60,9 @@ report() {
             | grep -E -i 'error|warn|unavailable|failed|cannot|illegal' | tail -n 60
     fi
 
+    section "Performance (5 s sample)"
+    run bash "$ROOT/scripts/perf-snapshot.sh" 5
+
     section "Shell restarts"
     tail -n 20 "$STATE/shell-restarts.log" 2>/dev/null || echo "none"
 

@@ -116,10 +116,19 @@ case "$1" in
         prev=0
         last_pos=
         i=0
+        # Ticks the pointer has not moved. A resting pointer is sampled less
+        # often: 4x a second for 2 s, then 2x a second, then every 1.5 s
+        # after half a minute (someone away, or the screen already off).
+        # A long idle lock thus costs ~80 processes a minute, not ~500,
+        # and the first move still wakes the fast rate.
+        rest=0
+        tick=$TICK
         while :; do
             i=$((i + 1))
-            # Stop if the locker is gone. Check every ~2s, not every tick.
-            if [ $((i % 10)) -eq 0 ] && ! pgrep -x hyprlock >/dev/null 2>&1; then
+            # Stop if the locker is gone: every ~2 s at the fast rate, every
+            # tick once slowed down.
+            if { [ $((i % 8)) -eq 0 ] || [ "$tick" != "$TICK" ]; } \
+                && ! pgrep -x hyprlock >/dev/null 2>&1; then
                 break
             fi
             # A resting pointer costs one hyprctl call per tick and nothing
@@ -128,16 +137,24 @@ case "$1" in
                 if [ "$POS" != "$last_pos" ]; then
                     last_pos=$POS
                     detect
+                    rest=0
+                else
+                    rest=$((rest + 1))
                 fi
             else
                 last_pos=
                 HOVER=0
+                rest=$((rest + 1))
             fi
             if [ "$HOVER" != "$prev" ]; then
                 printf '%s\n' "$HOVER" > "$STATE"
                 prev=$HOVER
             fi
-            sleep "$TICK"
+            if [ "$rest" -lt 8 ]; then tick=$TICK
+            elif [ "$rest" -lt 60 ]; then tick=0.5
+            else tick=1.5
+            fi
+            sleep "$tick"
         done
         rm -f "$STATE"
         ;;
