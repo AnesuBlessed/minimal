@@ -15,8 +15,13 @@ urgent ones), because they play over whatever you are listening to;
 Settings → Sounds sets their level on top.
 
 The set is generated, so it is ours to ship (no sound theme licence), and
-`python3 tools/render-sounds.py` rebuilds it byte for byte (the shutter's
-noise uses a fixed seed). Standard library only.
+`python3 tools/render-sounds.py` rebuilds it byte for byte (the noise in
+the clicks uses fixed seeds). Standard library only.
+
+Lock, unlock and the screenshot are tactile instead of tonal: a latch
+closing and opening, and a two-curtain camera shutter, built from felt
+knocks (a low tone whose pitch drops as it is struck) and resonant clicks
+(a noise burst rung through a band-pass, like a small metal part).
 """
 import math
 import random
@@ -97,21 +102,56 @@ def pad(freq, start, length, level=1.0):
     return voice
 
 
-def tick(start, length, level=1.0, seed=7):
-    """A short, low-passed noise tick (the shutter)."""
+def knock(freq, start, level=1.0, decay=0.04, drop=0.6):
+    """A felt-damped body knock (the "thock" of a latch or a key): a low
+    tone whose pitch falls quickly onto `freq` as it is struck, dying away
+    fast like a padded surface."""
+    length = decay * 10
+
+    def voice(t):
+        local = t - start
+        if local < 0 or local > length:
+            return 0.0
+        # The pitch starts `drop` above and settles within ~10 ms; this is
+        # the phase of that bend, integrated in closed form.
+        phase = 2 * math.pi * freq * (local + drop * 0.008 * (1 - math.exp(-local / 0.008)))
+        envelope = onset(local, 0.0012) * math.exp(-local / decay)
+        # Overtones carry the knock on small laptop speakers, which play
+        # little below ~200 Hz.
+        return level * envelope * (math.sin(phase) + 0.35 * math.sin(2 * phase) + 0.12 * math.sin(3 * phase))
+    return voice
+
+
+def click(start, length, center, q=2.0, level=1.0, seed=5):
+    """A short resonant click: a noise burst through a band-pass at
+    `center` Hz, so it rings like a small part (a latch tongue, a shutter
+    leaf) instead of hissing."""
     rng = random.Random(seed)
-    samples = [rng.uniform(-1, 1) for _ in range(int(length * RATE) + 2)]
-    smooth, out = 0.0, []
-    for value in samples:
-        smooth += 0.22 * (value - smooth)  # one-pole low-pass: no hiss
-        out.append(smooth)
+    count = int(length * RATE) + 2
+    w0 = 2 * math.pi * center / RATE
+    alpha = math.sin(w0) / (2 * q)
+    a0 = 1 + alpha
+    b0, b2 = alpha / a0, -alpha / a0
+    a1, a2 = -2 * math.cos(w0) / a0, (1 - alpha) / a0
+    x1 = x2 = y1 = y2 = 0.0
+    out = []
+    for i in range(count):
+        local = i / RATE
+        # The burst itself is very short; the band-pass rings on after it.
+        x = rng.uniform(-1, 1) * onset(local, 0.0008) * math.exp(-local / (length * 0.18))
+        y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2
+        x2, x1, y2, y1 = x1, x, y1, y
+        out.append(y)
+    top = max(abs(v) for v in out) or 1.0
+    out = [v / top for v in out]
 
     def voice(t):
         local = t - start
         if local < 0 or local >= length:
             return 0.0
-        envelope = onset(local, 0.0015) * math.exp(-10.0 * local / length)
-        return level * envelope * out[int(local * RATE)] * 3.0
+        # Fade the ring out over the last third (it never stops on a step).
+        tail = min(1.0, (length - local) / (length / 3))
+        return level * out[int(local * RATE)] * tail
     return voice
 
 
@@ -199,19 +239,29 @@ SOUNDS = {
     # Devices: a quick mallet fifth, up when one arrives, down when it goes.
     "device-in": dict(voices=[struck(D5, 0, 0.75, 0.09), struck(A5, 0.08, 0.75, 0.12)]),
     "device-out": dict(voices=[struck(A5, 0, 0.75, 0.09), struck(D5, 0.08, 0.75, 0.12)]),
-    # A soft camera shutter: two muffled ticks with a hint of body.
-    "shutter": dict(wet=0.06, voices=[
-        tick(0, 0.045, 0.9, seed=3), struck(1760, 0, 0.12, 0.015, WOOD, attack=0.001),
-        tick(0.07, 0.07, 0.7, seed=11)]),
+    # A camera shutter, softly: the first curtain (a leaf ringing over a low
+    # body thump), then the second one a beat later, a little lighter.
+    "shutter": dict(wet=0.05, voices=[
+        click(0, 0.035, 2300, 1.4, 0.75, seed=3), click(0.001, 0.03, 5000, 7.0, 0.22, seed=4),
+        knock(A4 / 2, 0, 0.5, 0.011, 0.9),
+        click(0.088, 0.04, 1900, 1.4, 0.6, seed=11), click(0.089, 0.032, 4400, 7.0, 0.18, seed=12),
+        knock(FS4 / 2, 0.088, 0.4, 0.012, 0.9)]),
     # Recording: bells, so they never pass for a device or a notification.
     "record-start": dict(voices=[struck(D5, 0, 0.7, 0.12, BELL), struck(A5, 0.1, 0.75, 0.16, BELL)]),
     "record-stop": dict(voices=[struck(A5, 0, 0.7, 0.12, BELL), struck(D5, 0.1, 0.75, 0.16, BELL)]),
     # Something did not work: a low, muted double knock, never a buzz.
     "error": dict(wet=0.1, voices=[struck(E4, 0, 0.9, 0.06, WOOD), struck(D4, 0.12, 0.9, 0.08, WOOD)]),
-    # Lock: a glass glide settling down, with a soft low note under it.
-    "lock": dict(voices=[glide(A4, D4, 0, 0.18, 0.8), struck(D4, 0.16, 0.3, 0.15, BELL)]),
-    # Unlock: the glide rising, with a sparkle as it opens.
-    "unlock": dict(voices=[glide(D5, A5, 0, 0.16, 0.8), struck(D6, 0.15, 0.2, 0.11)]),
+    # Lock: a latch closing, "tk-thock": a small high catch, then a soft,
+    # deep padded knock as it seats. Falls, like every "off" sound.
+    "lock": dict(wet=0.08, voices=[
+        click(0, 0.025, 3300, 4.0, 0.28, seed=21), knock(A4, 0, 0.22, 0.014, 0.4),
+        knock(A4 / 2, 0.055, 1.0, 0.03, 0.7), click(0.055, 0.03, 1100, 2.0, 0.42, seed=22)]),
+    # Unlock: the latch opening, "thock-tk": a lighter knock, a brighter
+    # catch above it, and a faint shimmer as it lets go. Rises.
+    "unlock": dict(wet=0.1, voices=[
+        knock(D4, 0, 0.8, 0.028, 0.6), click(0, 0.028, 1500, 2.0, 0.35, seed=31),
+        click(0.06, 0.025, 3700, 4.0, 0.3, seed=32), knock(D5, 0.06, 0.3, 0.02, 0.35),
+        struck(A5 * 2, 0.07, 0.06, 0.06, BELL)]),
     # Login: a warm rising arpeggio over a soft chord, the room a little bigger.
     "login": dict(wet=0.22, voices=[
         pad(D4, 0, 1.5, 0.35), pad(A4, 0.05, 1.4, 0.25),

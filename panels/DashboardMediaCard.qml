@@ -95,35 +95,50 @@ DashboardCard {
             anchors.margins: Theme.space3
             spacing: Theme.space3
 
-            // Album art sits in a circle; a video thumbnail keeps its 16:9
-            // frame, which a circle would crop. Never stretched to the
-            // card's height.
-            ClippingRectangle {
+            // Album art sits in a circle inside the music ring; a video
+            // thumbnail keeps its 16:9 frame, which a circle would crop, and
+            // has no ring. Never stretched to the card's height.
+            Item {
                 id: coverFrame
                 objectName: "dashboard-media-cover"
-                readonly property real side: Math.max(64, Math.min(mediaRow.height,
-                    root.width * 0.34, 156))
-                readonly property real frameWidth: artPalette.video
-                    ? Math.max(side, Math.min(root.width * 0.42, side * 16 / 9)) : side
+                readonly property bool round: !artPalette.video
+                readonly property real side: Math.max(72, Math.min(mediaRow.height,
+                    root.width * 0.38, 172))
+                readonly property real frameWidth: round ? side
+                    : Math.max(side, Math.min(root.width * 0.42, side * 16 / 9))
+                readonly property real coverSize: round ? Math.round(side * 0.66) : frameWidth
                 Layout.preferredWidth: frameWidth
-                Layout.preferredHeight: artPalette.video ? Math.round(frameWidth * 9 / 16) : side
+                Layout.preferredHeight: round ? side : Math.round(frameWidth * 9 / 16)
                 Layout.alignment: Qt.AlignVCenter
-                radius: artPalette.video ? Theme.radiusMedium : width / 2
-                color: Theme.fillSubtle
 
-                MediaArtwork {
-                    id: coverArtwork
+                MediaRing {
                     anchors.fill: parent
-                    artworkSource: MediaService.artwork
-                    active: root.visible && root.hasArt
+                    visible: coverFrame.round && MediaService.available
+                    coverSize: coverFrame.coverSize
+                    accent: root.mediaAccent
                 }
-                Text {
+
+                ClippingRectangle {
                     anchors.centerIn: parent
-                    visible: !coverArtwork.ready
-                    text: MediaService.available ? Icons.music : Icons.disc
-                    color: Theme.surfaceVariantText
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(28, true)
+                    width: coverFrame.round ? coverFrame.coverSize : parent.width
+                    height: coverFrame.round ? coverFrame.coverSize : parent.height
+                    radius: coverFrame.round ? width / 2 : Theme.radiusMedium
+                    color: Theme.fillSubtle
+
+                    MediaArtwork {
+                        id: coverArtwork
+                        anchors.fill: parent
+                        artworkSource: MediaService.artwork
+                        active: root.visible && root.hasArt
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: !coverArtwork.ready
+                        text: MediaService.available ? Icons.music : Icons.disc
+                        color: Theme.surfaceVariantText
+                        font.family: Icons.family
+                        font.pixelSize: Config.island.expandedPixelSize(28, true)
+                    }
                 }
             }
 
@@ -173,23 +188,35 @@ DashboardCard {
                         font.family: Typefaces.soft
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                     }
+                }
+                Item { Layout.fillHeight: true }
+                // Elapsed and total time at the two ends of the track.
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space2
                     Text {
-                        Layout.fillWidth: true
                         visible: MediaService.available && MediaService.duration > 0
-                        text: root.formatPosition(MediaService.position) + " / "
-                            + root.formatPosition(MediaService.duration)
+                        text: root.formatPosition(MediaService.position)
                         color: Qt.alpha(Theme.surfaceVariantText, 0.8)
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         font.features: { "tnum": 1 }
                     }
-                }
-                Item { Layout.fillHeight: true }
-                LevelTrack {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 3
-                    value: MediaService.progress
-                    accent: root.mediaAccent
+                    LevelTrack {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 3
+                        Layout.alignment: Qt.AlignVCenter
+                        value: MediaService.progress
+                        accent: root.mediaAccent
+                    }
+                    Text {
+                        visible: MediaService.available && MediaService.duration > 0
+                        text: root.formatPosition(MediaService.duration)
+                        color: Qt.alpha(Theme.surfaceVariantText, 0.8)
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                        font.features: { "tnum": 1 }
+                    }
                 }
                 Item {
                     Layout.preferredHeight: MediaService.available ? 56 : 0

@@ -139,4 +139,30 @@ done
 grep -q 'scripts/audio-setup.sh" apply' "$ROOT/install.sh" || fail "install.sh must apply the sound setup"
 grep -q 'scripts/audio-setup.sh" check' "$ROOT/scripts/self-check.sh" || fail "self-check must check sound"
 
+section "music levels for the media ring (cava-feed.sh)"
+feed=$(mktemp -d)
+mkdir -p "$feed/bin" "$feed/run"
+cat > "$feed/bin/cava" <<'MOCK'
+#!/bin/sh
+echo "cava $*"
+MOCK
+chmod +x "$feed/bin/cava"
+out=$(PATH="$feed/bin:/usr/bin:/bin" XDG_RUNTIME_DIR=$feed/run bash "$ROOT/scripts/cava-feed.sh" 24)
+[[ $out == "cava -p $feed/run/minimal/cava-24.conf" ]] || fail "cava-feed must exec cava with its own config: $out"
+conf=$feed/run/minimal/cava-24.conf
+for line in 'bars = 24' 'method = raw' 'raw_target = /dev/stdout' 'data_format = ascii' \
+        'ascii_max_range = 100' 'bar_delimiter = 59' 'frame_delimiter = 10' 'channels = mono' \
+        'method = pulse' 'framerate = 30'; do
+    grep -qx "$line" "$conf" || fail "cava config lacks: $line"
+done
+PATH="$feed/bin:/usr/bin:/bin" XDG_RUNTIME_DIR=$feed/run bash "$ROOT/scripts/cava-feed.sh" 'x; rm -rf /' >/dev/null
+grep -qx 'bars = 24' "$feed/run/minimal/cava-24.conf" || fail "a bad band count falls back to 24"
+rm "$feed/bin/cava"
+status=0; PATH="$feed/bin:/usr/bin:/bin" XDG_RUNTIME_DIR=$feed/run bash "$ROOT/scripts/cava-feed.sh" 24 || status=$?
+if command -v cava >/dev/null 2>&1 && [[ $(command -v cava) == /usr/bin/* ]]; then :; else
+    (( status == 127 )) || fail "without cava the feed exits 127 (motion fallback), got $status"
+fi
+rm -rf "$feed"
+grep -qE '^ +cava$' "$ROOT/install.sh" || fail "install.sh must install cava for the media ring"
+
 printf 'Audio tests passed.\n'

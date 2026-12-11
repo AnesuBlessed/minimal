@@ -98,7 +98,7 @@ Item {
             Item {
                 id: cover
                 objectName: "media-cover"
-                readonly property real side: Math.max(96, Math.min(root.compact ? 150 : 236,
+                readonly property real side: Math.max(96, Math.min(root.compact ? 168 : 256,
                     root.width * 0.36, root.height - (root.compact ? Theme.space3 : Theme.space5) * 2))
                 readonly property real frameWidth: root.video
                     ? Math.max(side, Math.min(root.width * (root.compact ? 0.38 : 0.40), side * 16 / 9))
@@ -106,6 +106,8 @@ Item {
                 Layout.preferredWidth: frameWidth
                 Layout.preferredHeight: root.video ? Math.round(frameWidth * 9 / 16) : side
                 Layout.alignment: Qt.AlignVCenter
+                // Album art leaves room around it for the music ring.
+                readonly property real inset: root.video ? 0 : Math.round(side * 0.13)
 
                 Behavior on Layout.preferredWidth {
                     NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
@@ -114,23 +116,32 @@ Item {
                     NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
                 }
 
+                MediaRing {
+                    anchors.fill: parent
+                    visible: !root.video
+                    coverSize: cover.side - cover.inset * 2
+                    accent: root.accent
+                }
+
                 Rectangle {
                     anchors.fill: parent
-                    anchors.margins: -2
-                    anchors.topMargin: 4
-                    anchors.bottomMargin: -10
+                    anchors.margins: cover.inset - 2
+                    anchors.topMargin: cover.inset + 4
+                    anchors.bottomMargin: cover.inset - 10
                     radius: root.video ? Theme.radiusLarge + 4 : Math.min(width, height) / 2
                     color: Qt.rgba(0, 0, 0, Theme.dark ? 0.16 : 0.08)
                 }
                 Rectangle {
                     anchors.fill: parent
-                    anchors.topMargin: 2
-                    anchors.bottomMargin: -4
+                    anchors.margins: cover.inset
+                    anchors.topMargin: cover.inset + 2
+                    anchors.bottomMargin: cover.inset - 4
                     radius: root.video ? Theme.radiusLarge + 1 : Math.min(width, height) / 2
                     color: Qt.rgba(0, 0, 0, Theme.dark ? 0.22 : 0.10)
                 }
                 ClippingRectangle {
                     anchors.fill: parent
+                    anchors.margins: cover.inset
                     radius: root.video ? Theme.radiusLarge : width / 2
                     color: Theme.fillHover
                     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0

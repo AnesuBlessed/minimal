@@ -13,6 +13,7 @@ Kicker 1.0 Kicker.qml
 ArtworkPalette 1.0 ArtworkPalette.qml
 MediaArtwork 1.0 MediaArtwork.qml
 MediaBackdrop 1.0 MediaBackdrop.qml
+MediaRing 1.0 MediaRing.qml
 MediaTransport 1.0 MediaTransport.qml
 RecordingDot 1.0 RecordingDot.qml
 RingGauge 1.0 RingGauge.qml

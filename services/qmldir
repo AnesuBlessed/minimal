@@ -1,6 +1,7 @@
 module Minimal.Services
 singleton AlertService 1.0 AlertService.qml
 singleton AudioService 1.0 AudioService.qml
+singleton AudioSpectrum 1.0 AudioSpectrum.qml
 singleton AppearanceService 1.0 AppearanceService.qml
 singleton AvatarService 1.0 AvatarService.qml
 singleton BatteryCareService 1.0 BatteryCareService.qml

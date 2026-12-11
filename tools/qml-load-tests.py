@@ -405,6 +405,26 @@ QtObject {{
         good.error === "", good.notice === null].join("|")
 }}
 ''')
+    # The media ring mirrors the music levels: highest band at the top, the
+    # bass at the bottom, both sides alike; nothing is asked of cava while
+    # nothing plays.
+    ring_qml = base / "RingCheck.qml"
+    ring_qml.write_text(f'''import QtQuick
+import "{(ROOT / "components").as_uri()}"
+import "{(ROOT / "services").as_uri()}"
+Item {{
+    property string result
+    MediaRing {{ id: ring; width: 200; height: 200 }}
+    Component.onCompleted: {{
+        const levels = []
+        for (let i = 0; i < AudioSpectrum.bands; i++) levels.push(i / (AudioSpectrum.bands - 1))
+        AudioSpectrum.levels = levels
+        result = [ring.levelAt(0), ring.levelAt(24), ring.levelAt(12) === ring.levelAt(36),
+            ring.levelAt(5) === ring.levelAt(43), ring.levelAt(12) > ring.levelAt(18),
+            AudioSpectrum.users, AudioSpectrum.source === ""].join("|")
+    }}
+}}
+''')
     for module, name, main_qml in loaders:
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(main_qml)))
         instance = component.create()
@@ -427,6 +447,12 @@ QtObject {{
         want = "true|true|true|42|screen-1|true|true"
         if got != want:
             problems.append(f"SafePanel isolation: got {got!r}, want {want!r}")
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ring_qml)))
+        check = component.create()
+        got = check.property("result") if check else "; ".join(e.toString() for e in component.errors())
+        want = "1|0|true|true|true|0|true"
+        if got != want:
+            problems.append(f"MediaRing levels: got {got!r}, want {want!r}")
     # Compile every other QML file (the vendored SDDM greeter runs elsewhere).
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
                            capture_output=True, text=True, check=True).stdout.split()
