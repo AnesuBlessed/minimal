@@ -69,6 +69,12 @@ cleanup() {
     if [[ -n ${GITHUB_ACTIONS:-} ]] && (( status != 0 || ${#failures[@]} )); then
         local f log
         for f in "${failures[@]}"; do annotate error Smoke "$f"; done
+        # Small copies of a few screenshots, readable without the artifact.
+        for f in 00-rest 01-dashboard 07-control-center 12-session; do
+            [[ -s $OUT/$f.png ]] || continue
+            printf '::notice title=screenshot %s::%s\n' "$f" \
+                "$(magick "$OUT/$f.png" -resize 640x -colors 48 -strip png8:- | base64 -w0)"
+        done
         for log in sway shell safe; do
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
