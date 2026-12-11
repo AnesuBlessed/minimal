@@ -5,6 +5,7 @@
 #   ./scripts/test.sh --quick       skip the slow display transaction suite (~3 min)
 #   ./scripts/test.sh qml installer only the named suites (see --list)
 #   ./scripts/test.sh --list        list suite names
+#   ./scripts/test.sh smoke         the real shell, headless (quickshell, sway, grim)
 #
 # Each suite runs even if an earlier one failed; a summary follows. Checks
 # that cannot run here (no cargo, Node, PySide6, ...) print SKIP. With
@@ -29,8 +30,11 @@ fi
 suites=(lint rust native-clients agents qml installer app-theme avatar backup bench display
     lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library shell)
 slow=(display)
+# Run only when named: the real shell needs quickshell, sway and grim (the
+# "Real shell (headless)" CI job runs it on Arch).
+on_request=(smoke)
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; }
 quick=false
 selected=()
 for arg in "$@"; do
@@ -40,7 +44,7 @@ for arg in "$@"; do
         -h|--help) usage; exit 0 ;;
         -*) usage >&2; exit 2 ;;
         *)
-            [[ " ${suites[*]} " == *" $arg "* ]] || { printf 'Unknown suite: %s\n' "$arg" >&2; exit 2; }
+            [[ " ${suites[*]} ${on_request[*]} " == *" $arg "* ]] || { printf 'Unknown suite: %s\n' "$arg" >&2; exit 2; }
             selected+=("$arg") ;;
     esac
 done
@@ -128,6 +132,13 @@ suite_agents() {
     return $status
 }
 suite_qml() { bash tests/qml-tests.sh; }
+suite_smoke() {
+    local tool
+    for tool in quickshell sway grim magick dbus-run-session; do
+        command -v "$tool" >/dev/null 2>&1 || { skip_suite "$tool not installed: real shell smoke test"; return; }
+    done
+    bash tests/smoke/run.sh
+}
 suite_installer() {
     bash tests/installer-tests.sh && python3 tools/installer-ui-tests.py
 }

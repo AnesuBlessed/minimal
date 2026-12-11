@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  MINIMAL — the real shell, headless
+# =============================================================================
+# Starts the actual Quickshell shell (not stubs) in a headless Wayland session
+# (sway, software rendering), then:
+#   1. waits for it to answer IPC and records the startup time,
+#   2. opens every page and panel the way the keybinds do, screenshots each
+#      one and checks it really changed the screen and the shell survived,
+#   3. measures the idle cost at rest against tests/smoke/budget.sh,
+#   4. starts safe mode and checks it comes up,
+#   5. fails on any QML/JavaScript error from Minimal's own files.
+#
+#   tests/smoke/run.sh            (needs quickshell, sway, grim, magick, dbus)
+#
+# Results land in build/smoke/: shell.log, screenshots, perf.txt, summary.txt.
+# CI runs it in an Arch container (.github/workflows/checks.yml). Every run is
+# isolated: its own HOME, runtime directory and session bus.
+set -uo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+OUT=${MINIMAL_SMOKE_OUT:-$ROOT/build/smoke}
+
+# A private session bus, like a login session has.
+if [[ -z ${MINIMAL_SMOKE_INNER:-} ]]; then
+    for tool in quickshell sway grim magick dbus-run-session; do
+        command -v "$tool" >/dev/null || { echo "smoke: $tool is not installed" >&2; exit 2; }
+    done
+    rm -rf -- "$OUT"; mkdir -p -- "$OUT"
+    MINIMAL_SMOKE_INNER=1 exec dbus-run-session -- bash "${BASH_SOURCE[0]}" "$@"
+fi
+
+# shellcheck source=tests/smoke/budget.sh
+source "$ROOT/tests/smoke/budget.sh"
+
+work=$(mktemp -d)
+export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
+export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
+export XDG_STATE_HOME=$HOME/.local/state XDG_DATA_HOME=$HOME/.local/share
+mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+export LANG=${LANG:-C.UTF-8} XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
+# A headless output, CPU rendering: what a GPU-less CI runner can do.
+export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+export QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software
+unset DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
+
+failures=()
+fail() { failures+=("$*"); printf 'FAIL  %s\n' "$*"; }
+pass() { printf 'ok    %s\n' "$*"; }
+sway_pid="" shell_pid=""
+cleanup() {
+    [[ -n $shell_pid ]] && kill "$shell_pid" 2>/dev/null
+    [[ -n $sway_pid ]] && kill "$sway_pid" 2>/dev/null
+    wait 2>/dev/null
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+
+# --- compositor -------------------------------------------------------------
+cat > "$work/sway.conf" <<'EOF'
+output HEADLESS-1 resolution 1920x1080 position 0 0 scale 1
+output * bg #20242c solid_color
+default_border none
+EOF
+sway -c "$work/sway.conf" > "$OUT/sway.log" 2>&1 &
+sway_pid=$!
+for _ in $(seq 1 100); do
+    socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' -quit)
+    [[ -n $socket ]] && break
+    sleep 0.1
+done
+if [[ -z ${socket:-} ]]; then
+    echo "smoke: sway did not start:" >&2; tail -n 30 "$OUT/sway.log" >&2; exit 1
+fi
+export WAYLAND_DISPLAY=$socket
+pass "headless Wayland session ($socket)"
+
+ipc() { timeout 10 quickshell ipc -p "$ROOT" call "$@" >/dev/null 2>&1; }
+alive() { kill -0 "$shell_pid" 2>/dev/null; }
+shot() { grim "$OUT/$1.png" 2>/dev/null; }
+# Pixels that differ from the resting screen (fuzz ignores antialiasing).
+changed() {
+    magick compare -metric AE -fuzz 4% "$OUT/00-rest.png" "$OUT/$1.png" null: 2>&1 >/dev/null \
+        | awk '{ printf "%d", $1 }'
+}
+
+# --- 1. startup -------------------------------------------------------------
+[[ -x $ROOT/build/minimal-native ]] || echo "note: build/minimal-native missing; run scripts/build-native.sh first"
+start=$(date +%s.%N)
+quickshell -n -p "$ROOT" > "$OUT/shell.log" 2>&1 &
+shell_pid=$!
+ready=""
+for _ in $(seq 1 240); do
+    alive || break
+    if timeout 5 quickshell ipc -p "$ROOT" show >/dev/null 2>&1; then ready=yes; break; fi
+    sleep 0.25
+done
+startup=$(awk -v a="$start" -v b="$(date +%s.%N)" 'BEGIN { printf "%.1f", b - a }')
+if [[ -z $ready ]]; then
+    fail "shell did not start (answered no IPC within 60 s)"
+    tail -n 60 "$OUT/shell.log"
+    exit 1
+fi
+pass "shell answers IPC after ${startup}s"
+awk -v s="$startup" -v max="$STARTUP_MAX_SECONDS" 'BEGIN { exit !(s <= max) }' \
+    || fail "startup took ${startup}s (budget ${STARTUP_MAX_SECONDS}s)"
+# The deferred login chores run 4 s in; let them finish.
+sleep 8
+shot 00-rest || fail "screenshot failed"
+rest_spread=$(magick "$OUT/00-rest.png" -format '%[fx:standard_deviation]' info: 2>/dev/null || echo 0)
+if awk -v s="$rest_spread" 'BEGIN { exit !(s > 0.005) }'; then
+    pass "resting screen is drawn"
+else
+    fail "resting screen is blank (no Island drawn?)"
+fi
+
+# --- 2. every page ----------------------------------------------------------
+# name | open call | close call. Each must change the screen and leave the
+# shell running.
+pages=(
+    "dashboard|insights dashboard|control-center close"
+    "weather|insights weather|control-center close"
+    "calendar|insights calendar|control-center close"
+    "media|insights media|control-center close"
+    "system|insights system|control-center close"
+    "battery|insights battery|control-center close"
+    "control-center|control-center open|control-center close"
+    "notifications|notifications open|notifications close"
+    "settings|settings open|settings close"
+    "settings-idle|settings idle|settings close"
+    "settings-displays|settings displays|settings close"
+    "session|session-page open|session-page close"
+    "capture|capture-page open|capture-page close"
+    "picker|picker open|picker close"
+)
+i=0
+for entry in "${pages[@]}"; do
+    IFS='|' read -r name open close <<< "$entry"
+    i=$((i + 1)); file=$(printf '%02d-%s' "$i" "$name")
+    # shellcheck disable=SC2086 # "target function" is two words on purpose
+    if ! ipc $open; then fail "$name: IPC call '$open' failed"; continue; fi
+    sleep 2.5
+    shot "$file"
+    if ! alive; then fail "$name: the shell exited"; break; fi
+    pixels=$(changed "$file")
+    if (( ${pixels:-0} < 5000 )); then
+        fail "$name: opening it did not change the screen (${pixels:-0} px)"
+    else
+        pass "$name opens (${pixels} px changed)"
+    fi
+    # shellcheck disable=SC2086
+    ipc $close || fail "$name: IPC call '$close' failed"
+    sleep 1.5
+done
+
+# Back at rest: the screen matches the first resting screenshot again (the
+# clock may have ticked, hence the allowance).
+if alive; then
+    sleep 2
+    shot 99-rest-again
+    back=$(changed 99-rest-again)
+    if (( ${back:-0} > 60000 )); then
+        fail "something stayed open after closing every page (${back} px differ from rest)"
+    else
+        pass "everything closed again"
+    fi
+fi
+
+# --- 3. idle cost -----------------------------------------------------------
+if alive; then
+    sleep 10
+    bash "$ROOT/scripts/perf-snapshot.sh" --kv 20 > "$OUT/perf.txt"
+    # shellcheck disable=SC1090
+    source <(grep -E '^[a-z_]+=[0-9.a-z]*$' "$OUT/perf.txt")
+    budget() { # label value max unit
+        if awk -v v="${2:-}" -v max="$3" 'BEGIN { exit !(v != "" && v <= max) }'; then
+            pass "$1 $2$4 (budget $3$4)"
+        else
+            fail "$1 ${2:-?}$4 is over the budget of $3$4"
+        fi
+    }
+    budget "idle CPU" "${shell_cpu_percent:-}" "$SHELL_CPU_MAX" "%"
+    budget "memory" "${shell_memory_mb:-}" "$SHELL_MEMORY_MAX_MB" " MB"
+    budget "idle new processes" "${new_processes_per_minute:-}" "$NEW_PROCESSES_MAX" "/min"
+    budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
+fi
+
+# --- 4. safe mode -----------------------------------------------------------
+if [[ -n $shell_pid ]]; then kill "$shell_pid" 2>/dev/null; wait "$shell_pid" 2>/dev/null; fi
+shell_pid=""
+MINIMAL_SAFE_ROOT=$ROOT MINIMAL_SAFE_REASON="smoke test" \
+    quickshell -n -p "$ROOT/safe" > "$OUT/safe.log" 2>&1 &
+shell_pid=$!
+sleep 8
+if alive; then
+    shot safe-mode
+    pass "safe mode starts"
+else
+    fail "safe mode exited"; tail -n 30 "$OUT/safe.log"
+fi
+
+# --- 5. errors from Minimal's own QML ----------------------------------------
+# Environment gaps (no NetworkManager, UPower, PipeWire or Hyprland in a
+# container) are expected and listed in tests/smoke/allowed.txt; anything
+# else naming one of our files is a bug.
+pattern='TypeError|ReferenceError|SyntaxError|RangeError|is not a type|is not defined|is not a function|Cannot assign|Unable to assign|Cannot read propert|Cannot call method|Binding loop|unavailable|is not installed|Failed to load|failed to load|Error:|Could not|Non-existent'
+grep -hE "$pattern" "$OUT/shell.log" "$OUT/safe.log" 2>/dev/null \
+    | grep -E "$ROOT|file://|qml:|@[a-zA-Z/]+\.qml" \
+    | sed -E 's/\x1b\[[0-9;]*m//g' \
+    | grep -vEf <(grep -vE '^(#|$)' "$ROOT/tests/smoke/allowed.txt") \
+    | sed "s#file://$ROOT/##g; s#$ROOT/##g" | sort | uniq -c | sort -rn > "$OUT/errors.txt"
+if [[ -s $OUT/errors.txt ]]; then
+    fail "$(wc -l < "$OUT/errors.txt") distinct QML error(s) from Minimal's files:"
+    sed 's/^/        /' "$OUT/errors.txt" | head -n 40
+else
+    pass "no QML errors from Minimal's files"
+fi
+
+# --- report -----------------------------------------------------------------
+{
+    printf 'startup_seconds=%s\n' "$startup"
+    cat "$OUT/perf.txt" 2>/dev/null
+    printf 'failures=%s\n' "${#failures[@]}"
+} > "$OUT/summary.txt"
+if [[ -n ${GITHUB_ACTIONS:-} ]]; then
+    # Annotations are readable without downloading the artifact.
+    printf '::notice title=Smoke summary::%s\n' "$(tr '\n' ' ' < "$OUT/summary.txt")"
+    for f in "${failures[@]}"; do printf '::error title=Smoke::%s\n' "$f"; done
+    if [[ -s $OUT/errors.txt ]]; then
+        printf '::error title=QML errors::%s\n' "$(head -c 6000 "$OUT/errors.txt" | sed ':a;N;$!ba;s/%/%25/g;s/\n/%0A/g')"
+    fi
+fi
+if (( ${#failures[@]} )); then
+    printf '\n%d smoke check(s) failed. Screenshots and logs: %s\n' "${#failures[@]}" "${OUT#"$ROOT"/}"
+    exit 1
+fi
+printf '\nReal shell smoke test passed. Screenshots and logs: %s\n' "${OUT#"$ROOT"/}"

@@ -68,16 +68,10 @@ mkdir -p "$tmp/source" "$tmp/output"
 git archive "$target" 9>&- | tar -xf - -C "$tmp/source" 9>&- || fail 'Could not stage update sources.'
 [[ -f $tmp/source/native/Cargo.lock ]] || fail 'Update is missing its native build files.'
 printf 'Building update before applying it...\n'
-gcc -O3 -Wall -Wextra "$tmp/source/native/minimal-ctl.c" -o "$tmp/output/minimal-ctl" 9>&-
-gcc -O3 -Wall -Wextra "$tmp/source/native/minimal-notifyctl.c" -o "$tmp/output/minimal-notifyctl" 9>&-
-# Session agents (USB drives, polkit) speak D-Bus through libsystemd.
-read -r -a sdbus <<< "$(pkg-config --cflags --libs libsystemd 2>/dev/null || echo -lsystemd)"
-for agent in minimal-usbd minimal-polkit; do
-    gcc -O2 -Wall -Wextra "$tmp/source/native/$agent.c" -o "$tmp/output/$agent" "${sdbus[@]}" 9>&-
-done
-cargo build --release --locked --manifest-path "$tmp/source/native/Cargo.toml" --target-dir "$tmp/cargo-target" 9>&-
-cp -- "$tmp/cargo-target/release/minimal-native" "$tmp/output/minimal-native"
-chmod 755 "$tmp/output/"*
+# The new version's own recipe (scripts/build-native.sh) builds it.
+[[ -f $tmp/source/scripts/build-native.sh ]] || fail 'Update is missing its native build script.'
+bash "$tmp/source/scripts/build-native.sh" "$tmp/source" "$tmp/output" "$tmp/cargo-target" 9>&- \
+    || fail 'Building the update failed; nothing was updated.'
 # Check again after a potentially long build; do not overwrite a changed tree.
 [[ $(git symbolic-ref --quiet --short HEAD) == "$branch" && $(git rev-parse HEAD) == "$old" && \
    ( $mode == --rebuild || $(git rev-parse '@{upstream}^{commit}') == "$target" ) ]] \

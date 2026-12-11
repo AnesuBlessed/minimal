@@ -1120,29 +1120,11 @@ install_stage 5
 log_info "Building native components..."
 mkdir -p "$ROOT_DIR/build"
 
-log_info "  • minimal-ctl (C toggle dispatcher)"
-gcc -O3 -Wall -Wextra "$ROOT_DIR/native/minimal-ctl.c" -o "$ROOT_DIR/build/minimal-ctl"
-chmod +x "$ROOT_DIR/build/minimal-ctl"
-
-log_info "  • minimal-notifyctl (C notification bridge client)"
-gcc -O3 -Wall -Wextra "$ROOT_DIR/native/minimal-notifyctl.c" -o "$ROOT_DIR/build/minimal-notifyctl"
-chmod +x "$ROOT_DIR/build/minimal-notifyctl"
-
-# The session agents speak D-Bus through libsystemd (systemd-libs ships the
-# headers and pkg-config file).
-read -r -a sdbus <<< "$(pkg-config --cflags --libs libsystemd 2>/dev/null || echo -lsystemd)"
-log_info "  • minimal-usbd (C: USB drives mount on plug-in, Open/Eject card)"
-gcc -O2 -Wall -Wextra "$ROOT_DIR/native/minimal-usbd.c" -o "$ROOT_DIR/build/minimal-usbd" "${sdbus[@]}"
-chmod +x "$ROOT_DIR/build/minimal-usbd"
-
-log_info "  • minimal-polkit (C polkit agent; the shell shows the password dialog)"
-gcc -O2 -Wall -Wextra "$ROOT_DIR/native/minimal-polkit.c" -o "$ROOT_DIR/build/minimal-polkit" "${sdbus[@]}"
-chmod +x "$ROOT_DIR/build/minimal-polkit"
-
-log_info "  • minimal-native (Rust wallpaper/theme/notification engine)"
-(cd "$ROOT_DIR/native" && cargo build --release --locked)
-cp -f "$ROOT_DIR/native/target/release/minimal-native" "$ROOT_DIR/build/minimal-native"
-chmod +x "$ROOT_DIR/build/minimal-native"
+# One build recipe for install, update and CI: scripts/build-native.sh.
+build_native_say() { log_info "$*"; }
+# shellcheck source=scripts/build-native.sh
+source "$ROOT_DIR/scripts/build-native.sh"
+build_native "$ROOT_DIR" "$ROOT_DIR/build" || die "Building the native components failed (see above)."
 log_ok "Native components ready."
 
 # -----------------------------------------------------------------------------

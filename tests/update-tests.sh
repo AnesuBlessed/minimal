@@ -24,7 +24,7 @@ while [[ $# -gt 0 ]]; do if [[ $1 == --target-dir ]]; then mkdir -p "$2/release"
 exit 1
 MOCK
 chmod +x "$tmp/bin/"*
-cp "$ROOT/scripts/update.sh" "$tmp/seed/scripts/"
+cp "$ROOT/scripts/update.sh" "$ROOT/scripts/build-native.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
 touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/minimal-ctl.c" "$tmp/seed/native/minimal-notifyctl.c"
 git -C "$tmp/seed" init -q -b main
