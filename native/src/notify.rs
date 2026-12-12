@@ -348,9 +348,9 @@ impl Engine {
     fn moving(&self) -> bool {
         self.cards.iter().enumerate().any(|(index, card)| {
             let drop_in = if card.reduced_motion { 1.0 } else { DROP_IN_MS };
-            !card.y.settled()
-                || (index < MAX_VISIBLE
-                    && (card.entrance_ms < drop_in || card.exit_ms.is_some()))
+            let visible_card_moving = index < MAX_VISIBLE
+                && (card.entrance_ms < drop_in || card.exit_ms.is_some());
+            !card.y.settled() || visible_card_moving
         })
     }
 
