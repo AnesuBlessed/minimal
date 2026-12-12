@@ -18,7 +18,7 @@ for dir in /usr/bin /bin; do
     for tool in "$dir"/*; do
         name=${tool##*/}
         [[ $name == gnome-keyring-* ]] && continue
-        [[ -e $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
+        [[ -e $tmp/hostbin/$name || -L $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
     done
 done
 export MOCK_LOG=$tmp/log MOCK_DIR=$tmp HOME=$tmp/home XDG_CONFIG_HOME=$tmp/config \

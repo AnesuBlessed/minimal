@@ -81,9 +81,8 @@ bash "$tmp/source/scripts/build-native.sh" "$tmp/source" "$tmp/output" "$tmp/car
 current_worktree=$(worktree_state) || fail 'Checkout changed while building; nothing was updated.'
 [[ $current_worktree == "$initial_worktree" ]] || fail 'Checkout changed while building; nothing was updated.'
 [[ ! -L build && ( ! -e build || -d build ) ]] || fail 'Unsafe build directory; nothing was updated.'
-for name in minimal-native; do
-    [[ ! -L build/$name && ( ! -e build/$name || -f build/$name ) ]] || fail "Unsafe build/$name; nothing was updated."
-done
+[[ ! -L build/minimal-native && ( ! -e build/minimal-native || -f build/minimal-native ) ]] \
+    || fail 'Unsafe build/minimal-native; nothing was updated.'
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $state == /* ]] || fail 'XDG_STATE_HOME must be absolute.'
 [[ ! -L $state/minimal-backups ]] || fail 'Unsafe backup directory.'
@@ -93,9 +92,9 @@ backup=$(mktemp -d "$state/minimal-backups/update-$(date +%Y%m%d-%H%M%S)-XXXXXXX
 mkdir -p "$backup/build"
 printf '%s\n' "$old" > "$backup/previous-commit"
 printf '%s\n' "$target" > "$backup/new-commit"
-for name in minimal-native; do
-    if [[ -e build/$name ]]; then cp -p -- "build/$name" "$backup/build/$name"; fi
-done
+if [[ -e build/minimal-native ]]; then
+    cp -p -- build/minimal-native "$backup/build/minimal-native"
+fi
 printf 'Previous binaries and commit recorded in %s\n' "$backup"
 # --ff-only never resets or overwrites local commits. Git itself refuses
 # untracked-file collisions. A failure after this point requires manual review.
@@ -104,13 +103,12 @@ if [[ $old != "$target" ]]; then
 fi
 trap 'rc=$?; rm -rf -- "$tmp"; if (( rc != 0 )); then printf "Update stopped during publication; see %s and run --rebuild after review.\n" "$backup" >&2; fi' EXIT
 mkdir -p build
-for name in minimal-native; do
-    [[ ! -L build/$name && ( ! -e build/$name || -f build/$name ) ]] || fail "Unsafe build/$name after checkout update; review $backup."
-    stage=$(mktemp "build/.${name}.XXXXXXXX")
-    cp -- "$tmp/output/$name" "$stage"
-    chmod 755 "$stage"
-    mv -f -- "$stage" "build/$name" || fail "Binary install failed after checkout update; review $backup."
-done
+[[ ! -L build/minimal-native && ( ! -e build/minimal-native || -f build/minimal-native ) ]] \
+    || fail "Unsafe build/minimal-native after checkout update; review $backup."
+stage=$(mktemp 'build/.minimal-native.XXXXXXXX')
+cp -- "$tmp/output/minimal-native" "$stage"
+chmod 755 "$stage"
+mv -f -- "$stage" build/minimal-native || fail "Binary install failed after checkout update; review $backup."
 printf '\nUpdate complete. Restart Minimal/Quickshell to load shell changes.\n'
 printf 'Personal configs, system services and SDDM were not changed; review release notes for manual deployment.\n'
 # The project was renamed from Zenith; moving an install's folders needs the

@@ -185,7 +185,8 @@ lid_open() {
 }
 
 check() {
-    local config=$(config_home)/hypr/hypridle.conf idle wallpaper
+    local config idle wallpaper
+    config="$(config_home)/hypr/hypridle.conf"
     if have playerctl; then
         echo "OK locking pauses media players (playerctl)"
     else

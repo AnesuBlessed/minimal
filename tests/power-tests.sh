@@ -177,7 +177,7 @@ for dir in /usr/bin /bin; do
     for tool in "$dir"/*; do
         name=${tool##*/}
         [[ $name == tlp || $name == tlp-* ]] && continue
-        [[ -e $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
+        [[ -e $tmp/hostbin/$name || -L $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
     done
 done
 export MINIMAL_SYSFS="$care/sys" MINIMAL_TLP_DIR="$care/tlp.d" MINIMAL_TLP_CONF="$care/tlp.conf" \
