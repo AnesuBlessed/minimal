@@ -21,16 +21,12 @@ hl.on("hyprland.start", function()
     local ensure = "sleep 1.5 && " .. paths.quote(paths.root .. "/build/minimal-native") .. " wallpaper ensure"
     hl.exec_cmd("bash -c " .. paths.quote(ensure))
 
-    -- 4. Idle management (lock, DPMS, suspend)
-    hl.exec_cmd("hypridle")
-
-    -- 5. Session helpers: password prompts (build/minimal-native polkit, whose
-    --    dialog is the shell), USB drives (build/minimal-native usbd) and the
-    --    clipboard history watchers. They run as systemd user services under
-    --    minimal-session.target, so one that crashes is back within seconds
-    --    and its messages are in the journal; `start` hands this login's
-    --    environment to the user manager and restarts them fresh. Without a
-    --    user manager it starts them directly. scripts/session-services.sh
-    --    has the details and each helper's fallback.
+    -- 4. Session helpers: password prompts (build/minimal-native polkit, whose
+    --    dialog is the shell), USB drives, idle lock/DPMS (hypridle) and the
+    --    clipboard watchers. They run as systemd user services under
+    --    minimal-session.target, so a crash is restarted within seconds and
+    --    messages land in the journal. `start` hands this login's environment
+    --    to the user manager and restarts the helpers fresh. Without a user
+    --    manager they start directly instead. See session-services.sh.
     hl.exec_cmd("bash " .. paths.script("session-services.sh") .. " start")
 end)

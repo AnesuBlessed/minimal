@@ -43,18 +43,23 @@ section "units"
 out=$(bash "$script" install)
 [[ $out == UNITS=written ]] || fail "first install: $out"
 for unit in minimal-session.target minimal-polkit.service minimal-usbd.service \
-        minimal-clipboard-text.service minimal-clipboard-image.service; do
+        minimal-clipboard-text.service minimal-clipboard-image.service minimal-hypridle.service; do
     [[ -f $tmp/units/$unit ]] || fail "$unit was not written"
 done
-grep -qx 'Wants=minimal-polkit.service minimal-usbd.service minimal-clipboard-text.service minimal-clipboard-image.service' \
+grep -qx 'Wants=minimal-polkit.service minimal-usbd.service minimal-clipboard-text.service minimal-clipboard-image.service minimal-hypridle.service' \
     "$tmp/units/minimal-session.target" || fail "the target must want every helper"
-for unit in polkit usbd clipboard-text clipboard-image; do
+for unit in polkit usbd clipboard-text clipboard-image hypridle; do
     file=$tmp/units/minimal-$unit.service
-    grep -qx 'Restart=on-failure' "$file" && grep -qx 'PartOf=minimal-session.target' "$file" \
+    restart=on-failure
+    [[ $unit != hypridle ]] || restart=always
+    grep -qx "Restart=$restart" "$file" && grep -qx 'PartOf=minimal-session.target' "$file" \
         && grep -qx 'StartLimitBurst=5' "$file" || fail "minimal-$unit.service: restart rules"
     grep -qF "ExecStart=/usr/bin/env bash \"$tmp/root/scripts/session-services.sh\" run-" "$file" \
         || fail "minimal-$unit.service must run this checkout's script: $(grep ExecStart "$file")"
 done
+grep -qx 'Conflicts=hypridle.service' "$tmp/units/minimal-hypridle.service" \
+    && grep -qx 'After=minimal-session.target hypridle.service' "$tmp/units/minimal-hypridle.service" \
+    || fail "the Minimal idle unit must not race the vendor hypridle unit"
 grep -qx 'Slice=session.slice' "$tmp/units/minimal-polkit.service" || fail "polkit runs in session.slice"
 grep -qx 'Slice=background.slice' "$tmp/units/minimal-clipboard-text.service" || fail "clipboard runs in background.slice"
 grep -q 'daemon-reload' "$log" || fail "new units need a daemon-reload"
@@ -82,14 +87,15 @@ grep -q '^setsid' "$log" && fail "with a user manager nothing starts directly"
 section "start without a user manager"
 echo offline > "$tmp/manager"; : > "$log"
 [[ $(bash "$script" start) == STARTED=direct ]] || fail "fallback start"
-for arg in run-polkit run-usbd 'run-clipboard text' 'run-clipboard image'; do
+for arg in run-polkit run-usbd run-hypridle 'run-clipboard text' 'run-clipboard image'; do
     grep -q "^setsid -f .*session-services.sh $arg\$" "$log" || fail "direct start: $arg ($(cat "$log"))"
 done
 
 section "status"
 echo running > "$tmp/manager"
 printf '%s\n' minimal-polkit.service=active minimal-usbd.service=active \
-    minimal-clipboard-text.service=active minimal-clipboard-image.service=active > "$tmp/states"
+    minimal-clipboard-text.service=active minimal-clipboard-image.service=active \
+    minimal-hypridle.service=active > "$tmp/states"
 [[ $(bash "$script" status) == "OK "* ]] || fail "all running: $(bash "$script" status)"
 sed -i 's/^minimal-usbd.service=active/minimal-usbd.service=failed/' "$tmp/states"
 [[ $(bash "$script" status) == "FAIL "*minimal-usbd* ]] || fail "a helper that gave up: $(bash "$script" status)"
@@ -99,14 +105,16 @@ rm -f "$tmp/units/minimal-session.target"
 section "what the units run"
 printf '#!/bin/sh\necho "$*"\n' > "$tmp/root/build/minimal-native"
 printf '#!/bin/sh\necho "wl-paste $*"\n' > "$tmp/bin/wl-paste"
+printf '#!/bin/sh\necho hypridle\n' > "$tmp/bin/hypridle"
 printf '#!/bin/sh\n' > "$tmp/bin/cliphist"
-chmod +x "$tmp/root/build/"* "$tmp/bin/wl-paste" "$tmp/bin/cliphist"
+chmod +x "$tmp/root/build/"* "$tmp/bin/wl-paste" "$tmp/bin/hypridle" "$tmp/bin/cliphist"
 : > "$log"
 [[ $(bash "$script" run-polkit) == "polkit" ]] || fail "run-polkit must exec the agent"
 grep -qF "pkill -x hyprpolkitagent|polkit-kde-auth|polkit-gnome-au|lxpolkit|mate-polkit" "$log" \
     || fail "other polkit agents are stopped first: $(cat "$log")"
 grep -q 'stop hyprpolkitagent.service' "$log" || fail "hyprpolkitagent's unit is stopped"
 [[ $(bash "$script" run-usbd) == "usbd --file-manager thunar" ]] || fail "run-usbd"
+[[ $(bash "$script" run-hypridle) == "hypridle" ]] || fail "run-hypridle must exec the idle manager"
 [[ $(bash "$script" run-clipboard text) == "wl-paste --type text --watch cliphist store" ]] || fail "clipboard text"
 [[ $(bash "$script" run-clipboard image) == "wl-paste --type image --watch cliphist store" ]] || fail "clipboard image"
 rm "$tmp/root/build/minimal-native"

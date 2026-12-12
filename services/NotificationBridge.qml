@@ -42,8 +42,12 @@ QtObject {
     property var latestPayload: null
     property var heldSources: ({})
     property bool bridgeFailed: false
-    // The first notifyctl can race native daemon startup. Retry quickly at
-    // first, then back off while the daemon is genuinely unavailable.
+    property bool clientReady: false
+    property int clientFailures: 0
+    property real clientStartedAt: 0
+    // A single persistent notifyctl client avoids starting a new process for
+    // every state update. If the native client exits, restart it with backoff.
+    // Requests still back off separately while the notification daemon is down.
     property int retryDelay: 100
 
     function enqueue(cmd: string, payload: var): void {
@@ -55,7 +59,7 @@ QtObject {
             root.pending.unshift(request)
             if (retryTimer.running && retryTimer.interval > 100) {
                 // Make fresh state retry soon, but keep the timer as a throttle
-                // so a stream of updates cannot spawn a process per event.
+                // so a burst cannot flood the persistent client with stale syncs.
                 retryTimer.interval = 100
                 root.retryDelay = 100
             }
@@ -72,12 +76,44 @@ QtObject {
     }
 
     function flush(): void {
-        if (root.sending || retryTimer.running || root.pending.length === 0)
+        if (!root.clientReady || root.sending || retryTimer.running || root.pending.length === 0)
             return
         root.currentRequest = root.pending.shift()
         root.sending = true
-        commandProcess.command = [root.clientBinary, "notifyctl", root.currentRequest.cmd, "-"]
-        commandProcess.running = true
+        commandProcess.write(root.currentRequest.cmd + "\t"
+            + JSON.stringify(root.currentRequest.payload) + "\n")
+    }
+
+    function commandReply(line: string): void {
+        let reply
+        try {
+            reply = JSON.parse(line)
+        } catch (error) {
+            root.commandFailed()
+            return
+        }
+        if (!reply?.ok) {
+            root.commandFailed()
+            return
+        }
+        root.sending = false
+        root.currentRequest = null
+        root.retryDelay = 100
+        if (root.bridgeFailed)
+            console.info("Minimal notification bridge reconnected")
+        root.bridgeFailed = false
+        Qt.callLater(root.flush)
+    }
+
+    function scheduleClientRestart(): void {
+        if (clientRestartTimer.running)
+            return
+        if (root.clientStartedAt > 0 && Date.now() - root.clientStartedAt > 30000)
+            root.clientFailures = 0
+        root.clientFailures = Math.min(root.clientFailures + 1, 6)
+        clientRestartTimer.interval = Math.min(60000,
+            1000 * Math.pow(2, root.clientFailures - 1))
+        clientRestartTimer.restart()
     }
 
     function plain(value: var): string {
@@ -267,24 +303,38 @@ QtObject {
     }
 
     property Process commandProcess: Process {
-        running: false
+        command: [root.clientBinary, "notifyctl", "--stream"]
+        running: true
         stdinEnabled: true
-        stdout: StdioCollector {}
-        stderr: StdioCollector {}
-        onStarted: write(JSON.stringify(root.currentRequest.payload) + "\n")
-        onRunningChanged: if (!running && root.sending) root.commandFailed()
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0 || exitStatus !== 0) {
-                root.commandFailed()
-            } else {
-                root.sending = false
-                root.retryDelay = 100
-                if (root.bridgeFailed)
-                    console.info("Minimal notification bridge reconnected")
-                root.bridgeFailed = false
-                Qt.callLater(root.flush)
-            }
+        stdout: SplitParser {
+            onRead: line => root.commandReply(line)
         }
+        stderr: SplitParser {
+            onRead: line => console.warn("Minimal notify client:", line)
+        }
+        onStarted: {
+            if (root.clientStartedAt > 0 && Date.now() - root.clientStartedAt > 30000)
+                root.clientFailures = 0
+            root.clientStartedAt = Date.now()
+            root.clientReady = true
+            Qt.callLater(root.flush)
+        }
+        onRunningChanged: if (!running) {
+            root.clientReady = false
+            if (root.sending) root.commandFailed()
+            root.scheduleClientRestart()
+        }
+        onExited: {
+            root.clientReady = false
+            if (root.sending) root.commandFailed()
+            root.scheduleClientRestart()
+        }
+    }
+
+    property Timer clientRestartTimer: Timer {
+        interval: 1000
+        repeat: false
+        onTriggered: if (!commandProcess.running) commandProcess.running = true
     }
 
     property Timer retryTimer: Timer {

@@ -1,22 +1,20 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  MINIMAL — reboot after an install or update (always)
+#  MINIMAL — reboot after an install, or an update that opted in
 # =============================================================================
 #   reboot-after.sh install|update [delay-seconds]
 #
 # The delay defaults to $MINIMAL_REBOOT_DELAY or 10. Pass a second argument
 # to override it (e.g. reboot-after.sh update 30 for a slower countdown).
 #
-# Every successful install and update ends with a reboot, so the machine
-# comes up on exactly what was installed: new packages, the kernel and
-# drivers of a system upgrade, services, the keybinds, autostart and the
-# shell itself. A failed install or update does not reboot: its error stays
-# on the screen to be read.
+# A successful fresh install reboots so the machine comes up on the new
+# packages, drivers, services, keybinds, autostart and shell. An update only
+# reaches this script after the user opts in with --reboot or confirms the
+# prompt; a failed install/update never reboots.
 #
-# After an update the countdown can be cancelled: press C (or Esc, or
-# Ctrl+C) to stay in the session and reboot later; Enter reboots at once.
-# After an install it cannot: the first boot into the login screen is what
-# finishes the install.
+# The update countdown can be cancelled: press C (or Esc, or Ctrl+C) to stay
+# in the session and reboot later; Enter reboots at once. An install reboot
+# cannot be cancelled: the first boot into the login screen finishes setup.
 #
 # MINIMAL_NO_REBOOT=1 exists only for the automated tests and CI, which run
 # the scripts against mocks and must never take a machine down.

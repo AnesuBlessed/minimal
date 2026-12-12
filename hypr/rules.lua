@@ -143,9 +143,9 @@ hl.layer_rule({
 hl.layer_rule({
     name  = "minimal_island_no_fade",
     match = {
-        namespace = "^(minimal:island|minimal:island:glass)$",
+        namespace = "^(minimal:island|minimal:island:glass|minimal:island:load-error)$",
     },
-    no_anim = true,
+    no_anim      = true,
 })
 
 hl.layer_rule({

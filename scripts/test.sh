@@ -155,7 +155,7 @@ suite_installer() {
 suite_app-theme() { bash tests/app-theme-tests.sh; }
 suite_avatar() { bash tests/avatar-tests.sh; }
 suite_backup() { bash tests/backup-tests.sh; }
-suite_bench() { bash tests/bench-tests.sh; }
+suite_bench() { bash tests/bench-tests.sh && bash tests/perf-snapshot-tests.sh; }
 suite_display() { bash tests/display-tests.sh; }
 suite_lock-layout() { bash tests/lock-layout-tests.sh; }
 suite_lock-runtime() { bash tests/lock-runtime-tests.sh; }

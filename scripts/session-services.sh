@@ -15,6 +15,7 @@
 #   minimal-usbd.service             USB drives mount on plug-in (minimal-native usbd)
 #   minimal-clipboard-text.service   clipboard history: text
 #   minimal-clipboard-image.service  clipboard history: images
+#   minimal-hypridle.service          idle lock, DPMS and suspend policy
 #
 # They are grouped under minimal-session.target. Hyprland's autostart runs
 # `start`, which hands the session's environment (Wayland display, session
@@ -27,14 +28,15 @@
 #   session-services.sh start     autostart: bring the helpers up for this login
 #   session-services.sh stop      logout: stop them
 #   session-services.sh status    OK|FAIL|NOTE lines (self-check, minimal-doctor)
-#   session-services.sh run-polkit | run-usbd | run-clipboard text|image
+#   session-services.sh run-polkit | run-usbd | run-hypridle
+#   session-services.sh run-clipboard text|image
 #                                 what each unit runs: the native helper, or
 #                                 its fallback when the build is missing
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 UNIT_DIR=${MINIMAL_SYSTEMD_USER_DIR:-$(config_home)/systemd/user}
-SERVICES=(minimal-polkit minimal-usbd minimal-clipboard-text minimal-clipboard-image)
+SERVICES=(minimal-polkit minimal-usbd minimal-clipboard-text minimal-clipboard-image minimal-hypridle)
 # What the helpers need from the session. systemd's own user environment
 # already has the session bus and the runtime directory.
 SESSION_VARS=(WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_SESSION_ID
@@ -53,23 +55,32 @@ write_unit() { # name, content
     printf '%s\n' "$2" > "$tmp" && mv -f -- "$tmp" "$file"
 }
 
-service_unit() { # description, run argument(s), slice
+service_unit() { # description, run argument(s), slice, syslog id, restart policy, conflict
+    local restart=${5:-on-failure} conflict=${6:-} conflict_line=""
+    local after=minimal-session.target
+    if [[ -n $conflict ]]; then
+        # Order after the conflicting unit's stop job so its processes cannot
+        # overlap this supervised instance during login.
+        conflict_line="Conflicts=$conflict"
+        after+=" $conflict"
+    fi
     cat <<UNIT
 # Written by Minimal (scripts/session-services.sh install). Edits are replaced.
 [Unit]
 Description=Minimal: $1
 Documentation=file://$ROOT/scripts/session-services.sh
 PartOf=minimal-session.target
-After=minimal-session.target
+After=$after
 # Five failed starts within two minutes: stop trying (a broken build must
 # not loop forever); the next login or minimal-update tries again.
 StartLimitIntervalSec=120
 StartLimitBurst=5
+$conflict_line
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/env bash $(unit_quote "$ROOT/scripts/session-services.sh") $2
-Restart=on-failure
+Restart=$restart
 RestartSec=2
 Slice=$3
 SyslogIdentifier=${4:-minimal}
@@ -93,6 +104,8 @@ Wants=${SERVICES[*]/%/.service}"
     result=$?; (( result == 0 )) && changed=1; (( result == 2 )) && return 1
     write_unit minimal-clipboard-image.service "$(service_unit "clipboard history (images)" "run-clipboard image" background.slice minimal-clipboard)"
     result=$?; (( result == 0 )) && changed=1; (( result == 2 )) && return 1
+    write_unit minimal-hypridle.service "$(service_unit "idle lock, DPMS and suspend policy" run-hypridle session.slice minimal-hypridle always hypridle.service)"
+    result=$?; (( result == 0 )) && changed=1; (( result == 2 )) && return 1
     if (( changed )) && have systemctl; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
@@ -115,6 +128,7 @@ start_direct() {
     setsid -f "$0" run-usbd >/dev/null 2>&1
     setsid -f "$0" run-clipboard text >/dev/null 2>&1
     setsid -f "$0" run-clipboard image >/dev/null 2>&1
+    setsid -f "$0" run-hypridle >/dev/null 2>&1
 }
 
 start_services() {
@@ -200,6 +214,11 @@ run_usbd() {
     exit 1
 }
 
+run_hypridle() {
+    have hypridle || { echo "hypridle is missing" >&2; exit 127; }
+    exec hypridle
+}
+
 run_clipboard() {
     if ! have wl-paste || ! have cliphist; then echo "wl-paste or cliphist is missing" >&2; exit 1; fi
     case ${1:-} in
@@ -217,6 +236,7 @@ case ${1:-} in
     status) status ;;
     run-polkit) run_polkit ;;
     run-usbd) run_usbd ;;
+    run-hypridle) run_hypridle ;;
     run-clipboard) run_clipboard "${2:-}" ;;
-    *) echo "usage: ${0##*/} install|start|stop|status|run-polkit|run-usbd|run-clipboard text|image" >&2; exit 2 ;;
+    *) echo "usage: ${0##*/} install|start|stop|status|run-polkit|run-usbd|run-hypridle|run-clipboard text|image" >&2; exit 2 ;;
 esac

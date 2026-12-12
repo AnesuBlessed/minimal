@@ -62,13 +62,14 @@ Here is what it does, step by step:
    When every package is already installed it skips the system upgrade, so
    the update takes seconds; upgrade the system with `sudo pacman -Syu`, or
    run `minimal-update --full` to do both.
-5. Reboots the machine after a 10-second countdown, so every change
-   (packages, drivers, services, keybinds and the shell) starts fresh. Save
-   open work first, or press C during the countdown to reboot later.
+5. An interactive update asks before rebooting, so it never interrupts open
+   work without consent. Choose **yes** to start the cancelable countdown; a
+   non-interactive update prints `systemctl reboot` for later. Pass `--reboot`
+   to opt into the countdown up front.
 
 **If an update goes wrong.** Each update remembers the version it replaced.
 
-- If the new shell will not start after the reboot, Minimal goes back to the
+- If the new shell will not start after you reboot, Minimal goes back to the
   previous version by itself and tells you.
 - To go back yourself, run `minimal-update --rollback` (it redeploys the
   older version, then reboots). A version you went back from is skipped
@@ -88,7 +89,8 @@ bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/AnesuBlessed/minima
 ```
 
 It moves the checkout from `~/zenith` to `~/minimal`, and the installer moves
-your settings, wallpapers and login theme to the new names, then reboots.
+your settings, wallpapers and login theme to the new names. It asks before
+rebooting so you can save work first.
 
 ## First steps
 

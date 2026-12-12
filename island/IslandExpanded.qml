@@ -24,6 +24,11 @@ Item {
             || which === "battery" ? "insight" : which
     }
     function isWarm(id: string): bool { return warmPages[id] === true }
+    property string retryingPage: ""
+    function retryCurrentPage(): void {
+        retryingPage = warmSlot(page)
+        Qt.callLater(() => retryingPage = "")
+    }
     onPageChanged: if (active) markWarm(warmSlot(page))
     onActiveChanged: {
         if (active) {
@@ -34,22 +39,6 @@ Item {
         }
         updateMetricsConsumer()
     }
-    // Pre-warm: after the Island paints its first dormant frame, the heavy
-    // panels start loading in the background. By the time the user opens
-    // one, it is already ready — no "Loading…" flash. The dormant surface
-    // paints first; these load a moment later so they don't compete with it.
-    Timer {
-        id: prewarmTimer
-        interval: 1500
-        repeat: false
-        onTriggered: {
-            root.markWarm("control-center")
-            root.markWarm("insight")
-            root.markWarm("overview")
-            root.markWarm("settings")
-        }
-    }
-
     Timer {
         id: evictionTimer
         interval: 60000
@@ -109,11 +98,10 @@ Item {
     onOverviewOpenChanged: updateMetricsConsumer()
     onInsightOpenChanged: updateMetricsConsumer()
     Component.onCompleted: {
+        // Heavy pages load only when requested. The shared loading state below
+        // gives immediate feedback while an async page is constructed; avoiding
+        // startup prewarming keeps idle memory and login contention lower.
         if (root.active) root.markWarm(root.warmSlot(root.page))
-        // Build Settings while the shell is starting so the gear never shows
-        // the async Loader's "Loading…" placeholder on first open.
-        root.markWarm("settings")
-        prewarmTimer.start()
         updateMetricsConsumer()
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
@@ -206,7 +194,7 @@ Item {
             }
         }
 
-        Text {
+        Item {
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
                 : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
@@ -216,15 +204,48 @@ Item {
             visible: root.active && (currentLoader.status !== Loader.Ready || pageMissing)
             Layout.fillWidth: true
             Layout.fillHeight: true
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-            text: currentLoader.status === Loader.Error ? "Unable to load this page"
-                : currentLoader.status === Loader.Null ? "Preparing this page…"
-                : currentLoader.status === Loader.Ready ? "This page is not visible yet…"
-                : "Loading…"
-            color: Theme.surfaceVariantText
-            font.family: Typefaces.soft
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+
+            Column {
+                anchors.centerIn: parent
+                spacing: Theme.space3
+
+                Text {
+                    width: Math.min(parent.parent.width - Theme.space5 * 2, 420)
+                    horizontalAlignment: Text.AlignHCenter
+                    text: currentLoader.status === Loader.Error ? "Unable to load this page"
+                        : currentLoader.status === Loader.Null ? "Preparing this page…"
+                        : currentLoader.status === Loader.Ready ? "This page is not visible yet…"
+                        : "Loading…"
+                    color: Theme.surfaceVariantText
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                    wrapMode: Text.WordWrap
+                }
+
+                Rectangle {
+                    visible: currentLoader.status === Loader.Error
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    implicitWidth: retryLabel.implicitWidth + Theme.space5 * 2
+                    implicitHeight: retryLabel.implicitHeight + Theme.space3 * 2
+                    radius: height / 2
+                    color: retryHover.hovered ? Theme.fillHover : Theme.fillSelected
+                    border.width: 1
+                    border.color: Theme.hairline
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Retry loading this page"
+
+                    Text {
+                        id: retryLabel
+                        anchors.centerIn: parent
+                        text: "Try again"
+                        color: Theme.surfaceText
+                        font.family: Typefaces.softMedium
+                        font.pixelSize: Theme.textSmall
+                    }
+                    HoverHandler { id: retryHover }
+                    TapHandler { onTapped: root.retryCurrentPage() }
+                }
+            }
         }
 
         // Pages are loaded on demand and retained briefly after closing.
@@ -235,7 +256,8 @@ Item {
         Loader {
             asynchronous: true
             id: notificationsLoader
-            active: root.isWarm("notifications") || (root.active && root.notificationsOpen)
+            active: (root.isWarm("notifications") || (root.active && root.notificationsOpen))
+                && root.retryingPage !== "notifications"
             visible: root.notificationsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -251,7 +273,8 @@ Item {
         Loader {
             asynchronous: true
             id: captureLoader
-            active: root.isWarm("capture") || (root.active && root.captureOpen)
+            active: (root.isWarm("capture") || (root.active && root.captureOpen))
+                && root.retryingPage !== "capture"
             visible: root.captureOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -271,7 +294,8 @@ Item {
         Loader {
             asynchronous: true
             id: settingsLoader
-            active: root.isWarm("settings") || (root.active && root.settingsOpen)
+            active: (root.isWarm("settings") || (root.active && root.settingsOpen))
+                && root.retryingPage !== "settings"
             visible: root.settingsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -293,7 +317,8 @@ Item {
         Loader {
             asynchronous: true
             id: overviewLoader
-            active: root.isWarm("overview") || (root.active && root.overviewOpen)
+            active: (root.isWarm("overview") || (root.active && root.overviewOpen))
+                && root.retryingPage !== "overview"
             visible: root.overviewOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -312,7 +337,8 @@ Item {
         Loader {
             asynchronous: true
             id: controlCenterLoader
-            active: root.isWarm("control-center") || (root.active && root.controlCenterOpen)
+            active: (root.isWarm("control-center") || (root.active && root.controlCenterOpen))
+                && root.retryingPage !== "control-center"
             visible: root.controlCenterOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -328,7 +354,8 @@ Item {
         Loader {
             asynchronous: true
             id: insightLoader
-            active: root.isWarm("insight") || (root.active && root.insightOpen)
+            active: (root.isWarm("insight") || (root.active && root.insightOpen))
+                && root.retryingPage !== "insight"
             visible: root.insightOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true

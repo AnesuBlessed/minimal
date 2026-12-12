@@ -50,7 +50,8 @@ report() {
     if have systemctl; then
         run systemctl --user --no-pager --lines=0 status minimal-session.target \
             minimal-polkit.service minimal-usbd.service minimal-clipboard-text.service \
-            minimal-clipboard-image.service | grep -E '^[●○×]|Active:|Main PID' || true
+            minimal-clipboard-image.service minimal-hypridle.service \
+            | grep -E '^[●○×]|Active:|Main PID' || true
     fi
     if have journalctl; then
         section "Helper warnings since boot"

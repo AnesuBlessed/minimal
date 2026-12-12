@@ -215,8 +215,10 @@ if alive; then
             fail "$1 ${2:-?}$4 is over the budget of $3$4"
         fi
     }
-    budget "idle CPU" "${shell_cpu_percent:-}" "$SHELL_CPU_MAX" "%"
-    budget "memory" "${shell_memory_mb:-}" "$SHELL_MEMORY_MAX_MB" " MB"
+    budget "idle shell CPU" "${shell_cpu_percent:-}" "$SHELL_CPU_MAX" "%"
+    budget "shell RSS" "${shell_memory_mb:-}" "$SHELL_MEMORY_MAX_MB" " MB"
+    budget "managed session CPU" "${session_cpu_percent:-}" "$SESSION_CPU_MAX" "%"
+    budget "managed session PSS" "${session_memory_mb:-}" "$SESSION_MEMORY_MAX_MB" " MB"
     budget "idle new processes" "${new_processes_per_minute:-}" "$NEW_PROCESSES_MAX" "/min"
     budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
 fi

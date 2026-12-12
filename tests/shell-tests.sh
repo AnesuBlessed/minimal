@@ -622,6 +622,9 @@ done
 snapshot=$(bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
 grep -Eq '^new_processes_per_minute=[0-9]+$' <<< "$snapshot"
 grep -q '^shell_running=' <<< "$snapshot"
+grep -q '^session_memory_mb=' <<< "$snapshot"
+grep -q '^session_cpu_percent=' <<< "$snapshot"
+grep -Eq '^session_processes=[0-9]+$' <<< "$snapshot"
 grep -q 'perf-snapshot.sh' "$ROOT/scripts/doctor.sh"
 
 # The hover watcher slows down while the pointer rests (a long idle lock
@@ -1020,6 +1023,15 @@ grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qm
 grep -Fq 'property int retryDelay: 100' "$ROOT/services/NotificationBridge.qml"
 grep -Fq 'root.pending.unshift(request)' "$ROOT/services/NotificationBridge.qml"
 grep -Fq 'root.scheduleCommandRetry()' "$ROOT/services/NotificationBridge.qml"
+# Keep one notifyctl process for the event stream; the native protocol test
+# exercises multiple commands/replies over stdin/stdout.
+grep -Fq 'command: [root.clientBinary, "notifyctl", "--stream"]' \
+    "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'stdinEnabled: true' "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'stdout: SplitParser {' "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'commandProcess.write(root.currentRequest.cmd + "\t"' \
+    "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'root.scheduleClientRestart()' "$ROOT/services/NotificationBridge.qml"
 # Auto hide leaves no resting Island, so popups must be free-floating: no
 # leftover pill, no drip connector, and no phantom input region on top.
 section "detached notification cards"
@@ -1062,6 +1074,11 @@ grep -Fq 'currentLoader.status !== Loader.Ready || pageMissing' \
 grep -Fq 'This page is not visible yet…' "$ROOT/island/IslandExpanded.qml"
 grep -Fq 'pageContent.currentLoader.status !== Loader.Ready' \
     "$ROOT/panels/InsightCenter.qml"
+grep -Fq 'host.loadFailed = true' "$ROOT/island/IslandHost.qml"
+grep -Fq 'host.retrySurface()' "$ROOT/island/IslandHost.qml"
+grep -Fq 'implicitWidth: recoveryCard.width' "$ROOT/island/IslandHost.qml"
+grep -Fq 'implicitHeight: recoveryCard.height' "$ROOT/island/IslandHost.qml"
+grep -Fq 'root.retryCurrentPage()' "$ROOT/island/IslandExpanded.qml"
 
 # A hotplugged output must trigger a wallpaper repaint. HyprlandService
 # emits topologyChanged on monitor add/remove/reload, and WallpaperService
@@ -1284,8 +1301,10 @@ assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), false,
 bodyGuard.islandController.visualState = 'expanded';
 assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
   'non-notification state always shows the Island body');
-const prewarmSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
-assert(prewarmSource.includes('prewarmTimer.start()'), 'prewarm timer must be started');
+const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
+assert(!pageLoadingSource.includes('prewarmTimer'), 'heavy pages must not be prewarmed at startup');
+assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'failed async pages need a retry affordance');
+assert(pageLoadingSource.includes('"Loading…"'), 'on-demand pages must show a visible loading state');
 const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
 const pollMatch = mediaSource.match(/property Timer availabilityPoll: Timer \{([\s\S]*?)\n    \}/);
 assert(pollMatch && pollMatch[1].includes('repeat: true'), 'media availability poll repeats');

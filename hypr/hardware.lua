@@ -62,7 +62,48 @@ hl.config({
 -- Touchpad 3-finger swipe gesture for workspace switching (Hyprland modern syntax)
 hl.gesture({ fingers = 3, direction = "horizontal", action = "workspace" })
 
+-- Keep compositor blur off on renderers and older integrated GPUs that are
+-- known to struggle with it. Unknown hardware keeps the polished default; a
+-- user can always force either choice with MINIMAL_BLUR=on|off.
+local function read_text(path)
+    local file = io.open(path, "r")
+    if not file then return "" end
+    local value = file:read("*a") or ""
+    file:close()
+    return value:match("^%s*(.-)%s*$") or ""
+end
+
+local function blur_enabled()
+    local override = (os.getenv("MINIMAL_BLUR") or ""):lower()
+    if override == "off" or override == "false" or override == "0" then return false end
+    if override == "on" or override == "true" or override == "1" then return true end
+
+    local renderer = (os.getenv("WLR_RENDERER") or ""):lower()
+    if renderer == "pixman" or renderer == "software"
+            or os.getenv("LIBGL_ALWAYS_SOFTWARE") == "1"
+            or (os.getenv("GALLIUM_DRIVER") or ""):lower() == "llvmpipe" then
+        return false
+    end
+
+    -- Gemini Lake (UHD 600/605) and Apollo Lake (HD 500/505) are the
+    -- low-end Intel parts called out in the blur profiling notes. Probe a
+    -- bounded set of DRM cards using sysfs only; no helper process at login.
+    local weak_intel = {
+        ["0x3184"] = true, ["0x3185"] = true,
+        ["0x5a84"] = true, ["0x5a85"] = true,
+    }
+    for index = 0, 15 do
+        local base = "/sys/class/drm/card" .. index .. "/device/"
+        local vendor = read_text(base .. "vendor"):lower()
+        local device = read_text(base .. "device"):lower()
+        if vendor == "0x8086" and weak_intel[device] then
+            return false
+        end
+    end
+    return true
+end
+
 return {
     vfr  = true,
-    blur = true,
+    blur = blur_enabled(),
 }
