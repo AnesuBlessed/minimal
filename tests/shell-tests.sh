@@ -849,8 +849,8 @@ grep -Fq 'paths.script("qs-ipc.sh") .. " call settings open"' "$XDG_CONFIG_HOME/
 stray_ipc=$(grep -Rs 'quickshell ipc call' "$ROOT/hypr" "$ROOT/scripts" \
     | grep -v '^[^:]*scripts/shortcutctl.sh:.*sed -i ' || true)
 [[ -z $stray_ipc ]] || fail "hypr/ or scripts/ still call quickshell ipc directly: $stray_ipc"
-# Validate every default registration and the generated managed overrides using
-# the actual Lua module with a fake Hyprland API (not a real compositor).
+# Validate default registrations, managed overrides and per-bind error
+# isolation with the actual Lua module and a fake Hyprland API.
 lua_bin=""
 for candidate in lua lua5.4 lua5.3 luajit; do
     if command -v "$candidate" >/dev/null 2>&1; then lua_bin=$candidate; break; fi
@@ -858,6 +858,8 @@ done
 if [[ -n $lua_bin ]]; then
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT"
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+    "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" \
+        "$XDG_CONFIG_HOME/hypr/shortcuts.lua" simulate-bind-error
     "$lua_bin" "$ROOT/tests/env-path-tests.lua" "$ROOT"
     "$lua_bin" "$ROOT/tests/hyprland-events-tests.lua" "$ROOT"
 else

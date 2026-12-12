@@ -10,6 +10,9 @@ hl = {
     bind = function(combo, value, opts)
         assert(not combo:match("%s+%+") and not combo:match("%+%s+"),
             "unnormalized combo: " .. combo)
+        if arg[3] == "simulate-bind-error" and combo == "SUPER+F11" then
+            error("synthetic unsupported key for failure-isolation test")
+        end
         if phase == "defaults" then
             assert(not registrations[combo], "duplicate default binding: " .. combo)
             registrations[combo] = true
@@ -87,4 +90,10 @@ assert(binds["XF86MonBrightnessUp"].options.repeating)
 command("XF86MonBrightnessDown", "--min-value=")
 assert(binds["XF86MonBrightnessDown"].options.locked and binds["XF86MonBrightnessDown"].options.repeating)
 command("XF86AudioPause", "playerctl pause")
+if arg[3] == "simulate-bind-error" then
+    assert(not binds["SUPER+F11"], "the simulated invalid binding should be isolated")
+    assert(binds["SUPER+SHIFT+F"], "a failure must not prevent later defaults")
+    assert(binds["XF86AudioPrev"], "later hardware bindings must still register")
+    print("Hyprland binding failure isolation passed (mock API).")
+end
 print("Hyprland default and managed shortcut wiring passed (mock API).")
