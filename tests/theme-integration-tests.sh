@@ -201,8 +201,9 @@ section "minimal-native sensors emits one JSON object"
 # Use the real built binary: overwriting build/minimal-native here failed on a
 # live desktop (ETXTBSY while the shell or polkit was running it) and could
 # replace or delete the installed binary.
-if [[ -x $ROOT/build/minimal-native ]]; then
-    sensors=$("$ROOT/build/minimal-native" sensors)
+native_bin=${MINIMAL_TEST_NATIVE_BIN:-$ROOT/build/minimal-native}
+if [[ -x $native_bin ]]; then
+    sensors=$("$native_bin" sensors)
     printf '%s\n' "$sensors" | jq -e 'has("thermal") and has("battery")' >/dev/null \
         || fail "minimal-native sensors output is not the documented JSON: $sensors"
 else

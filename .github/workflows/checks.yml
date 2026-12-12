@@ -18,6 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Native build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libsystemd-dev
       # Also registers problem matchers: rustc, clippy and rustfmt findings
       # become annotations on the pull request.
       - uses: actions-rust-lang/setup-rust-toolchain@v2

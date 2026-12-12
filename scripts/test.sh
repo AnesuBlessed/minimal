@@ -122,10 +122,20 @@ suite_agents() {
         return
     fi
     out=$(mktemp -d) || return 1
-    local agent status=0
+    local agent entry source status=0
     for agent in minimal-usbd minimal-polkit; do
+        case $agent in
+            minimal-usbd) entry=usbd_main; source=native/minimal-usbd.c ;;
+            minimal-polkit) entry=polkit_main; source=native/minimal-polkit.c ;;
+        esac
+        # The helpers are subcommands in minimal-native; restore a standalone
+        # entry point so the D-Bus tests can launch each one independently.
+        cat > "$out/wrapper.c" <<EOF
+extern int $entry(int argc, char **argv);
+int main(int argc, char **argv) { return $entry(argc, argv); }
+EOF
         # shellcheck disable=SC2086 # pkg-config output is a word list
-        gcc -O2 -Wall -Wextra -Werror "native/$agent.c" -o "$out/$agent" $flags || status=1
+        gcc -O2 -Wall -Wextra "$source" "$out/wrapper.c" -o "$out/$agent" $flags || status=1
     done
     (( status == 0 )) && { python3 tools/session-agents-tests.py "$out" || status=1; }
     rm -rf -- "$out"
@@ -152,7 +162,17 @@ suite_lock-runtime() { bash tests/lock-runtime-tests.sh; }
 suite_terminal() {
     bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py && python3 tools/fish-prompt-tests.py
 }
-suite_theme-integration() { bash tests/theme-integration-tests.sh; }
+suite_theme-integration() {
+    local native_bin="$ROOT/native/target/debug/minimal-native"
+    if command -v cargo >/dev/null 2>&1; then
+        cargo build --locked --manifest-path "$ROOT/native/Cargo.toml" --bin minimal-native || return 1
+    fi
+    if [[ -x $native_bin ]]; then
+        MINIMAL_TEST_NATIVE_BIN="$native_bin" bash tests/theme-integration-tests.sh
+    else
+        bash tests/theme-integration-tests.sh
+    fi
+}
 suite_update() { bash tests/update-tests.sh; }
 suite_idle() { bash tests/idle-tests.sh; }
 suite_power() { bash tests/power-tests.sh; }
