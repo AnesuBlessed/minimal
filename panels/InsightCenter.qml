@@ -108,6 +108,10 @@ Item {
             // one that is actually on screen, which is where the long stall
             // came from on low-end hardware.
             property var visited: ({})
+            readonly property var currentLoader: root.selectedPage === "calendar" ? calendarLoader
+                : root.selectedPage === "media-center" ? mediaLoader
+                : root.selectedPage === "system" ? systemLoader
+                : root.selectedPage === "battery" ? batteryLoader : weatherLoader
             Component.onCompleted: markVisited(root.selectedPage)
 
             function markVisited(id: string): void {
@@ -128,6 +132,7 @@ Item {
             // Each page comes from its file, so a mistake in one shows
             // "Unable to load this page" in its place; the others still open.
             PageLoader {
+                id: weatherLoader
                 objectName: "page-weather"
                 active: root.selectedPage === "weather" || pageContent.visited.weather === true
                 visible: root.selectedPage === "weather"
@@ -135,6 +140,7 @@ Item {
             }
 
             PageLoader {
+                id: calendarLoader
                 objectName: "page-calendar"
                 active: root.selectedPage === "calendar" || pageContent.visited.calendar === true
                 visible: root.selectedPage === "calendar"
@@ -142,6 +148,7 @@ Item {
             }
 
             PageLoader {
+                id: mediaLoader
                 objectName: "page-media-center"
                 active: root.selectedPage === "media-center" || pageContent.visited["media-center"] === true
                 visible: root.selectedPage === "media-center"
@@ -149,6 +156,7 @@ Item {
             }
 
             PageLoader {
+                id: systemLoader
                 objectName: "page-system"
                 active: root.selectedPage === "system" || pageContent.visited.system === true
                 visible: root.selectedPage === "system"
@@ -156,10 +164,25 @@ Item {
             }
 
             PageLoader {
+                id: batteryLoader
                 objectName: "page-battery"
                 active: root.selectedPage === "battery" || pageContent.visited.battery === true
                 visible: root.selectedPage === "battery"
                 source: Qt.resolvedUrl(BatteryService.available ? "BatteryPage.qml" : "PowerPage.qml")
+            }
+
+            Text {
+                anchors.centerIn: parent
+                z: 10
+                visible: root.visible && (pageContent.currentLoader.status !== Loader.Ready
+                    || !pageContent.currentLoader.item || !pageContent.currentLoader.item.visible)
+                text: pageContent.currentLoader.status === Loader.Error
+                    ? "Unable to load this page"
+                    : pageContent.currentLoader.status === Loader.Null
+                        ? "Preparing this view…" : "Loading this view…"
+                color: Theme.surfaceVariantText
+                font.family: Typefaces.soft
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
             }
         }
     }

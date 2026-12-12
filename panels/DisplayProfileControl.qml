@@ -28,6 +28,7 @@ Rectangle {
     property bool reloadAfter: false
     readonly property bool saved: profileState === "saved"
     readonly property bool profileValid: validProfile(profile)
+    readonly property bool editableDisplay: display !== null && !display.mirrored
     readonly property string helperPath: Quickshell.shellDir + "/scripts/displayctl.sh"
     signal previewRequested(string outputName)
 
@@ -41,6 +42,12 @@ Rectangle {
     }
     function run(action: string): void {
         if (!active || !selectedName) return
+        if ((action === "profile-save" || action === "preview-profile") && display?.mirrored) {
+            message = action === "profile-save"
+                ? "Stop mirroring before saving a display preset."
+                : "Stop mirroring before applying a saved preset."
+            return
+        }
         if (profileQuery.running || inFlight) {
             if (action === "profile-get") reloadAfter = true
             return
@@ -175,6 +182,15 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
         Text {
+            visible: !!root.display?.mirrored
+            Layout.fillWidth: true
+            text: "Stop mirroring this display before saving or applying a preset."
+            color: Theme.warning
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            wrapMode: Text.WordWrap
+        }
+        Text {
             visible: root.message.length > 0
             Layout.fillWidth: true
             text: root.message
@@ -203,7 +219,7 @@ Rectangle {
                 label: root.saved ? "Replace saved" : "Save current"
                 visible: root.pendingConfirmation.length === 0
                 enabled: root.active && root.selectedName.length > 0 && root.snapshotValid
-                    && !root.inFlight && !root.previewing && !root.controllerBusy
+                    && root.editableDisplay && !root.inFlight && !root.previewing && !root.controllerBusy
                     && root.profileState !== "loading" && root.profileState !== "error"
                 onActivated: root.requestSave()
             }
@@ -211,7 +227,7 @@ Rectangle {
                 label: "Preview saved"
                 visible: root.pendingConfirmation.length === 0 && root.saved
                 enabled: root.active && root.snapshotValid && root.profileValid
-                    && !root.inFlight && !root.previewing && !root.controllerBusy
+                    && root.editableDisplay && !root.inFlight && !root.previewing && !root.controllerBusy
                 onActivated: root.previewRequested(root.selectedName)
             }
             ProfileButton {
@@ -224,6 +240,7 @@ Rectangle {
                 label: root.pendingConfirmation === "profile-save" ? "Confirm replace" : "Confirm remove"
                 visible: root.pendingConfirmation.length > 0
                 enabled: root.active && !root.inFlight && !root.previewing && !root.controllerBusy
+                    && (root.pendingConfirmation !== "profile-save" || root.editableDisplay)
                 onActivated: root.confirm()
             }
             ProfileButton {

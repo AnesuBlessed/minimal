@@ -215,12 +215,15 @@ Mousepad, PDFs and links in Firefox, archives in Xarchiver (so Thunar's
 **Extract here** works). These fill in only file types you have not chosen
 an app for. Shell scripts **run** in a terminal window that stays open with
 the result, and AppImages start directly (`scripts/run-file.sh`); to edit a
-script, right click → **Open With** → Mousepad. `gnome-keyring` keeps app logins;
-old packages are cleaned from pacman's cache every week; network time sync
-is turned on; and `earlyoom` closes the biggest browser tab before a full
-memory freezes the desktop (an existing chronyd, systemd-oomd or nohang
-setup is left alone). `scripts/self-check.sh` checks all of it under
-**Everyday care**.
+script, right click → **Open With** → Mousepad. `gnome-keyring` and `libsecret`
+provide app login storage; SDDM is configured to unlock the keyring at login.
+The XDG Desktop Portal, Hyprland backend and GTK fallback are installed for
+app file pickers, screen capture and other desktop integration; they start on
+demand through D-Bus. Old packages are cleaned from pacman's cache every week;
+network time sync is turned on; and `earlyoom` closes the biggest browser tab
+before a full memory freezes the desktop (an existing chronyd, systemd-oomd or
+nohang setup is left alone). `scripts/self-check.sh` checks the keyring and
+portal availability, along with the rest of **Everyday care**.
 
 **Night light.** The **Night light** chip at the top of Controls cycles Off →
 On → Auto; Auto warms the screen from sunset to sunrise at your weather

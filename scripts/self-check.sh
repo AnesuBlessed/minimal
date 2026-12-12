@@ -262,8 +262,8 @@ while IFS= read -r line; do
     esac
 done < <(bash "$ROOT_DIR/scripts/awayctl.sh" check 2>&1)
 
-# Disk, package cache, clock, memory guard, keyring, the apps behind every
-# "Open" button, and the session helpers that keep things running.
+# Disk, package cache, clock, memory guard, keyring/Secret Service, desktop
+# portals, the apps behind every "Open" button, and session helpers.
 printf '\nEveryday care\n'
 while IFS= read -r line; do
     case $line in

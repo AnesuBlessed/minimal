@@ -13,6 +13,17 @@ function read(raw) {
     return transformMonitors(parsed)
 }
 
+// Hyprland reports mirrorOf as either a connector name or a numeric output
+// id, depending on the source/API version. Treat both as a mirror reference;
+// otherwise mirrored displays look editable even though displayctl correctly
+// refuses mode, scale, rotation and position changes for them.
+function mirrorReference(value) {
+    if (value === null || value === undefined || value === false) return ""
+    const reference = String(value).trim()
+    return reference.length > 0 && reference.toLowerCase() !== "none"
+        ? reference : ""
+}
+
 function transformMonitors(monitors) {
     const result = []
     for (const monitor of monitors) {
@@ -54,8 +65,7 @@ function transformMonitors(monitors) {
             refreshRate: Number.isFinite(Number(monitor.refreshRate))
                 && Number(monitor.refreshRate) > 0 ? Number(monitor.refreshRate) : 0,
             focused: monitor.focused === true,
-            mirrored: typeof monitor.mirrorOf === "string" && monitor.mirrorOf !== "none"
-                && monitor.mirrorOf !== "" ? monitor.mirrorOf : "" })
+            mirrored: mirrorReference(monitor.mirrorOf) })
     }
     return result
 }

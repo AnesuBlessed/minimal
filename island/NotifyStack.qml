@@ -22,14 +22,6 @@ Item {
         : Config.island.dormantHeight + Config.island.restHeightIncrease
             + Config.notifications.cardGap
 
-    HoverHandler {
-        id: stackHover
-        onHoveredChanged: hovered ? NotificationBridge.hold("hover")
-            : NotificationBridge.release("hover")
-    }
-
-    Component.onDestruction: if (stackHover.hovered) NotificationBridge.release("hover")
-
     IslandSurface {
         id: notificationHead
         visible: !root.detached

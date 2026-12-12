@@ -42,11 +42,32 @@ QtObject {
     property var latestPayload: null
     property var heldSources: ({})
     property bool bridgeFailed: false
+    // The first notifyctl can race native daemon startup. Retry quickly at
+    // first, then back off while the daemon is genuinely unavailable.
+    property int retryDelay: 100
 
     function enqueue(cmd: string, payload: var): void {
-        if (cmd === "sync")
+        const request = { cmd: cmd, payload: payload || {} }
+        if (cmd === "sync") {
+            // The latest full state supersedes older syncs and should not sit
+            // behind stale hover traffic or a long retry backoff.
             root.pending = root.pending.filter(item => item.cmd !== "sync")
-        root.pending.push({ cmd: cmd, payload: payload || {} })
+            root.pending.unshift(request)
+            if (retryTimer.running && retryTimer.interval > 100) {
+                // Make fresh state retry soon, but keep the timer as a throttle
+                // so a stream of updates cannot spawn a process per event.
+                retryTimer.interval = 100
+                root.retryDelay = 100
+            }
+        } else if (cmd === "hold" || cmd === "release") {
+            const source = request.payload?.source
+            root.pending = root.pending.filter(item =>
+                !((item.cmd === "hold" || item.cmd === "release")
+                    && item.payload?.source === source))
+            root.pending.push(request)
+        } else {
+            root.pending.push(request)
+        }
         root.flush()
     }
 
@@ -212,6 +233,12 @@ QtObject {
         }
     }
 
+    function scheduleCommandRetry(): void {
+        retryTimer.interval = root.retryDelay
+        root.retryDelay = Math.min(2000, root.retryDelay * 2)
+        retryTimer.restart()
+    }
+
     function commandFailed(): void {
         if (!root.sending) return
         root.sending = false
@@ -236,7 +263,7 @@ QtObject {
             root.pending.push({ cmd: root.heldSources[source] ? "hold" : "release",
                 payload: { source: source } })
         }
-        retryTimer.restart()
+        root.scheduleCommandRetry()
     }
 
     property Process commandProcess: Process {
@@ -251,6 +278,7 @@ QtObject {
                 root.commandFailed()
             } else {
                 root.sending = false
+                root.retryDelay = 100
                 if (root.bridgeFailed)
                     console.info("Minimal notification bridge reconnected")
                 root.bridgeFailed = false
@@ -260,7 +288,7 @@ QtObject {
     }
 
     property Timer retryTimer: Timer {
-        interval: 1000
+        interval: 100
         repeat: false
         onTriggered: root.flush()
     }

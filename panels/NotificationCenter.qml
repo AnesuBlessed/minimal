@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "../components"
 import "../core"
 import "../services"
 
@@ -130,6 +131,8 @@ Item {
             clip: true
             spacing: Theme.space1
             model: NotificationService.history
+
+            WheelScrollHandler { scrollArea: historyList }
 
             delegate: Column {
                 id: historyRow

@@ -485,21 +485,11 @@ Item {
             width: Math.min(parent.width - Theme.space5 * 2, 360)
             visible: !MediaService.available
             spacing: Theme.space3
-            Rectangle {
+            MediaEmptyArtwork {
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 96
-                Layout.preferredHeight: 96
-                radius: Theme.radiusLarge + 6
-                color: Theme.fillHover
-                border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-                border.color: Theme.hairline
-                Text {
-                    anchors.centerIn: parent
-                    text: Icons.disc
-                    color: Theme.surfaceVariantText
-                    font.family: Icons.family
-                    font.pixelSize: Config.island.expandedPixelSize(40, true)
-                }
+                Layout.preferredWidth: 120
+                Layout.preferredHeight: 120
+                accent: Theme.surfaceText
             }
             Text {
                 Layout.alignment: Qt.AlignHCenter
@@ -512,7 +502,7 @@ Item {
             }
             Text {
                 Layout.fillWidth: true
-                text: "Start music or a video in any app; its controls appear here."
+                text: "Play a song or video in any app. Artwork, details and controls will appear here."
                 color: Theme.surfaceVariantText
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap

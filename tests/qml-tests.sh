@@ -156,7 +156,7 @@ qsTr qsTrId qsTranslate undefined unescape
 declaration = re.compile(
     r"^\s*(?:function\s+(\w+)\s*\(|signal\s+(\w+)\b"
     r"|(?:(?:readonly|required|default)\s+)*property\s+[\w<>.]+\s+(\w+)\b)", re.M)
-files = subprocess.run(["git", "-C", str(root), "ls-files", "*.qml"],
+files = subprocess.run(["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "--", "*.qml"],
                        capture_output=True, text=True, check=True).stdout.split()
 assert len(files) > 50, files
 problems = []
@@ -186,7 +186,7 @@ if [[ -n $qmlformat ]]; then
             grep -v 'locale' "${TMPDIR:-/tmp}/minimal-qmlformat.err" | head -n 5 >&2 || true
             failures=$((failures + 1))
         fi
-    done < <(git -C "$ROOT" ls-files -z -- '*.qml' | sed -z "s|^|$ROOT/|")
+    done < <(git -C "$ROOT" ls-files -co --exclude-standard -z -- '*.qml' | sed -z "s|^|$ROOT/|")
     (( failures == 0 )) || fail "$failures QML file(s) failed to parse"
 else
     skip "qmlformat not found: QML syntax check (pip install PySide6-Essentials)"

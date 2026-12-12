@@ -20,7 +20,9 @@ PACKAGES=(
     # Compositor and Wayland stack
     hyprland hyprlock hypridle
     xorg-xwayland wayland-protocols
-    xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
+    # XDG portal daemon plus Hyprland's screen-capture backend and GTK fallback.
+    # D-Bus activates the portal services when an app asks for them.
+    xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
 
     # Desktop essentials
     foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
@@ -35,8 +37,9 @@ PACKAGES=(
     # (build/minimal-native usbd talks to UDisks2; polkit asks through the
     # shell's dialog, build/minimal-native polkit).
     udisks2
-    # Keeps app logins (VSCodium, Electron apps); SDDM's PAM unlocks it.
-    gnome-keyring
+    # Secret Service keyring and libsecret client (Electron/VSCodium tokens);
+    # SDDM's PAM unlocks it at login.
+    gnome-keyring libsecret
     # Everyday care (scripts/system-care.sh): weekly package-cache cleaning
     # and a low-memory guard that closes a tab before the desktop freezes.
     pacman-contrib earlyoom
@@ -100,6 +103,7 @@ CORE_COMMANDS=(
     "brightnessctl:brightnessctl:repo" "playerctl:playerctl:repo"
     "wf-recorder:wf-recorder:repo" "quickshell:quickshell:aur"
     "wpctl:wireplumber:repo" "pactl:libpulse:repo"
+    "gnome-keyring-daemon:gnome-keyring:repo" "secret-tool:libsecret:repo"
 )
 
 # True when the sync databases can resolve a target (name or provision).

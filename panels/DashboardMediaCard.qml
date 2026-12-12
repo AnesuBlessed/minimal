@@ -17,7 +17,7 @@ DashboardCard {
             + MediaService.artist + "\n" + MediaService.album : ""
     property string shownTitle: MediaService.available ? MediaService.title : "Nothing playing"
     property string shownArtist: MediaService.available ? MediaService.artist
-        : "Playback will appear here"
+        : "Play a song or video to see it here"
     property string shownAlbum: MediaService.available
         ? (MediaService.album || MediaService.identity) : ""
     property real metadataOpacity: 1
@@ -39,7 +39,7 @@ DashboardCard {
         ScriptAction { script: {
             root.shownTitle = MediaService.available ? MediaService.title : "Nothing playing"
             root.shownArtist = MediaService.available ? MediaService.artist
-                : "Playback will appear here"
+                : "Play a song or video to see it here"
             root.shownAlbum = MediaService.available
                 ? (MediaService.album || MediaService.identity) : ""
         } }
@@ -116,13 +116,20 @@ DashboardCard {
 
                 ClippedArtwork {
                     anchors.centerIn: parent
+                    visible: MediaService.available
                     width: coverFrame.round ? coverFrame.coverSize : parent.width
                     height: coverFrame.round ? coverFrame.coverSize : parent.height
                     radius: coverFrame.round ? width / 2 : Theme.radiusMedium
                     fillColor: Theme.fillSubtle
                     artworkSource: MediaService.artwork
                     active: root.visible && root.hasArt
-                    fallbackIcon: MediaService.available ? Icons.music : Icons.disc
+                    fallbackIcon: Icons.music
+                }
+
+                MediaEmptyArtwork {
+                    anchors.fill: parent
+                    visible: !MediaService.available && coverFrame.round
+                    accent: root.mediaAccent
                 }
             }
 
@@ -177,6 +184,7 @@ DashboardCard {
                 // Elapsed and total time at the two ends of the track.
                 RowLayout {
                     Layout.fillWidth: true
+                    visible: MediaService.available && MediaService.duration > 0
                     spacing: Theme.space2
                     Text {
                         visible: MediaService.available && MediaService.duration > 0

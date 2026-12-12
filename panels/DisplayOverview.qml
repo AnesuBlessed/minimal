@@ -169,7 +169,7 @@ ColumnLayout {
                         DragHandler {
                             id: tileDrag
                             target: null
-                            enabled: root.active && !root.errorMessage
+                            enabled: root.active && !root.errorMessage && !modelData.mirrored
                                 && !root.previewing && !root.controllerBusy && root.displays.length > 1
                             onTranslationChanged: if (active) {
                                 // target:null reports scene-space movement; convert it
