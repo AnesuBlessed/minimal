@@ -13,7 +13,7 @@ mod transaction;
 mod wallpaper;
 mod wallpaper_align;
 
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::OsStrExt;
 use config::*;
 use std::path::{Path, PathBuf};
 
@@ -214,7 +214,7 @@ fn dispatch(args: &[String]) -> Result {
             let sub = rest.first().map(String::as_str).unwrap_or("");
             blur::blur(sub).map_err(|e| -> Box<dyn std::error::Error> { e.into() })
         }
-        "sensors" => sensors::sensors(),
+        "sensors" => sensors::sensors().map_err(|e| -> Box<dyn std::error::Error> { e.into() }),
         "theme" => {
             let _lock = MutationLock::acquire()?;
             wallpaper::recover_pending()?;
