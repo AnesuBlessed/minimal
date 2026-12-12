@@ -1069,7 +1069,7 @@ grep -Fq 'MediaEmptyArtwork 1.0 MediaEmptyArtwork.qml' "$ROOT/components/qmldir"
 section "Island page load recovery"
 grep -Fq 'root.isWarm("overview") || (root.active && root.overviewOpen)' \
     "$ROOT/island/IslandExpanded.qml"
-grep -Fq 'currentLoader.status !== Loader.Ready || pageMissing' \
+grep -Fq 'loadingState.currentLoader.status !== Loader.Ready' \
     "$ROOT/island/IslandExpanded.qml"
 grep -Fq 'This page is not visible yet…' "$ROOT/island/IslandExpanded.qml"
 grep -Fq 'pageContent.currentLoader.status !== Loader.Ready' \
@@ -1302,9 +1302,25 @@ bodyGuard.islandController.visualState = 'expanded';
 assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
   'non-notification state always shows the Island body');
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
-assert(!pageLoadingSource.includes('prewarmTimer'), 'heavy pages must not be prewarmed at startup');
-assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'failed async pages need a retry affordance');
-assert(pageLoadingSource.includes('"Loading…"'), 'on-demand pages must show a visible loading state');
+const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
+  line.includes('currentLoader.') && !line.includes('property var currentLoader')
+    && !line.includes('.currentLoader.'));
+assert.equal(unqualifiedLoaderReferences.length, 0,
+  'nested Island loading-state references must qualify their loader owner');
+assert(pageLoadingSource.includes('id: prewarmTimer'), 'initial Island surfaces should warm before first use');
+assert(pageLoadingSource.includes('prewarmTimer.start()')
+  && !pageLoadingSource.includes('prewarmTimer.stop()'),
+  'prewarming continues if the Island is opened during its startup delay');
+for (const id of ['overview', 'control-center', 'insight', 'settings'])
+  assert(pageLoadingSource.includes('"' + id + '"'), 'startup warm set missing ' + id);
+assert(pageLoadingSource.includes('root.retainStartupPages()'),
+  'ready-first surfaces must remain warm after temporary-page eviction');
+assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
+assert(pageLoadingSource.includes('"Loading…"'), 'load failure fallback remains available before prewarm completes');
+const insightSource = fs.readFileSync(process.env.ROOT + '/panels/InsightCenter.qml', 'utf8');
+assert(insightSource.includes('markVisited("weather")')
+  && insightSource.includes('markVisited("system")'),
+  'common Home detail pages should be ready with the prewarmed Insight surface');
 const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
 const pollMatch = mediaSource.match(/property Timer availabilityPoll: Timer \{([\s\S]*?)\n    \}/);
 assert(pollMatch && pollMatch[1].includes('repeat: true'), 'media availability poll repeats');
@@ -1877,21 +1893,37 @@ const ncNow = new Date(2026, 11, 5, 16, 0);
 assert.equal(nc.dayGroup(new Date(2026, 11, 5, 9, 0).getTime(), ncNow), 'Today');
 assert.equal(nc.dayGroup(new Date(2026, 11, 4, 23, 0).getTime(), ncNow), 'Yesterday');
 assert.equal(nc.dayGroup(new Date(2026, 11, 1, 12, 0).getTime(), ncNow), 'Earlier');
-// The overview uses three live rings and a rolling sparkline; the detail page
-// pairs CPU/network histories with hardware, display, OS and battery facts.
+// The overview uses three live rings and a labeled, rolling CPU graph; the
+// detail page pairs CPU/network histories with connection and device context.
 const sysCard = fs.readFileSync(process.env.ROOT + '/panels/DashboardSystemCard.qml', 'utf8');
 for (const token of ['dashboard-system-cpu', 'dashboard-system-memory',
   'dashboard-system-storage', 'UsageRing {', 'SystemService.cpuUsage',
   'SystemService.memoryUsage', 'SystemService.diskUsage', 'HistoryGraph {',
-  'SystemService.cpuHistory', 'SystemService.uptimeLabel'])
+  'SystemService.cpuHistory', 'SystemService.historyWindowLabel',
+  'text: "CPU load"', 'text: "0–100% · last "'])
   assert(sysCard.includes(token), 'Dashboard system view missing ' + token);
+assert(!sysCard.includes('Measuring system load'), 'home graph uses its labeled empty plot, not a loading message');
 const sysPage = fs.readFileSync(process.env.ROOT + '/panels/SystemPage.qml', 'utf8');
 for (const token of ['system-processor-panel', 'system-usage-panel',
   'system-network-panel', 'system-device-panel', 'SystemService.cpuHistory',
   'SystemService.downHistory', 'SystemService.upHistory',
-  'HyprlandService.primaryMonitor', 'SystemService.gpuModel',
-  'SystemService.osName', 'BatteryService.healthPercentageInt'])
+  'SystemService.historyWindowLabel', 'NetworkService.captivePortal',
+  'NetworkService.signalPercent', 'HyprlandService.primaryMonitor',
+  'SystemService.gpuModel', 'SystemService.osName', 'SystemService.kernelRelease',
+  'BatteryService.healthPercentageInt', '100%', '50%', '0%'])
   assert(sysPage.includes(token), 'System details view missing ' + token);
+assert(!sysPage.includes('Waiting for network samples')
+  && !sysPage.includes('Measuring network traffic'), 'network panel should render its labeled plot without a first-open loading label');
+// A first CPU or network sample should be drawable immediately as a point,
+// not wait for a fabricated two-point trend.
+const graphProbe = {root:{capacity:60, lineWidth:1.5, scaleMax:1}, width:150, height:36};
+vm.createContext(graphProbe);
+vm.runInContext(methods('/components/HistoryGraph.qml',
+  'function points(series: var): var {', '// Midpoint quadratic smoothing'), graphProbe);
+const firstGraphPoint = graphProbe.points([0.42]);
+assert.equal(firstGraphPoint.length, 1);
+assert.equal(firstGraphPoint[0].x, 150);
+assert(firstGraphPoint[0].y > 0 && firstGraphPoint[0].y < graphProbe.height);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
@@ -2048,6 +2080,10 @@ assert.equal(snap.side, 'left'); assert.equal(snap.alignment, 'end');
 assert.equal(snap.x, -1280); assert.equal(snap.y, 560);
 const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
 assert.equal(parsedDisplays.length, 4);
+assert.equal(displayModel.fromMonitors({length: 1, 0: rawDisplays[0]}).length, 1,
+  'QML list-like monitor snapshots are normalized instead of reported as read failures');
+assert.throws(() => displayModel.fromMonitors({values: []}),
+  /Unexpected display response/, 'unrecognized monitor responses remain genuine errors');
 assert.equal(parsedDisplays[0].logicalWidth, 1280);
 assert.equal(parsedDisplays[0].logicalHeight, 720);
 assert.equal(parsedDisplays[0].modeFormatSupported, false);
@@ -2111,8 +2147,11 @@ assert.equal(displayModel.rotationTransform(0, 4), -1);
 assert.equal(displayModel.bounds([]).width, 1);
 assert.throws(() => displayModel.read('{}'));
 assert.throws(() => displayModel.read('not json'));
+const displayRetry = {running:false, interval:120,
+  stop() { this.running = false; }, restart() { this.running = true; }};
 const overview = {DisplayModel: displayModel, displays: [], selectedName: '',
-  loaded: false, errorMessage: '', active: true, placementCandidate: null,
+  loaded: false, initialReadFailures: 0, errorMessage: '', active: true,
+  placementCandidate: null, initialReadRetry: displayRetry, console:{warn(){}},
   HyprlandService: {monitors: JSON.parse(JSON.stringify(rawDisplays))}};
 vm.createContext(overview);
 vm.runInContext(methods('/panels/DisplayOverview.qml', 'function refresh()',
@@ -2125,10 +2164,34 @@ assert.equal(overview.selectedName, 'HDMI-A-1');
 overview.HyprlandService.monitors = [];
 overview.refresh();
 assert.equal(overview.selectedName, '');
-assert(overview.errorMessage.length === 0);
+assert(overview.errorMessage.length === 0, 'an empty monitor model is a valid no-display state');
 overview.HyprlandService.monitors = [rawDisplays[0]];
 overview.refresh();
 assert.equal(overview.selectedName, 'eDP-1');
+// First-frame monitor model timing is retried quietly; a malformed snapshot
+// that persists is reported as a display read failure, not a Loader delay.
+overview.HyprlandService.monitors = {values: []};
+overview.loaded = false; overview.initialReadFailures = 0;
+overview.refresh();
+assert.equal(overview.errorMessage, '');
+assert.equal(overview.initialReadFailures, 1);
+assert.equal(displayRetry.running, true);
+overview.refresh(); overview.refresh();
+assert.equal(overview.errorMessage, '');
+overview.refresh();
+assert.match(overview.errorMessage, /Could not read the display layout/);
+assert.equal(overview.initialReadFailures, 3);
+overview.loaded = true;
+overview.HyprlandService.monitors = {};
+overview.refresh();
+assert.match(overview.errorMessage, /Could not read the display layout/);
+assert.equal(overview.displays.length, 1, 'a failed refresh preserves the last good layout');
+const displayOverviewSource = fs.readFileSync(process.env.ROOT + '/panels/DisplayOverview.qml', 'utf8');
+assert(displayOverviewSource.includes('id: refreshDebounce')
+  && displayOverviewSource.includes('refreshDebounce.restart()'),
+  'topology changes schedule a real debounce timer');
+assert(!displayOverviewSource.includes('Loading displays…'),
+  'a display Loader timing gap does not show a first-open loading message');
 // Saved-preset UI validates presentation and requires confirmation before
 // replacing or removing a saved entry.
 const profileActions = [];

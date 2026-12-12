@@ -9,7 +9,9 @@ DashboardCard {
 
     signal pageRequested()
     readonly property color systemAccent: SystemService.cpuPercent >= 90
-        || SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
+        || SystemService.memoryPercent >= 90 ? Theme.error
+        : SystemService.cpuPercent >= 75 || SystemService.memoryPercent >= 75
+            ? Theme.warning : Theme.tertiary
 
     accent: systemAccent
     accessibleName: "Open system details"
@@ -37,8 +39,8 @@ DashboardCard {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 88
-            Layout.minimumHeight: 82
+            Layout.preferredHeight: 78
+            Layout.minimumHeight: 72
             spacing: Theme.space1
 
             UsageRing {
@@ -84,43 +86,65 @@ DashboardCard {
 
         Item { Layout.fillHeight: true }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 30
-            spacing: Theme.space2
+            Layout.preferredHeight: 42
+            spacing: Theme.space1
 
-            HistoryGraph {
-                objectName: "dashboard-system-history"
+            RowLayout {
+                Layout.fillWidth: true
+                Kicker {
+                    Layout.fillWidth: true
+                    text: "CPU load"
+                    size: 8
+                }
+                Text {
+                    text: "0–100% · last " + SystemService.historyWindowLabel
+                    color: Theme.surfaceVariantText
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(7, false)
+                    font.features: { "tnum": 1 }
+                }
+            }
+
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 30
-                visible: SystemService.cpuHistory.length > 1
-                values: SystemService.cpuHistory
-                capacity: SystemService.historyLength
-                maxValue: 1
-                lineColor: SystemService.cpuPercent >= 90
-                    ? Theme.error : Theme.surfaceVariantText
-                fillOpacity: 0.12
-                lineWidth: 1.2
-                showHead: false
-            }
-            Text {
-                visible: SystemService.cpuHistory.length <= 1
-                Layout.fillWidth: true
-                Layout.preferredHeight: 30
-                text: "Measuring system load"
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(8, false)
-                verticalAlignment: Text.AlignVCenter
-            }
-            Text {
-                Layout.alignment: Qt.AlignVCenter
-                text: "Up " + SystemService.uptimeLabel
-                color: Theme.surfaceVariantText
-                elide: Text.ElideRight
-                font.family: Typefaces.numeral
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.features: { "tnum": 1 }
+                spacing: Theme.space2
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 30
+                    radius: Theme.radiusSmall
+                    color: Theme.fillSubtle
+                    border.width: 1
+                    border.color: Theme.hairline
+                    HistoryGraph {
+                        objectName: "dashboard-system-history"
+                        anchors.fill: parent
+                        anchors.margins: Theme.space1
+                        values: SystemService.cpuHistory.length > 0
+                            ? SystemService.cpuHistory
+                            : SystemService.cpuAvailable ? [SystemService.cpuUsage] : []
+                        capacity: SystemService.historyLength
+                        maxValue: 1
+                        lineColor: SystemService.cpuPercent >= 90 ? Theme.error
+                            : SystemService.cpuPercent >= 75 ? Theme.warning
+                            : Theme.tertiary
+                        fillOpacity: 0.2
+                        lineWidth: 1.4
+                        showHead: true
+                    }
+                }
+                Text {
+                    Layout.alignment: Qt.AlignVCenter
+                    text: "Up " + SystemService.uptimeLabel
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(8, false)
+                    font.features: { "tnum": 1 }
+                }
             }
         }
     }

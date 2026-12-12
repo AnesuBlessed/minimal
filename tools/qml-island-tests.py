@@ -253,7 +253,9 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         loader = obj.findChild(QObject, "page-" + page)
         assert loader is not None and loader.property("active") and loader.property("item") is not None, page
         weather = obj.findChild(QObject, "page-weather")
-        assert page == "weather" or not weather.property("active"), page
+        system = obj.findChild(QObject, "page-system")
+        assert weather.property("active") and weather.property("item") is not None, page
+        assert system.property("active") and system.property("item") is not None, page
         obj.setProperty("selectedPage", "calendar")
         app.processEvents()
         assert obj.findChild(QObject, "page-calendar").property("item") is not None

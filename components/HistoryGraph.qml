@@ -41,6 +41,9 @@ Item {
     onLineColorChanged: canvas.requestPaint()
     onSecondColorChanged: canvas.requestPaint()
     onGuideColorChanged: canvas.requestPaint()
+    onFillOpacityChanged: canvas.requestPaint()
+    onLineWidthChanged: canvas.requestPaint()
+    onShowHeadChanged: canvas.requestPaint()
 
     Canvas {
         id: canvas
@@ -53,7 +56,7 @@ Item {
         function points(series: var): var {
             const list = series || []
             const count = Math.min(list.length, root.capacity)
-            if (count < 2)
+            if (count < 1)
                 return []
             const inset = root.lineWidth
             const usable = height - inset * 2
@@ -99,7 +102,7 @@ Item {
             }
 
             const primary = points(root.values)
-            if (primary.length) {
+            if (primary.length > 1) {
                 const gradient = ctx.createLinearGradient(0, 0, 0, height)
                 gradient.addColorStop(0, Qt.alpha(root.lineColor, root.fillOpacity))
                 gradient.addColorStop(1, Qt.alpha(root.lineColor, 0))
@@ -121,7 +124,7 @@ Item {
             }
 
             const second = points(root.secondValues)
-            if (second.length) {
+            if (second.length > 1) {
                 ctx.beginPath()
                 tracePath(ctx, second)
                 ctx.strokeStyle = root.secondColor
@@ -131,11 +134,35 @@ Item {
                 ctx.stroke()
             }
 
-            if (root.showHead && primary.length) {
-                const head = primary[primary.length - 1]
+            // A lone current reading is useful during the first sampling
+            // window: show it as a point, not as a trend or a loading label.
+            if (primary.length === 1) {
+                const current = primary[0]
+                const radius = Math.max(2, root.lineWidth * 1.5)
+                const x = Math.max(radius, Math.min(width - radius, current.x))
+                const y = Math.max(radius, Math.min(height - radius, current.y))
                 ctx.beginPath()
-                ctx.arc(head.x - root.lineWidth * 1.5, head.y, root.lineWidth * 1.6, 0, Math.PI * 2)
+                ctx.arc(x, y, radius, 0, Math.PI * 2)
                 ctx.fillStyle = root.lineColor
+                ctx.fill()
+            } else if (root.showHead && primary.length > 1) {
+                const head = primary[primary.length - 1]
+                const radius = root.lineWidth * 1.6
+                const x = Math.max(radius, Math.min(width - radius, head.x))
+                const y = Math.max(radius, Math.min(height - radius, head.y))
+                ctx.beginPath()
+                ctx.arc(x, y, radius, 0, Math.PI * 2)
+                ctx.fillStyle = root.lineColor
+                ctx.fill()
+            }
+            if (second.length === 1) {
+                const current = second[0]
+                const radius = Math.max(2, root.lineWidth * 1.5)
+                const x = Math.max(radius, Math.min(width - radius, current.x))
+                const y = Math.max(radius, Math.min(height - radius, current.y))
+                ctx.beginPath()
+                ctx.arc(x, y, radius, 0, Math.PI * 2)
+                ctx.fillStyle = root.secondColor
                 ctx.fill()
             }
         }

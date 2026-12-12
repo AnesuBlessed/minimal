@@ -39,6 +39,10 @@ printf '0.00 0.00 0.00 1/1 1\n' > "$proc/loadavg"
 
 cat > "$tmp/bin/pgrep" <<'MOCK'
 #!/usr/bin/env bash
+# Session discovery is profiler setup and must happen before the measured
+# process-count window begins.
+read -r _ count < "$MINIMAL_PROC/stat"
+printf 'processes %s\n' "$((count + 1))" > "$MINIMAL_PROC/stat"
 case "$*" in
     *'-x quickshell') echo 123 ;;
     *'-x qs') exit 1 ;;
@@ -49,7 +53,9 @@ esac
 MOCK
 cat > "$tmp/bin/sleep" <<'MOCK'
 #!/usr/bin/env bash
-exit 0
+# Simulate five unrelated process starts during the one-second sample.
+read -r _ count < "$MINIMAL_PROC/stat"
+printf 'processes %s\n' "$((count + 5))" > "$MINIMAL_PROC/stat"
 MOCK
 chmod +x "$tmp/bin/pgrep" "$tmp/bin/sleep"
 
@@ -60,4 +66,5 @@ grep -qx 'shell_memory_mb=20' <<< "$output"
 grep -qx 'session_memory_mb=16' <<< "$output"
 grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
+grep -qx 'new_processes_per_minute=300' <<< "$output"
 printf 'Performance snapshot aggregation tests passed.\n'

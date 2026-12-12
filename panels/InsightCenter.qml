@@ -101,18 +101,19 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // One page is built per tab, and a page stays built for the rest
-            // of the shell's life once visited, until its parent is evicted. The old StackLayout created
-            // Weather, Calendar, Media, System and Battery together the first
-            // time any insight opened — five pages of charts and lists for
-            // one that is actually on screen, which is where the long stall
-            // came from on low-end hardware.
+            // One page is built per tab. Keep Weather and System warm as
+            // common Home destinations; less-used detail tabs remain on
+            // demand instead of constructing five heavy views together.
             property var visited: ({})
             readonly property var currentLoader: root.selectedPage === "calendar" ? calendarLoader
                 : root.selectedPage === "media-center" ? mediaLoader
                 : root.selectedPage === "system" ? systemLoader
                 : root.selectedPage === "battery" ? batteryLoader : weatherLoader
-            Component.onCompleted: markVisited(root.selectedPage)
+            Component.onCompleted: {
+                markVisited(root.selectedPage)
+                markVisited("weather")
+                markVisited("system")
+            }
 
             function markVisited(id: string): void {
                 if (visited[id])

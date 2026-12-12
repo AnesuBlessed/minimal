@@ -84,14 +84,15 @@ add_tree() { # Add a process and descendants using the /proc parent snapshot.
 }
 
 collect_session_pids() {
-    local statfile pid raw state parent cmdline comm matches shell_root
+    local statfile pid raw parent cmdline comm matches shell_root
     parent_of=(); selected_pids=(); expanded_pids=(); session_pids=()
     for statfile in "$proc"/[0-9]*/stat; do
         [[ -r $statfile ]] || continue
         pid=${statfile%/stat}; pid=${pid##*/}
         IFS= read -r raw < "$statfile" || continue
         raw=${raw##*) }
-        read -r state parent _ <<< "$raw"
+        raw=${raw#* }
+        parent=${raw%% *}
         [[ $parent =~ ^[0-9]+$ ]] && parent_of[$pid]=$parent
     done
 
@@ -138,7 +139,6 @@ forks() { awk '/^processes / { print $2 }' "$proc/stat"; }
 
 pid=$(shell_pid || true)
 ticks_per_second=$(getconf CLK_TCK 2>/dev/null || echo 100)
-forks_before=$(forks)
 ticks_before=""
 [[ -n $pid ]] && ticks_before=$(cpu_ticks "$pid" || true)
 collect_session_pids
@@ -146,6 +146,9 @@ for session_pid in "${session_pids[@]}"; do
     value=$(cpu_ticks "$session_pid" 2>/dev/null || true)
     [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && session_ticks_before[$session_pid]=$value
 done
+# Do not charge this profiler's own /proc scan and per-PID CPU snapshots to
+# the idle process rate. Start the fork-count window only after setup is done.
+forks_before=$(forks)
 sleep "$seconds"
 forks_after=$(forks)
 ticks_after=""
