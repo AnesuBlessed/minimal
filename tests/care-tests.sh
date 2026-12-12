@@ -48,6 +48,35 @@ case $1 in
     *) exit 0 ;;
 esac
 MOCK
+cat > "$tmp/bin/pacman" <<'MOCK'
+#!/usr/bin/env bash
+[[ $1 == -Qq && $# == 2 ]] || exit 2
+[[ -f "$MOCK_DIR/package-$2" ]]
+MOCK
+cat > "$tmp/bin/busctl" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    '--user list') exit 0 ;;
+    *'ReadAlias s default'*)
+        if [[ -f "$MOCK_DIR/default-collection" ]]; then
+            echo 'o /org/freedesktop/secrets/collection/login'
+        else
+            echo 'o /'
+        fi
+        ;;
+    *'org.freedesktop.Secret.Collection Locked'*)
+        [[ -f "$MOCK_DIR/default-collection-locked" ]] && echo 'b true' || echo 'b false'
+        ;;
+    '--user status org.freedesktop.secrets') [[ -f "$MOCK_DIR/secrets-running" ]] ;;
+    '--user status org.freedesktop.portal.Desktop') [[ -f "$MOCK_DIR/portal-running" ]] ;;
+    '--user --activatable list')
+        [[ -f "$MOCK_DIR/secrets-activatable" ]] && echo 'org.freedesktop.secrets  - - - - - -'
+        [[ -f "$MOCK_DIR/portal-activatable" ]] && echo 'org.freedesktop.portal.Desktop  - - - - - -'
+        exit 0
+        ;;
+    *) exit 2 ;;
+esac
+MOCK
 cat > "$tmp/bin/sudo" <<'MOCK'
 #!/usr/bin/env bash
 echo "sudo $*" >> "$MOCK_LOG"
@@ -83,6 +112,7 @@ out=$(bash "$ROOT/scripts/system-care.sh" check)
 [[ $out == *'FAIL network time sync is off'* ]] || fail "clock off: $out"
 [[ $out == *'FAIL no low-memory guard'* ]] || fail "no guard: $out"
 [[ $out == *'FAIL no keyring'* ]] || fail "no keyring: $out"
+[[ $out == *'FAIL desktop portal packages missing:'* ]] || fail "missing portals: $out"
 
 out=$(bash "$ROOT/scripts/system-care.sh" apply)
 [[ $out == *'OK package cache trimmed weekly'* && $out == *'OK network time sync turned on'* \
@@ -106,11 +136,39 @@ grep -q 'set-ntp' "$MOCK_LOG" && fail "time sync already on must be left alone"
 echo yes > "$tmp/synced"
 echo '64424509440 128849018880' > "$tmp/df"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/gnome-keyring-daemon"; chmod +x "$tmp/bin/gnome-keyring-daemon"
+printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/secret-tool"; chmod +x "$tmp/bin/secret-tool"
+for package in xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk; do
+    : > "$tmp/package-$package"
+done
+: > "$tmp/secrets-activatable"; : > "$tmp/portal-activatable"
 out=$(bash "$ROOT/scripts/system-care.sh" check)
-[[ $out == *'OK old packages are cleaned'* && $out == *'OK 60 GiB free on / of 120 GiB'* \
-    && $out == *'OK the clock is synced'* && $out == *'OK low-memory guard: earlyoom'* \
-    && $out == *'NOTE the keyring starts with the next login'* ]] || fail "healthy check: $out"
+[[ $out == *'OK old packages are cleaned'* ]] || fail "healthy cache check: $out"
+[[ $out == *'OK 60 GiB free on / of 120 GiB'* ]] || fail "healthy disk check: $out"
+[[ $out == *'OK the clock is synced'* && $out == *'OK low-memory guard: earlyoom'* ]] || fail "healthy services: $out"
+[[ $out == *'NOTE Secret Service is D-Bus-activatable'* ]] || fail "keyring activation check: $out"
+[[ $out == *'OK XDG Desktop Portal and Hyprland/GTK backends are installed'* ]] || fail "portal packages: $out"
+[[ $out == *'OK XDG Desktop Portal is registered for D-Bus activation'* ]] || fail "portal activation: $out"
 [[ $out != *FAIL* ]] || fail "a healthy system must not fail: $out"
+: > "$tmp/secrets-running"; : > "$tmp/portal-running"
+out=$(bash "$ROOT/scripts/system-care.sh" check)
+[[ $out == *'NOTE no default keyring collection exists yet'* ]] || fail "fresh keyring without saved secrets: $out"
+: > "$tmp/default-collection"
+out=$(bash "$ROOT/scripts/system-care.sh" check)
+[[ $out == *'OK Secret Service is running on the user session bus'* ]] || fail "active Secret Service: $out"
+[[ $out == *'OK the default keyring collection is unlocked'* ]] || fail "unlocked keyring: $out"
+[[ $out == *'OK XDG Desktop Portal is running on the user session bus'* ]] || fail "active portal: $out"
+: > "$tmp/default-collection-locked"
+out=$(bash "$ROOT/scripts/system-care.sh" check)
+[[ $out == *'FAIL the default keyring collection is locked'* ]] || fail "locked keyring diagnostic: $out"
+rm -f "$tmp/default-collection" "$tmp/default-collection-locked" "$tmp/secrets-running" "$tmp/portal-running"
+rm -f "$tmp/secrets-activatable"
+out=$(bash "$ROOT/scripts/system-care.sh" check)
+[[ $out == *'FAIL Secret Service is neither running nor D-Bus-activatable'* ]] || fail "missing Secret Service activation: $out"
+: > "$tmp/secrets-activatable"
+rm -f "$tmp/portal-activatable"
+out=$(bash "$ROOT/scripts/system-care.sh" check)
+[[ $out == *'FAIL XDG Desktop Portal has no running or activatable session-bus service'* ]] || fail "missing portal activation: $out"
+: > "$tmp/portal-activatable"
 # SDDM's PAM file unlocks the keyring: missing lines are added once, and an
 # Arch file that already has them is left byte for byte alone.
 printf '#%%PAM-1.0\nauth include system-login\nsession include system-login\n' > "$tmp/sddm.pam"
@@ -125,7 +183,7 @@ grep -qx -- '-auth       optional    pam_gnome_keyring.so' "$tmp/sddm.pam" \
 cp "$tmp/sddm.pam" "$tmp/sddm.before"
 bash "$ROOT/scripts/system-care.sh" apply | grep -q 'OK the login password unlocks the keyring' || fail "second apply"
 cmp -s "$tmp/sddm.pam" "$tmp/sddm.before" || fail "a second apply must not add the lines again"
-[[ $(bash "$ROOT/scripts/system-care.sh" check) == *'NOTE the keyring starts with the next login'* ]] || fail "keyring check after apply"
+[[ $(bash "$ROOT/scripts/system-care.sh" check) == *'NOTE Secret Service is D-Bus-activatable'* ]] || fail "keyring check after apply"
 # A big disk warns at 10 GiB, not at 10%.
 echo '21474836480 1000204886016' > "$tmp/df"
 [[ $(bash "$ROOT/scripts/system-care.sh" check) == *'OK 20 GiB free on /'* ]] || fail "big disk threshold"
@@ -327,7 +385,9 @@ grep -q 'paths.script("session-services.sh") .. " start"' "$ROOT/hypr/autostart.
     || fail "Hyprland must start the session helpers (polkit, USB drives, clipboard) through session-services.sh"
 grep -q 'cliphist store' "$ROOT/hypr/autostart.lua" && fail "clipboard watchers run as user services, not from autostart"
 grep -q 'scripts/session-services.sh" install' "$ROOT/install.sh" || fail "install.sh must write the session helper units"
-for package in xdg-utils ristretto mpv xarchiver unzip udisks2 gnome-keyring pacman-contrib earlyoom hyprsunset; do
+for package in xdg-utils ristretto mpv xarchiver unzip udisks2 gnome-keyring libsecret \
+        xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk \
+        pacman-contrib earlyoom hyprsunset; do
     grep -qE "^    (.* )?$package( |\$)" "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install $package"
 done
 grep -qF "'7zip|p7zip'" "$ROOT/scripts/installer-packages.sh" || fail "install.sh must install 7zip"

@@ -826,6 +826,8 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     model: root.detailModel
 
+                    WheelScrollHandler { scrollArea: detailList }
+
                     delegate: Item {
                         required property var modelData
                         readonly property bool passwordExpanded: root.wifiCredentialsActive

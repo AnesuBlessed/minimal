@@ -45,9 +45,19 @@ Item {
     readonly property string cardKey: String(modelData?.key || "")
     property bool actionReady: false
     property real lastGateY: 0
+    property bool cardHovered: false
+    property string activeHoverSource: ""
     function delayActions(): void {
         actionReady = false
         actionGate.restart()
+    }
+    function setHoverHeld(hovered: bool): void {
+        cardHovered = hovered
+        if (activeHoverSource.length > 0)
+            NotificationBridge.release(activeHoverSource)
+        activeHoverSource = hovered ? "hover:" + root.cardKey : ""
+        if (activeHoverSource.length > 0)
+            NotificationBridge.hold(activeHoverSource)
     }
     function admitAction(): bool {
         if (!actionReady) {
@@ -66,7 +76,11 @@ Item {
         if (root.entry && root.admitAction())
             NotificationBridge.dismiss(root.entry.id, root.entry.timestamp)
     }
-    onCardKeyChanged: delayActions()
+    onCardKeyChanged: {
+        delayActions()
+        if (cardHovered)
+            setHoverHeld(true)
+    }
     readonly property real cardVersion: root.cardTimestamp
     onCardVersionChanged: delayActions()
     onYChanged: {
@@ -76,6 +90,11 @@ Item {
         }
     }
     Component.onCompleted: delayActions()
+    Component.onDestruction: if (activeHoverSource.length > 0)
+        NotificationBridge.release(activeHoverSource)
+    HoverHandler {
+        onHoveredChanged: root.setHoverHeld(hovered)
+    }
     Timer {
         id: actionGate
         interval: 400
@@ -110,39 +129,11 @@ Item {
     readonly property real contentOpacity: smoothStep(0.63, 0.92, morph)
     readonly property real remaining: Math.max(0, Math.min(1,
         Number(modelData?.remaining ?? 1)))
-    // Countdown ring: the engine republishes `remaining` only when something
-    // else changes (movement, a hold, an expiry), so a steady stack costs no
-    // snapshot parsing. The card runs the clock itself from the last
-    // published value and stops it while the stack is frozen (hover, lock)
-    // or the card is still dropping in or leaving.
-    //
-    // Every ring step repaints the whole Island surface and makes the
-    // compositor blur it again, so step about once per pixel of arc (a
-    // 7 px radius is ~44 px round) and never more than 4 times a second:
-    // 4 Hz for the default 5 s card instead of 10 Hz. Reduced motion steps
-    // once a second.
+    // The native engine owns both expiry and remaining time. While settled it
+    // publishes at 4 Hz; during the drop/exit animation it publishes frames,
+    // so this ring cannot drift onto a separate wall clock.
     readonly property real timeoutMs: Number(modelData?.timeoutMs || 0)
-    readonly property bool countdownRunning: timeoutMs > 0 && morph >= 1
-        && !root.cardExiting && !NotificationBridge.frozen
-    property real countdownBase: remaining
-    property real countdownSince: 0
-    property real shownRemaining: remaining
-    function syncCountdown(): void {
-        countdownBase = remaining
-        countdownSince = Date.now()
-        shownRemaining = remaining
-    }
-    onRemainingChanged: syncCountdown()
-    onCountdownRunningChanged: syncCountdown()
-    readonly property int countdownInterval: Config.appearance?.reducedMotion
-        ? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))
-    Timer {
-        interval: root.countdownInterval
-        repeat: true
-        running: root.countdownRunning && root.visible
-        onTriggered: root.shownRemaining = Math.max(0, root.countdownBase
-            - (Date.now() - root.countdownSince) / root.timeoutMs)
-    }
+    readonly property real shownRemaining: remaining
     readonly property real pillY: (root.detached
         ? -4 : (-Config.notifications.cardGap - 8)) * (1 - fall)
     readonly property color liquidColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)

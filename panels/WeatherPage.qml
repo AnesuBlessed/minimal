@@ -92,6 +92,8 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
+        WheelScrollHandler { scrollArea: weatherScroll }
+
         ColumnLayout {
             id: weatherContent
             width: weatherScroll.width - Theme.space3

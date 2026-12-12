@@ -17,11 +17,13 @@
 #   memory  a low-memory guard (earlyoom) closes the biggest browser tab
 #           before the whole desktop freezes, unless systemd-oomd or nohang
 #           already guards memory.
-#   keyring gnome-keyring keeps app logins (VSCodium, Electron apps, Wi-Fi
-#           secrets). SDDM's PAM file must unlock it with the login password;
-#           Arch's sddm package does, other builds may not, so the lines are
-#           added when they are missing (otherwise every app asks for a
-#           keyring password after each boot).
+#   keyring gnome-keyring + libsecret expose the Secret Service to apps.
+#           SDDM's PAM file unlocks it with the login password; self-check
+#           verifies the D-Bus service is running or can start on demand.
+#   portals xdg-desktop-portal plus the Hyprland and GTK backends provide
+#           file dialogs, screen capture and other desktop integration. They
+#           are D-Bus activated on demand; self-check verifies packages and
+#           that the portal service is running or activatable.
 #
 #   system-care.sh apply   set up whatever is missing (asks for sudo)
 #   system-care.sh check   one line per item: OK|FAIL|NOTE <text>
@@ -143,6 +145,62 @@ UNIT
 # The leading `-` makes PAM skip the line quietly if the module is missing.
 pam_has() { grep -Eq "^[[:space:]]*-?$1[[:space:]].*pam_gnome_keyring\.so" "$SDDM_PAM" 2>/dev/null; }
 
+# D-Bus services can be either active now or registered for activation when
+# the first client asks. Return 0=active, 1=activatable, 2=unavailable,
+# 3=busctl missing. The caller checks for a user session bus first.
+session_bus_name_state() {
+    local name=$1 activatable
+    have busctl || return 3
+    busctl --user status "$name" >/dev/null 2>&1 && return 0
+    activatable=$(busctl --user --activatable list 2>/dev/null) || return 2
+    if awk -v wanted="$name" '$1 == wanted { found = 1 } END { exit !found }' <<< "$activatable"; then
+        return 1
+    fi
+    return 2
+}
+
+keyring_process_running() {
+    have pgrep || return 1
+    if pgrep -x gnome-keyring-d >/dev/null 2>&1 \
+            || pgrep -x gnome-keyring-daemon >/dev/null 2>&1; then
+        return 0
+    fi
+    return 1
+}
+
+check_secret_collection() {
+    local reply collection lock_state
+    reply=$(busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
+        org.freedesktop.Secret.Service ReadAlias s default 2>/dev/null) || {
+        echo "NOTE could not inspect the default keyring collection"
+        return
+    }
+    [[ $reply == o\ * ]] || {
+        echo "NOTE Secret Service did not return a default collection path"
+        return
+    }
+    collection=${reply#o }
+    collection=${collection#\"}; collection=${collection%\"}
+    if [[ $collection == / ]]; then
+        echo "NOTE no default keyring collection exists yet; its unlock state will be checked after an app saves a secret"
+        return
+    fi
+    if [[ $collection != /* ]]; then
+        echo "NOTE Secret Service returned an invalid default collection path"
+        return
+    fi
+    lock_state=$(busctl --user get-property org.freedesktop.secrets "$collection" \
+        org.freedesktop.Secret.Collection Locked 2>/dev/null) || {
+        echo "NOTE could not read the default keyring lock state"
+        return
+    }
+    case $lock_state in
+        "b false") echo "OK the default keyring collection is unlocked" ;;
+        "b true") echo "FAIL the default keyring collection is locked; apps may not read or save tokens (log out and back in after fixing PAM unlock)" ;;
+        *) echo "NOTE Secret Service returned an unknown default collection lock state" ;;
+    esac
+}
+
 apply_keyring() {
     local tmp
     if ! have gnome-keyring-daemon; then
@@ -215,15 +273,85 @@ check_memory() {
 }
 
 check_keyring() {
+    local state=0
     if ! have gnome-keyring-daemon; then
         echo "FAIL no keyring: apps cannot keep their logins (run minimal-update)"
-    elif [[ -f $SDDM_PAM ]] && ! { pam_has auth && pam_has session; }; then
-        echo "FAIL the login does not unlock the keyring: apps ask for its password (run minimal-update)"
-    elif pgrep -x gnome-keyring-d >/dev/null 2>&1 || pgrep -x gnome-keyring-daemon >/dev/null 2>&1; then
-        echo "OK the keyring keeps app logins"
-    else
-        echo "NOTE the keyring starts with the next login"
+        return
     fi
+    if ! have secret-tool; then
+        echo "FAIL libsecret client is missing: Electron apps may not reach the keyring (run minimal-update)"
+    else
+        echo "OK gnome-keyring and libsecret client are installed"
+    fi
+    if [[ -f $SDDM_PAM ]]; then
+        if ! { pam_has auth && pam_has session; }; then
+            echo "FAIL the login does not unlock the keyring: apps may ask for its password (run minimal-update)"
+        fi
+    else
+        echo "NOTE $SDDM_PAM is missing; automatic keyring unlock is not verified (configure your display manager's PAM stack)"
+    fi
+
+    if ! have busctl; then
+        if keyring_process_running; then
+            echo "NOTE gnome-keyring is running, but busctl is unavailable to verify Secret Service"
+        else
+            echo "NOTE Secret Service status cannot be checked (busctl unavailable)"
+        fi
+        return
+    fi
+    if ! busctl --user list >/dev/null 2>&1; then
+        echo "NOTE no user session D-Bus; Secret Service status cannot be checked"
+        return
+    fi
+    session_bus_name_state org.freedesktop.secrets || state=$?
+    case $state in
+        0)
+            echo "OK Secret Service is running on the user session bus"
+            check_secret_collection
+            ;;
+        1) echo "NOTE Secret Service is D-Bus-activatable and will start when an app requests it" ;;
+        2)
+            if keyring_process_running; then
+                echo "FAIL gnome-keyring is running but org.freedesktop.secrets is unavailable on D-Bus"
+            else
+                echo "FAIL Secret Service is neither running nor D-Bus-activatable (run minimal-update or log in again)"
+            fi
+            ;;
+        *) echo "NOTE Secret Service D-Bus status could not be checked" ;;
+    esac
+}
+
+check_portals() {
+    local package state=0
+    local -a missing=()
+    if have pacman; then
+        for package in xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk; do
+            pacman -Qq "$package" >/dev/null 2>&1 || missing+=("$package")
+        done
+        if (( ${#missing[@]} )); then
+            echo "FAIL desktop portal packages missing: ${missing[*]} (run minimal-update)"
+        else
+            echo "OK XDG Desktop Portal and Hyprland/GTK backends are installed"
+        fi
+    else
+        echo "NOTE pacman unavailable; desktop portal packages not checked"
+    fi
+
+    if ! have busctl; then
+        echo "NOTE busctl unavailable; portal session service not checked"
+        return
+    fi
+    if ! busctl --user list >/dev/null 2>&1; then
+        echo "NOTE no user session D-Bus; portal runtime not checked"
+        return
+    fi
+    session_bus_name_state org.freedesktop.portal.Desktop || state=$?
+    case $state in
+        0) echo "OK XDG Desktop Portal is running on the user session bus" ;;
+        1) echo "OK XDG Desktop Portal is registered for D-Bus activation (normal while idle)" ;;
+        2) echo "FAIL XDG Desktop Portal has no running or activatable session-bus service (log in again or run minimal-update)" ;;
+        *) echo "NOTE XDG Desktop Portal D-Bus status could not be checked" ;;
+    esac
 }
 
 case "${1:-}" in
@@ -247,6 +375,7 @@ case "${1:-}" in
             echo "NOTE systemctl unavailable: memory guard not checked"
         fi
         check_keyring
+        check_portals
         ;;
     *)
         echo "usage: system-care.sh apply|check" >&2

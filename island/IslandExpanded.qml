@@ -211,13 +211,17 @@ Item {
                 : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
-            visible: root.active && (currentLoader.status === Loader.Loading
-                || currentLoader.status === Loader.Error)
+            readonly property bool pageMissing: !currentLoader.item
+                || !currentLoader.item.visible
+            visible: root.active && (currentLoader.status !== Loader.Ready || pageMissing)
             Layout.fillWidth: true
             Layout.fillHeight: true
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            text: currentLoader.status === Loader.Error ? "Unable to load this page" : "Loading…"
+            text: currentLoader.status === Loader.Error ? "Unable to load this page"
+                : currentLoader.status === Loader.Null ? "Preparing this page…"
+                : currentLoader.status === Loader.Ready ? "This page is not visible yet…"
+                : "Loading…"
             color: Theme.surfaceVariantText
             font.family: Typefaces.soft
             font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
@@ -231,7 +235,7 @@ Item {
         Loader {
             asynchronous: true
             id: notificationsLoader
-            active: root.isWarm("notifications")
+            active: root.isWarm("notifications") || (root.active && root.notificationsOpen)
             visible: root.notificationsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -247,7 +251,7 @@ Item {
         Loader {
             asynchronous: true
             id: captureLoader
-            active: root.isWarm("capture")
+            active: root.isWarm("capture") || (root.active && root.captureOpen)
             visible: root.captureOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -267,7 +271,7 @@ Item {
         Loader {
             asynchronous: true
             id: settingsLoader
-            active: root.isWarm("settings")
+            active: root.isWarm("settings") || (root.active && root.settingsOpen)
             visible: root.settingsOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -289,7 +293,7 @@ Item {
         Loader {
             asynchronous: true
             id: overviewLoader
-            active: root.isWarm("overview")
+            active: root.isWarm("overview") || (root.active && root.overviewOpen)
             visible: root.overviewOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -308,7 +312,7 @@ Item {
         Loader {
             asynchronous: true
             id: controlCenterLoader
-            active: root.isWarm("control-center")
+            active: root.isWarm("control-center") || (root.active && root.controlCenterOpen)
             visible: root.controlCenterOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -324,7 +328,7 @@ Item {
         Loader {
             asynchronous: true
             id: insightLoader
-            active: root.isWarm("insight")
+            active: root.isWarm("insight") || (root.active && root.insightOpen)
             visible: root.insightOpen && status === Loader.Ready
             Layout.fillWidth: true
             Layout.fillHeight: true

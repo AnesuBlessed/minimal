@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
+import "../components"
 import "../core"
 import "DisplayModel.js" as DisplayModel
 
@@ -12,7 +13,8 @@ Rectangle {
     property bool active: false
     // Exact alignment and coordinates live under Settings › Advanced.
     property bool showAdvanced: false
-    readonly property bool canArrange: display !== null && placementTargets.length > 0
+    readonly property bool selectedOutputEditable: display !== null && !display.mirrored
+    readonly property bool canArrange: selectedOutputEditable && placementTargets.length > 0
     property var display: null
     property var displays: []
     property string placementAnchor: ""
@@ -48,6 +50,14 @@ Rectangle {
     signal displayRefreshRequested()
 
     function run(action: string, args: var): void {
+        const ordinaryPreview = ["preview", "preview-mode", "preview-transform",
+            "preview-place", "preview-position", "preview-profile", "preview-auto"]
+            .includes(action)
+        if (ordinaryPreview && display?.mirrored) {
+            message = "This display is mirroring " + display.mirrored
+                + ". Stop mirroring before changing its scale, mode, orientation, or position."
+            return
+        }
         if (process.running || inFlight) {
             if (action === "status") refreshAfter = true
             return
@@ -88,23 +98,23 @@ Rectangle {
     }
     onDisplaysChanged: syncPlacementAnchor()
     function startPlacement(side: string): void {
-        if (!display || !snapshotValid || previewing || !placementAnchor
+        if (!selectedOutputEditable || !snapshotValid || previewing || !placementAnchor
                 || !["left", "right", "above", "below"].includes(side)) return
         run("preview-place", [display.name, placementAnchor, side, placementAlignment])
     }
     function startMode(): void {
-        if (!display || !snapshotValid || previewing || !stagedModeDetails
+        if (!selectedOutputEditable || !snapshotValid || previewing || !stagedModeDetails
                 || DisplayModel.isCurrentMode(stagedModeDetails, display)) return
         run("preview-mode", [display.name, stagedMode])
     }
     function startRotation(quarterTurn: int): void {
-        if (!display || !snapshotValid || previewing) return
+        if (!selectedOutputEditable || !snapshotValid || previewing) return
         const transform = DisplayModel.rotationTransform(display.transform, quarterTurn)
         if (transform < 0 || transform === display.transform) return
         run("preview-transform", [display.name, String(transform)])
     }
     function startScale(value: string): void {
-        if (!display || !snapshotValid || previewing) return
+        if (!selectedOutputEditable || !snapshotValid || previewing) return
         run("preview", [display.name, value])
     }
     onActiveChanged: if (active) refresh()
@@ -196,6 +206,16 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
         Text {
+            visible: !!root.display?.mirrored
+            Layout.fillWidth: true
+            text: "This display is mirroring " + (root.display?.mirrored || "")
+                + ". Stop mirroring before changing its scale, mode, orientation, or position."
+            color: Theme.warning
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            wrapMode: Text.WordWrap
+        }
+        Text {
             text: "Scale"
             color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
@@ -216,7 +236,7 @@ Rectangle {
                     width: 62
                     height: 32
                     radius: Theme.radiusSmall
-                    enabled: root.active && root.display !== null && root.snapshotValid
+                    enabled: root.active && root.selectedOutputEditable && root.snapshotValid
                         && !root.previewing && !root.inFlight && !selected
                     opacity: enabled || selected ? 1 : 0.45
                     color: selected ? Theme.fillSelected
@@ -269,7 +289,7 @@ Rectangle {
                     width: 62
                     height: 32
                     radius: Theme.radiusSmall
-                    enabled: root.active && root.display !== null && root.snapshotValid
+                    enabled: root.active && root.selectedOutputEditable && root.snapshotValid
                         && !root.previewing && !root.inFlight && !selected && target >= 0
                     opacity: enabled || selected ? 1 : 0.45
                     color: selected ? Theme.fillSelected
@@ -313,7 +333,7 @@ Rectangle {
             wrapMode: Text.WordWrap
         }
         Flow {
-            visible: root.display !== null && root.placementTargets.length > 0
+            visible: root.canArrange
             Layout.fillWidth: true
             Layout.preferredHeight: childrenRect.height
             spacing: Theme.space1
@@ -497,6 +517,8 @@ Rectangle {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 activeFocusOnTab: root.modes.length > 0
+
+                WheelScrollHandler { scrollArea: modeList; stepSize: 40 }
                 Accessible.role: Accessible.List
                 Accessible.name: "Available display modes. Use arrow keys to select."
                 currentIndex: root.modes.findIndex(mode => mode.value === root.stagedMode)
@@ -556,7 +578,7 @@ Rectangle {
             }
             ActionButton {
                 label: "Preview mode"
-                enabled: root.active && root.display !== null && root.snapshotValid
+                enabled: root.active && root.selectedOutputEditable && root.snapshotValid
                     && root.display.modeFormatSupported && !root.previewing && !root.inFlight
                     && root.stagedModeDetails !== null
                     && !DisplayModel.isCurrentMode(root.stagedModeDetails, root.display)

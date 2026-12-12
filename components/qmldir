@@ -14,6 +14,7 @@ ClippedArtwork 1.0 ClippedArtwork.qml
 MediaArtwork 1.0 MediaArtwork.qml
 MediaBackdrop 1.0 MediaBackdrop.qml
 MediaRing 1.0 MediaRing.qml
+MediaEmptyArtwork 1.0 MediaEmptyArtwork.qml
 MediaTransport 1.0 MediaTransport.qml
 RecordingDot 1.0 RecordingDot.qml
 RingGauge 1.0 RingGauge.qml
@@ -32,3 +33,4 @@ ReadingTile 1.0 ReadingTile.qml
 Surface 1.0 Surface.qml
 StatusDot 1.0 StatusDot.qml
 TextButton 1.0 TextButton.qml
+WheelScrollHandler 1.0 WheelScrollHandler.qml

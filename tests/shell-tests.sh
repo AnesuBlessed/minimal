@@ -998,11 +998,28 @@ section "notification JavaScript"
 # The daemon creates notify-state.json after the shell starts; a watcher that
 # opened before creation must retry instead of staying empty forever.
 grep -Fq 'stateRetryTimer.restart()' "$ROOT/services/NotificationBridge.qml"
-# The countdown ring repaints the whole Island (and its blur): at most 4 Hz.
-grep -Fq '? 1000 : Math.max(250, Math.min(1000, Math.round(timeoutMs / 44)))' "$ROOT/island/NotifyCard.qml"
-grep -Fq 'interval: root.countdownInterval' "$ROOT/island/NotifyCard.qml"
-if grep -Eq 'interval: (100|50)$' "$ROOT/island/NotifyCard.qml"; then fail "notification card polls faster than 4 Hz"; fi
+# The native engine owns expiry and publishes the countdown ring at up to 4 Hz
+# (1 Hz with reduced motion); a separate wall clock could drift from expiry.
+grep -Fq 'const COUNTDOWN_PUBLISH_MS: u64 = 250;' "$ROOT/native/src/notify.rs"
+grep -Fq 'const REDUCED_COUNTDOWN_PUBLISH_MS: u64 = 1000;' "$ROOT/native/src/notify.rs"
+grep -Fq 'readonly property real shownRemaining: remaining' "$ROOT/island/NotifyCard.qml"
+if grep -Eq 'countdownSince|countdownInterval|Date\.now\(' "$ROOT/island/NotifyCard.qml"; then
+    fail "notification countdown must use the native engine clock"
+fi
+# Only an actual notification card should pause its own timer; the Island head
+# and empty stack area must not hold every notification open.
+grep -Fq 'function setHoverHeld(hovered: bool)' "$ROOT/island/NotifyCard.qml"
+grep -Fq 'onHoveredChanged: root.setHoverHeld(hovered)' "$ROOT/island/NotifyCard.qml"
+grep -Fq 'source == "hover" || source.starts_with("hover:")' "$ROOT/native/src/notify.rs"
+if grep -Fq 'NotificationBridge.hold("hover")' "$ROOT/island/NotifyStack.qml"; then
+    fail "hovering the notification stack must not pause every card"
+fi
 grep -Fq 'onTriggered: stateFile.reload()' "$ROOT/services/NotificationBridge.qml"
+# A missing native socket during startup should retry quickly; new full-state
+# syncs supersede queued hover traffic and backoff, without a per-event process storm.
+grep -Fq 'property int retryDelay: 100' "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'root.pending.unshift(request)' "$ROOT/services/NotificationBridge.qml"
+grep -Fq 'root.scheduleCommandRetry()' "$ROOT/services/NotificationBridge.qml"
 # Auto hide leaves no resting Island, so popups must be free-floating: no
 # leftover pill, no drip connector, and no phantom input region on top.
 section "detached notification cards"
@@ -1018,6 +1035,34 @@ grep -Fq 'visible: !root.detached && root.morph > 0 && root.morph < 0.62' \
     "$ROOT/island/NotifyCard.qml"
 grep -Fq 'window.notificationInput && !islandController.notificationDetached' \
     "$ROOT/island/Island.qml"
+
+section "Island wheel scrolling"
+for file in panels/SettingsPage.qml panels/ControlCenter.qml panels/DisplayScaleControl.qml \
+    panels/NotificationCenter.qml panels/WeatherPage.qml; do
+    grep -Fq 'WheelScrollHandler' "$ROOT/$file" || fail "$file has no mouse-wheel scrolling"
+done
+grep -Fq 'WheelScrollHandler 1.0 WheelScrollHandler.qml' "$ROOT/components/qmldir"
+
+section "display projection and mirror editability"
+grep -Fq 'function mirrorReference(value)' "$ROOT/panels/DisplayModel.js"
+grep -Fq 'This display is mirroring' "$ROOT/panels/DisplayScaleControl.qml"
+grep -Fq 'Projection options' "$ROOT/panels/DisplaySpecialControl.qml"
+grep -Fq 'root.display?.mirrored' "$ROOT/panels/DisplayScaleControl.qml"
+
+section "shared empty-media artwork"
+grep -Fq 'MediaEmptyArtwork' "$ROOT/panels/DashboardMediaCard.qml"
+grep -Fq 'MediaEmptyArtwork' "$ROOT/panels/MediaPage.qml"
+grep -Fq 'MediaEmptyArtwork 1.0 MediaEmptyArtwork.qml' "$ROOT/components/qmldir"
+
+section "Island page load recovery"
+grep -Fq 'root.isWarm("overview") || (root.active && root.overviewOpen)' \
+    "$ROOT/island/IslandExpanded.qml"
+grep -Fq 'currentLoader.status !== Loader.Ready || pageMissing' \
+    "$ROOT/island/IslandExpanded.qml"
+grep -Fq 'This page is not visible yet…' "$ROOT/island/IslandExpanded.qml"
+grep -Fq 'pageContent.currentLoader.status !== Loader.Ready' \
+    "$ROOT/panels/InsightCenter.qml"
+
 # A hotplugged output must trigger a wallpaper repaint. HyprlandService
 # emits topologyChanged on monitor add/remove/reload, and WallpaperService
 # listens to it and calls repaint() directly — no separate process needed.
@@ -1051,6 +1096,17 @@ function methods(path, begin, end) {
     .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string|int|real)/g, 'function $1($2)')
     .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
 }
+const wheel = {scrollArea:{contentY:100, contentHeight:800, height:200}, stepSize:48};
+vm.createContext(wheel);
+vm.runInContext(methods('/components/WheelScrollHandler.qml', 'function applyScroll(', 'onWheel:'), wheel);
+assert.equal(wheel.applyScroll(0, 120), true);
+assert.equal(wheel.scrollArea.contentY, 52, 'one wheel notch scrolls the content up');
+assert.equal(wheel.applyScroll(-30, 0), true);
+assert.equal(wheel.scrollArea.contentY, 82, 'pixel deltas are used for touchpads');
+wheel.scrollArea.contentY = 0;
+assert.equal(wheel.applyScroll(0, 120), false, 'wheel events propagate at the top edge');
+wheel.scrollArea.contentY = 600;
+assert.equal(wheel.applyScroll(0, -120), false, 'wheel events propagate at the bottom edge');
 let saved = '';
 const now = Date.now();
 const ctx = { history: [], unread: 0, current: null, historyLoaded: false,
@@ -1123,6 +1179,35 @@ assert.deepStrictEqual(activations, ['dismiss', 'focus:0x5', 'action', 'dismiss'
   'action', 'dismiss', 'launch', 'dismiss']);
 assert(!notif.canActivate({appName: 'notify-send', actions: []}));
 assert(notif.canActivate({appName: 'Closed', desktopEntry: 'closed-app'}));
+const commandQueue = {pending:[], retryDelay:400, flushCount:0,
+  retryTimer:{running:false, interval:0, stops:0, restarts:0,
+    stop(){this.running=false; this.stops++}, restart(){this.running=true; this.restarts++}},
+  flush(){this.flushCount++}};
+commandQueue.root = commandQueue; vm.createContext(commandQueue);
+vm.runInContext(methods('/services/NotificationBridge.qml', 'function enqueue(cmd:',
+  'function flush()'), commandQueue);
+commandQueue.enqueue('hold', {source:'hover:1'});
+commandQueue.enqueue('release', {source:'hover:1'});
+assert.equal(commandQueue.pending.length, 1, 'stale hover hold is coalesced');
+assert.equal(commandQueue.pending[0].cmd, 'release');
+commandQueue.enqueue('hold', {source:'hover:1'});
+commandQueue.retryTimer.running = true;
+commandQueue.retryTimer.interval = 1600;
+commandQueue.enqueue('sync', {cards:[{id:9}]});
+assert.equal(commandQueue.pending[0].cmd, 'sync', 'latest notification state jumps ahead of stale pointer traffic');
+assert.equal(commandQueue.retryTimer.running, true, 'fresh state keeps the retry throttle active');
+assert.equal(commandQueue.retryTimer.interval, 100, 'fresh state shortens a long retry delay');
+assert.equal(commandQueue.retryTimer.stops, 0, 'new notifications do not bypass the retry throttle');
+assert.equal(commandQueue.retryDelay, 100, 'a fresh sync restores the short retry');
+vm.runInContext(methods('/services/NotificationBridge.qml', 'function scheduleCommandRetry()',
+  'function commandFailed()'), commandQueue);
+commandQueue.scheduleCommandRetry();
+assert.equal(commandQueue.retryTimer.interval, 100, 'first daemon-start retry is short');
+assert.equal(commandQueue.retryDelay, 200);
+commandQueue.scheduleCommandRetry();
+assert.equal(commandQueue.retryTimer.interval, 200);
+for (let i = 0; i < 8; i++) commandQueue.scheduleCommandRetry();
+assert.equal(commandQueue.retryDelay, 2000, 'daemon retries are bounded');
 const bridge = {Config: {appearance: {reducedMotion: false}, island: {mediaWidth: 720}, notifications: {
   cardHeight: 74, cardGap: 8, timeout: 5000, criticalTimeout: 9000}},
   plain: x => x, enqueue: (cmd, payload) => { bridge.sent = payload; }};
@@ -1910,6 +1995,7 @@ const rawDisplays = [
       '1920x1080@144Hz','1920x1080@144Hz','bogus','999999x1@60Hz']},
   {name:'HDMI-A-1',width:1920,height:1080,scale:1.5,x:-720,y:-100,transform:1,refreshRate:144},
   {name:'DP-2',width:1920,height:1080,scale:1,x:0,y:0,transform:0,mirrorOf:'eDP-1'},
+  {name:'DP-3',width:1920,height:1080,scale:1,x:0,y:0,transform:0,mirrorOf:1},
   {name:'bad',width:1920,height:1080,scale:0,x:0,y:0,transform:0},
   {name:'disabled',width:1920,height:1080,scale:1,x:0,y:0,transform:0,disabled:true}
 ];
@@ -1942,7 +2028,7 @@ snap = displayModel.nearestPlacement(rotatedSnap, 'B', -1270, 555);
 assert.equal(snap.side, 'left'); assert.equal(snap.alignment, 'end');
 assert.equal(snap.x, -1280); assert.equal(snap.y, 560);
 const parsedDisplays = displayModel.read(JSON.stringify(rawDisplays));
-assert.equal(parsedDisplays.length, 3);
+assert.equal(parsedDisplays.length, 4);
 assert.equal(parsedDisplays[0].logicalWidth, 1280);
 assert.equal(parsedDisplays[0].logicalHeight, 720);
 assert.equal(parsedDisplays[0].modeFormatSupported, false);
@@ -1950,7 +2036,8 @@ assert.equal(parsedDisplays[0].availableModes.length, 3);
 assert.equal(parsedDisplays[0].availableModes[0].value, '1920x1080@144Hz');
 assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[1], parsedDisplays[0]), true);
 assert.equal(displayModel.isCurrentMode(parsedDisplays[0].availableModes[0], parsedDisplays[0]), false);
-const modeUi = {DisplayModel: displayModel, display: parsedDisplays[0], stagedMode: '', stagedDisplayName: ''};
+const modeUi = {DisplayModel: displayModel, display: parsedDisplays[0], stagedMode: '',
+  stagedDisplayName: '', selectedOutputEditable: true};
 vm.createContext(modeUi);
 vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function syncMode(',
   'onDisplayChanged:'), modeUi);
@@ -1981,9 +2068,18 @@ modeUi.startPlacement('left');
 assert.deepStrictEqual(placementCalls[0], ['preview-place', 'eDP-1', 'HDMI-A-1', 'left', 'end']);
 modeUi.startPlacement('diagonal'); assert.equal(placementCalls.length, 1);
 modeUi.previewing = true; modeUi.startPlacement('right'); assert.equal(placementCalls.length, 1);
+const blockedDisplayEdit = {display: parsedDisplays[3], message: '',
+  process:{running:false}, inFlight:false};
+blockedDisplayEdit.root = blockedDisplayEdit; vm.createContext(blockedDisplayEdit);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function run(',
+  'function refresh()'), blockedDisplayEdit);
+blockedDisplayEdit.run('preview-mode', ['DP-3', '1280x720@60Hz']);
+assert.match(blockedDisplayEdit.message, /mirroring 1/,
+  'a mirrored display should explain why ordinary display edits are refused');
 assert.equal(parsedDisplays[1].logicalWidth, 720);
 assert.equal(parsedDisplays[1].logicalHeight, 1280);
 assert.equal(parsedDisplays[2].mirrored, 'eDP-1');
+assert.equal(parsedDisplays[3].mirrored, '1', 'numeric Hyprland mirror ids must stay non-editable');
 const bounds = displayModel.bounds(parsedDisplays);
 assert.equal(bounds.x, -720); assert.equal(bounds.y, -100);
 assert.equal(bounds.width, 2640); assert.equal(bounds.height, 1280);
@@ -2034,6 +2130,15 @@ profileUi.confirm(); assert.deepStrictEqual(profileActions, ['profile-save','pro
 profileUi.requestRemove(); assert.equal(profileUi.pendingConfirmation, 'profile-delete');
 assert.equal(profileActions.length, 2); profileUi.confirm();
 assert.deepStrictEqual(profileActions, ['profile-save','profile-save','profile-delete']);
+const mirroredProfile = {active:true, selectedName:'DP-3', display:{mirrored:'1'},
+  message:'', profileQuery:{running:false}, inFlight:false, snapshotValid:true,
+  previewing:false, controllerBusy:false};
+mirroredProfile.root = mirroredProfile; vm.createContext(mirroredProfile);
+vm.runInContext(methods('/panels/DisplayProfileControl.qml', 'function run(action:',
+  'function reload()'), mirroredProfile);
+mirroredProfile.run('profile-save');
+assert.match(mirroredProfile.message, /Stop mirroring before saving/);
+assert.equal(mirroredProfile.inFlight, false, 'mirrored presets are blocked before starting a helper');
 console.log('Display topology model tests passed.');
 console.log('Saved Wi-Fi selection/fallback and metric parsing tests passed.');
 
@@ -2707,6 +2812,8 @@ case "$*" in
     *PowerProfiles*Profiles*)
         echo '{"type":"aa{sv}","data":[{"Profile":{"type":"s","data":"balanced"},"Driver":{"type":"s","data":"tuned"}},{"Profile":{"type":"s","data":"performance"},"Driver":{"type":"s","data":"tuned"}}]}' ;;
     *status*PowerProfiles*) printf 'Comm=tuned-ppd\n' ;;
+    *'ReadAlias s default'*) echo 'o /org/freedesktop/secrets/collection/login' ;;
+    *'org.freedesktop.Secret.Collection Locked'*) echo 'b false' ;;
     *) echo 'b true' ;;
 esac
 MOCK
@@ -2732,7 +2839,7 @@ echo '     Avail      1B-blocks'
 echo '64424509440 128849018880'
 MOCK
 printf '#!/bin/sh\necho org.xfce.ristretto.desktop\n' > "$sc/bin/xdg-mime"
-for tool in xdg-open gnome-keyring-daemon hyprsunset pw-play; do
+for tool in xdg-open gnome-keyring-daemon secret-tool pacman hyprsunset pw-play; do
     printf '#!/bin/sh\nexit 0\n' > "$sc/bin/$tool"
 done
 chmod +x "$sc/bin/"*
@@ -2743,9 +2850,11 @@ printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/stat
 mkdir -p "$sc/upower"
 printf '1700000000\t80\tdischarging\n1700003600\t79\tdischarging\n' \
     > "$sc/upower/history-charge-BAT0.dat"
+printf 'auth optional pam_gnome_keyring.so\nsession optional pam_gnome_keyring.so auto_start\n' \
+    > "$sc/sddm.pam"
 out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
-    MINIMAL_UPOWER_HISTORY_DIR="$sc/upower" \
+    MINIMAL_SDDM_PAM="$sc/sddm.pam" MINIMAL_UPOWER_HISTORY_DIR="$sc/upower" \
     QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
     bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
 [[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"
@@ -2759,7 +2868,9 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     && $out == *'60 GiB free on /'* && $out == *'pictures open with org.xfce.ristretto.desktop'* \
     && $out == *'the shell comes back by itself'* && $out == *'USB drives mount on plug-in, with'* \
     && $out == *'password prompts (polkit) appear in the shell'* \
-    && $out == *'night light available'* && $out == *'the keyring keeps app logins'* ]] \
+    && $out == *'night light available'* && $out == *'Secret Service is running on the user session bus'* \
+    && $out == *'default keyring collection is unlocked'* \
+    && $out == *'XDG Desktop Portal is running on the user session bus'* ]] \
     || fail "self-check everyday care: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"

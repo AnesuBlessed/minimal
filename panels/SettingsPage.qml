@@ -226,6 +226,8 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
 
+                    WheelScrollHandler { scrollArea: sectionScroll }
+
                     ColumnLayout {
                         id: sectionList
                         width: sectionScroll.width
@@ -466,6 +468,8 @@ Item {
                     contentHeight: pageContent.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
+
+                    WheelScrollHandler { scrollArea: settingsScroll }
 
                     ColumnLayout {
                         id: pageContent
