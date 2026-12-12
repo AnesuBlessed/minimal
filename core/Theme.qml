@@ -76,6 +76,7 @@ QtObject {
     readonly property int radiusLarge: Math.round(
         10 * Config.appearance.cornerScale)
     readonly property int textCaption: 11
+    readonly property int textMicro: 9
     readonly property int textSmall: 12
     readonly property int textBody: 14
     readonly property int textTitle: 18
