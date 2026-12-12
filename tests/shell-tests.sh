@@ -1635,12 +1635,21 @@ const ncNow = new Date(2026, 11, 5, 16, 0);
 assert.equal(nc.dayGroup(new Date(2026, 11, 5, 9, 0).getTime(), ncNow), 'Today');
 assert.equal(nc.dayGroup(new Date(2026, 11, 4, 23, 0).getTime(), ncNow), 'Yesterday');
 assert.equal(nc.dayGroup(new Date(2026, 11, 1, 12, 0).getTime(), ncNow), 'Earlier');
-// Disk captions stay short enough for the Dashboard ring column.
-const sysCard = {}; vm.createContext(sysCard);
-vm.runInContext(methods('/panels/DashboardSystemCard.qml', 'function compactBytes(', 'ColumnLayout {'), sysCard);
-assert.equal(sysCard.compactBytes(27 * 1073741824), '27 GB');
-assert.equal(sysCard.compactBytes(4.2 * 1073741824), '4.2 GB');
-assert.equal(sysCard.compactBytes(1.5 * 1024 * 1073741824), '1.5 TB');
+// The overview uses three live rings and a rolling sparkline; the detail page
+// pairs CPU/network histories with hardware, display, OS and battery facts.
+const sysCard = fs.readFileSync(process.env.ROOT + '/panels/DashboardSystemCard.qml', 'utf8');
+for (const token of ['dashboard-system-cpu', 'dashboard-system-memory',
+  'dashboard-system-storage', 'UsageRing {', 'SystemService.cpuUsage',
+  'SystemService.memoryUsage', 'SystemService.diskUsage', 'HistoryGraph {',
+  'SystemService.cpuHistory', 'SystemService.uptimeLabel'])
+  assert(sysCard.includes(token), 'Dashboard system view missing ' + token);
+const sysPage = fs.readFileSync(process.env.ROOT + '/panels/SystemPage.qml', 'utf8');
+for (const token of ['system-processor-panel', 'system-usage-panel',
+  'system-network-panel', 'system-device-panel', 'SystemService.cpuHistory',
+  'SystemService.downHistory', 'SystemService.upHistory',
+  'HyprlandService.primaryMonitor', 'SystemService.gpuModel',
+  'SystemService.osName', 'BatteryService.healthPercentageInt'])
+  assert(sysPage.includes(token), 'System details view missing ' + token);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
   memoryUsage:0, memoryAvailable:false, memoryTotalBytes:0, memoryUsedBytes:0};
