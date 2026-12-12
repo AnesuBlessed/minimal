@@ -95,5 +95,12 @@ grep -qF 'readonly property var directories: ["Pictures/Wallpapers"]' "$root/cor
 # The shell calls the native subcommand, not the deleted script.
 grep -qF '"wallpaper", "library"' "$root/shell.qml" \
     || fail 'shell must call minimal-native wallpaper library'
+# config::state() already includes "minimal"; do not append the component a
+# second time or users receive a nested state/minimal/minimal marker.
+grep -qF 'state().join("wallpapers-seeded")' "$root/native/src/wallpaper.rs" \
+    || fail 'wallpaper seed marker must use the Minimal state directory once'
+if grep -qF 'state().join("minimal/wallpapers-seeded")' "$root/native/src/wallpaper.rs"; then
+    fail 'wallpaper seed marker must not duplicate the Minimal component'
+fi
 
 printf 'Wallpaper library tests passed.\n'

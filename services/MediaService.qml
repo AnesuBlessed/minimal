@@ -231,12 +231,16 @@ QtObject {
     }
 
     // Safety-net poll: onPlayersChanged and the per-player Instantiator
-    // already catch list and metadata changes, so this only needs to run
-    // fast while media is active. When idle it drops to a slow crawl — new
-    // players are still caught by the signal, which flips available to true.
+    // already catch list and metadata changes. After one startup check, poll
+    // only while a player exists; an idle player is checked every five seconds
+    // and active playback every second, while a player-free desktop sleeps.
     property Timer availabilityPoll: Timer {
-        interval: root.available ? 1000 : 5000
-        running: true
+        interval: root.playing ? 1000 : 5000
+        repeat: true
+        // The player list and per-player signals are authoritative. Poll only
+        // once at startup to enable presentations, then while a player exists;
+        // do not wake every few seconds for an idle desktop.
+        running: root.available || !root.eventsEnabled
         onTriggered: {
             root.resolveActivePlayer()
             root.eventsEnabled = true

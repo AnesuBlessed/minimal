@@ -13,6 +13,13 @@ QtObject {
     property string errorMessage: ""
     property string responseBuffer: ""
     property string requestError: ""
+    // Capture the location that produced the response. Settings can change
+    // while curl is in flight; its result must never replace newer weather.
+    property string requestLocationKey: ""
+    property real requestLatitude: 0
+    property real requestLongitude: 0
+    property bool pendingLocationRefresh: false
+    property bool responseDiscarded: false
     property date lastUpdated: new Date(0)
     property real temperature: 0
     property real apparentTemperature: 0
@@ -87,13 +94,23 @@ QtObject {
         return "Dry for the next " + ahead.length + " hours"
     }
 
-    onLocationKeyChanged: {
+    function handleLocationChanged(): void {
         available = false
         loading = false
         errorMessage = ""
-        if (configured)
+        if (!configured) {
+            pendingLocationRefresh = false
+        } else if (weatherRequest.running) {
+            // Keep a queued refresh if this response was already discarded,
+            // even if the user changes back to its originating location.
+            pendingLocationRefresh = responseDiscarded
+                || !requestMatchesCurrentLocation()
+        } else {
+            pendingLocationRefresh = false
             Qt.callLater(refresh)
+        }
     }
+    onLocationKeyChanged: handleLocationChanged()
 
     function persistCache(): void {
         if (!available)
@@ -169,7 +186,13 @@ QtObject {
         }
     }
 
-    function requestUrl(): string {
+    function requestMatchesCurrentLocation(): bool {
+        return requestLocationKey === locationKey
+            && requestLatitude === Config.weather.latitude
+            && requestLongitude === Config.weather.longitude
+    }
+
+    function requestUrl(latitude: real, longitude: real): string {
         const current = "temperature_2m,apparent_temperature,relative_humidity_2m,"
             + "precipitation,is_day,weather_code,wind_speed_10m,wind_direction_10m,"
             + "surface_pressure,visibility"
@@ -177,7 +200,7 @@ QtObject {
         const daily = "weather_code,temperature_2m_max,temperature_2m_min,"
             + "precipitation_probability_max,sunrise,sunset,uv_index_max"
         return "https://api.open-meteo.com/v1/forecast?latitude="
-            + Config.weather.latitude + "&longitude=" + Config.weather.longitude
+            + latitude + "&longitude=" + longitude
             + "&current=" + current + "&hourly=" + hourly + "&daily=" + daily
             + "&temperature_unit=" + Config.weather.temperatureUnit
             + "&timezone=auto&forecast_days=7&forecast_hours=24"
@@ -220,22 +243,37 @@ QtObject {
 
     function refresh(): void {
         if (!configured) {
+            pendingLocationRefresh = false
             available = false
             loading = false
             return
         }
-        if (weatherRequest.running)
+        if (weatherRequest.running) {
+            pendingLocationRefresh = responseDiscarded
+                || !requestMatchesCurrentLocation()
             return
+        }
+        pendingLocationRefresh = false
+        responseDiscarded = false
+        requestLocationKey = locationKey
+        requestLatitude = Config.weather.latitude
+        requestLongitude = Config.weather.longitude
         loading = true
         errorMessage = ""
         requestError = ""
         responseBuffer = ""
         weatherRequest.command = ["curl", "--fail", "--silent", "--show-error",
-            "--max-time", Config.weather.requestTimeout.toString(), requestUrl()]
+            "--max-time", Config.weather.requestTimeout.toString(),
+            requestUrl(requestLatitude, requestLongitude)]
         weatherRequest.running = true
     }
 
     function handleResponse(text): void {
+        if (!requestMatchesCurrentLocation()) {
+            responseDiscarded = true
+            pendingLocationRefresh = configured
+            return
+        }
         try {
             const payload = JSON.parse(text)
             if (payload.error || !payload.current || !payload.daily)
@@ -316,6 +354,25 @@ QtObject {
         loading = false
         errorMessage = detail && detail.length > 0
             ? "Weather service unavailable" : "Forecast unavailable"
+    }
+
+    function finishWeatherRequest(exitCode): void {
+        const requestIsCurrent = requestMatchesCurrentLocation()
+        if (!requestIsCurrent) {
+            loading = false
+            pendingLocationRefresh = configured
+        } else if (exitCode !== 0) {
+            requestFailed(requestError)
+        } else if (loading && responseBuffer.length === 0) {
+            requestFailed("")
+        }
+
+        const refreshCurrentLocation = pendingLocationRefresh && configured
+            && (!requestIsCurrent || responseDiscarded)
+        pendingLocationRefresh = false
+        responseDiscarded = false
+        if (refreshCurrentLocation)
+            Qt.callLater(refresh)
     }
 
     function tonightLow(times, temperatures): real {
@@ -415,12 +472,7 @@ QtObject {
         stderr: StdioCollector {
             onStreamFinished: root.requestError = text.trim()
         }
-        onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0)
-                root.requestFailed(root.requestError)
-            else if (root.loading && root.responseBuffer.length === 0)
-                root.requestFailed("")
-        }
+        onExited: (exitCode, exitStatus) => root.finishWeatherRequest(exitCode)
     }
 
     property FileView cacheFile: FileView {

@@ -132,6 +132,18 @@ if grep -q 'Reboot' "$mu/fail-out"; then fail "a failed update must not reboot (
 git -C "$mu/home/zenith" stash pop -q
 [[ $(cat "$mu/home/zenith/notes.txt") == 'my notes' ]] || fail "stashed notes"
 printf '{"number_of_pictures":9}\n' > "$mu/home/zenith/picker/config.json"
+# A failed fetch must not rename a legacy checkout before the preflight has
+# succeeded. Local changes remain recoverable from the updater's stash.
+git -C "$mu/home/zenith" remote set-url origin "$mu/missing-remote.git"
+if run_update "$mu/home/zenith/scripts/minimal-update.sh" > "$mu/fetch-out" 2>&1; then
+    fail "a missing update remote must fail"
+fi
+grep -q 'could not reach origin' "$mu/fetch-out" || fail "no fetch failure explanation"
+[[ -d $mu/home/zenith/.git && ! -e $mu/home/minimal ]] \
+    || fail "fetch failure must leave the checkout at ~/zenith"
+git -C "$mu/home/zenith" remote set-url origin "$mu/remote.git"
+git -C "$mu/home/zenith" stash pop -q
+[[ $(cat "$mu/home/zenith/notes.txt") == 'my notes' ]] || fail "fetch failure lost stashed notes"
 # A successful update.
 update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fail "update failed: $update_log"
 [[ -d $mu/home/minimal/.git && ! -e $mu/home/zenith ]] || fail "checkout not moved to ~/minimal"
@@ -153,6 +165,43 @@ update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fa
 # --full asks for the whole system upgrade and is not passed on itself.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
 [[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
+
+# --rollback also defers the legacy rename until its rollback preflight has
+# succeeded, and the EXIT cleanup restores ~/zenith after a failed redeploy.
+mur="$tmp/mu-rollback"
+mkdir -p "$mur/seed/scripts" "$mur/home/.config/zenith"
+cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/minimal-update.sh" "$ROOT/scripts/reboot-after.sh" "$mur/seed/scripts/"
+cat > "$mur/seed/scripts/rollback.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MU_ROLLBACK_LOG"
+[[ ${1:-} == shell ]]
+MOCK
+cat > "$mur/seed/install.sh" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$PWD" "$*" > "$MU_LOG"
+[[ ${MU_INSTALL_FAIL:-0} != 1 ]] || exit 3
+[[ ${MU_INSTALL_DEPLOY:-1} != 1 ]] || { mkdir -p "$XDG_CONFIG_HOME/minimal"; printf '%s\n' "$PWD" > "$XDG_CONFIG_HOME/minimal/root"; }
+MOCK
+chmod +x "$mur/seed/install.sh" "$mur/seed/scripts/minimal-update.sh"
+git -C "$mur/seed" init -q -b main
+git -C "$mur/seed" add .; git -C "$mur/seed" commit -qm initial
+git clone -q "$mur/seed" "$mur/home/zenith"
+printf '%s\n' "$mur/home/zenith" > "$mur/home/.config/zenith/root"
+if ( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mur/home" XDG_CONFIG_HOME="$mur/home/.config" \
+        MU_LOG="$mur/install-log" MU_ROLLBACK_LOG="$mur/rollback-log" \
+        MU_INSTALL_FAIL=1 MU_INSTALL_DEPLOY=0 MINIMAL_NO_REBOOT=1 \
+        bash "$mur/home/zenith/scripts/minimal-update.sh" --rollback --yes --plain ) \
+        > "$mur/rollback-out" 2>&1; then
+    fail "a failed rollback redeploy must fail"
+fi
+[[ $(cat "$mur/rollback-log") == shell ]] || fail "rollback preflight did not run"
+[[ $(sed -n 1p "$mur/install-log") == "$mur/home/minimal" ]] \
+    || fail "rollback install must run from the renamed checkout"
+[[ -d $mur/home/zenith/.git && ! -e $mur/home/minimal ]] \
+    || fail "failed rollback redeploy must restore ~/zenith"
+grep -q 'moved the checkout back' "$mur/rollback-out" \
+    || fail "rollback failure cleanup was not reported"
+
 # Every update reboots the machine, also inside Hyprland: the shell is not
 # restarted in place (the countdown can be cancelled, see below). Mocks stand in
 # for systemctl, sudo and the shell tools.

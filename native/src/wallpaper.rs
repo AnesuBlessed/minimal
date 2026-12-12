@@ -70,7 +70,7 @@ pub fn library() -> Result {
         return Err("Wallpaper library: could not create the wallpaper folder".into());
     }
 
-    let marker = state().join("minimal/wallpapers-seeded");
+    let marker = state().join("wallpapers-seeded");
     if marker.exists() {
         return Ok(());
     }

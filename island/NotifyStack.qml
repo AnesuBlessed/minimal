@@ -11,8 +11,12 @@ Item {
     signal openHistory()
     readonly property alias overflowItem: overflowBadge
     // Auto hide leaves no resting Island behind, so cards must not use a
-    // leftover pill as their connector or border.
+    // leftover pill as their connector or border. Keep the Island body whenever
+    // this stack would otherwise have nothing visible to replace it.
     readonly property bool detached: Config.island.autoHide
+    readonly property bool hasVisibleContent: !root.detached
+        || (NotificationBridge.cards || []).length > 0
+        || NotificationBridge.overflow > 0
     readonly property int topInset: detached
         ? Config.notifications.cardGap
         : Config.island.dormantHeight + Config.island.restHeightIncrease

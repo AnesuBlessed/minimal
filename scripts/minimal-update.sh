@@ -25,8 +25,9 @@
 # alone. install.sh backs up configuration before it changes anything.
 #
 # A checkout still in a folder named after the project's old name (~/zenith)
-# moves to ~/minimal first; install.sh then repoints everything at it. If the
-# install stops before it deploys, the checkout moves back.
+# moves to ~/minimal only after update preflight/fetch (or rollback) succeeds;
+# install.sh then repoints everything at it. A failed install restores the path
+# unless deployment already recorded the new root.
 set -euo pipefail
 
 # Everything runs from main(), which bash reads completely before it starts:
@@ -76,20 +77,46 @@ main() {
     [[ -n $root ]] || fail "could not find the Minimal checkout (expected ~/minimal)."
     command -v git >/dev/null 2>&1 || fail "git is required."
 
-    # The checkout's folder follows the rename too.
-    local moved_from=""
+    # Do not move a legacy checkout until all non-destructive preflight has
+    # succeeded. In particular, a failed fetch must leave ~/zenith untouched.
+    local moved_from="" legacy_target=""
     if [[ ${root##*/} == zenith ]]; then
-        local target="${root%/*}/minimal"
-        if [[ -e $target || -L $target ]]; then
-            note "keeping the checkout in $root: $target already exists."
-        else
-            cd /
-            mv -- "$root" "$target"
-            moved_from=$root
-            root=$target
-            note "moved the checkout to $root"
+        legacy_target="${root%/*}/minimal"
+        if [[ -e $legacy_target || -L $legacy_target ]]; then
+            note "keeping the checkout in $root: $legacy_target already exists."
+            legacy_target=""
         fi
     fi
+    restore_legacy_checkout() {
+        local rc=$?
+        if (( rc != 0 )) && [[ -n $moved_from && -d $root \
+                && ! -e $moved_from && ! -L $moved_from \
+                && $(head -n1 -- "$config/minimal/root" 2>/dev/null) != "$root" ]]; then
+            cd /
+            if mv -- "$root" "$moved_from"; then
+                note "moved the checkout back to $moved_from"
+            else
+                note "could not move the checkout back to $moved_from"
+            fi
+        fi
+        return "$rc"
+    }
+    trap restore_legacy_checkout EXIT
+    move_legacy_checkout() {
+        [[ -n $legacy_target ]] || return 0
+        if [[ -e $legacy_target || -L $legacy_target ]]; then
+            note "keeping the checkout in $root: $legacy_target already exists."
+            legacy_target=""
+            return 0
+        fi
+        local old_root="$root"
+        cd /
+        mv -- "$old_root" "$legacy_target" || fail "could not move the checkout to $legacy_target."
+        moved_from=$old_root
+        root=$legacy_target
+        cd "$root"
+        note "moved the checkout to $root"
+    }
     cd "$root"
 
     local arg rollback=false force=false
@@ -106,9 +133,10 @@ main() {
     if $rollback; then
         [[ -f scripts/rollback.sh ]] || fail "this version cannot roll back yet; update once first."
         bash scripts/rollback.sh shell || fail "nothing was changed."
+        move_legacy_checkout
         note "redeploying the earlier version with install.sh..."
         MINIMAL_REBOOT_BY_CALLER=1 ./install.sh --skip-upgrade "$@" \
-            || fail "install.sh stopped (see above). The checkout is already back; run ./install.sh in $root to finish."
+            || fail "install.sh stopped (see above); the earlier version is checked out. Run ./install.sh from the checkout to finish; the machine was not rebooted."
         printf '\nMinimal went back to %s. minimal-update skips the version you left until a newer one is out.\n' \
             "$(git log --oneline -1)"
         exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
@@ -184,18 +212,12 @@ main() {
         [[ $arg == --full ]] || install_args+=("$arg")
     done
 
+    move_legacy_checkout
     note "redeploying with install.sh (it backs up first)..."
     if ! MINIMAL_REBOOT_BY_CALLER=1 ./install.sh "${install_args[@]}"; then
-        # Undo the folder move unless install.sh already pointed the desktop
-        # at the new location.
-        if [[ -n $moved_from && $(head -n1 -- "$config/minimal/root" 2>/dev/null) != "$root" \
-                && ! -e $moved_from ]]; then
-            cd /
-            mv -- "$root" "$moved_from" && note "moved the checkout back to $moved_from"
-        fi
-        # install.sh backups and deploys before it verifies, so most of the
-        # work is usually already done at this point; say so instead of
-        # claiming nothing changed.
+        # install.sh backs up and deploys before it verifies, so most of the
+        # work may already be done. The EXIT trap restores the legacy folder
+        # when deployment has not yet recorded the new root.
         fail "install.sh stopped before the update finished (see the lines above); the machine was not rebooted. Run minimal-update again once the cause is fixed."
     fi
 
