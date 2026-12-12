@@ -11,7 +11,9 @@ import tempfile
 import time
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Force offscreen: inheriting a live Wayland session leaks pointer and
+# keyboard state into these deterministic tests.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PySide6.QtCore import Q_RETURN_ARG, QCoreApplication, QEventLoop, QMetaObject, QUrl
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 
@@ -64,6 +66,12 @@ QtObject {
 
 SCENARIO = r"""
     function check(condition, message) { if (!condition) throw new Error(message) }
+    function expectedPath(value) {
+        let path = String(value || "")
+        if (path.indexOf("file://") === 0)
+            path = decodeURIComponent(path.substring(7))
+        return path
+    }
     function fresh() {
         settingsFile.writes = []
         settingsFile.content = ""
@@ -116,8 +124,11 @@ SCENARIO = r"""
             check(errorMessage.length > 0, "no error shown for malformed settings")
             check(backupProcess.started.length === 1, "backup was not started")
             const command = backupProcess.started[0]
-            check(command[0] === "cp" && command[3] === settingsFile.path, "unexpected backup command")
-            check(command[4].indexOf(settingsFile.path + ".unreadable-") === 0, "unexpected backup name")
+            check(command[0] === "cp" && command[3] === expectedPath(settingsFile.path),
+                "unexpected backup command")
+            check(command[3].indexOf("file://") !== 0, "backup command was given a URL")
+            check(command[4].indexOf(expectedPath(settingsFile.path) + ".unreadable-") === 0,
+                "unexpected backup name")
             setValue("appearance", "mode", "dark")
             flush()
             check(settingsFile.writes.length === 0, "malformed settings were overwritten before backup")

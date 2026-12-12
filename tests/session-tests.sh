@@ -35,6 +35,8 @@ MOCK
 for tool in pkill setsid dbus-update-activation-environment; do
     printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\n' "$tool" "$log" > "$tmp/bin/$tool"
 done
+# Never post test cards into the live session's notification center.
+printf '#!/bin/sh\necho "notify $*" >> "%s"\n' "$log" > "$tmp/bin/notify-send"
 chmod +x "$tmp/bin/"*
 
 section "units"

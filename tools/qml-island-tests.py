@@ -9,8 +9,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("QT_QUICK_BACKEND", "software")
+# Force offscreen: inheriting a live Wayland session leaks pointer and
+# keyboard state (and needs a compositor) into these deterministic tests.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["QT_QUICK_BACKEND"] = "software"
 from PySide6.QtCore import QObject, QPointF, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine

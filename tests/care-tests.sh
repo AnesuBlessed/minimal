@@ -26,6 +26,12 @@ export MOCK_LOG=$tmp/log MOCK_DIR=$tmp HOME=$tmp/home XDG_CONFIG_HOME=$tmp/confi
     XDG_RUNTIME_DIR=$tmp/run PATH="$tmp/bin:$tmp/hostbin" \
     MINIMAL_EARLYOOM_DROPIN=$tmp/earlyoom.d/minimal.conf MINIMAL_SDDM_PAM=$tmp/sddm.pam
 : > "$MOCK_LOG"
+# Never post test cards into the live session's notification center.
+cat > "$tmp/bin/notify-send" <<'MOCK'
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "$*" >> "${MOCK_LOG:-/dev/null}"
+MOCK
+chmod +x "$tmp/bin/notify-send"
 
 # --- system-care.sh ---------------------------------------------------------------
 section "system care: sets up only what is missing"

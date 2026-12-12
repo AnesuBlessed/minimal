@@ -23,6 +23,11 @@ cat > "$tmp/bin/grim" <<'MOCK'
 #!/usr/bin/env bash
 printf 'image' > "${@: -1}"
 MOCK
+# Never post test cards into the live session's notification center.
+cat > "$tmp/bin/notify-send" <<'MOCK'
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "$*" >> "${MOCK_LOG:-/dev/null}"
+MOCK
 chmod +x "$tmp/bin/"*
 probe=$(bash "$ROOT/scripts/sessionctl.sh" probe)
 grep -qx 'SUSPEND=ready' <<< "$probe"

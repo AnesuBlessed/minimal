@@ -614,6 +614,15 @@ QtObject {
         settingsFile.setText(lastWrittenText)
     }
 
+    // FileView paths are QUrls ("file:///..."); commands such as cp need a
+    // plain local path. Decode any percent-escapes as well.
+    function localPath(value: string): string {
+        let path = String(value || "")
+        if (path.indexOf("file://") === 0)
+            path = decodeURIComponent(path.substring(7))
+        return path
+    }
+
     // Preserve an unreadable settings file before anything can overwrite it.
     function quarantine(reason: string): void {
         savesBlocked = true
@@ -621,9 +630,9 @@ QtObject {
         if (backupProcess.running)
             return
         const stamp = new Date().toISOString().replace(/[:.]/g, "-")
-        unreadableBackup = settingsFile.path + ".unreadable-" + stamp
-        backupProcess.command = ["cp", "-p", "--", settingsFile.path,
-            unreadableBackup]
+        const source = localPath(settingsFile.path)
+        unreadableBackup = source + ".unreadable-" + stamp
+        backupProcess.command = ["cp", "-p", "--", source, unreadableBackup]
         backupProcess.running = true
     }
 

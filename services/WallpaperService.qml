@@ -114,6 +114,14 @@ QtObject {
         discoveryProcess.running = true
     }
 
+    // Re-apply the current wallpaper after the output topology changes.
+    // awww loses its surfaces when a monitor is added, removed or reloaded.
+    function repaint(): void {
+        if (busy || applying)
+            return
+        beginOperation("repaint", [helperPath, "wallpaper", "repaint"])
+    }
+
     function bootstrap(manual: bool): void {
         if (busy || applying)
             return
@@ -200,6 +208,13 @@ QtObject {
             operationState = "idle"
             if (backendState !== "ready")
                 errorMessage = exitCode === 0 ? "" : (detail || backendDetail)
+            return
+        }
+
+        if (kind === "repaint") {
+            operationState = "idle"
+            if (exitCode !== 0)
+                errorMessage = detail || "Wallpaper could not be repainted"
             return
         }
 

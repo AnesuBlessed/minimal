@@ -22,8 +22,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("QT_QUICK_BACKEND", "software")
+# Force offscreen: inheriting a live Wayland session leaks pointer and
+# keyboard state (and needs a compositor) into these deterministic tests.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+os.environ["QT_QUICK_BACKEND"] = "software"
 
 import subprocess  # noqa: E402
 from enum import IntEnum  # noqa: E402

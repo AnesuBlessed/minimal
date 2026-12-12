@@ -79,6 +79,15 @@ QtObject {
         return Quickshell.iconPath(text, true) || ""
     }
 
+    // FileView paths are QUrls ("file:///..."), but shell commands need a
+    // plain local path. Decode any percent-escapes as well.
+    function localPath(value: string): string {
+        let path = String(value || "")
+        if (path.indexOf("file://") === 0)
+            path = decodeURIComponent(path.substring(7))
+        return path
+    }
+
     function plainText(value: string): string {
         return (value || "")
             .replace(/<img\b[^>]*>/gi, "")
@@ -571,7 +580,7 @@ QtObject {
             showCard(parsed.title, parsed.body, "Minimal",
                 parsed.urgent ? NotificationUrgency.Critical : NotificationUrgency.Normal)
             // Remove the file so the notice is shown only once.
-            whatsNewRemove.command = ["rm", "-f", whatsNewFile.path]
+            whatsNewRemove.command = ["rm", "-f", localPath(whatsNewFile.path)]
             whatsNewRemove.running = true
         }
     }
