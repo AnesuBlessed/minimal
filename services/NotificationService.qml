@@ -7,7 +7,7 @@ import QtCore
 import Quickshell.Services.Notifications
 import "../core"
 
-Singleton {
+QtObject {
     id: root
 
     readonly property bool serverEnabled: Config.notifications.enabled

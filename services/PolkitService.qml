@@ -9,7 +9,7 @@ import Quickshell.Io
 // $XDG_RUNTIME_DIR/minimal/polkit.sock (one tab-separated line per event).
 // The agent runs on its own, so a shell restart never loses a prompt: it is
 // replayed on reconnect, and rofi asks while the shell is away.
-Singleton {
+QtObject {
     id: root
 
     readonly property string socketPath: {

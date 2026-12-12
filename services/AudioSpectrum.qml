@@ -16,7 +16,7 @@ import "../core"
 // lines of arithmetic that run on the existing timer.
 //
 // `levels` holds `bands` values from 0 to 1, lowest frequencies first.
-Singleton {
+QtObject {
     id: root
 
     readonly property int bands: 24

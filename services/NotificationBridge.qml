@@ -11,7 +11,7 @@ import "../core"
 // DND. This singleton forwards the active popup entries to the Rust engine in
 // `minimal-native notify daemon` through the built-in notifyctl client, then mirrors the engine's
 // atomic JSON snapshot into QML. No notification data is rendered here.
-Singleton {
+QtObject {
     id: root
 
     readonly property string home: Quickshell.env("HOME") || ""

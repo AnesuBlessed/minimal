@@ -18,7 +18,7 @@ import "../core"
 // outside the shell.
 //
 // Started once from shell.qml.
-Singleton {
+QtObject {
     id: root
 
     readonly property string helperPath: Quickshell.shellDir + "/scripts/sound.sh"

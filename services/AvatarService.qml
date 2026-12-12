@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 
 // Keep the picker alive even if the Settings page is closed or a display is removed.
-Singleton {
+QtObject {
     id: root
     property bool selecting: false
     property string message: ""

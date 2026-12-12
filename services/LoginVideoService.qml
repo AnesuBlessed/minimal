@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 
 // Keep the chooser/conversion alive if Settings closes or a monitor changes.
-Singleton {
+QtObject {
     id: root
     property bool busy: false
     property bool choosing: false

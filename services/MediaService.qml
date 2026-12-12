@@ -5,7 +5,7 @@ import Quickshell
 import Quickshell.Services.Mpris
 import "../core"
 
-Singleton {
+QtObject {
     id: root
 
     readonly property list<MprisPlayer> players: Mpris.players.values
