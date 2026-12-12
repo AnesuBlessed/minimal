@@ -349,13 +349,19 @@ impl Engine {
         self.cards.iter().enumerate().any(|(index, card)| {
             let drop_in = if card.reduced_motion { 1.0 } else { DROP_IN_MS };
             !card.y.settled()
-                || (index < MAX_VISIBLE && (card.entrance_ms < drop_in || card.exit_ms.is_some()))
+                || (index < MAX_VISIBLE
+                    && (card.entrance_ms < drop_in || card.exit_ms.is_some()))
         })
     }
 
     /// Steady countdown updates match the shell's prior reduced-motion cadence.
     fn countdown_publish_interval(&self) -> Duration {
-        let interval = if self.cards.iter().take(MAX_VISIBLE).all(|card| card.reduced_motion) {
+        let interval = if self
+            .cards
+            .iter()
+            .take(MAX_VISIBLE)
+            .all(|card| card.reduced_motion)
+        {
             REDUCED_COUNTDOWN_PUBLISH_MS
         } else {
             COUNTDOWN_PUBLISH_MS
@@ -1265,7 +1271,10 @@ mod tests {
             &json!({"cards": [{"id": 1, "timestamp": 10, "timeout": 1000}]}),
         );
         engine.advance(10.0);
-        assert!(engine.cards.is_empty(), "expired notification stayed visible");
+        assert!(
+            engine.cards.is_empty(),
+            "expired notification stayed visible"
+        );
         assert_eq!(engine.expired[0]["reason"], "expired");
     }
 

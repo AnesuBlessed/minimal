@@ -1069,7 +1069,7 @@ grep -Fq 'MediaEmptyArtwork 1.0 MediaEmptyArtwork.qml' "$ROOT/components/qmldir"
 section "Island page load recovery"
 grep -Fq 'root.isWarm("overview") || (root.active && root.overviewOpen)' \
     "$ROOT/island/IslandExpanded.qml"
-grep -Fq 'currentLoader.status !== Loader.Ready || pageMissing' \
+grep -Fq 'loadingState.currentLoader.status !== Loader.Ready' \
     "$ROOT/island/IslandExpanded.qml"
 grep -Fq 'This page is not visible yet…' "$ROOT/island/IslandExpanded.qml"
 grep -Fq 'pageContent.currentLoader.status !== Loader.Ready' \
@@ -1302,6 +1302,11 @@ bodyGuard.islandController.visualState = 'expanded';
 assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
   'non-notification state always shows the Island body');
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
+const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
+  line.includes('currentLoader.') && !line.includes('property var currentLoader')
+    && !line.includes('.currentLoader.'));
+assert.equal(unqualifiedLoaderReferences.length, 0,
+  'nested Island loading-state references must qualify their loader owner');
 assert(pageLoadingSource.includes('id: prewarmTimer'), 'initial Island surfaces should warm before first use');
 assert(pageLoadingSource.includes('prewarmTimer.start()')
   && !pageLoadingSource.includes('prewarmTimer.stop()'),

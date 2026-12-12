@@ -214,13 +214,15 @@ Item {
         }
 
         Item {
+            id: loadingState
             readonly property var currentLoader: root.notificationsOpen ? notificationsLoader
                 : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
-            readonly property bool pageMissing: !currentLoader.item
-                || !currentLoader.item.visible
-            visible: root.active && (currentLoader.status !== Loader.Ready || pageMissing)
+            readonly property bool pageMissing: !loadingState.currentLoader.item
+                || !loadingState.currentLoader.item.visible
+            visible: root.active && (loadingState.currentLoader.status !== Loader.Ready
+                || pageMissing)
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -231,9 +233,9 @@ Item {
                 Text {
                     width: Math.min(parent.parent.width - Theme.space5 * 2, 420)
                     horizontalAlignment: Text.AlignHCenter
-                    text: currentLoader.status === Loader.Error ? "Unable to load this page"
-                        : currentLoader.status === Loader.Null ? "Preparing this page…"
-                        : currentLoader.status === Loader.Ready ? "This page is not visible yet…"
+                    text: loadingState.currentLoader.status === Loader.Error ? "Unable to load this page"
+                        : loadingState.currentLoader.status === Loader.Null ? "Preparing this page…"
+                        : loadingState.currentLoader.status === Loader.Ready ? "This page is not visible yet…"
                         : "Loading…"
                     color: Theme.surfaceVariantText
                     font.family: Typefaces.soft
@@ -242,7 +244,7 @@ Item {
                 }
 
                 Rectangle {
-                    visible: currentLoader.status === Loader.Error
+                    visible: loadingState.currentLoader.status === Loader.Error
                     anchors.horizontalCenter: parent.horizontalCenter
                     implicitWidth: retryLabel.implicitWidth + Theme.space5 * 2
                     implicitHeight: retryLabel.implicitHeight + Theme.space3 * 2
