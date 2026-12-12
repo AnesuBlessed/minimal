@@ -47,7 +47,7 @@ QtObject {
     // analysis. Two sines at different rates cross-modulate each band, and
     // the low bands are weighted higher (music has more energy down there).
     property real phase: 0
-    Timer {
+    property Timer spectrumTimer: Timer {
         running: root.wanted
         interval: 50
         repeat: true

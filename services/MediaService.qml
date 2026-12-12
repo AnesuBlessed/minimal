@@ -177,7 +177,7 @@ QtObject {
             queuePresentation()
     }
 
-    Instantiator {
+    property Instantiator playerWatcher: Instantiator {
         model: root.players
         delegate: Connections {
             required property MprisPlayer modelData
@@ -198,7 +198,7 @@ QtObject {
         }
     }
 
-    Connections {
+    property Connections activePlayerConnections: Connections {
         target: root.activePlayer
 
         function onPlaybackStateChanged(): void {
@@ -216,7 +216,7 @@ QtObject {
         }
     }
 
-    Timer {
+    property Timer positionTimer: Timer {
         id: positionTimer
         interval: Config.media.positionInterval
         repeat: true
@@ -224,7 +224,7 @@ QtObject {
         onTriggered: root.refreshPosition()
     }
 
-    Timer {
+    property Timer presentationDebounce: Timer {
         id: presentationDebounce
         interval: 180
         onTriggered: root.presentationRequested()
@@ -234,7 +234,7 @@ QtObject {
     // already catch list and metadata changes, so this only needs to run
     // fast while media is active. When idle it drops to a slow crawl — new
     // players are still caught by the signal, which flips available to true.
-    Timer {
+    property Timer availabilityPoll: Timer {
         interval: root.available ? 1000 : 5000
         running: true
         onTriggered: {

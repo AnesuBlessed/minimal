@@ -24,13 +24,20 @@ ShellRoot {
         hotplugPending = false
         displayHotplugRestore.running = true
     }
+    function syncBlurMarker(): void {
+        const marker = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/minimal-blur-off"
+        blurMarker.command = shellRoot.surfacesBlurred
+            ? ["rm", "-f", marker] : ["touch", marker]
+        blurMarker.running = false
+        blurMarker.running = true
+    }
     Component.onCompleted: {
         ShellState.start()
         WallpaperService.refresh()
         WallpaperService.bootstrap(false)
         displayAutostart.running = true
         blurSaver.request(shellRoot.blurSaverActive)
-        blurMarker.update()
+        syncBlurMarker()
         AlertService.start()
         NightLightService.start()
         SoundService.start()
@@ -89,13 +96,7 @@ ShellRoot {
     }
     // Rofi is not part of the shell: native/minimal-ctl.c reads this marker
     // and gives the launcher and clipboard an opaque window meanwhile.
-    onSurfacesBlurredChanged: {
-        const marker = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/minimal-blur-off"
-        blurMarker.command = shellRoot.surfacesBlurred
-            ? ["rm", "-f", marker] : ["touch", marker]
-        blurMarker.running = false
-        blurMarker.running = true
-    }
+    onSurfacesBlurredChanged: syncBlurMarker()
     Process {
         id: blurMarker
     }

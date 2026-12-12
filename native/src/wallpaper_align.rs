@@ -63,7 +63,7 @@ pub fn monitor_geometry(monitors: &Value) -> MonitorGeometry {
         .as_f64()
         .filter(|value| value.is_finite() && (0.25..=8.0).contains(value))
         .unwrap_or(1.0);
-    let rotated = monitor["transform"].as_u64().map_or(false, |t| t % 2 == 1);
+    let rotated = monitor["transform"].as_u64().is_some_and(|t| t % 2 == 1);
     if rotated {
         MonitorGeometry {
             width: height,

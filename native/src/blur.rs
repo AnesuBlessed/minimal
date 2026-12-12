@@ -25,17 +25,14 @@ fn hyprctl(args: &[&str]) -> Option<String> {
 /// show text from behind them while blur is off.
 fn set_blur(enabled: bool) -> bool {
     let blur_val = if enabled { "true" } else { "false" };
-    let eval = format!(
-        "hl.config({{ decoration = {{ blur = {{ enabled = {blur_val} }} }} }})"
-    );
+    let eval = format!("hl.config({{ decoration = {{ blur = {{ enabled = {blur_val} }} }} }})");
     match hyprctl(&["eval", &eval]) {
         Some(out) if out == "ok" => {}
         _ => return false,
     }
     let opaque = if enabled { "false" } else { "true" };
-    let rule = format!(
-        "hl.window_rule({{ name = \"minimal_unblurred_opaque\", enabled = {opaque} }})"
-    );
+    let rule =
+        format!("hl.window_rule({{ name = \"minimal_unblurred_opaque\", enabled = {opaque} }})");
     // The rule toggle is best-effort: a failure here doesn't undo the blur change.
     let _ = hyprctl(&["eval", &rule]);
     true

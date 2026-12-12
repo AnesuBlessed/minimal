@@ -456,7 +456,7 @@ fn write_sddm_palette(tx: &mut FileTransaction, document: &Value) -> Result {
         token(document, group, "outlineVariant"),
     );
     let path = shared.join("palette.qml");
-    if fs::read_to_string(&path).map_or(false, |existing| existing == qml) {
+    if fs::read_to_string(&path).is_ok_and(|existing| existing == qml) {
         return Ok(());
     }
     tx.stage(&path, qml)

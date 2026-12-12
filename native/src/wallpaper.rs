@@ -75,37 +75,49 @@ pub fn library() -> Result {
         return Ok(());
     }
 
-    // Repo root: the native binary lives at <root>/build/minimal-native.
-    let root = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().and_then(|b| b.parent()).map(|d| d.to_path_buf()))
+    // Repo root: $MINIMAL_ROOT (installer and tests), else the native binary
+    // lives at <root>/build/minimal-native.
+    let root = std::env::var_os("MINIMAL_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().and_then(|b| b.parent()).map(|d| d.to_path_buf()))
+        })
         .unwrap_or_default();
 
     // Copy from the bundled wallpapers and the old private folder, never
-    // overwriting anything already there.
+    // overwriting anything already there. Keep the bundle's subfolders so the
+    // picker shows the same categories the checkout ships.
     let sources = [
         root.join("wallpapers"),
         xdg("XDG_DATA_HOME", ".local/share").join("minimal/wallpapers"),
     ];
     for source in sources {
-        let entries = match std::fs::read_dir(&source) {
-            Ok(v) => v,
-            _ => continue,
-        };
-        for entry in entries.flatten() {
-            let from = entry.path();
-            if !from.is_file() {
+        if !source.is_dir() {
+            continue;
+        }
+        for from in walk(&source) {
+            let relative = match from.strip_prefix(&source) {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let to = dir.join(relative);
+            // No-overwrite copy: only write if the destination doesn't exist.
+            if to.exists() {
                 continue;
             }
-            let to = dir.join(entry.file_name());
-            // No-overwrite copy: only write if the destination doesn't exist.
-            if !to.exists() {
-                if std::fs::copy(&from, &to).is_err() {
+            if let Some(parent) = to.parent() {
+                if std::fs::create_dir_all(parent).is_err() {
                     return Err(format!(
-                        "Wallpaper library: could not copy {}",
-                        from.display()
-                    ).into());
+                        "Wallpaper library: could not create {}",
+                        parent.display()
+                    )
+                    .into());
                 }
+            }
+            if std::fs::copy(&from, &to).is_err() {
+                return Err(format!("Wallpaper library: could not copy {}", from.display()).into());
             }
         }
     }
@@ -621,7 +633,7 @@ fn parse_previous_image(query: &str, monitor: &str) -> Option<String> {
         if !Path::new(path).is_absolute() || !Path::new(path).is_file() {
             return None;
         }
-        if result.as_deref().map_or(false, |previous| previous != path) {
+        if result.as_deref().is_some_and(|previous| previous != path) {
             return None;
         }
         result = Some(path.to_string());

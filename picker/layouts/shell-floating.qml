@@ -2,6 +2,7 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import Qt.labs.folderlistmodel
+import Qt5Compat.GraphicalEffects
 import Quickshell.Wayland
 import "../theme"
 

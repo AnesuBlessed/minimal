@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Widgets
 import "../core"
 import "../services"
 

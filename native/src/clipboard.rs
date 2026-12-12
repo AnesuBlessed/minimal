@@ -235,7 +235,7 @@ pub fn clipboard_mode() -> Result {
                 if let Some(mut stdin) = wl.stdin.take() {
                     stdin.write_all(&output.stdout)?;
                 }
-                if wl.wait().map_or(false, |status| status.success()) {
+                if wl.wait().is_ok_and(|status| status.success()) {
                     notify_copied(&raw);
                 }
             }

@@ -344,7 +344,7 @@ QtObject {
     // topologyChanged on monitor add/remove/reload. The wallpaper service
     // repaints itself here, so shell.qml does not need a separate
     // wallpaperHotplugRepaint process.
-    Connections {
+    property Connections topologyConnections: Connections {
         target: HyprlandService
         function onTopologyChanged(): void {
             if (!root.busy && !root.applying)

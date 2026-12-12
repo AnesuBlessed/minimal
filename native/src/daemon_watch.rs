@@ -71,7 +71,7 @@ fn open_log(path: &Path) -> Option<fs::File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).ok()?;
     }
-    if fs::metadata(path).map_or(false, |meta| meta.len() > LOG_LIMIT) {
+    if fs::metadata(path).is_ok_and(|meta| meta.len() > LOG_LIMIT) {
         let mut rotated = path.as_os_str().to_owned();
         rotated.push(".1");
         let _ = fs::rename(path, rotated);
@@ -178,7 +178,7 @@ fn session_gone(parent: u32) -> bool {
 fn session_ending(runtime_dir: &Path, signature: &str) -> bool {
     !signature.is_empty()
         && fs::read_to_string(runtime_dir.join("minimal-session-ending"))
-            .map_or(false, |marker| marker.trim() == signature)
+            .is_ok_and(|marker| marker.trim() == signature)
 }
 
 #[derive(Debug, PartialEq)]

@@ -663,7 +663,7 @@ fn minimal_lock_held() -> Option<bool> {
     let runtime = env::var_os("XDG_RUNTIME_DIR")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .filter(|dir| fs::symlink_metadata(dir).map_or(false, |m| m.file_type().is_dir()))
+        .filter(|dir| fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()))
         .unwrap_or_else(cache);
     let path = runtime.join(format!("minimal-lock-{uid}.lock"));
     let metadata = match fs::symlink_metadata(&path) {

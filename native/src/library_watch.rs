@@ -117,7 +117,7 @@ fn folders(roots: &[PathBuf], limit: usize) -> Vec<PathBuf> {
         if let Ok(entries) = fs::read_dir(&dir) {
             let mut children: Vec<PathBuf> = entries
                 .flatten()
-                .filter(|entry| entry.file_type().map_or(false, |kind| kind.is_dir()))
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
                 .filter(|entry| !entry.file_name().as_bytes().starts_with(b"."))
                 .map(|entry| entry.path())
                 .collect();

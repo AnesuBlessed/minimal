@@ -57,9 +57,7 @@ fn main() {
 
     // Archive into a static library.
     let mut ar_cmd = Command::new("ar");
-    ar_cmd.arg("rcs")
-        .arg(&lib_path)
-        .args(&objects);
+    ar_cmd.arg("rcs").arg(&lib_path).args(&objects);
     if !ar_cmd.status().unwrap().success() {
         panic!("Failed to archive C objects into {lib_path:?}");
     }
@@ -67,7 +65,10 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=minimal_c");
     // usbd and polkit need libsystemd at link time.
-    if sources.iter().any(|s| *s == "minimal-usbd.c" || *s == "minimal-polkit.c") {
+    if sources
+        .iter()
+        .any(|s| *s == "minimal-usbd.c" || *s == "minimal-polkit.c")
+    {
         println!("cargo:rustc-link-lib=systemd");
     }
 }

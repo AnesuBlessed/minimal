@@ -580,7 +580,7 @@ QtObject {
         running: false
     }
 
-    Instantiator {
+    property Instantiator serverInstances: Instantiator {
         model: root.serverEnabled ? 1 : 0
 
         delegate: NotificationServer {

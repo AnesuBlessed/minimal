@@ -7,14 +7,12 @@ import "../core"
 FrostedCard {
     id: root
 
-    property color accent: Theme.primary
     property bool interactive: true
     property bool keyboardInteractive: interactive
     property string accessibleName: "Open dashboard card"
     signal activated()
 
     hoverable: root.interactive
-    accent: root.accent
 
     activeFocusOnTab: keyboardInteractive && visible
     Accessible.role: Accessible.Button

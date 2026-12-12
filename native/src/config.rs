@@ -187,7 +187,7 @@ pub fn exists(cmd: &str) -> bool {
     if cmd.contains('/') {
         return is_executable(Path::new(cmd));
     }
-    env::var_os("PATH").map_or(false, |paths| {
+    env::var_os("PATH").is_some_and(|paths| {
         env::split_paths(&paths)
             .filter(|dir| !dir.as_os_str().is_empty())
             .any(|dir| is_executable(&dir.join(cmd)))
@@ -196,7 +196,7 @@ pub fn exists(cmd: &str) -> bool {
 
 fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).map_or(false, |meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 /// Walk ordinary directories only. Symlinked files are allowed, but symlinked

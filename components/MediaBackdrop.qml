@@ -12,8 +12,7 @@ Rectangle {
     property bool active: false
     property color tint: Theme.surface
     property color glow: "transparent"
-    // Clip the backdrop to this radius (0 = no clipping, rectangular).
-    property real radius: 0
+    // Clips itself to the Rectangle's own `radius` (0 = no clipping).
     // Fill behind the backdrop; defaults to transparent so the host card
     // shows through. Set to Theme.fillSubtle for a standalone backdrop.
     property color fillColor: "transparent"
@@ -21,8 +20,7 @@ Rectangle {
     property int borderWidth: 0
     property color borderColor: Theme.hairline
 
-    clip: root.radius > 0
-    radius: root.radius
+    clip: radius > 0
     color: root.fillColor
     border.width: root.borderWidth
     border.color: root.borderColor

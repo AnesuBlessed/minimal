@@ -119,25 +119,43 @@ static void exec_rofi(char **args) {
  * that is missing, rofi looked every icon up in its fallback themes first,
  * which slowed the first frame and showed mismatched icons. A few access()
  * calls; NULL keeps the theme file's choice. */
+/* Whether BASE + SUB/theme has a readable index.theme. */
+static int theme_in(const char *base, const char *sub, const char *theme) {
+    char path[PATH_MAX];
+    int len = snprintf(path, sizeof(path), "%s%s/%s/index.theme", base, sub, theme);
+    return len > 0 && (size_t)len < sizeof(path) && access(path, R_OK) == 0;
+}
+
+/* Search every XDG_DATA_DIRS entry (default /usr/local/share:/usr/share), so
+ * a theme installed outside /usr/share — or a test/container that points the
+ * lookup elsewhere — is still found. */
+static int theme_in_data_dirs(const char *theme) {
+    const char *dirs = getenv("XDG_DATA_DIRS");
+    char buffer[PATH_MAX];
+    if (!dirs || !*dirs) dirs = "/usr/local/share:/usr/share";
+    if (strlen(dirs) >= sizeof(buffer)) return 0;
+    strcpy(buffer, dirs);
+    char *save = NULL;
+    for (char *base = strtok_r(buffer, ":", &save); base;
+         base = strtok_r(NULL, ":", &save))
+        if (base[0] == '/' && theme_in(base, "/icons", theme))
+            return 1;
+    return 0;
+}
+
 static const char *launcher_icon_theme(void) {
     static const char *const themes[] = {"Tela-circle-dracula", "Papirus-Dark", NULL};
     const char *home = getenv("HOME");
     const char *data = getenv("XDG_DATA_HOME");
-    const char *bases[4][2] = {
-        {data && data[0] == '/' ? data : NULL, "/icons"},
-        {home && home[0] == '/' ? home : NULL, "/.local/share/icons"},
-        {home && home[0] == '/' ? home : NULL, "/.icons"},
-        {"/usr/share", "/icons"},
-    };
     for (int t = 0; themes[t]; t++) {
-        for (int b = 0; b < 4; b++) {
-            if (!bases[b][0]) continue;
-            char path[PATH_MAX];
-            int len = snprintf(path, sizeof(path), "%s%s/%s/index.theme",
-                               bases[b][0], bases[b][1], themes[t]);
-            if (len > 0 && (size_t)len < sizeof(path) && access(path, R_OK) == 0)
-                return themes[t];
-        }
+        if (data && data[0] == '/' && theme_in(data, "/icons", themes[t]))
+            return themes[t];
+        if (home && home[0] == '/'
+            && (theme_in(home, "/.local/share/icons", themes[t])
+                || theme_in(home, "/.icons", themes[t])))
+            return themes[t];
+        if (theme_in_data_dirs(themes[t]))
+            return themes[t];
     }
     return NULL;
 }

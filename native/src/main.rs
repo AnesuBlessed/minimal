@@ -13,8 +13,8 @@ mod transaction;
 mod wallpaper;
 mod wallpaper_align;
 
-use std::os::unix::ffi::OsStrExt;
 use config::*;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 // FFI to the C helper binaries, compiled into a static library by build.rs.
@@ -27,19 +27,28 @@ extern "C" {
     fn bench_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
 }
 
-/// Run a C main function with the current process's arguments.
-/// The C code reads argv[0] for usage messages; we pass the full argv
-/// through so it sees the correct binary name and subcommand structure.
+/// Run a C main function with the subcommand name removed from argv.
+///
+/// The C helpers read their own command from `argv[1]`, so `minimal-native
+/// usbd` must call `usbd_main` with `["minimal-native"]` — not with
+/// `["minimal-native", "usbd"]`, which the helper would mistake for its
+/// command (and reject).
 fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i32) -> Result {
     use std::ffi::CString;
 
-    let argv: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    let argv: Vec<std::ffi::OsString> = std::env::args_os()
+        .enumerate()
+        .filter(|(index, _)| *index != 1)
+        .map(|(_, arg)| arg)
+        .collect();
     let c_argv: Vec<CString> = argv
         .iter()
         .map(|s| CString::new(s.as_bytes().to_vec()).unwrap())
         .collect();
-    let mut c_ptrs: Vec<*mut std::ffi::c_char> =
-        c_argv.iter().map(|s| s.as_ptr() as *mut std::ffi::c_char).collect();
+    let mut c_ptrs: Vec<*mut std::ffi::c_char> = c_argv
+        .iter()
+        .map(|s| s.as_ptr() as *mut std::ffi::c_char)
+        .collect();
     let code = unsafe { c_main(c_ptrs.len() as i32, c_ptrs.as_mut_ptr()) };
     if code == 0 {
         Ok(())
