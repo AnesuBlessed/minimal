@@ -2,9 +2,24 @@
 
 // hyprctl's width/height are physical pixels; x/y are layout coordinates.
 // Keep this independent from the visual sizing of the panel.
+// QML `QList` values are normally surfaced as arrays, but some Qt bindings
+// expose them as array-like objects. Normalize both at this boundary instead
+// of mistaking a valid monitor snapshot for a failed read.
+function monitorList(monitors) {
+    if (Array.isArray(monitors)) return monitors
+    if (!monitors || typeof monitors === "string")
+        throw new Error("Unexpected display response")
+    const length = Number(monitors.length)
+    if (!Number.isInteger(length) || length < 0 || length > 64)
+        throw new Error("Unexpected display response")
+    const result = []
+    for (let index = 0; index < length; index++)
+        result.push(monitors[index])
+    return result
+}
+
 function fromMonitors(monitors) {
-    if (!Array.isArray(monitors)) throw new Error("Unexpected display response")
-    return transformMonitors(monitors)
+    return transformMonitors(monitorList(monitors))
 }
 
 function read(raw) {

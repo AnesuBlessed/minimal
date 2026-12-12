@@ -55,6 +55,11 @@ QtObject {
     // metrics tick, oldest first. Recorded in the background (see
     // historyTimer) so the graphs are already populated when the page opens.
     readonly property int historyLength: 60
+    readonly property int historyWindowSeconds: Math.round(
+        historyLength * Config.system.metricsInterval / 1000)
+    readonly property string historyWindowLabel: historyWindowSeconds >= 60
+        ? Math.round(historyWindowSeconds / 60) + " min"
+        : historyWindowSeconds + " sec"
     property var cpuHistory: []
     property var downHistory: []
     property var upHistory: []

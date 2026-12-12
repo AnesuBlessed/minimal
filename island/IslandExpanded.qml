@@ -9,13 +9,25 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
-    // Retain visited pages briefly across a collapse, then release them. This
-    // makes accidental closes and quick reopens cheap without pinning them all day.
+    // Keep the first-choice surfaces ready after startup. Less-used pages are
+    // still loaded on demand and released after an idle minute.
     property var warmPages: ({})
+    readonly property var startupWarmPages: [
+        "overview", "control-center", "insight", "settings"]
     function markWarm(id: string): void {
         if (warmPages[id]) return
         const next = Object.assign({}, warmPages)
         next[id] = true
+        warmPages = next
+    }
+    function warmStartupPages(): void {
+        const next = Object.assign({}, warmPages)
+        for (const id of startupWarmPages) next[id] = true
+        warmPages = next
+    }
+    function retainStartupPages(): void {
+        const next = {}
+        for (const id of startupWarmPages) next[id] = true
         warmPages = next
     }
     function warmSlot(which: string): string {
@@ -33,21 +45,27 @@ Item {
     onActiveChanged: {
         if (active) {
             evictionTimer.stop()
+            reclaimTimer.stop()
             markWarm(warmSlot(page))
         } else {
             evictionTimer.restart()
+            prewarmTimer.restart()
         }
         updateMetricsConsumer()
     }
     Timer {
+        id: prewarmTimer
+        interval: 1500
+        repeat: false
+        onTriggered: root.warmStartupPages()
+    }
+    Timer {
         id: evictionTimer
         interval: 60000
-        running: root.active
+        repeat: false
         onTriggered: {
-            // Every page releases, Settings included: it now builds only the
-            // open section, so a cold open is quick and pinning it all day
-            // is no longer worth the memory.
-            root.warmPages = ({})
+            // Startup surfaces stay ready; only views opened later are released.
+            root.retainStartupPages()
             reclaimTimer.restart()
         }
     }
@@ -57,7 +75,7 @@ Item {
     Timer {
         id: reclaimTimer
         interval: 1500
-        running: root.active
+        repeat: false
         onTriggered: gc()
     }
     // Stored on the root (not aliased) so Island can write it even while
@@ -98,10 +116,11 @@ Item {
     onOverviewOpenChanged: updateMetricsConsumer()
     onInsightOpenChanged: updateMetricsConsumer()
     Component.onCompleted: {
-        // Heavy pages load only when requested. The shared loading state below
-        // gives immediate feedback while an async page is constructed; avoiding
-        // startup prewarming keeps idle memory and login contention lower.
-        if (root.active) root.markWarm(root.warmSlot(root.page))
+        // The current/default page and Settings begin warming immediately;
+        // the remaining common destinations follow after the dormant frame.
+        root.markWarm(root.warmSlot(root.page))
+        root.markWarm("settings")
+        prewarmTimer.start()
         updateMetricsConsumer()
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
@@ -248,8 +267,8 @@ Item {
             }
         }
 
-        // Pages are loaded on demand and retained briefly after closing.
-        // Each comes from its file (source:, not an inline type), so a
+        // Common surfaces are prewarmed; other pages load on demand and stay
+        // warm briefly after use. Each comes from its file (source:, not an inline type), so a
         // mistake in one page shows "Unable to load this page" there instead
         // of stopping the whole Island from loading.
 

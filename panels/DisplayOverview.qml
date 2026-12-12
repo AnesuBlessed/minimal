@@ -14,6 +14,7 @@ ColumnLayout {
     property string selectedName: ""
     property string errorMessage: ""
     property bool loaded: false
+    property int initialReadFailures: 0
     property bool previewing: false
     property bool controllerBusy: false
     property var placementCandidate: null
@@ -32,6 +33,7 @@ ColumnLayout {
 
     function refresh(): void {
         if (!active) return
+        initialReadRetry.stop()
         try {
             const next = DisplayModel.fromMonitors(HyprlandService.monitors)
             placementCandidate = null
@@ -40,17 +42,49 @@ ColumnLayout {
                 selectedName = next.length ? next[0].name : ""
             errorMessage = ""
             loaded = true
+            initialReadFailures = 0
         } catch (error) {
+            // A section Loader and Hyprland's monitor model can become ready in
+            // the same frame. Retry that first snapshot quietly; a persistent
+            // malformed response still gets the explicit Refresh action below.
+            if (!loaded && initialReadFailures < 3) {
+                initialReadFailures += 1
+                initialReadRetry.interval = 120 * initialReadFailures
+                initialReadRetry.restart()
+                return
+            }
+            console.warn("Minimal: could not read display layout: " + error)
             errorMessage = "Could not read the display layout. Try Refresh."
         }
     }
-    onActiveChanged: if (active) refresh()
-    Component.onCompleted: if (active) refresh()
+    function refreshManually(): void {
+        initialReadRetry.stop()
+        initialReadFailures = 0
+        errorMessage = ""
+        refresh()
+    }
+    onActiveChanged: {
+        if (active) {
+            if (!loaded) {
+                errorMessage = ""
+                refresh()
+            }
+        } else {
+            initialReadRetry.stop()
+            initialReadFailures = 0
+        }
+    }
+    Component.onCompleted: if (active && !loaded && initialReadFailures === 0)
+        Qt.callLater(root.refresh)
 
     Connections {
         target: HyprlandService
         function onTopologyChanged(): void { if (root.active) refreshDebounce.restart() }
     }
+    Timer { id: refreshDebounce; interval: 180; repeat: false
+        onTriggered: root.refresh() }
+    Timer { id: initialReadRetry; interval: 120; repeat: false
+        onTriggered: root.refresh() }
 
     Rectangle {
         Layout.fillWidth: true
@@ -101,10 +135,10 @@ ColumnLayout {
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false) }
                     HoverHandler { id: refreshHover }
-                    TapHandler { onTapped: { refreshButton.forceActiveFocus(); root.refresh() } }
-                    Keys.onReturnPressed: root.refresh()
-                    Keys.onEnterPressed: root.refresh()
-                    Keys.onSpacePressed: root.refresh()
+                    TapHandler { onTapped: { refreshButton.forceActiveFocus(); root.refreshManually() } }
+                    Keys.onReturnPressed: root.refreshManually()
+                    Keys.onEnterPressed: root.refreshManually()
+                    Keys.onSpacePressed: root.refreshManually()
                 }
             }
 
@@ -124,10 +158,16 @@ ColumnLayout {
                 Text {
                     anchors.centerIn: parent
                     visible: root.displays.length === 0
-                    text: root.errorMessage || (root.loaded ? "No active displays with usable geometry" : "Loading displays…")
-                    color: Theme.surfaceVariantText
+                        && (root.loaded || root.errorMessage.length > 0)
+                    text: root.errorMessage.length > 0
+                        ? root.errorMessage : "No active displays with usable geometry"
+                    color: root.errorMessage.length > 0
+                        ? Theme.error : Theme.surfaceVariantText
                     font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    width: Math.max(1, parent.width - Theme.space4 * 2)
                 }
                 Repeater {
                     model: root.displays
