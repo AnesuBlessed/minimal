@@ -309,6 +309,20 @@ QtObject {
         requestTransient(notification, 0, false, "", critical ? 70 : 45,
             critical ? Config.notifications.criticalTimeout
                 : Config.notifications.timeout, false)
+        updateNotificationWatchdog()
+    }
+
+    // The visual state can precede asynchronous bridge startup. Do not leave a
+    // headless notification surface up forever if the bridge never responds.
+    function updateNotificationWatchdog(): void {
+        const cards = NotificationBridge.cards || []
+        if (visualState === notification && !notificationDismissing
+                && !NotificationBridge.active && cards.length === 0) {
+            if (!notificationWatchdog.running)
+                notificationWatchdog.start()
+        } else {
+            notificationWatchdog.stop()
+        }
     }
 
     function showCaptureFeedback(): void {
@@ -367,11 +381,13 @@ QtObject {
     }
 
     onVisualStateChanged: {
+        updateNotificationWatchdog()
         if (visualState === dormant)
             scheduleAutoHide()
         else
             showSurface(!overlayWithoutReservation)
     }
+    onNotificationDismissingChanged: updateNotificationWatchdog()
 
     onAutoHideEnabledChanged: {
         if (autoHideEnabled)
@@ -387,6 +403,22 @@ QtObject {
         onTriggered: root.collapse()
     }
 
+    property Timer notificationWatchdog: Timer {
+        interval: 1800
+        repeat: false
+        onTriggered: {
+            const cards = NotificationBridge.cards || []
+            if (root.visualState === root.notification
+                    && !root.notificationDismissing
+                    && !NotificationBridge.active && cards.length === 0)
+                root.expireTransientNotification()
+        }
+    }
+    property Connections notificationBridgeWatchdog: Connections {
+        target: NotificationBridge
+        function onActiveChanged(): void { root.updateNotificationWatchdog() }
+        function onCardsChanged(): void { root.updateNotificationWatchdog() }
+    }
     property Timer notificationDismissTimer: Timer {
         interval: Animations.fast
         repeat: false

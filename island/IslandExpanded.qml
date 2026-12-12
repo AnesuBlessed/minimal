@@ -113,6 +113,7 @@ Item {
         // Build Settings while the shell is starting so the gear never shows
         // the async Loader's "Loading…" placeholder on first open.
         root.markWarm("settings")
+        prewarmTimer.start()
         updateMetricsConsumer()
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)

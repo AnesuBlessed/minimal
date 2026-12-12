@@ -1159,6 +1159,67 @@ assert.deepStrictEqual(calls, ['hold:surface', 'release:surface']);
 // The resting reservation is restored; hover may overlay apps. User height
 // adjustments follow the active compact state, and auto-hide releases space.
 const islandSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+// A notification can win presentation state before the native bridge starts.
+// The one-shot watchdog must start for that empty case, and cancel as soon as
+// the bridge or a visible card appears.
+const watchdog = {running:false, starts:0, stops:0,
+  start(){this.running=true; this.starts++}, stop(){this.running=false; this.stops++}};
+const islandController = {notification:'notification', visualState:'notification',
+  notificationDismissing:false, notificationWatchdog:watchdog,
+  NotificationBridge:{active:false,cards:[]}};
+islandController.root = islandController; vm.createContext(islandController);
+vm.runInContext(methods('/island/IslandController.qml', 'function updateNotificationWatchdog()',
+  'function showCaptureFeedback()'), islandController);
+islandController.updateNotificationWatchdog();
+assert.equal(watchdog.starts, 1, 'empty notification state starts the watchdog');
+islandController.NotificationBridge.active = true;
+islandController.updateNotificationWatchdog();
+assert.equal(watchdog.running, false, 'active bridge cancels the watchdog');
+islandController.NotificationBridge.active = false;
+islandController.NotificationBridge.cards = [{}];
+islandController.updateNotificationWatchdog();
+assert.equal(watchdog.running, false, 'visible cards cancel the watchdog');
+islandController.NotificationBridge.cards = [];
+islandController.updateNotificationWatchdog();
+assert.equal(watchdog.starts, 2, 'an empty, inactive notification state restarts it');
+const watchdogSource = fs.readFileSync(process.env.ROOT + '/island/IslandController.qml', 'utf8');
+assert.match(watchdogSource, /property Timer notificationWatchdog:[\s\S]*?interval: 1800\s+repeat: false/);
+const bodyStart = islandSource.indexOf('        bodyVisible: ') + '        bodyVisible: '.length;
+const bodyEnd = islandSource.indexOf('\n        attached:', bodyStart);
+assert(bodyStart > 0 && bodyEnd > bodyStart);
+const bodyVisibleExpr = islandSource.slice(bodyStart, bodyEnd);
+const bodyGuard = {islandController:{visualState:'notification', notification:'notification'},
+  notificationStack:{hasVisibleContent:false}};
+vm.createContext(bodyGuard);
+assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
+  'empty detached notification stack keeps the Island body visible');
+bodyGuard.notificationStack.hasVisibleContent = true;
+assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), false,
+  'visible notification stack hides the Island body');
+bodyGuard.islandController.visualState = 'expanded';
+assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
+  'non-notification state always shows the Island body');
+const prewarmSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
+assert(prewarmSource.includes('prewarmTimer.start()'), 'prewarm timer must be started');
+const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
+const pollMatch = mediaSource.match(/property Timer availabilityPoll: Timer \{([\s\S]*?)\n    \}/);
+assert(pollMatch && pollMatch[1].includes('repeat: true'), 'media availability poll repeats');
+const pollCtx = {root:{playing:false,available:false,eventsEnabled:true}};
+vm.createContext(pollCtx);
+const pollInterval = pollMatch[1].match(/interval: (.+)/)[1];
+const pollRunning = pollMatch[1].match(/running: (.+)/)[1];
+assert.equal(vm.runInContext(pollInterval, pollCtx), 5000);
+assert.equal(vm.runInContext(pollRunning, pollCtx), false,
+  'media safety poll sleeps when there is no player after startup');
+pollCtx.root.eventsEnabled = false;
+assert.equal(vm.runInContext(pollRunning, pollCtx), true,
+  'media safety poll performs one startup check');
+pollCtx.root.eventsEnabled = true; pollCtx.root.available = true;
+assert.equal(vm.runInContext(pollRunning, pollCtx), true,
+  'media safety poll stays active while a player exists');
+assert.equal(vm.runInContext(pollInterval, pollCtx), 5000);
+pollCtx.root.playing = true;
+assert.equal(vm.runInContext(pollInterval, pollCtx), 1000);
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
@@ -1187,6 +1248,24 @@ zone.islandController.overlayWithoutReservation=true; assert.equal(vm.runInConte
 zone.islandController.overlayWithoutReservation=false; zone.monitorEnabled=false;
 assert.equal(vm.runInContext(zoneExpr, zone), 0);
 const stackSource = fs.readFileSync(process.env.ROOT + '/island/NotifyStack.qml', 'utf8');
+const hasContentStart = stackSource.indexOf('readonly property bool hasVisibleContent:')
+  + 'readonly property bool hasVisibleContent:'.length;
+const hasContentEnd = stackSource.indexOf('    readonly property int topInset:', hasContentStart);
+assert(hasContentStart > 0 && hasContentEnd > hasContentStart);
+const hasContentExpr = stackSource.slice(hasContentStart, hasContentEnd);
+const stackContent = {root:{detached:true}, NotificationBridge:{cards:[],overflow:0}};
+vm.createContext(stackContent);
+assert.equal(vm.runInContext(hasContentExpr, stackContent), false,
+  'detached stack without cards keeps its Island body');
+stackContent.NotificationBridge.cards = [{}];
+assert.equal(vm.runInContext(hasContentExpr, stackContent), true,
+  'detached stack with cards replaces its Island body');
+stackContent.NotificationBridge.cards = []; stackContent.NotificationBridge.overflow = 1;
+assert.equal(vm.runInContext(hasContentExpr, stackContent), true,
+  'detached stack overflow replaces its Island body');
+stackContent.root.detached = false;
+assert.equal(vm.runInContext(hasContentExpr, stackContent), true,
+  'attached resting head replaces its Island body');
 const head = stackSource.slice(stackSource.indexOf('id: notificationHead'), stackSource.indexOf('    Repeater {'));
 assert(head.includes('IslandDormant {') && head.includes('onTapped: root.openHistory()'));
 // Notification input regions follow actual cards, not the transparent stack.
@@ -1630,6 +1709,63 @@ assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
   {time: '18:00', temperature: 19, precipitation: 60}], 20), 'Rain likely around 18:00');
 assert.equal(wx.outlookFor([{time: 'Now', temperature: 20, precipitation: 0},
   {time: '14:00', temperature: 24, precipitation: 0}], 20), 'Dry, warming to 24° by 14:00');
+// A location edit during an in-flight curl discards that response and starts
+// a fresh request using the latest location's captured key and coordinates.
+const weatherRace = {configured:true, locationKey:'Harare|-17.8|31',
+  requestLocationKey:'', requestLatitude:0, requestLongitude:0,
+  pendingLocationRefresh:false, responseDiscarded:false,
+  loading:false, available:false, errorMessage:'',
+  responseBuffer:'', requestError:'',
+  Config:{weather:{latitude:-17.8,longitude:31,requestTimeout:10,temperatureUnit:'celsius'}},
+  weatherRequest:{running:false,command:[]},
+  Qt:{callLater:fn => fn()}};
+weatherRace.requestFailed = detail => { weatherRace.failure = detail };
+vm.createContext(weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml', 'function handleLocationChanged()',
+  '    onLocationKeyChanged:'), weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml',
+  'function requestMatchesCurrentLocation()', 'function requestUrl('), weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml', 'function requestUrl(',
+  'function saveLocation('), weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml', 'function refresh()',
+  'function handleResponse(text)'), weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml', 'function handleResponse(text)',
+  'function requestFailed(detail)'), weatherRace);
+vm.runInContext(methods('/services/WeatherService.qml', 'function finishWeatherRequest(',
+  'function tonightLow('), weatherRace);
+weatherRace.refresh();
+assert.equal(weatherRace.requestLocationKey, 'Harare|-17.8|31');
+assert(weatherRace.weatherRequest.command[weatherRace.weatherRequest.command.length - 1]
+  .includes('latitude=-17.8&longitude=31'));
+weatherRace.Config.weather.latitude = -18.9; weatherRace.Config.weather.longitude = 32.1;
+weatherRace.locationKey = 'Mutare|-18.9|32.1';
+weatherRace.handleLocationChanged();
+weatherRace.refresh();
+assert(weatherRace.pendingLocationRefresh, 'changed location queues a follow-up');
+weatherRace.handleResponse('not valid JSON');
+assert.equal(weatherRace.available, false, 'stale response is discarded before parsing');
+weatherRace.weatherRequest.running = false;
+weatherRace.finishWeatherRequest(0);
+assert.equal(weatherRace.requestLocationKey, 'Mutare|-18.9|32.1');
+assert(weatherRace.weatherRequest.command[weatherRace.weatherRequest.command.length - 1]
+  .includes('latitude=-18.9&longitude=32.1'));
+assert.equal(weatherRace.weatherRequest.running, true, 'fresh location request starts after stale completion');
+assert.equal(weatherRace.failure, undefined, 'stale response does not report a current-location error');
+// If the user changes back after the old response was already discarded, the
+// pending refresh must survive the return to its originating location.
+weatherRace.Config.weather.latitude = -20.1; weatherRace.Config.weather.longitude = 30.9;
+weatherRace.locationKey = 'Gweru|-20.1|30.9';
+weatherRace.handleLocationChanged();
+weatherRace.handleResponse('still not valid JSON');
+assert.equal(weatherRace.responseDiscarded, true);
+weatherRace.Config.weather.latitude = -18.9; weatherRace.Config.weather.longitude = 32.1;
+weatherRace.locationKey = 'Mutare|-18.9|32.1';
+weatherRace.handleLocationChanged();
+assert(weatherRace.pendingLocationRefresh, 'discarded response keeps a refresh queued on return');
+weatherRace.weatherRequest.running = false;
+weatherRace.finishWeatherRequest(0);
+assert.equal(weatherRace.requestLocationKey, 'Mutare|-18.9|32.1');
+assert.equal(weatherRace.weatherRequest.running, true, 'returned location still gets a fresh request');
 // Notification history headings.
 const nc = {}; vm.createContext(nc);
 vm.runInContext(methods('/panels/NotificationCenter.qml', 'function dayGroup(', '// Opening the center'), nc);

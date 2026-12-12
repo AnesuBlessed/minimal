@@ -259,7 +259,8 @@ PanelWindow {
                 : 0
         bodyWidth: islandController.targetWidth
         height: islandController.targetHeight
-        bodyVisible: islandController.visualState !== islandController.notification
+        bodyVisible: !(islandController.visualState === islandController.notification
+            && notificationStack.hasVisibleContent)
         attached: Config.appearance.islandAttached
         radius: Theme.radiusLarge * (islandController.visualState
             === islandController.expanded ? islandController.effectiveExpandedScale : 1)
