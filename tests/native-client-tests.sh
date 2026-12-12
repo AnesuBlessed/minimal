@@ -256,6 +256,41 @@ assert requests[1] == {"cmd": "sync", "cards": [{"id": 7}]}, requests
 assert requests[2] == {"cmd": "dismiss", "id": 1}, requests
 PY
 
+section "persistent notification client"
+python3 - "$tmp" "$nctl" <<'PY'
+import json, os, pathlib, socket, subprocess, sys, threading
+root, binary = pathlib.Path(sys.argv[1]), sys.argv[2]
+runtime = root / "stream-runtime"
+endpoint = runtime / "minimal/notify.sock"
+endpoint.parent.mkdir(parents=True)
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(str(endpoint)); server.listen(4); server.settimeout(5)
+requests = []
+def serve():
+    for _ in range(2):
+        client, _ = server.accept()
+        with client:
+            data = b""
+            while not data.endswith(b"\n"):
+                part = client.recv(65536)
+                if not part: break
+                data += part
+            requests.append(json.loads(data))
+            client.sendall(b'{"ok":true}\n')
+thread = threading.Thread(target=serve, daemon=True); thread.start()
+result = subprocess.run([binary, "--stream"],
+    input='ping\t{}\nhold\t{"source":"surface"}\n',
+    text=True, capture_output=True,
+    env=dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), timeout=5)
+thread.join(2); server.close()
+assert not thread.is_alive(), "fake daemon did not receive both stream requests"
+assert result.returncode == 0, result.stderr
+assert [request["cmd"] for request in requests] == ["ping", "hold"], requests
+assert requests[1]["source"] == "surface", requests
+assert result.stdout.count('"ok":true') == 2, result.stdout
+print("Persistent notification client test passed.")
+PY
+
 bash "$ROOT/tests/picker-protocol-tests.sh"
 
 echo "Native client tests passed."

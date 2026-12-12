@@ -47,18 +47,16 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
 | `--skip-upgrade` | Install only what is missing instead of running the full `pacman -Syu` (`minimal-update` passes this) |
 
-**Every install and every update ends with a reboot.** After a 10-second
-countdown (save open work in other windows) the
-machine restarts, so it always comes up on exactly what was installed: new
-packages, the kernel and drivers of a system upgrade, services, keybinds,
-autostart and the shell. It comes back on the SDDM login screen with
-**Hyprland** and your user already selected, so even a console-only install
-ends in the desktop after one login. After an install it cannot be skipped;
-after an update, press **C** during the countdown to stay in your session
-and reboot later (`systemctl reboot`), or **Enter** to reboot at once. Only a
-failed install does not reboot, so its error stays on the screen; inside a
-chroot (archinstall's custom commands) the reboot happens when the live
-installer finishes.
+**A fresh install reboots automatically** into the SDDM login screen with
+**Hyprland** and your user selected, so even a console-only install ends in
+the desktop after one login. An update does **not** reboot unexpectedly: it
+asks before restarting, and a non-interactive update prints `systemctl reboot`
+for later. Choose yes at the prompt, or pass `minimal-update --reboot` to opt
+into the cancelable 10-second countdown. `minimal-update --no-reboot` skips the
+prompt. Kernel, driver, service, keybind and shell changes may not take full
+effect until you reboot; save open work first. A failed install does not reboot,
+so its error stays on the screen; inside a chroot the reboot happens when the
+live installer finishes.
 
 Before the reboot the installer checks the way in: SDDM enabled, the
 graphical boot target, Hyprland's session entry, the X server the greeter
@@ -236,16 +234,25 @@ media, the wallpaper transition and keyboard shortcuts. Settings are stored in
 saves a copy next to it (`settings.json.unreadable-<time>`) and only then starts
 writing new settings.
 
+**Graphics performance.** Blur stays enabled by default for unknown hardware;
+Minimal turns it off for software rendering and selected low-end Intel graphics.
+To force either choice, set `MINIMAL_BLUR=off` or `MINIMAL_BLUR=on` in the
+login environment before starting Hyprland, then log out and back in.
+
 ## Updating
 
-`minimal-update` does the whole update: it sets local edits aside with
-`git stash`, moves the checkout to the latest `main`, runs `./install.sh`
-(which backs up first; `minimal-update --yes` skips its prompt) and then
-reboots the machine after a 10-second countdown (press C to reboot later). It skips the system upgrade when every package is already
-installed (`install.sh --skip-upgrade`); a missing package still gets the
-full `pacman -Syu`, because Arch does not support partial upgrades.
-`minimal-update --full` always upgrades the system too. The installer links it into `~/.local/bin`; it is also
-`scripts/minimal-update.sh` in the checkout.
+`minimal-update` sets local edits aside with `git stash`, moves the checkout
+to the latest `main`, and runs `./install.sh` (which backs up first;
+`minimal-update --yes` skips its confirmation prompt). It asks before rebooting;
+answer yes to start the cancelable countdown, or reboot later with
+`systemctl reboot`. Use `minimal-update --reboot` to opt into that countdown
+without the prompt, or `--no-reboot` to skip the prompt and leave rebooting for
+later. Kernel, driver, service, keybind and shell changes may need a reboot to
+take full effect. It skips the system upgrade when every package is already
+installed (`install.sh --skip-upgrade`); a missing package still gets the full
+`pacman -Syu`, because Arch does not support partial upgrades.
+`minimal-update --full` always upgrades the system too. The installer links it
+into `~/.local/bin`; it is also `scripts/minimal-update.sh` in the checkout.
 
 For a cautious update that only rebuilds the native binaries:
 

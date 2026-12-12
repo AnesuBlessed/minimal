@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# The performance snapshot includes the managed session tree and separately
+# supervised daemons, using PSS once per PID (no compositor/client double count).
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+proc="$tmp/proc"
+mkdir -p "$tmp/bin"
+for pid in 123 124 200 201; do mkdir -p "$proc/$pid"; done
+
+# /proc stat fields after the command name: state, PPID, ... utime, stime.
+cat > "$proc/123/stat" <<'STAT'
+123 (quickshell) S 1 1 1 0 0 0 0 0 0 0 20 10 0
+STAT
+cat > "$proc/124/stat" <<'STAT'
+124 (minimal-native) S 123 123 123 0 0 0 0 0 0 0 5 5 0
+STAT
+cat > "$proc/200/stat" <<'STAT'
+200 (Hyprland) S 1 1 1 0 0 0 0 0 0 0 30 10 0
+STAT
+cat > "$proc/201/stat" <<'STAT'
+201 (hypridle) S 1 1 1 0 0 0 0 0 0 0 3 1 0
+STAT
+printf 'quickshell\n' > "$proc/123/comm"
+printf 'minimal-native\n' > "$proc/124/comm"
+printf 'Hyprland\n' > "$proc/200/comm"
+printf 'hypridle\n' > "$proc/201/comm"
+printf 'quickshell\0-n\0-p\0/home/test/minimal\0' > "$proc/123/cmdline"
+
+# PSS adds to exactly 16 MiB; RSS is deliberately a different total.
+for spec in '123 5120 20480' '124 2048 8192' '200 8192 32768' '201 1024 4096'; do
+    read -r pid pss rss <<< "$spec"
+    printf 'Pss: %s kB\n' "$pss" > "$proc/$pid/smaps_rollup"
+    printf 'VmRSS: %s kB\n' "$rss" > "$proc/$pid/status"
+done
+printf 'processes 100\n' > "$proc/stat"
+printf '0.00 0.00 0.00 1/1 1\n' > "$proc/loadavg"
+
+cat > "$tmp/bin/pgrep" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    *'-x quickshell') echo 123 ;;
+    *'-x qs') exit 1 ;;
+    *'-P 123') echo 124 ;;
+    *'Hyprland|sway|quickshell|qs|hypridle'*) printf '123\n200\n201\n' ;;
+    *) exit 1 ;;
+esac
+MOCK
+cat > "$tmp/bin/sleep" <<'MOCK'
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$tmp/bin/pgrep" "$tmp/bin/sleep"
+
+output=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
+    bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -qx 'shell_running=yes' <<< "$output"
+grep -qx 'shell_memory_mb=20' <<< "$output"
+grep -qx 'session_memory_mb=16' <<< "$output"
+grep -qx 'session_processes=4' <<< "$output"
+grep -qx 'session_cpu_percent=0.0' <<< "$output"
+printf 'Performance snapshot aggregation tests passed.\n'

@@ -120,19 +120,21 @@ grep -q 'preselect_sddm_session' "$ROOT/install.sh" \
     || fail "installer must preselect the Hyprland session"
 grep -q 'systemctl reboot' "$ROOT/scripts/reboot-after.sh" \
     || fail "installer must reboot when it finishes"
-# Every install and update ends with a reboot: no opt-out flag, and
-# minimal-update reboots once install.sh succeeded. Only the update's
-# countdown can be cancelled from the keyboard (tests/update-tests.sh).
+# Fresh installs always reboot; updates require consent and support an
+# explicit no-prompt/no-reboot path. tests/update-tests.sh exercises each path.
 grep -q 'scripts/reboot-after.sh" install' "$ROOT/install.sh" \
     || fail "installer must reboot through reboot-after.sh"
 if grep -q -- '--no-reboot) reboot_now=false' "$ROOT/install.sh"; then
-    fail "install.sh must not offer a way to skip the reboot"
+    fail "install.sh must not offer a way to skip the fresh-install reboot"
 fi
-if grep -q -- '--no-reboot' "$ROOT/scripts/minimal-update.sh"; then
-    fail "minimal-update must let the machine reboot"
-fi
+grep -q 'reboot_mode=ask' "$ROOT/scripts/minimal-update.sh" \
+    || fail "updates must default to asking before rebooting"
+grep -q -- '--reboot) reboot_mode=now' "$ROOT/scripts/minimal-update.sh" \
+    || fail "--reboot must opt into the update countdown"
+grep -q -- '--no-reboot) reboot_mode=never' "$ROOT/scripts/minimal-update.sh" \
+    || fail "--no-reboot must suppress the prompt and reboot"
 grep -q 'exec bash "$root/scripts/reboot-after.sh" update' "$ROOT/scripts/minimal-update.sh" \
-    || fail "minimal-update must reboot after a successful update"
+    || fail "minimal-update must keep the explicit update reboot path"
 grep -q "trap '' INT QUIT TSTP" "$ROOT/scripts/reboot-after.sh" \
     || fail "Ctrl+C must not cancel the reboot after an install"
 # The reboot delay is configurable: --reboot-delay N on install.sh, the

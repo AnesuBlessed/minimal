@@ -2,10 +2,11 @@
 /*
  * Thin notification bridge client.
  *
- * Quickshell calls this binary for every presentation command. It forwards a
- * single JSON line to the Rust `minimal-native notify daemon` Unix socket and
- * prints the reply. Keeping the client in C avoids paying process startup cost
- * inside QML and gives shell scripts the same stable entry point.
+ * Quickshell keeps `minimal-native notifyctl --stream` alive and sends it
+ * tab-delimited command/JSON lines; the client forwards each one as a JSON
+ * line to the Rust `minimal-native notify daemon` Unix socket and prints one
+ * reply line. One-shot command mode remains available to shell scripts. The
+ * persistent mode keeps process startup off the notification event path.
  */
 #include <ctype.h>
 #include <errno.h>
@@ -42,6 +43,10 @@ static const char *const COMMANDS[] = {
     "sync", "hold", "release", "clear", "dismiss", "ping", "quit", NULL
 };
 
+static int notifyctl_stream_mode;
+static int notifyctl_stream_replied;
+static int notifyctl_stream_main(void);
+
 static int known_command(const char *command) {
     for (size_t i = 0; COMMANDS[i] != NULL; i++)
         if (strcmp(command, COMMANDS[i]) == 0)
@@ -74,6 +79,8 @@ static int usage(void) {
 }
 
 int notifyctl_main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--stream") == 0)
+        return notifyctl_stream_main();
     if (argc < 2)
         return usage();
 
@@ -226,9 +233,48 @@ int notifyctl_main(int argc, char **argv) {
     char *newline = strchr(buffer, '\n');
     if (newline != NULL)
         *newline = '\0';
+    if (notifyctl_stream_mode)
+        notifyctl_stream_replied = 1;
     printf("%s\n", buffer);
 
     int ok = strstr(buffer, "\"ok\":true") != NULL;
     free(buffer);
     return ok ? 0 : 1;
+}
+
+/* Persistent QML-side client: one process handles many tab-delimited
+ * command/payload lines, avoiding a fresh exec for every notification state
+ * change. It still opens a short Unix-socket connection per request, keeping
+ * daemon restarts and per-request timeouts simple. */
+static int notifyctl_stream_main(void) {
+    char *line = NULL;
+    size_t capacity = 0;
+    ssize_t length;
+    notifyctl_stream_mode = 1;
+
+    while ((length = getline(&line, &capacity, stdin)) > 0) {
+        if (length > 2 * 1024 * 1024) {
+            fputs("{\"ok\":false}\n", stdout);
+            fflush(stdout);
+            continue;
+        }
+        if (line[length - 1] == '\n') line[--length] = '\0';
+        if (length > 0 && line[length - 1] == '\r') line[--length] = '\0';
+        char *separator = strchr(line, '\t');
+        if (separator == NULL) {
+            fputs("{\"ok\":false}\n", stdout);
+            fflush(stdout);
+            continue;
+        }
+        *separator++ = '\0';
+        char *request_argv[] = { (char *)"minimal-notifyctl", line, separator };
+        notifyctl_stream_replied = 0;
+        int result = notifyctl_main(3, request_argv);
+        if (result != 0 && !notifyctl_stream_replied)
+            fputs("{\"ok\":false}\n", stdout);
+        fflush(stdout);
+    }
+
+    free(line);
+    return 0;
 }

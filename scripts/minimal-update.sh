@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # minimal-update — bring Minimal up to date in one step.
 #
-#   minimal-update           fetch main, redeploy with install.sh, reboot
-#                            (press C during the countdown to reboot later)
-#   minimal-update --yes     the same without install.sh's confirmation prompt
-#   minimal-update --full    also upgrade the whole system (pacman -Syu)
+#   minimal-update             fetch main and redeploy with install.sh
+#   minimal-update --reboot    reboot after success (with a cancelable countdown)
+#   minimal-update --no-reboot never prompt or reboot after success
+#   minimal-update --yes       skip install.sh's confirmation prompt
+#   minimal-update --full      also upgrade the whole system (pacman -Syu)
 #   minimal-update --rollback  go back to the version before the last update
-#                            (configs redeployed, then the same reboot)
 #   minimal-update --force   install the newest version even when it is the
 #                            one you went back from
 #
@@ -35,6 +35,27 @@ set -euo pipefail
 main() {
     note() { printf 'minimal-update: %s\n' "$*"; }
     fail() { printf 'minimal-update: %s\n' "$*" >&2; exit 1; }
+    finish_update() {
+        case $reboot_mode in
+            now)
+                exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
+                ;;
+            ask)
+                if [[ -t 0 && -t 1 ]]; then
+                    local answer=""
+                    printf '\nReboot now to load the update? [y/N] '
+                    IFS= read -r answer || answer=""
+                    case $answer in
+                        y|Y|yes|YES|Yes)
+                            exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
+                            ;;
+                    esac
+                fi
+                ;;
+        esac
+        printf '\nThe update is installed. The current session is unchanged; some changes take effect after a reboot.\n'
+        printf 'Reboot when ready with: systemctl reboot\n'
+    }
     # Leave a what's-new notice for the shell to show once after the reboot:
     # the commits between the old and new version, newest first.
     write_whats_new() { # old_commit
@@ -119,12 +140,14 @@ main() {
     }
     cd "$root"
 
-    local arg rollback=false force=false
+    local arg rollback=false force=false reboot_mode=ask
     local -a passthrough=()
     for arg in "$@"; do
         case $arg in
             --rollback) rollback=true ;;
             --force) force=true ;;
+            --reboot) reboot_mode=now ;;
+            --no-reboot) reboot_mode=never ;;
             *) passthrough+=("$arg") ;;
         esac
     done
@@ -139,7 +162,7 @@ main() {
             || fail "install.sh stopped (see above); the earlier version is checked out. Run ./install.sh from the checkout to finish; the machine was not rebooted."
         printf '\nMinimal went back to %s. minimal-update skips the version you left until a newer one is out.\n' \
             "$(git log --oneline -1)"
-        exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
+        finish_update
     fi
 
     local before before_full
@@ -200,8 +223,8 @@ main() {
         rm -f -- "$picker_copy"
     fi
 
-    # Every update ends with a reboot (below, after the summary), so the
-    # installer must not reboot by itself half way through this script.
+    # The installer must not reboot halfway through deployment. Once the
+    # summary is printed, finish_update asks first unless --reboot was given.
     local -a install_args=(--skip-upgrade)
     for arg in "$@"; do
         if [[ $arg == --full ]]; then
@@ -226,9 +249,8 @@ main() {
         printf 'The checkout now lives in %s.\n' "$root"
     fi
     write_whats_new "$before_full"
-    # Always reboot after an update: new packages, drivers, services,
-    # keybinds, autostart and the shell all start fresh (C cancels the countdown).
-    exec bash "$root/scripts/reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"
+    # No surprise reboot: the user chooses now, later, or --reboot up front.
+    finish_update
 }
 
 main "$@"

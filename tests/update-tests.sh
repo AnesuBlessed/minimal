@@ -157,7 +157,9 @@ git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local e
 # minimal-update reboots itself after its summary, so install.sh must not.
 [[ $(sed -n 3p "$mu/log") == 'reboot-by-caller=1' ]] || fail "install.sh was not told that the update reboots"
 grep -q 'Minimal is up to date' <<< "$update_log" || fail "no completion message"
-grep -q 'Reboot skipped' <<< "$update_log" || fail "a successful update must end in the reboot step"
+grep -q 'The update is installed.*current session is unchanged' <<< "$update_log" \
+    || fail "a noninteractive update must leave reboot to the user"
+grep -q 'systemctl reboot' <<< "$update_log" || fail "no reboot-later instruction"
 # Already renamed: runs in place from the new root file.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fail "second update failed: $update_log"
 [[ $(sed -n 1p "$mu/log") == "$mu/home/minimal" ]] && ! grep -q 'moved the checkout' <<< "$update_log" \
@@ -202,24 +204,35 @@ fi
 grep -q 'moved the checkout back' "$mur/rollback-out" \
     || fail "rollback failure cleanup was not reported"
 
-# Every update reboots the machine, also inside Hyprland: the shell is not
-# restarted in place (the countdown can be cancelled, see below). Mocks stand in
-# for systemctl, sudo and the shell tools.
+# Updates never reboot without an explicit choice. --reboot opts into the
+# cancelable countdown; mocks stand in for systemctl, sudo and shell tools.
 mkdir -p "$mu/hyprbin" "$mu/systemd"
 for tool in pkill setsid systemctl sudo; do
     printf '#!/bin/sh\necho "%s $*" >> "$MU_ORDER_LOG"\nexit 0\n' "$tool" > "$mu/hyprbin/$tool"
 done
 printf '#!/bin/sh\nexit 0\n' > "$mu/hyprbin/quickshell"
 chmod +x "$mu/hyprbin/"*
+: > "$mu/order-log"
 update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
     HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
     MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
     MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
-    bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain 2>&1 ) \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain --no-reboot 2>&1 ) \
     || fail "update inside Hyprland failed: $update_log"
+[[ ! -s $mu/order-log ]] || fail "--no-reboot must never reboot"
+[[ $update_log != *'Reboot now to load the update?'* ]] || fail "--no-reboot must skip the prompt"
+grep -q 'Reboot when ready with: systemctl reboot' <<< "$update_log" \
+    || fail "--no-reboot needs a reboot-later instruction"
+: > "$mu/order-log"
+update_log=$( cd / && HYPRLAND_INSTANCE_SIGNATURE=test PATH="$mu/hyprbin:$PATH" \
+    HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" MU_LOG="$mu/log" \
+    MU_ORDER_LOG="$mu/order-log" MINIMAL_NO_REBOOT=0 MINIMAL_REBOOT_DELAY=0 \
+    MINIMAL_TEST_SYSTEMD_DIR="$mu/systemd" \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" --yes --plain --reboot 2>&1 ) \
+    || fail "explicit reboot update failed: $update_log"
 [[ $(cat "$mu/order-log") == 'systemctl reboot --no-block' ]] \
-    || fail "update must reboot (and only reboot): $(tr '\n' ' ' < "$mu/order-log")"
-grep -q 'Rebooting to load the update' <<< "$update_log" || fail "no reboot notice: $update_log"
+    || fail "--reboot must request only a system reboot: $(tr '\n' ' ' < "$mu/order-log")"
+grep -q 'Rebooting to load the update' <<< "$update_log" || fail "no opted-in reboot notice: $update_log"
 # Without the logind permission it falls back to sudo.
 : > "$mu/order-log"
 printf '#!/bin/sh\necho "systemctl $*" >> "$MU_ORDER_LOG"\nexit 1\n' > "$mu/hyprbin/systemctl"
