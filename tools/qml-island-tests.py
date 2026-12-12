@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         (base / folder).mkdir(parents=True)
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
-                "components/ControlTile.qml",
+                "components/ControlTile.qml", "core/FrostedCard.qml",
                 "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
                 "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)

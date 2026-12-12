@@ -28,7 +28,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 import subprocess  # noqa: E402
 from enum import IntEnum  # noqa: E402
 
-from PySide6.QtCore import Property, QEnum, QObject, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import Property, QEnum, QLibraryInfo, QObject, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQml import QmlAttached, QmlElement, QmlUncreatable, QQmlComponent, QQmlEngine  # noqa: E402
 
@@ -342,8 +342,23 @@ def main() -> int:
         return 1
 
     problems = []
+    # An installed Quickshell (this is a desktop checkout) puts its compiled
+    # modules in Qt's import path; their plugin was built for whatever Qt was
+    # current then and cannot load here. The stubs are the only Quickshell the
+    # test should see, so mirror Qt's import tree without the Quickshell
+    # directory and let the Python-registered stubs resolve instead.
+    qt_imports = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.QmlImportsPath))
     engine = QQmlEngine()
-    engine.addImportPath(str(base / "imports"))
+    if qt_imports.is_dir():
+        mirror = base / "qt-qml"
+        mirror.mkdir()
+        for entry in qt_imports.iterdir():
+            if entry.name == "Quickshell":
+                continue
+            (mirror / entry.name).symlink_to(entry, target_is_directory=True)
+        engine.setImportPathList([str(base / "imports"), str(mirror)])
+    else:
+        engine.addImportPath(str(base / "imports"))
     engine.warnings.connect(lambda warnings: problems.extend(
         w.toString() for w in warnings
         # Reading a property a stub leaves empty is fine; failing to compile is not.

@@ -11,9 +11,19 @@ source "$ROOT/tests/lib.sh"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/config" "$tmp/data/applications" "$tmp/state" "$tmp/run/hypr/sig"
+# The host's tools, but never gnome-keyring: the first checks run on a machine
+# where it is missing, even if the developer has it installed.
+mkdir -p "$tmp/hostbin"
+for dir in /usr/bin /bin; do
+    for tool in "$dir"/*; do
+        name=${tool##*/}
+        [[ $name == gnome-keyring-* ]] && continue
+        [[ -e $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
+    done
+done
 export MOCK_LOG=$tmp/log MOCK_DIR=$tmp HOME=$tmp/home XDG_CONFIG_HOME=$tmp/config \
     XDG_DATA_HOME=$tmp/none XDG_DATA_DIRS=$tmp/data XDG_STATE_HOME=$tmp/state \
-    XDG_RUNTIME_DIR=$tmp/run PATH="$tmp/bin:$PATH" \
+    XDG_RUNTIME_DIR=$tmp/run PATH="$tmp/bin:$tmp/hostbin" \
     MINIMAL_EARLYOOM_DROPIN=$tmp/earlyoom.d/minimal.conf MINIMAL_SDDM_PAM=$tmp/sddm.pam
 : > "$MOCK_LOG"
 

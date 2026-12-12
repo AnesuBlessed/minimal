@@ -21,12 +21,23 @@ fi
 root=${MINIMAL_ROOT:-$(cd -- "$(dirname -- "$0")/../.." && pwd -P)}
 marker=${XDG_STATE_HOME:-$HOME/.local/state}/minimal/wallpapers-seeded
 if [[ ! -e $marker ]]; then
+    copy_tree() {
+        local from=$1 to=$2 child
+        if [[ -d $from ]]; then
+            mkdir -p -- "$to" || return 1
+            for child in "$from"/*; do
+                [[ -e $child ]] || continue
+                copy_tree "$child" "$to/$(basename -- "$child")" || return 1
+            done
+        elif [[ ! -e $to ]]; then
+            cp -n -- "$from" "$to" || return 1
+        fi
+    }
     for source in "$root/wallpapers" "${XDG_DATA_HOME:-$HOME/.local/share}/minimal/wallpapers"; do
         [[ -d $source ]] || continue
         for entry in "$source"/*; do
             [[ -e $entry ]] || continue
-            dest="$dir/$(basename -- "$entry")"
-            [[ -e $dest ]] || cp -Rn -- "$entry" "$dir/" || {
+            copy_tree "$entry" "$dir/$(basename -- "$entry")" || {
                 echo "Wallpaper library: could not copy $entry" >&2; exit 1; }
         done
     done

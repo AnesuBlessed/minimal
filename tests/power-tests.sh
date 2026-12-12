@@ -170,6 +170,16 @@ mkdir -p "$tmp/notlp"
 for tool in "$tmp/bin/"*; do
     [[ ${tool##*/} == tlp* ]] || ln -s "$tool" "$tmp/notlp/"
 done
+# The rest of the host's tools, still without a tlp: the check below must say
+# "not installed" even on a developer machine that has TLP installed.
+mkdir -p "$tmp/hostbin"
+for dir in /usr/bin /bin; do
+    for tool in "$dir"/*; do
+        name=${tool##*/}
+        [[ $name == tlp || $name == tlp-* ]] && continue
+        [[ -e $tmp/hostbin/$name ]] || ln -s "$tool" "$tmp/hostbin/$name"
+    done
+done
 export MINIMAL_SYSFS="$care/sys" MINIMAL_TLP_DIR="$care/tlp.d" MINIMAL_TLP_CONF="$care/tlp.conf" \
     MINIMAL_BATTERY_CACHE="$care/state/battery-care" MINIMAL_BATTERY_HELPER="$care/libexec/minimal-battery-care" \
     MINIMAL_POLKIT_DIR="$care/polkit"
@@ -177,7 +187,7 @@ care_sh() { bash "$ROOT/scripts/battery-care.sh" "$@"; }
 as_root() { MINIMAL_BATTERY_FAKE_ROOT=1 bash "$ROOT/scripts/battery-care.sh" "$@"; }
 thinkpad='\e[1mPlugin: thinkpad\e[0m\n\e[32mSupported features: charge thresholds, recalibration\e[0m'
 
-out=$(PATH="$tmp/notlp:/usr/bin:/bin" care_sh status)
+out=$(PATH="$tmp/notlp:$tmp/hostbin" care_sh status)
 [[ $(field tool "$out") == none && $(field reason "$out") == *"minimal-update"* ]] || fail "no TLP: $out"
 out=$(care_sh status)
 [[ $(field supported "$out") == unknown && $(field helper "$out") == no ]] || fail "not probed yet: $out"

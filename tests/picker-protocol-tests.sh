@@ -9,7 +9,15 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/runtime" "$tmp/build"
 chmod 700 "$tmp/runtime"
-gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" -o "$tmp/build/minimal-ctl"
+# minimal-ctl.c is linked into the Rust binary, so its main() is renamed.
+# Restore one here, exactly as native-client-tests.sh does.
+cat > "$tmp/ctl_wrapper.c" <<'CW'
+#include <stdlib.h>
+extern int ctl_main(int argc, char **argv);
+int main(int argc, char **argv) { return ctl_main(argc, argv); }
+CW
+gcc -Wall -Wextra -Werror "$ROOT/native/minimal-ctl.c" "$tmp/ctl_wrapper.c" \
+    -o "$tmp/build/minimal-native"
 
 section "minimal-native ctl writes the picker toggle command to the shell socket"
 cat > "$tmp/server.py" <<'PY'
@@ -30,7 +38,7 @@ export SOCKET_PATH="$tmp/runtime/minimal-shell.sock" RECEIVED="$tmp/received"
 python3 "$tmp/server.py" &
 server=$!
 for _ in {1..50}; do [[ -S $SOCKET_PATH ]] && break; sleep 0.1; done
-XDG_RUNTIME_DIR="$tmp/runtime" "$tmp/build/minimal-native" ctl toggle picker
+XDG_RUNTIME_DIR="$tmp/runtime" "$tmp/build/minimal-native" toggle picker
 wait "$server"
 [[ $(cat "$tmp/received") == 'picker toggle' ]] || fail "wrong control command"
 

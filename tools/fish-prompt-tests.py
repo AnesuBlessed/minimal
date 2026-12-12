@@ -38,7 +38,13 @@ with tempfile.TemporaryDirectory() as directory:
         os.setsid()
         fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
-    process = subprocess.Popen([fish, '-i'], cwd=work, env=env,
+    # Fish 4.9 probes the terminal (OSC 11, kitty keyboard, DA1) at startup
+    # and waits for replies that a bare pty never sends, so `fish -i` hangs
+    # before drawing the prompt. This check is about prompt content and
+    # command safety, not terminal capability detection; TERM=dumb skips the
+    # probes. Colour is exercised separately below.
+    tty_env = dict(env, TERM='dumb')
+    process = subprocess.Popen([fish, '-i'], cwd=work, env=tty_env,
                                stdin=slave, stdout=slave, stderr=slave,
                                preexec_fn=attach_tty)
     os.close(slave)

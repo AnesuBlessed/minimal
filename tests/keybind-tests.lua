@@ -58,7 +58,7 @@ for combo, request in pairs({
     ["SHIFT+Print"] = "capture annotate", ["SUPER+SHIFT+O"] = "capture ocr",
     ["SUPER+SHIFT+R"] = "capture record",
 }) do
-    command(combo, "build/minimal-native" .. " ctl' " .. request)
+    command(combo, "build/minimal-native' ctl " .. request)
 end
 -- Plain `quickshell ipc` cannot find a shell started with `-p <checkout>`.
 for combo, binding in pairs(binds) do

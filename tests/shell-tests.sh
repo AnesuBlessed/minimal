@@ -80,14 +80,17 @@ printf 'hyprctl %s\n' "$*" >> "$SESSION_LOG"
 MOCK
 chmod +x "$tmp/bin/hyprctl"
 : > "$SESSION_LOG"
-bash "$ROOT/scripts/sessionctl.sh" logout
+XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-legacy \
+    bash "$ROOT/scripts/sessionctl.sh" logout
 printf '%s\n' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'hyprctl dispatch exit' \
     > "$tmp/expected-legacy"
 cmp "$SESSION_LOG" "$tmp/expected-legacy"
-if MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
+if XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
+    MOCK_FAIL=systemctl bash "$ROOT/scripts/sessionctl.sh" reboot; then
     echo 'failed reboot incorrectly reported success' >&2; exit 1
 fi
-if bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
+if XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
+    bash "$ROOT/scripts/sessionctl.sh" unknown >/dev/null 2>&1; then
     echo 'unknown session action accepted' >&2; exit 1
 fi
 unset MINIMAL_ROOT SESSION_LOG
@@ -475,7 +478,9 @@ printf '#!/bin/sh\necho "anesu:x:1000:1000::/home/anesu:/usr/bin/fish"\n' > "$tm
 [[ $(hello '20 364 3 1230' greeting) == *'>The day is done, anesu</span>' ]] || fail "legacy greeting: $(hello '20 364 3 1230' greeting)"
 # The lock (lock-status.sh hello) and the power menu (services/Greetings.js)
 # pick the same line at every moment: each hour, every weekday, the dates
-# with their own line and both ends of the year.
+# with their own line and both ends of the year. Needs node to evaluate the
+# JS module; the rest of the lock-clock checks do not.
+if command -v node >/dev/null 2>&1; then
 node -e '
 const fs = require("fs"), vm = require("vm");
 const g = {}; vm.createContext(g);
@@ -505,6 +510,9 @@ while IFS='|' read -r fields expected; do
     [[ $got == "$want" ]] || fail "greeting at $fields: lock '$got', power menu '$want'"
 done < "$tmp/greetings.expected"
 [[ $(wc -l < "$tmp/greetings.expected") -ge 180 ]]
+else
+    echo 'SKIP: node not installed: lock and power-menu greeting cross-check'
+fi
 # fontconfig's answer from lock.sh wins over the font file being present.
 [[ $(HOME="$tmp/fieldhome" XDG_DATA_HOME="" MINIMAL_LOCK_LUCIDE=false MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$ROOT/scripts/lock-status.sh" lockglyph) == *'Nerd Font'* ]]
 
@@ -2578,8 +2586,14 @@ done
 chmod +x "$sc/bin/"*
 printf -- '--- daemon started (unix time 1)\n[ERROR] real problem\n' > "$sc/state/minimal/wallpaper-daemon.log"
 : > "$sc/home/rofi-drun-desktop.cache"
+# UPower is mocked out of this stand-in: a static charge history so the live
+# daemon (absent in CI and on a headless runner) cannot fail a healthy check.
+mkdir -p "$sc/upower"
+printf '1700000000\t80\tdischarging\n1700003600\t79\tdischarging\n' \
+    > "$sc/upower/history-charge-BAT0.dat"
 out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    MINIMAL_UPOWER_HISTORY_DIR="$sc/upower" \
     QUICK=1 MINIMAL_CAPTURE_TEST_SECONDS=0.3 WF_ARGS="$sc/wf-args" \
     bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "self-check failed on a healthy stand-in: $out"
 [[ $out == *'screenshot of a region'* && $out == *'recording (audio)'* ]] || fail "self-check capture: $out"

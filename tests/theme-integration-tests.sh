@@ -198,13 +198,16 @@ if "$ROOT/scripts/manage-theme-integration.sh" quickshell enable >/dev/null 2>&1
 fi
 
 section "minimal-native sensors emits one JSON object"
-mkdir -p "$ROOT/build"
-printf '#!/bin/sh\necho "{\\"thermal\\\":\\\"/sys/class/thermal/thermal_zone0/temp\\\",\\\"battery\\\":\\\"/sys/class/power_supply/BAT0\\\"}"\n' > "$ROOT/build/minimal-native"
-chmod +x "$ROOT/build/minimal-native"
-sensors=$("$ROOT/build/minimal-native" sensors)
-printf '%s\n' "$sensors" | jq -e 'has("thermal") and has("battery")' >/dev/null \
-    || fail "minimal-native sensors output is not the documented JSON: $sensors"
-rm -f "$ROOT/build/minimal-native"
+# Use the real built binary: overwriting build/minimal-native here failed on a
+# live desktop (ETXTBSY while the shell or polkit was running it) and could
+# replace or delete the installed binary.
+if [[ -x $ROOT/build/minimal-native ]]; then
+    sensors=$("$ROOT/build/minimal-native" sensors)
+    printf '%s\n' "$sensors" | jq -e 'has("thermal") and has("battery")' >/dev/null \
+        || fail "minimal-native sensors output is not the documented JSON: $sensors"
+else
+    skip "build/minimal-native missing: sensors JSON check"
+fi
 
 section "sound.sh plays only allowed events and never fails"
 sound_tmp=$(mktemp -d)
