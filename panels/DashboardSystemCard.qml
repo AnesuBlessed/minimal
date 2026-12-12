@@ -12,29 +12,20 @@ DashboardCard {
         || SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
 
     accent: systemAccent
-    accessibleName: "Open system overview"
+    accessibleName: "Open system details"
     onActivated: root.pageRequested()
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.space3
-        spacing: Theme.space2
+        spacing: Theme.space1
 
         RowLayout {
             Layout.fillWidth: true
-            Text {
-                text: "󰍛"
-                color: root.systemAccent
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(18, true)
-            }
-            Text {
+
+            Kicker {
                 Layout.fillWidth: true
-                text: "SYSTEM"
-                color: Theme.surfaceVariantText
-                font.family: Config.appearance.monoFontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.letterSpacing: 1
+                text: "System"
             }
             Text {
                 text: "Details  ›"
@@ -44,130 +35,93 @@ DashboardCard {
             }
         }
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
+            Layout.preferredHeight: 88
+            Layout.minimumHeight: 82
+            spacing: Theme.space1
+
+            UsageRing {
+                objectName: "dashboard-system-cpu"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                label: "CPU"
+                icon: Icons.cpu
+                available: SystemService.cpuAvailable
+                level: SystemService.cpuUsage
+                figureSize: 18
+                minimumRingSize: 40
+                maximumRingSize: 70
+            }
+            UsageRing {
+                objectName: "dashboard-system-memory"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                label: "Memory"
+                icon: Icons.memory
+                available: SystemService.memoryAvailable
+                level: SystemService.memoryUsage
+                figureSize: 18
+                minimumRingSize: 40
+                maximumRingSize: 70
+            }
+            UsageRing {
+                objectName: "dashboard-system-storage"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                label: "Disk"
+                icon: Icons.hardDrive
+                available: SystemService.storageAvailable
+                level: SystemService.diskUsage
+                figureSize: 18
+                minimumRingSize: 40
+                maximumRingSize: 70
+            }
+        }
+
+        Item { Layout.fillHeight: true }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 30
             spacing: Theme.space2
 
-            RowLayout {
+            HistoryGraph {
+                objectName: "dashboard-system-history"
                 Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: "CPU"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
-                Text {
-                    text: SystemService.cpuAvailable ? SystemService.cpuPercent + "%" : "—"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, false)
-                    font.weight: Font.Bold
-                }
+                Layout.preferredHeight: 30
+                visible: SystemService.cpuHistory.length > 1
+                values: SystemService.cpuHistory
+                capacity: SystemService.historyLength
+                maxValue: 1
+                lineColor: SystemService.cpuPercent >= 90
+                    ? Theme.error : Theme.surfaceVariantText
+                fillOpacity: 0.12
+                lineWidth: 1.2
+                showHead: false
             }
-            LevelTrack {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 5
-                value: SystemService.cpuAvailable ? SystemService.cpuUsage : 0
-                accent: SystemService.cpuPercent >= 90 ? Theme.error : Theme.primary
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Text {
-                    Layout.fillWidth: true
-                    text: "MEMORY"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(10, false)
-                }
-                Text {
-                    text: SystemService.memoryAvailable ? SystemService.memoryPercent + "%" : "—"
-                    color: Theme.surfaceText
-                    font.family: Config.appearance.monoFontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(13, false)
-                    font.weight: Font.Bold
-                }
-            }
-            LevelTrack {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 5
-                value: SystemService.memoryAvailable ? SystemService.memoryUsage : 0
-                accent: SystemService.memoryPercent >= 90 ? Theme.error : Theme.tertiary
-            }
-
-            GridLayout {
-                Layout.fillWidth: true
-                columns: 2
-                columnSpacing: Theme.space3
-                rowSpacing: Theme.space1
-
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "STORAGE"
-                    value: SystemService.storageAvailable
-                        ? SystemService.diskPercent + "%" : "—"
-                    accent: SystemService.diskPercent >= 90
-                        ? Theme.error : Theme.secondary
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "CPU TEMP"
-                    value: SystemService.temperatureAvailable
-                        ? SystemService.temperatureInt + "°C" : "—"
-                    accent: SystemService.temperatureInt >= 90
-                        ? Theme.error : Theme.warning
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "GPU LOAD"
-                    value: SystemService.gpuUsageAvailable
-                        ? SystemService.gpuPercent + "%" : "—"
-                    accent: SystemService.gpuPercent >= 90
-                        ? Theme.error : Theme.secondary
-                }
-                MetricValue {
-                    Layout.fillWidth: true
-                    label: "GPU TEMP"
-                    value: SystemService.gpuTemperatureAvailable
-                        ? SystemService.gpuTemperatureInt + "°C" : "—"
-                    accent: SystemService.gpuTemperatureInt >= 90
-                        ? Theme.error : Theme.tertiary
-                }
-            }
-            Item { Layout.fillHeight: true }
             Text {
+                visible: SystemService.cpuHistory.length <= 1
                 Layout.fillWidth: true
-                text: "UPTIME  " + SystemService.uptimeLabel
+                Layout.preferredHeight: 30
+                text: "Measuring system load"
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                verticalAlignment: Text.AlignVCenter
+            }
+            Text {
+                Layout.alignment: Qt.AlignVCenter
+                text: "Up " + SystemService.uptimeLabel
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Config.appearance.monoFontFamily
+                font.family: Typefaces.numeral
                 font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.features: { "tnum": 1 }
             }
-        }
-    }
-
-    component MetricValue: RowLayout {
-        id: metric
-        property string label: ""
-        property string value: "—"
-        property color accent: Theme.primary
-        spacing: Theme.space1
-
-        Text {
-            Layout.fillWidth: true
-            text: metric.label
-            color: Theme.surfaceVariantText
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
-            font.letterSpacing: 0.5
-        }
-        Text {
-            text: metric.value
-            color: metric.accent
-            font.family: Config.appearance.monoFontFamily
-            font.pixelSize: Config.island.expandedPixelSize(10, false)
-            font.weight: Font.Bold
         }
     }
 }

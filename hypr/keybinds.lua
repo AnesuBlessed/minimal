@@ -38,10 +38,23 @@ hl.bind = function(combo, action, opts)
     if raw_unbind then
         pcall(raw_unbind, combo)
     end
+
+    -- A single invalid/unsupported key must not abort the rest of this module:
+    -- Hyprland evaluates the Lua file sequentially, so that used to leave every
+    -- binding below the bad entry unregistered with no useful error context.
+    local ok, result
     if opts then
-        return raw_bind(combo, action, opts)
+        ok, result = pcall(raw_bind, combo, action, opts)
+    else
+        ok, result = pcall(raw_bind, combo, action)
     end
-    return raw_bind(combo, action)
+    if not ok or result == false then
+        local reason = ok and "bind API returned false" or tostring(result)
+        print("[Minimal] Could not register keybinding " .. tostring(combo)
+            .. ": " .. reason)
+        return false
+    end
+    return result
 end
 
 -- Run compound commands through bash so pipes, && and || never depend on how

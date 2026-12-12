@@ -38,7 +38,7 @@ Item {
             DashboardSystemCard {
                 visible: Config.dashboard.showSystem
                 Layout.fillWidth: !Config.dashboard.showMedia
-                Layout.preferredWidth: 232
+                Layout.preferredWidth: 252
                 Layout.fillHeight: true
                 onPageRequested: root.pageRequested("system")
             }
