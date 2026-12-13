@@ -2894,6 +2894,14 @@ chmod +x "$blur/build/minimal-native"
     [[ $rc == 2 ]] || fail "bad usage must exit 2, got $rc"
     env -u HYPRLAND_INSTANCE_SIGNATURE "$saver" blur off || fail "outside Hyprland must be a no-op"
 )
+# Reloading the config re-applies hyprland.lua's blur, so the shell has to
+# re-assert the saver on the same event it uses to re-probe the blur.
+grep -q 'blurSaver.request(true)' \
+    < <(grep -A6 'function onTopologyChanged' "$ROOT/shell.qml") \
+    || fail "a config reload must re-apply the blur saver"
+grep -q 'blurProbe.running = true' \
+    < <(grep -A6 'function onTopologyChanged' "$ROOT/shell.qml") \
+    || fail "a config reload must re-probe the blur"
 
 # power-saver-effects.sh: Power saver pauses window animations, another mode
 # brings them back, only when it turned them off itself.

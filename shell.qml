@@ -129,7 +129,14 @@ ShellRoot {
     }
     Connections {
         target: HyprlandService
-        function onTopologyChanged(): void { blurProbe.running = true }
+        function onTopologyChanged(): void {
+            // A reload re-applies hyprland.lua, which turns blur back on and
+            // defeats the battery saver. Re-assert it before probing, so the
+            // marker and the compositor cannot disagree.
+            if (shellRoot.blurSaverActive)
+                blurSaver.request(true)
+            blurProbe.running = true
+        }
         function onDisplayHotplugged(): void { shellRoot.queueHotplugRestore() }
     }
     Process {
