@@ -201,8 +201,8 @@ PanelWindow {
     function activateCurrent() {
         if (folderModel.count === 0)
             return
-        Zn.apply(folderModel.get(main.selectedIndex, "filePath"))
-        Zn.close()
+        if (Zn.apply(folderModel.get(main.selectedIndex, "filePath")))
+            Zn.close()
     }
 
     Item {

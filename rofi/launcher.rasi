@@ -17,10 +17,9 @@ configuration {
     window-format:               "{w}{t}";
     font:                        "JetBrainsMono Nerd Font 10";
     icon-theme:                  "Tela-circle-dracula";
-    /* Parsing every .desktop file was the slowest part of opening the
-       launcher. Rofi never invalidates its cache itself, so minimal-ctl
-       passes -drun-reload-desktop-cache whenever an application directory
-       changed since the cache was written: still never stale results. */
+    /* Keep Rofi's desktop cache enabled. The shell's inotify watcher marks
+       actual .desktop changes off the launcher hot path; minimal-native only
+       requests a reload when that dirty stamp is newer than this cache. */
     drun-use-desktop-cache:      true;
 }
 

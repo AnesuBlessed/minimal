@@ -76,6 +76,22 @@ ShellRoot {
         onTriggered: libraryWatch.running = true
     }
 
+    // Cache freshness is maintained away from Super+A's hot path. The watcher
+    // reconciles once at shell start and then marks only changed .desktop
+    // entries; minimal-native ctl checks that stamp instead of walking every
+    // XDG application directory before it launches Rofi.
+    Process {
+        id: rofiCacheWatch
+        running: true
+        command: [Quickshell.shellDir + "/build/minimal-native", "rofi", "cache-watch"]
+        onExited: code => { if (code !== 0) rofiCacheWatchRetry.restart() }
+    }
+    Timer {
+        id: rofiCacheWatchRetry
+        interval: 60000
+        onTriggered: rofiCacheWatch.running = true
+    }
+
     // Settings → Appearance → "Turn off blur on battery". Hyprland's blur is
     // the largest GPU cost on integrated graphics; the script only restores
     // blur it turned off itself.
