@@ -333,7 +333,7 @@ mod tests {
         let root = env::temp_dir().join(format!("minimal-rofi-folders-{}", std::process::id()));
         fs::create_dir_all(root.join("Utilities/Nested")).unwrap();
         fs::create_dir_all(root.join(".hidden")).unwrap();
-        let found = folders(&[root.clone()], MAX_WATCHES);
+        let found = folders(std::slice::from_ref(&root), MAX_WATCHES);
         assert_eq!(
             found,
             vec![
