@@ -16,7 +16,7 @@ QtObject {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR")
         return runtime ? runtime + "/minimal/polkit.sock" : ""
     }
-    readonly property bool connected: agent.connected
+    readonly property bool connected: agent?.connected ?? false
 
     // The request on screen.
     property bool active: false
@@ -139,7 +139,7 @@ QtObject {
     property Timer reconnect: Timer {
         interval: 2000
         repeat: true
-        running: root.socketPath !== "" && !root.agent.connected
+        running: root.socketPath !== "" && !(root.agent?.connected ?? false)
         onTriggered: {
             interval = Math.min(30000, interval * 2)
             root.agent.connected = true

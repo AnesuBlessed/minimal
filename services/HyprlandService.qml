@@ -22,8 +22,10 @@ QtObject {
     // Hyprland's client JSON encodes true fullscreen as 1 and workspace-fill
     // (the `fullscreen, 1` dispatcher mode) as 2. Keep this distinction at
     // the service boundary so UI surfaces do not need to inspect IPC maps.
-    readonly property int focusedFullscreenMode: Number(
-        focusedToplevel?.lastIpcObject?.fullscreen ?? 0)
+    readonly property int focusedFullscreenMode: {
+        const mode = Number(focusedToplevel?.lastIpcObject?.fullscreen)
+        return Number.isFinite(mode) ? mode : 0
+    }
     readonly property string focusedWindow: focusedToplevel?.title || ""
     readonly property string focusedApplication: applicationName(focusedToplevel)
     readonly property var occupiedWorkspaces: workspaces.filter(workspace =>
@@ -45,7 +47,7 @@ QtObject {
             return "Desktop"
 
         const ipc = toplevel.lastIpcObject || {}
-        return ipc.class || ipc.initialClass || toplevel.wayland?.appId || "Application"
+        return String(ipc.class || ipc.initialClass || toplevel.wayland?.appId || "Application")
     }
 
     function monitorFor(screen) {
