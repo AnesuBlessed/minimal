@@ -663,10 +663,10 @@ QtObject {
         delegate: PwNodeLinkTracker {
             required property var modelData
             node: modelData
-            onLinkGroupsChanged: Qt.callLater(() => root.refreshMicrophoneUsers())
+            onLinkGroupsChanged: Qt.callLater(root.refreshMicrophoneUsers)
         }
-        onObjectAdded: Qt.callLater(() => root.refreshMicrophoneUsers())
-        onObjectRemoved: Qt.callLater(() => root.refreshMicrophoneUsers())
+        onObjectAdded: Qt.callLater(root.refreshMicrophoneUsers)
+        onObjectRemoved: Qt.callLater(root.refreshMicrophoneUsers)
     }
 
     property PwObjectTracker nodeTracker: PwObjectTracker {
