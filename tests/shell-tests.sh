@@ -611,11 +611,11 @@ export MOCK_MONITORS='[{"x":-720,"y":0,"width":1920,"height":1080,"scale":1.5,"t
 # the hardware probes wait for a visible System reading, and login chores
 # wait until the shell is up.
 ! grep -q 'GetNameOwner' "$ROOT/services/NetworkService.qml"
-grep -A2 'id: gpuQuery\|property Process gpuQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
-grep -A2 'property Process sensorPathQuery' "$ROOT/services/SystemService.qml" | grep -q 'running: false'
+grep -q 'running: false' < <(grep -A2 'id: gpuQuery\|property Process gpuQuery' "$ROOT/services/SystemService.qml")
+grep -q 'running: false' < <(grep -A2 'property Process sensorPathQuery' "$ROOT/services/SystemService.qml")
 grep -q 'hardwareProbed = true' "$ROOT/services/SystemService.qml"
 for chore in wallpaperLibrary loginVideoLibrary appDarkTheme; do
-    ! grep -A2 "id: $chore\$" "$ROOT/shell.qml" | grep -q 'running: true'
+    ! grep -q 'running: true' < <(grep -A2 "id: $chore\$" "$ROOT/shell.qml")
     grep -q "$chore.running = true" "$ROOT/shell.qml"
 done
 [[ -x $ROOT/scripts/perf-snapshot.sh ]]
@@ -804,8 +804,8 @@ grep -q 'radius: Zn.radiusLarge' "$ROOT/picker/layouts/shell-floating.qml"
 
 # Foot's alpha stays in the base config, after the wallpaper-managed include.
 section "foot config"
-grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
-grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini" | grep -qx 'alpha=0.70'
+grep -qx 'alpha=0.70' < <(grep -A1 '^\[colors-dark\]$' "$ROOT/foot/foot.ini")
+grep -qx 'alpha=0.70' < <(grep -A1 '^\[colors-light\]$' "$ROOT/foot/foot.ini")
 grep -q 'enabled.*hardware.blur' "$ROOT/hypr/looknfeel.lua"
 
 # A minimal PATH guarantees that mandatory desktop commands are unavailable.
@@ -863,6 +863,15 @@ if [[ -n $lua_bin ]]; then
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
     "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" \
         "$XDG_CONFIG_HOME/hypr/shortcuts.lua" simulate-bind-error
+    # A shortcut switched off in Settings really goes away...
+    bash "$ROOT/scripts/shortcutctl.sh" apply '' false true >/dev/null
+    "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" \
+        "$XDG_CONFIG_HOME/hypr/shortcuts.lua" simulate-disabled
+    # ...and switching it back on binds Super+A to the launcher again.
+    bash "$ROOT/scripts/shortcutctl.sh" apply '' true true >/dev/null
+    grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' \
+        "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+    "$lua_bin" "$ROOT/tests/keybind-tests.lua" "$ROOT" "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
     "$lua_bin" "$ROOT/tests/env-path-tests.lua" "$ROOT"
     "$lua_bin" "$ROOT/tests/hyprland-events-tests.lua" "$ROOT"
 else
@@ -911,6 +920,51 @@ grep -Fxq 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") 
 printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# A shortcut switched off and back on in Settings must launch again: the
+# unbind written below keybinds.lua used to outlive it, so Super+A stayed dead.
+section "launcher shortcut survives a disable/enable"
+bash "$ROOT/scripts/shortcutctl.sh" apply '' false true >/dev/null
+grep -qxF 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -q '^bind("SUPER + A"' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" apply '' true true >/dev/null
+grep -qxF 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -qxF 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# Two shortcuts switched off and back on must both bind again, not only the
+# first one.
+bash "$ROOT/scripts/shortcutctl.sh" apply '' false false true >/dev/null
+bash "$ROOT/scripts/shortcutctl.sh" apply '' true true true >/dev/null
+grep -qxF 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -qxF 'bind("SUPER + V", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -qxF 'pcall(hl.unbind, "SUPER+A")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -qxF 'pcall(hl.unbind, "SUPER+V")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# No generated unbind may outlive a bind of the same combo in this file.
+[[ $(sed -n 's/^bind("\([^"]*\)", .*/\1/p' "$XDG_CONFIG_HOME/hypr/shortcuts.lua" \
+    | tr ' ' '+' | while read -r combo; do
+        grep -qxF "pcall(hl.unbind, \"$combo\")" "$XDG_CONFIG_HOME/hypr/shortcuts.lua" && echo "$combo"
+    done | wc -l) == 0 ]] || fail 'an unbind outlives the bind of the same combo'
+# The released bug: toggling the launcher off and on left an unbind below its
+# own bind, so Super+A launched nothing even though the bind looked present.
+section "launcher shortcut with a stale unbind"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' \
+    'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' \
+    'pcall(hl.unbind, "SUPER+A")' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+! grep -q '^pcall(hl.unbind, "SUPER+A")$' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -qxF 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+# A file written by the old helper (no UNBOUND marker, plist comments) is
+# migrated once: the dead launcher unbind goes, the file keeps its binds.
+section "launcher shortcut migrated from an old helper"
+printf '%s\n' '-- MINIMAL-MANAGED-SHORTCUTS' 'pcall(hl.unbind, "SUPER+A")' 'pcall(hl.unbind, "SUPER+V")' '// plist: SUPER+V' \
+    > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" migrate
+! grep -q '^pcall(hl.unbind, "SUPER+A")$' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+! grep -q 'plist:' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -qxF 'bind("SUPER + A", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle launcher")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Eq -- '^-- MINIMAL-MANAGED-UNBOUND( .*)? SUPER\+V( |$)' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+bash "$ROOT/scripts/shortcutctl.sh" apply '' true true >/dev/null
+# SUPER+V is re-enabled, so its old unbind must not outlive it either.
+! grep -q '^pcall(hl.unbind, "SUPER+V")$' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
+grep -Fxq 'bind("SUPER + V", paths.quote(paths.root .. "/build/minimal-native") .. " ctl toggle clipboard")' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
 # Guard the single Rofi path, background cache watcher and rounded thumbnail masks.
 section "rofi and picker"

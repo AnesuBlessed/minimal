@@ -90,6 +90,32 @@ assert(binds["XF86MonBrightnessUp"].options.repeating)
 command("XF86MonBrightnessDown", "--min-value=")
 assert(binds["XF86MonBrightnessDown"].options.locked and binds["XF86MonBrightnessDown"].options.repeating)
 command("XF86AudioPause", "playerctl pause")
+-- The managed file runs after keybinds.lua: a combo switched off in Settings
+-- must be unbound, and every one that is on must really be bound.
+if managed then
+    local on, off = {}, {}
+    local function norm(combo)
+        -- "SUPER + SHIFT + N" and "SUPER+SHIFT+N" are the same combo.
+        return (combo:gsub("%s*%+%s*", "+"))
+    end
+    for line in io.lines(managed) do
+        local combo = line:match('^bind%("([^"]+)",')
+        if combo then on[norm(combo)] = true end
+        local unbound = line:match('^pcall%(hl%.unbind, "([^"]+)"%)$')
+        if unbound then off[norm(unbound)] = true end
+    end
+    for combo in pairs(off) do
+        assert(not on[combo], "shortcut " .. combo .. " is both unbound and bound")
+    end
+    for combo in pairs(on) do
+        local binding = assert(binds[combo], "enabled shortcut " .. combo .. " did not register")
+        assert(not binding.options, combo .. " must replace, not merge with, the default binding")
+    end
+    if arg[3] == "simulate-disabled" then
+        assert(not binds["SUPER+A"], "a shortcut switched off must unbind Super+A")
+        print("Disabled managed launcher shortcut stayed unbound")
+    end
+end
 if arg[3] == "simulate-bind-error" then
     assert(not binds["SUPER+F11"], "the simulated invalid binding should be isolated")
     assert(binds["SUPER+SHIFT+F"], "a failure must not prevent later defaults")
