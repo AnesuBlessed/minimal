@@ -112,10 +112,7 @@ fn launcher_slice_rect(
 ) -> CropRect {
     let win_x = (mon.logical_width().saturating_sub(LAUNCHER_WINDOW_WIDTH)) / 2;
     let win_y = (mon.logical_height().saturating_sub(LAUNCHER_WINDOW_HEIGHT)) / 2;
-    let width = mon
-        .physical(LAUNCHER_PANE_WIDTH)
-        .min(screen_width)
-        .max(1);
+    let width = mon.physical(LAUNCHER_PANE_WIDTH).min(screen_width).max(1);
     let height = mon
         .physical(LAUNCHER_WINDOW_HEIGHT.saturating_sub(2 * LAUNCHER_WINDOW_BORDER))
         .min(screen_height)
@@ -390,21 +387,10 @@ fn stage_small_images(
     //    only the banner's interior so `background-image: ..., height` does
     //    not rescale the slice and shift its seam against the desktop.
     // -------------------------------------------------------------------------
-    let launcher = launcher_slice_rect(
-        mon,
-        screen.width(),
-        screen.height(),
-        delta_x,
-        delta_y,
-    );
+    let launcher = launcher_slice_rect(mon, screen.width(), screen.height(), delta_x, delta_y);
 
     // A. Exact crisp wallpaper slice for the left banner.
-    let launcher_slice = screen.crop_imm(
-        launcher.x,
-        launcher.y,
-        launcher.width,
-        launcher.height,
-    );
+    let launcher_slice = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
     let launcher_slice_path = cache_dir.join("wall.launcher.png");
     stage_image(tx, &launcher_slice, &launcher_slice_path)?;
 
