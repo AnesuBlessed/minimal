@@ -12,6 +12,20 @@ pub struct MonitorGeometry {
     pub scale: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct CropRect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+const LAUNCHER_WINDOW_WIDTH: u32 = 960;
+const LAUNCHER_WINDOW_HEIGHT: u32 = 420;
+const LAUNCHER_PANE_WIDTH: u32 = 480;
+// Keep this in sync with `window { border: 1px; }` in launcher.rasi.
+const LAUNCHER_WINDOW_BORDER: u32 = 1;
+
 const FALLBACK: MonitorGeometry = MonitorGeometry {
     width: 1920,
     height: 1080,
@@ -86,10 +100,41 @@ pub fn active_monitor() -> MonitorGeometry {
         .map_or(FALLBACK, |monitors| monitor_geometry(&monitors))
 }
 
+/// Rofi declares a 960x420 logical window with a 1px border. Generate the
+/// left-pane image from the corresponding physical-pixel rectangle, including
+/// the aspect-fill offset used by the wallpaper renderer.
+fn launcher_slice_rect(
+    mon: MonitorGeometry,
+    screen_width: u32,
+    screen_height: u32,
+    delta_x: u32,
+    delta_y: u32,
+) -> CropRect {
+    let win_x = (mon.logical_width().saturating_sub(LAUNCHER_WINDOW_WIDTH)) / 2;
+    let win_y = (mon.logical_height().saturating_sub(LAUNCHER_WINDOW_HEIGHT)) / 2;
+    let width = mon.physical(LAUNCHER_PANE_WIDTH).min(screen_width).max(1);
+    let height = mon
+        .physical(LAUNCHER_WINDOW_HEIGHT.saturating_sub(2 * LAUNCHER_WINDOW_BORDER))
+        .min(screen_height)
+        .max(1);
+    CropRect {
+        x: mon
+            .physical(win_x + LAUNCHER_WINDOW_BORDER)
+            .saturating_add(delta_x)
+            .min(screen_width.saturating_sub(width)),
+        y: mon
+            .physical(win_y + LAUNCHER_WINDOW_BORDER)
+            .saturating_add(delta_y)
+            .min(screen_height.saturating_sub(height)),
+        width,
+        height,
+    }
+}
+
 /// Generates the wallpaper-derived cache images: the clipboard header tile,
-/// the lock screen background and the avatar. The launcher no longer needs a
-/// wallpaper crop — it uses palette-driven gradients that paint on the first
-/// frame instead of appearing ~250 ms after Rofi's async image load.
+/// the monitor-aligned Rofi banner and rail, the lock screen background and
+/// the avatar. Rofi loads the small cached launcher images instead of decoding
+/// the full wallpaper on its startup path.
 /// Gaussian blur at full resolution is the most expensive step of every
 /// wallpaper transaction (hundreds of ms on the N4000 for the full monitor).
 /// Downscaling first, blurring, then upscaling produces the same soft wash —
@@ -338,44 +383,21 @@ fn stage_small_images(
     )?;
 
     // -------------------------------------------------------------------------
-    // 2. Dual-Pane Launcher Crop (Window: 960x420 centered on screen)
-    //    Rofi measures the window in logical pixels, the wallpaper fills the
-    //    physical ones. Place the window in logical space, then crop the
-    //    matching physical rectangle: with "height" sizing rofi draws it back
-    //    at logical size, aligned with the desktop and sharp on HiDPI.
+    // 2. Dual-Pane Launcher Crop. Rofi's border is 1px on every side; crop
+    //    only the banner's interior so `background-image: ..., height` does
+    //    not rescale the slice and shift its seam against the desktop.
     // -------------------------------------------------------------------------
-    let win_w = 960u32;
-    let win_h = 420u32;
-    let pane_w = 480u32; // Left half of dual-pane window
+    let launcher = launcher_slice_rect(mon, screen.width(), screen.height(), delta_x, delta_y);
 
-    let win_x = (mon.logical_width().saturating_sub(win_w)) / 2;
-    let win_y = (mon.logical_height().saturating_sub(win_h)) / 2;
-
-    // Rofi's window border (2px on every side) insets the content box, so the
-    // banner element is 480x(win_h-4). Cropping exactly that size keeps the
-    // background-image 1:1 — if the crop were the full window height, rofi's
-    // "height" sizing would rescale it (~1% shrink) and shift it ~2px, breaking
-    // the seam against the desktop.
-    let pane_w = mon.physical(pane_w).min(screen.width()).max(1);
-    let launcher_h = mon
-        .physical(win_h.saturating_sub(4))
-        .min(screen.height())
-        .max(1);
-    // The banner background starts inside the window's 2px border (padding is 0).
-    let launcher_crop_x =
-        (mon.physical(win_x + 2) + delta_x).min(screen.width().saturating_sub(pane_w));
-    let launcher_crop_y =
-        (mon.physical(win_y + 2) + delta_y).min(screen.height().saturating_sub(launcher_h));
-
-    // A. 1:1 Exact crisp wallpaper slice for left banner
-    let launcher_slice = screen.crop_imm(launcher_crop_x, launcher_crop_y, pane_w, launcher_h);
+    // A. Exact crisp wallpaper slice for the left banner.
+    let launcher_slice = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
     let launcher_slice_path = cache_dir.join("wall.launcher.png");
     stage_image(tx, &launcher_slice, &launcher_slice_path)?;
 
-    // B. Frosted Glass Vertical Rail (56px width with edge-padded Gaussian blur)
+    // B. Frosted Glass Vertical Rail (56px wide, aligned to the same crop).
     let rail_w = mon.physical(56).min(screen.width()).max(1);
     let rail_slice = blur_sharpness_respecting_size(
-        &screen.crop_imm(launcher_crop_x, launcher_crop_y, rail_w, launcher_h),
+        &screen.crop_imm(launcher.x, launcher.y, rail_w, launcher.height),
         10.0 * mon.scale as f32,
     );
 
@@ -520,6 +542,42 @@ mod tests {
                 }
             );
         }
+    }
+
+    #[test]
+    fn launcher_crop_matches_the_declared_one_pixel_border() {
+        let mon = MonitorGeometry {
+            width: 1920,
+            height: 1080,
+            scale: 1.0,
+        };
+        assert_eq!(
+            launcher_slice_rect(mon, 1920, 1080, 0, 0),
+            CropRect {
+                x: 481,
+                y: 331,
+                width: 480,
+                height: 418,
+            }
+        );
+    }
+
+    #[test]
+    fn launcher_crop_uses_physical_scale_and_aspect_fill_offset() {
+        let mon = MonitorGeometry {
+            width: 3840,
+            height: 2160,
+            scale: 2.0,
+        };
+        assert_eq!(
+            launcher_slice_rect(mon, 3840, 2260, 0, 50),
+            CropRect {
+                x: 962,
+                y: 712,
+                width: 960,
+                height: 836,
+            }
+        );
     }
 
     #[test]

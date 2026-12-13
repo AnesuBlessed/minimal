@@ -258,13 +258,10 @@ fn restore() {
         note(&format!("could not restart the daemon: {e}"));
         return;
     }
-    // A video wallpaper plays above the daemon's surface; restarting the
-    // video would only make it jump.
-    let current = wallpaper::current();
-    if current.is_empty() || wallpaper::is_video(Path::new(&current)) {
-        return;
-    }
-    if let Err(e) = wallpaper::repaint() {
+    // The wallpaper module reads the latest committed path while holding the
+    // same mutation lock as selections. A video already above the daemon is
+    // left playing; static wallpapers are repainted after a crash.
+    if let Err(e) = wallpaper::repaint_after_daemon_restart() {
         note(&format!("could not repaint the wallpaper: {e}"));
     }
 }
