@@ -115,6 +115,19 @@ for cmd in "${optional_commands[@]}"; do
 done
 [[ "$missing" -eq 0 ]] || log_warn "$missing optional runtime command(s) missing; the desktop still works without them."
 required_failures=$missing_core
+
+# Quickshell links Qt at build time. A distro Qt upgrade without a matching
+# quickshell rebuild can crash the shell; quickshell says so at startup. The
+# build-time version is embedded in the binary, so compare it with the
+# installed package instead of waiting for a crash.
+if command -v quickshell >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
+    qs_qt=$(grep -aoE '6\.[0-9]+\.[0-9]+' "$(command -v quickshell)" 2>/dev/null \
+        | sort -Vu | tail -n 1 || true)
+    sys_qt=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
+    if [[ -n $qs_qt && -n $sys_qt && $qs_qt != "$sys_qt" ]]; then
+        log_warn "quickshell was built against Qt $qs_qt but Qt $sys_qt is installed; rebuild it (paru -S --rebuild quickshell) or the shell may crash"
+    fi
+fi
 fi
 
 # 6. SDDM greeter theme
