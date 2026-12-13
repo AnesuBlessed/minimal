@@ -698,6 +698,20 @@ pub fn publish_files(tx: &mut FileTransaction) -> Result {
 pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
     let _lock = MutationLock::acquire()?;
     recover_pending()?;
+    set_locked(path, transition, duration, monitor, reduced)
+}
+
+/// Performs a selection while the caller holds MutationLock and has recovered
+/// any pending transaction. Keeping this separate lets startup `ensure` take
+/// its snapshot and apply it under one lock, so it cannot replay a stale path
+/// over a wallpaper the user selected at the same time.
+fn set_locked(
+    path: &Path,
+    transition: &str,
+    duration: &str,
+    monitor: &str,
+    reduced: bool,
+) -> Result {
     let wall = url_to_path(path).canonicalize()?;
     if !wall.is_file() {
         return Err(error(format!("Wallpaper not found: {}", path.display())));
@@ -819,7 +833,7 @@ fn lower_priority() {
     unsafe { nice(10) };
 }
 
-pub fn apply_random() -> Result {
+fn random_wallpaper_path() -> Result<PathBuf> {
     let all = discover();
     if all.is_empty() {
         return Err(error("No wallpapers found in ~/Pictures/Wallpapers"));
@@ -842,7 +856,18 @@ pub fn apply_random() -> Result {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0) as usize;
-    set(&items[seed % items.len()].path, "random", "1.0", "", false)
+    Ok(items[seed % items.len()].path.clone())
+}
+
+fn apply_random_locked() -> Result {
+    let path = random_wallpaper_path()?;
+    set_locked(&path, "random", "1.0", "", false)
+}
+
+pub fn apply_random() -> Result {
+    let _lock = MutationLock::acquire()?;
+    recover_pending()?;
+    apply_random_locked()
 }
 
 /// Health probe used by the shell at boot and by the retry button.
@@ -874,22 +899,24 @@ pub fn ensure() -> Result {
     let lock = MutationLock::acquire()?;
     recover_pending()?;
     let current = current();
-    drop(lock);
-    let applied = if !current.is_empty() && std::path::Path::new(&current).is_file() {
-        set(std::path::Path::new(&current), "fade", "1.0", "", false)
+    let applied = if !current.is_empty() && Path::new(&current).is_file() {
+        set_locked(Path::new(&current), "fade", "1.0", "", false)
     } else {
-        apply_random()
+        apply_random_locked()
     };
+    drop(lock);
     // Warm the picker cache (flat symlink index + thumbnails) during login so
     // the standalone picker has content the first time it opens.
     let _ = crate::thumbs::generate(false);
     applied
 }
 
-/// Re-display the current wallpaper on every connected output without
-/// rewriting palette or transaction state. Called after a monitor hotplug so
-/// the new screen is painted immediately.
-pub fn repaint() -> Result {
+/// Re-display the current wallpaper after a monitor change. Read the saved
+/// path only after taking the mutation lock: otherwise a repaint that starts
+/// during a wallpaper transaction can wait for its lock and then reapply the
+/// now-stale, previous path over the successfully committed selection.
+fn repaint_locked(refresh_alignment: bool, preserve_running_video: bool) -> Result {
+    recover_pending()?;
     let current = current();
     if current.is_empty() {
         return Ok(());
@@ -898,8 +925,48 @@ pub fn repaint() -> Result {
     if !wall.is_file() {
         return Ok(());
     }
+    if preserve_running_video
+        && is_video(wall)
+        && run("pgrep", &["-x", "mpvpaper"]).is_ok_and(|output| output.status.success())
+    {
+        // The video is above the wallpaper daemon's surface. Repainting it
+        // after an unrelated awww restart would make it jump back to frame 1.
+        return Ok(());
+    }
+
+    apply_renderer(wall, "none", "0", "", false)?;
+    if refresh_alignment {
+        let visual = text(&state().join("current_wallpaper_image"));
+        let source = if !visual.is_empty() && Path::new(&visual).is_file() {
+            PathBuf::from(visual)
+        } else if is_video(wall) {
+            // A video still is optional for display; do not turn a successful
+            // video repaint into a failure just because its derived still is
+            // missing.
+            return Ok(());
+        } else {
+            wall.to_path_buf()
+        };
+        let mut tx = FileTransaction::new(&state())?;
+        wallpaper_align::generate_alignment_crops(&mut tx, &source)?;
+        publish_files(&mut tx)?;
+    }
+    Ok(())
+}
+
+/// Repaint and regenerate monitor-dependent assets after a display topology
+/// change. The crop is rebuilt for the newly focused output geometry.
+pub fn repaint() -> Result {
     let _lock = MutationLock::acquire()?;
-    apply_renderer(wall, "none", "0", "", false)
+    repaint_locked(true, false)
+}
+
+/// Restore the latest committed wallpaper after the awww daemon restarts.
+/// `repaint_locked` reads current state while holding the mutation lock, so a
+/// daemon crash during a selection cannot queue an old wallpaper for replay.
+pub fn repaint_after_daemon_restart() -> Result {
+    let _lock = MutationLock::acquire()?;
+    repaint_locked(false, true)
 }
 
 pub fn current() -> String {

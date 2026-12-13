@@ -2820,12 +2820,22 @@ section "fast wallpaper and library updates"
 python3 - "$ROOT/native/src/wallpaper.rs" <<'PY'
 import sys
 source = open(sys.argv[1]).read()
-body = source[source.index("pub fn set("):source.index("fn stage_derivatives(")]
+body = source[source.index("fn set_locked("):source.index("fn stage_derivatives(")]
 shown = body.index("apply_renderer(&wall, shown")
 assert shown < body.index("stage_derivatives("), "wallpaper must show before derivatives"
 assert shown < body.index("lower_priority()"), "derivatives run at lower priority"
 assert "restore_previous_screen" in body, "a failed update must put the old wallpaper back"
+ensure = source[source.index("pub fn ensure()"):source.index("fn repaint_locked(")]
+assert ensure.index("MutationLock::acquire()") < ensure.index("let current = current()")
+assert ensure.index("let current = current()") < ensure.index("set_locked(")
+repaint = source[source.index("fn repaint_locked("):source.index("pub fn repaint()")]
+assert repaint.index("recover_pending()") < repaint.index("let current = current()"), \
+    "repaint must read the selection only after it holds the mutation lock"
+alignment = open(sys.argv[1].replace("wallpaper.rs", "wallpaper_align.rs")).read()
+assert "const LAUNCHER_WINDOW_BORDER: u32 = 1;" in alignment
+assert "launcher_slice_rect(" in alignment
 PY
+grep -Fq 'border:                      1px;' "$ROOT/rofi/launcher.rasi" || fail "launcher crop geometry and Rofi border must stay in sync"
 # New library files are thumbnailed when they land, and the shell reloads.
 grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
 grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
