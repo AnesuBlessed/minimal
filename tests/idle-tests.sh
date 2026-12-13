@@ -17,8 +17,9 @@ case "$*" in
 esac
 MOCK
 for cmd in pkill setsid; do
-    printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/$cmd"
+    printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "$IDLE_TRACE"\n' "$cmd" > "$tmp/bin/$cmd"
 done
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/pgrep"
 chmod +x "$tmp/bin/"*
 
 section 'automatic dim and restore'
@@ -159,6 +160,34 @@ grep -Fq 'awayctl.sh idle-lock' "$config"
 grep -Fq 'awayctl.sh sleep-when-quiet suspend' "$config"
 grep -Fq 'hl.dsp.dpms({ action = "off" })' "$config"
 if grep -Fq 'hyprctl dispatch dpms' "$config"; then fail 'legacy DPMS dispatcher in restored policy'; fi
+
+section 'restart keeps one supervised hypridle'
+unit="$XDG_CONFIG_HOME/systemd/user/minimal-hypridle.service"
+mkdir -p "${unit%/*}"
+: > "$unit"
+printf '#!/bin/sh\nprintf "systemctl %%s\\n" "$*" >> "$IDLE_TRACE"\n' > "$tmp/bin/systemctl"
+chmod +x "$tmp/bin/systemctl"
+: > "$IDLE_TRACE"
+bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
+grep -Fxq 'systemctl --user stop minimal-hypridle.service' "$IDLE_TRACE"
+grep -Fxq 'systemctl --user start minimal-hypridle.service' "$IDLE_TRACE"
+if grep -q '^setsid hypridle' "$IDLE_TRACE"; then
+    fail 'a supervised hypridle must not be joined by a detached copy'
+fi
+# Without the unit (an older install or no user manager) the direct fallback
+# still restarts the daemon.
+rm -f "$unit" "$tmp/bin/systemctl"
+: > "$IDLE_TRACE"
+bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
+# setsid is detached, so give its mock a moment to append the line.
+for _ in {1..50}; do
+    grep -Fxq 'setsid hypridle' "$IDLE_TRACE" && break
+    sleep 0.02
+done
+grep -Fxq 'setsid hypridle' "$IDLE_TRACE"
+if grep -q '^systemctl' "$IDLE_TRACE"; then
+    fail 'without a unit restart must not call systemctl'
+fi
 
 section 'OSD marker matching and consumption'
 if command -v node >/dev/null 2>&1; then

@@ -16,9 +16,27 @@ CONFIG="$CONFIG_HOME/hypr/hypridle.conf"
 MARKER="# MINIMAL-MANAGED-IDLE"
 
 restart_idle() {
+    local unit="$CONFIG_HOME/systemd/user/minimal-hypridle.service"
     # A sleep waiting for music to stop belongs to the old policy.
     "$(dirname -- "${BASH_SOURCE[0]}")/awayctl.sh" cancel-sleep >/dev/null 2>&1 || true
-    pkill -x hypridle >/dev/null 2>&1 || true
+    # The idle daemon is supervised by minimal-hypridle.service. Killing it
+    # and starting a detached copy made systemd restart its own, leaving two
+    # daemons that both locked and suspended. Stop the unit, clear any stray
+    # copy from an older helper, then start the unit again.
+    if [[ -f $unit ]] \
+        && systemctl --user is-active --quiet minimal-hypridle.service 2>/dev/null; then
+        systemctl --user stop minimal-hypridle.service >/dev/null 2>&1 || true
+        pkill -x hypridle >/dev/null 2>&1 || true
+        for _ in {1..20}; do
+            pgrep -x hypridle >/dev/null 2>&1 || break
+            sleep 0.05
+        done
+        if systemctl --user start minimal-hypridle.service >/dev/null 2>&1; then
+            return 0
+        fi
+    else
+        pkill -x hypridle >/dev/null 2>&1 || true
+    fi
     setsid hypridle >/dev/null 2>&1 &
 }
 

@@ -68,6 +68,16 @@ if have coredumpctl; then
     fi
 fi
 
+printf '\nSession daemons\n'
+idle_daemons=$(pgrep -x hypridle | wc -l)
+if (( idle_daemons == 0 )); then
+    fail 'hypridle is not running: no idle lock, screen-off or sleep'
+elif (( idle_daemons == 1 )); then
+    pass 'one idle daemon is running'
+else
+    fail "$idle_daemons idle daemons are running: idle lock and sleep would fire more than once"
+fi
+
 printf '\nNotifications\n'
 notifications_owned() {
     have busctl || return 1
