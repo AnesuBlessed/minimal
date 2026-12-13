@@ -6,6 +6,7 @@ mod library_watch;
 mod lock_date;
 mod notify;
 mod palette;
+mod rofi_cache_watch;
 mod sensors;
 mod theme;
 mod thumbs;
@@ -193,6 +194,10 @@ fn dispatch(args: &[String]) -> Result {
                 _ => Err(error(format!("Unknown notify subcommand: {sub}"))),
             }
         }
+        "rofi" => match rest.first().map(String::as_str).unwrap_or("") {
+            "cache-watch" => rofi_cache_watch::watch(),
+            sub => Err(error(format!("Unknown rofi subcommand: {sub}"))),
+        },
         // C helper binaries, now subcommands of the single minimal-native
         // binary. The C code is compiled into a static library by build.rs.
         "ctl" => run_c_main(ctl_main),
@@ -267,6 +272,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  lock-date                       Paint the lock screen date in the palette colours");
             println!("  notify daemon                   Run the notification presentation engine");
             println!("  notify snapshot                 Print the current notification snapshot");
+            println!("  rofi cache-watch                Keep the desktop-entry cache fresh");
             println!("  ctl toggle <target>             Toggle launcher/clipboard/window/picker");
             println!("  ctl capture <action> [output]  Capture area/window/screen");
             println!("  usbd [--file-manager CMD]      USB drives mount on plug-in");

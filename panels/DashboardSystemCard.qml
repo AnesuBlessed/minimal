@@ -11,7 +11,7 @@ DashboardCard {
     readonly property color systemAccent: SystemService.cpuPercent >= 90
         || SystemService.memoryPercent >= 90 ? Theme.error
         : SystemService.cpuPercent >= 75 || SystemService.memoryPercent >= 75
-            ? Theme.warning : Theme.tertiary
+            ? Theme.warning : Theme.primary
 
     accent: systemAccent
     accessibleName: "Open system details"
@@ -20,7 +20,7 @@ DashboardCard {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Theme.space3
-        spacing: Theme.space1
+        spacing: Theme.space2
 
         RowLayout {
             Layout.fillWidth: true
@@ -84,11 +84,16 @@ DashboardCard {
             }
         }
 
-        Item { Layout.fillHeight: true }
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 1
+            color: Theme.hairline
+        }
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 42
+            Layout.fillHeight: true
+            Layout.minimumHeight: 42
             spacing: Theme.space1
 
             RowLayout {
@@ -109,12 +114,14 @@ DashboardCard {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 30
+                Layout.fillHeight: true
+                Layout.minimumHeight: 30
                 spacing: Theme.space2
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 30
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 30
                     radius: Theme.radiusSmall
                     color: Theme.fillSubtle
                     border.width: 1
@@ -130,9 +137,9 @@ DashboardCard {
                         maxValue: 1
                         lineColor: SystemService.cpuPercent >= 90 ? Theme.error
                             : SystemService.cpuPercent >= 75 ? Theme.warning
-                            : Theme.tertiary
-                        fillOpacity: 0.2
-                        lineWidth: 1.4
+                            : root.systemAccent
+                        fillOpacity: 0.16
+                        lineWidth: 1.5
                         showHead: true
                     }
                 }

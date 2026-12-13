@@ -17,6 +17,7 @@ QtObject {
     property var wallpapers: []
     property string currentWallpaper: ""
     property string pendingWallpaper: ""
+    property string previousWallpaper: ""
     property string pendingScheme: ""
     property string previousScheme: ""
     property string pendingThemeSourceMode: ""
@@ -36,6 +37,10 @@ QtObject {
 
     readonly property string helperPath:
         Quickshell.shellDir + "/build/minimal-native"
+    readonly property string stateHome: Quickshell.env("XDG_STATE_HOME")
+        || (Quickshell.env("HOME") + "/.local/state")
+    readonly property string currentWallpaperFilePath:
+        stateHome + "/minimal/current_wallpaper"
     readonly property var searchPaths: Config.wallpaper.directories.map(path =>
         path.startsWith("/") ? path : Quickshell.env("HOME") + "/" + path)
     readonly property string currentName: displayName(currentWallpaper)
@@ -92,6 +97,21 @@ QtObject {
         }
     }
 
+    // `wallpaper set` may be started by the in-shell picker or by its
+    // standalone fallback. Watch the committed state so both paths update
+    // overlays and the shell's active-wallpaper label without a restart.
+    function syncCommittedWallpaper(raw: string): void {
+        const committed = String(raw || "").trim()
+        if (applying) {
+            // The in-shell apply publishes its optimistic preview immediately;
+            // its own atomic state-file rename is acknowledged on completion.
+            if (committed && committed === pendingWallpaper)
+                currentWallpaper = committed
+            return
+        }
+        currentWallpaper = committed
+    }
+
     function beginOperation(kind: string, command: var): bool {
         if (operationProcess.running)
             return false
@@ -120,6 +140,48 @@ QtObject {
         if (busy || applying)
             return
         beginOperation("repaint", [helperPath, "wallpaper", "repaint"])
+    }
+
+    // Applies picks made by the in-shell picker in this process. The service
+    // owns the Process, so it can preview the selected image immediately,
+    // commit it when native publishes the lock-screen derivative, and restore
+    // the previous selection if the transaction fails.
+    function applyWallpaper(rawPath: string, transition: string,
+            duration: real, targetAll: bool, reducedMotion: bool): bool {
+        if (!rawPath || busy || applying)
+            return false
+        let path = String(rawPath)
+        if (path.indexOf("file://") === 0)
+            path = decodeURIComponent(path.substring(7))
+        if (!path)
+            return false
+
+        previousWallpaper = currentWallpaper || currentWallpaperFile.text().trim()
+        pendingWallpaper = path
+        currentWallpaper = path
+        applying = true
+        operationState = "applying"
+        errorMessage = ""
+
+        const seconds = Number(duration)
+        const safeDuration = Number.isFinite(seconds)
+            ? Math.max(0.3, Math.min(2.5, seconds)) : 0.9
+        const args = [helperPath, "wallpaper", "set", path,
+            "--transition", transition,
+            "--duration", safeDuration.toFixed(1)]
+        if (targetAll)
+            args.push("--monitor", "all")
+        if (reducedMotion)
+            args.push("--reduced-motion")
+        if (beginOperation("apply", args))
+            return true
+
+        currentWallpaper = previousWallpaper
+        previousWallpaper = ""
+        pendingWallpaper = ""
+        applying = false
+        operationState = "idle"
+        return false
     }
 
     function bootstrap(manual: bool): void {
@@ -225,12 +287,16 @@ QtObject {
                 const applied = pendingWallpaper
                 currentWallpaper = applied
                 pendingWallpaper = ""
+                previousWallpaper = ""
                 paletteAvailable = true
                 errorMessage = ""
                 operationState = "idle"
                 wallpaperApplied(applied, output.includes("PALETTE=updated"))
             } else {
+                currentWallpaper = previousWallpaper
+                    || currentWallpaperFile.text().trim()
                 pendingWallpaper = ""
+                previousWallpaper = ""
                 errorMessage = detail || "Wallpaper could not be applied"
                 operationState = "idle"
                 recoveryTimer.restart()
@@ -337,6 +403,16 @@ QtObject {
             onStreamFinished: root.operationError = text
         }
         onExited: exitCode => root.finishOperation(exitCode)
+    }
+
+    property FileView currentWallpaperFile: FileView {
+        path: root.currentWallpaperFilePath
+        watchChanges: true
+        blockLoading: true
+        preload: true
+        printErrors: false
+        onLoaded: root.syncCommittedWallpaper(text())
+        onFileChanged: reload()
     }
 
     property Timer healthTimer: Timer {

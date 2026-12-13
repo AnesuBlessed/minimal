@@ -912,12 +912,20 @@ printf 'user-owned configuration\n' > "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 bash "$ROOT/scripts/shortcutctl.sh" migrate
 grep -Fxq 'user-owned configuration' "$XDG_CONFIG_HOME/hypr/shortcuts.lua"
 
-# Guard the single Rofi path, desktop cache and rounded thumbnail masks.
+# Guard the single Rofi path, background cache watcher and rounded thumbnail masks.
 section "rofi and picker"
-# The desktop cache is on; minimal-native ctl forces a rescan when apps change
-# (tests/native-client-tests.sh covers that).
+# Desktop cache freshness is checked from a watcher-maintained stamp, never by
+# walking installed apps on the Super+A launch path.
 grep -Fq 'drun-use-desktop-cache:      true;' "$ROOT/rofi/launcher.rasi"
 grep -Fq '"rofi", "-no-config", "-show", "drun"' "$ROOT/native/minimal-ctl.c"
+grep -Fq 'rofi-drun-desktop.cache.dirty' "$ROOT/native/minimal-ctl.c" || \
+    grep -Fq '"%s.dirty", cache_path' "$ROOT/native/minimal-ctl.c"
+if grep -Eq '\b(opendir|readdir|fstatat)\b' "$ROOT/native/minimal-ctl.c"; then
+    fail 'launcher hot path must not enumerate application directories'
+fi
+grep -Fq '"rofi", "cache-watch"' "$ROOT/shell.qml"
+grep -Fq '"cache-watch" => rofi_cache_watch::watch()' "$ROOT/native/src/main.rs"
+grep -Fq 'is_desktop_entry' "$ROOT/native/src/rofi_cache_watch.rs"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.
 # These checks do not replace real compositor/monitor placement tests.
@@ -1886,6 +1894,77 @@ weatherRace.weatherRequest.running = false;
 weatherRace.finishWeatherRequest(0);
 assert.equal(weatherRace.requestLocationKey, 'Mutare|-18.9|32.1');
 assert.equal(weatherRace.weatherRequest.running, true, 'returned location still gets a fresh request');
+// In-shell wallpaper selection previews the selected source immediately,
+// watches the committed cross-process state, and rolls the preview back on error.
+const wallpaperSource = fs.readFileSync(process.env.ROOT + '/services/WallpaperService.qml', 'utf8');
+assert(wallpaperSource.includes('watchChanges: true')
+  && wallpaperSource.includes('onFileChanged: reload()'),
+  'the shell must observe wallpaper selections made by the standalone picker');
+const wallpaper = {
+  root: null, busy: false, applying: false, currentWallpaper: '/wall/old.jpg',
+  pendingWallpaper: '', previousWallpaper: '', operationState: 'idle',
+  operationKind: '', operationOutput: '', operationError: '', errorMessage: '',
+  helperPath: '/minimal/build/minimal-native', paletteAvailable: false,
+  currentWallpaperFile: {text: () => '/wall/old.jpg'},
+  operationProcess: {running: false, command: []},
+  recoveryTimer: {restart() {}},
+  parseStatus() {}, wallpaperApplied(path, palette) { wallpaper.applied = [path, palette]; },
+  beginOperation(kind, command) {
+    if (wallpaper.operationProcess.running) return false;
+    wallpaper.operationKind = kind; wallpaper.operationProcess.command = command;
+    wallpaper.operationOutput = ''; wallpaper.operationError = '';
+    wallpaper.operationProcess.running = true; return true;
+  }
+};
+wallpaper.root = wallpaper; vm.createContext(wallpaper);
+vm.runInContext(methods('/services/WallpaperService.qml', 'function syncCommittedWallpaper(',
+  'function beginOperation('), wallpaper);
+vm.runInContext(methods('/services/WallpaperService.qml', 'function applyWallpaper(',
+  'function bootstrap('), wallpaper);
+vm.runInContext(methods('/services/WallpaperService.qml', 'function finishOperation(',
+  'property Process discoveryProcess:'), wallpaper);
+assert.equal(wallpaper.applyWallpaper('/wall/new one.jpg', 'fade', 0.9, false, false), true);
+assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg', 'overlay source previews before image processing');
+assert(wallpaper.operationProcess.command.includes('/wall/new one.jpg'));
+wallpaper.syncCommittedWallpaper('/wall/old.jpg');
+assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg', 'old state cannot overwrite a pending preview');
+wallpaper.operationOutput = 'STATE=ready\\nCOMMITTED=true\\nPALETTE=updated\\n';
+wallpaper.operationProcess.running = false; wallpaper.finishOperation(0);
+assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg');
+assert.equal(wallpaper.pendingWallpaper, '');
+assert.deepStrictEqual(wallpaper.applied, ['/wall/new one.jpg', true]);
+wallpaper.currentWallpaper = '/wall/old.jpg';
+assert.equal(wallpaper.applyWallpaper('/wall/bad.jpg', 'fade', 0.9, false, false), true);
+wallpaper.operationError = 'native failed'; wallpaper.operationProcess.running = false;
+wallpaper.finishOperation(1);
+assert.equal(wallpaper.currentWallpaper, '/wall/old.jpg', 'failed wallpaper changes restore the previous source');
+assert.equal(wallpaper.pendingWallpaper, '');
+wallpaper.syncCommittedWallpaper('/wall/standalone.jpg');
+assert.equal(wallpaper.currentWallpaper, '/wall/standalone.jpg',
+  'an external picker commit refreshes the shell without a restart');
+const powerOverlaySource = fs.readFileSync(process.env.ROOT + '/panels/PowerOverlay.qml', 'utf8');
+assert(powerOverlaySource.includes('WallpaperService.imageSource(WallpaperService.currentWallpaper)')
+  && powerOverlaySource.includes('asynchronous: true'),
+  'the power menu must decode the service current source asynchronously');
+assert(fs.readFileSync(process.env.ROOT + '/hypr/hyprlock.conf', 'utf8')
+  .includes('$HOME/.cache/minimal/wall.lock.png'),
+  'the lock screen must use the wallpaper transaction derivative');
+// The in-shell picker uses the service; the standalone fallback remains
+// detached so its native transaction survives Quickshell exiting.
+const pickerApply = {
+  root: null, shellHosted: true, settingsTransition: 'fade', settingsDuration: 0.9,
+  settingsTargetAll: false, settingsReducedMotion: false, nativeBinary: '/minimal/build/minimal-native',
+  Services: {WallpaperService: {applyWallpaper(...args) { this.args = args; return true; }}},
+  detached: null, Quickshell: {execDetached(args) { pickerApply.detached = args; }}
+};
+pickerApply.root = pickerApply; vm.createContext(pickerApply);
+vm.runInContext(methods('/picker/theme/Zn.qml', 'function apply(', 'function loadSettings('), pickerApply);
+assert.equal(pickerApply.apply('file:///wall/new%20one.jpg'), true);
+assert.deepStrictEqual(pickerApply.Services.WallpaperService.args,
+  ['/wall/new one.jpg', 'fade', 0.9, false, false]);
+pickerApply.shellHosted = false;
+assert.equal(pickerApply.apply('/wall/standalone.jpg'), true);
+assert(pickerApply.detached.includes('/wall/standalone.jpg'));
 // Notification history headings.
 const nc = {}; vm.createContext(nc);
 vm.runInContext(methods('/panels/NotificationCenter.qml', 'function dayGroup(', '// Opening the center'), nc);
@@ -1900,8 +1979,11 @@ for (const token of ['dashboard-system-cpu', 'dashboard-system-memory',
   'dashboard-system-storage', 'UsageRing {', 'SystemService.cpuUsage',
   'SystemService.memoryUsage', 'SystemService.diskUsage', 'HistoryGraph {',
   'SystemService.cpuHistory', 'SystemService.historyWindowLabel',
-  'text: "CPU load"', 'text: "0–100% · last "'])
+  'text: "CPU load"', 'text: "0–100% · last "',
+  'Layout.fillHeight: true', 'Layout.minimumHeight: 30', 'Theme.hairline'])
   assert(sysCard.includes(token), 'Dashboard system view missing ' + token);
+assert(!/Item\s*\{\s*Layout\.fillHeight:\s*true\s*\}/.test(sysCard),
+  'the CPU graph must not be pushed down by a fill-height spacer');
 assert(!sysCard.includes('Measuring system load'), 'home graph uses its labeled empty plot, not a loading message');
 const sysPage = fs.readFileSync(process.env.ROOT + '/panels/SystemPage.qml', 'utf8');
 for (const token of ['system-processor-panel', 'system-usage-panel',

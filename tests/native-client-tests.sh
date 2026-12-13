@@ -108,9 +108,9 @@ rm -f "$tmp/runtime/minimal-blur-off"
 grep -F 'main-bg-unblurred:' "$ROOT/rofi/theme.rasi" >/dev/null || fail "rofi fallback theme lacks main-bg-unblurred"
 
 section "launcher desktop cache"
-# Rofi's desktop cache makes the launcher open without parsing every
-# .desktop file; minimal-native ctl forces a rescan whenever an app directory
-# changed after the cache was written, and only then.
+# Rofi's cache is used directly on Super+A. A shell-owned inotify watcher
+# maintains this stamp off the launch path, so ctl never recursively stats
+# every installed app before it starts Rofi.
 launch_launcher() {
     local before
     before=$(wc -l < "$tmp/rofi.log")
@@ -123,6 +123,8 @@ launch_launcher() {
     "$ctl" toggle launcher
     wait_for "! kill -0 $launcher_pid 2>/dev/null" || fail "launcher did not close"
 }
+cache="$tmp/cache/rofi-drun-desktop.cache"
+dirty="$cache.dirty"
 launch_launcher
 [[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a missing cache must be built"
 # Apps only: every listed mode starts before rofi's first frame.
@@ -135,21 +137,43 @@ mkdir -p "$tmp/data/icons/Papirus-Dark"
 launch_launcher
 [[ $launcher_args == *'-icon-theme Papirus-Dark'* ]] || fail "the installed icon theme must be used: $launcher_args"
 rm -rf "$tmp/data/icons"
-touch -d '2001-01-01' "$tmp/data/applications" "$tmp/sysdata/applications" \
-    "$tmp/sysdata/applications/sub"
-: > "$tmp/cache/rofi-drun-desktop.cache"
+# The fake Rofi does not write its cache; model the cache it would publish,
+# then fill a large, already-cached app tree. The launcher must stay on the
+# cache path without walking all 3,000 entries on every open.
+python3 - "$tmp/data/applications" "$tmp/sysdata/applications" "$cache" <<'PY'
+import os, pathlib, sys
+roots = [pathlib.Path(value) for value in sys.argv[1:3]]
+old = 978307200  # 2001-01-01 UTC
+for root in roots:
+    for path in root.rglob('*'):
+        if path.is_file(): os.utime(path, (old, old))
+        elif path.is_dir(): os.utime(path, (old, old))
+    os.utime(root, (old, old))
+sub = roots[1] / 'sub'
+for index in range(3000):
+    path = sub / f'app-{index:04}.desktop'
+    path.write_text('[Desktop Entry]\nName=App\nType=Application\nExec=true\n')
+    os.utime(path, (old, old))
+os.utime(sub, (old, old)); os.utime(roots[1], (old, old))
+pathlib.Path(sys.argv[3]).write_text('cached')
+PY
 launch_launcher
-[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "a fresh cache must be used"
-touch "$tmp/sysdata/applications/sub/new.desktop"
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "a clean cache must not scan the app tree"
+# A watcher event invalidates the cache once; Rofi's rewrite is newer than
+# the stamp, so later opens go back to the quick cached path.
+touch "$tmp/sysdata/applications/sub/new.desktop" "$dirty"
 launch_launcher
-[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a new app must rescan"
-touch -d '2001-01-01' "$tmp/sysdata/applications/sub/new.desktop" "$tmp/sysdata/applications/sub"
-: > "$tmp/cache/rofi-drun-desktop.cache"
+[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a new app must reload the cache"
+touch "$cache"
 launch_launcher
-[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "the rewritten cache must be used"
-touch "$tmp/data/applications"
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "a rewritten cache must be used"
+rm "$tmp/sysdata/applications/sub/new.desktop"
+touch "$dirty"
 launch_launcher
-[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a removed user app must rescan"
+[[ $launcher_args == *-drun-reload-desktop-cache ]] || fail "a removed app must reload the cache"
+touch "$cache"
+launch_launcher
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "cache rewrite must acknowledge the removal"
 
 section "minimal-native ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.

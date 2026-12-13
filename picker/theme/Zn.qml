@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Qt.labs.folderlistmodel
+import "../../services" as Services
 
 // Minimal picker theme + backend bridge.
 //
@@ -26,6 +27,10 @@ QtObject {
             return env
         const dir = String(Quickshell.shellDir).replace(/\/+$/, "")
         return dir.endsWith("/picker") ? dir.slice(0, -7) : dir
+    }
+    readonly property bool shellHosted: {
+        const dir = String(Quickshell.shellDir).replace(/\/+$/, "")
+        return !dir.endsWith("/picker")
     }
     readonly property string configPath: repoRoot + "/picker/config.json"
 
@@ -160,16 +165,24 @@ QtObject {
         }
     }
 
-    function apply(raw: string): void {
+    function apply(raw: string): bool {
         if (!raw)
-            return
+            return false
         // QML models may hand us a file:// URL; native only accepts local paths.
         let path = String(raw)
         if (path.indexOf("file://") === 0)
             path = decodeURIComponent(path.substring(7))
-        // Detached: the picker closes immediately after this call, and the
-        // wallpaper transaction (swww + palette + crops + hyprctl) must
-        // outlive a standalone picker process.
+
+        if (root.shellHosted) {
+            // Keep ownership in the shell so the power overlay can preview the
+            // selected source immediately and roll back if native rejects it.
+            return Services.WallpaperService.applyWallpaper(path,
+                root.settingsTransition, root.settingsDuration,
+                root.settingsTargetAll, root.settingsReducedMotion)
+        }
+
+        // The standalone picker exits as soon as the user chooses an image;
+        // detach the transaction so it can finish generating the lock crop.
         const args = [nativeBinary, "wallpaper", "set", path,
             "--transition", settingsTransition,
             "--duration", settingsDuration.toFixed(1)]
@@ -178,6 +191,7 @@ QtObject {
         if (settingsReducedMotion)
             args.push("--reduced-motion")
         Quickshell.execDetached(args)
+        return true
     }
 
     function loadSettings(raw: string): void {
