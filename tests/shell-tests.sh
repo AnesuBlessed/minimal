@@ -178,6 +178,29 @@ MOCK
 chmod +x "$tmp/bin/hyprctl"
 bash "$ROOT/scripts/capturectl.sh" screenshot monitor '' copy >/dev/null
 grep -q -- '-o HDMI-A-1' "$CAPTURE_ARGS" || fail "monitor screenshot must use the focused display: $(cat "$CAPTURE_ARGS")"
+# A fullscreen window is direct-scanned around the compositor, so
+# wf-recorder records nothing and ignores SIGTERM. Recording must disable
+# direct scanout and restore the configured value afterwards.
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$SCANOUT_LOG"
+case "$*" in
+  'getoption render:direct_scanout -j') printf '%s\n' '{"int":1}' ;;
+  eval*) printf '%s\n' ok ;;
+esac
+MOCK
+chmod +x "$tmp/bin/hyprctl"
+export XDG_RUNTIME_DIR="$tmp/runtime" SCANOUT_LOG="$tmp/scanout-log"
+: > "$SCANOUT_LOG"
+bash "$ROOT/scripts/capturectl.sh" scanout on || fail "scanout on failed"
+bash "$ROOT/scripts/capturectl.sh" scanout on || fail "scanout on was not idempotent"
+[[ $(grep -c 'direct_scanout = 0' "$SCANOUT_LOG") == 1 ]] \
+    || fail "direct scanout must be disabled once per recording"
+bash "$ROOT/scripts/capturectl.sh" scanout off || fail "scanout off failed"
+grep -qx 'eval hl.config({ render = { direct_scanout = 1 } })' "$SCANOUT_LOG" \
+    || fail "direct scanout must be restored to its configured value"
+[[ ! -e "$XDG_RUNTIME_DIR/minimal-direct-scanout" ]] \
+    || fail "scanout state must be cleared after restoring"
 rm -f "$tmp/bin/hyprctl"
 # Copy text: the words land on the clipboard; an area without text leaves
 # the clipboard alone.

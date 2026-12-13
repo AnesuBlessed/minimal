@@ -28,6 +28,10 @@
 #    check-recording <path>
 #      -> SIZE=<bytes>; exit 1 (and the empty file removed) when nothing
 #      was recorded, so an empty file is never reported as saved
+#    scanout on|off
+#      Turns direct scanout off for a recording and restores the configured
+#      value afterwards; a fullscreen window bypasses composition otherwise,
+#      so wf-recorder records nothing and does not stop.
 #    doctor [monitor]
 #      Takes real captures and a 3 s recording, printing OK/FAIL/INFO lines
 #      with each tool's own error (used by scripts/self-check.sh).
@@ -163,6 +167,42 @@ region_crop() {
 
 focused_monitor() {
     hyprctl monitors -j 2>/dev/null | jq -r '([.[] | select(.focused)] + .)[0].name // empty' 2>/dev/null || true
+}
+
+# wf-recorder copies frames the compositor composes. Direct scanout sends a
+# fullscreen window straight to the display, so the recorder never receives
+# its frames: the file stays empty and even SIGTERM does not stop it. Turn
+# direct scanout off for the recording and put the configured value back
+# afterwards. The state file also lets a later run restore it if the shell
+# dies while recording.
+scanout_state() { printf '%s/minimal-direct-scanout\n' "${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}"; }
+
+scanout_start() {
+    have hyprctl && have jq || return 0
+    local state prev out
+    state=$(scanout_state)
+    # Already disabled by an earlier run whose recorder never came back.
+    [[ -e $state ]] && return 0
+    prev=$(hyprctl getoption render:direct_scanout -j 2>/dev/null \
+        | jq -r '.int // empty' 2>/dev/null) || return 0
+    [[ $prev =~ ^[0-9]+$ ]] || return 0
+    (( prev == 0 )) && return 0
+    out=$(hyprctl eval "hl.config({ render = { direct_scanout = 0 } })" 2>/dev/null || true)
+    if [[ $(printf '%s' "$out" | tr -d '\r\n') == ok ]]; then
+        printf '%s\n' "$prev" > "$state"
+    fi
+}
+
+scanout_stop() {
+    local state prev
+    state=$(scanout_state)
+    [[ -f $state ]] || return 0
+    prev=$(head -n 1 "$state" 2>/dev/null || true)
+    rm -f -- "$state"
+    [[ $prev =~ ^[0-9]+$ ]] || return 0
+    have hyprctl || return 0
+    hyprctl eval "hl.config({ render = { direct_scanout = $prev } })" \
+        >/dev/null 2>&1 || true
 }
 
 # Fire and forget: the shell waits for this helper to exit, so a slow
@@ -305,10 +345,18 @@ case "$cmd" in
         fi
         ;;
 
+    scanout)
+        case "${2:-}" in
+            on) scanout_start ;;
+            off) scanout_stop ;;
+            *) echo "capturectl: scanout expects on or off" >&2; exit 1 ;;
+        esac
+        ;;
+
     doctor)
         monitor="${2:-$(focused_monitor)}"
         work=$(mktemp -d)
-        trap 'rm -rf -- "$work"' EXIT
+        trap 'scanout_stop; rm -rf -- "$work"' EXIT
         for tool in grim slurp wl-copy wf-recorder pactl; do
             if have "$tool"; then echo "INFO $tool installed"; else echo "FAIL $tool is not installed"; fi
         done
@@ -326,6 +374,7 @@ case "$cmd" in
                 && echo "OK screenshot of a region" || echo "FAIL $(cat "$work/err")"
         fi
         if have wf-recorder && [[ -n $monitor ]]; then
+            scanout_start
             # The same command the Capture page runs, for three seconds.
             record_test() {
                 local name=$1 file=$work/$1.mp4 pid rc=0 waited=0

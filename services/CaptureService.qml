@@ -242,8 +242,13 @@ QtObject {
 
         // The helper atomically reserved this unique path; -y prevents an
         // overwrite prompt for that empty placeholder.
-        const command = ["wf-recorder", "-y", "-f", outputPath, "-c", "libx264",
-            "-p", "preset=veryfast", "-p", "crf=20"]
+        // Direct scanout bypasses composition, so a fullscreen game or video
+        // would send no frames to wf-recorder: the file stays empty and the
+        // recorder does not even stop. The helper disables it first and
+        // restores the configured value when this process exits.
+        const command = ["sh", "-c", '"$0" scanout on; exec "$@"',
+            root.helperPath, "wf-recorder", "-y", "-f", outputPath,
+            "-c", "libx264", "-p", "preset=veryfast", "-p", "crf=20"]
         // System audio is the default output's monitor source (from the
         // helper); "default" is not a source name and recorded nothing.
         if (pendingRecordingAudio)
@@ -607,6 +612,9 @@ QtObject {
             root.recordingStarted(root.lastOutputPath)
         }
         onExited: exitCode => {
+            // Put back whatever direct scanout setting the recording helper
+            // changed, including when wf-recorder failed before starting.
+            Quickshell.execDetached([root.helperPath, "scanout", "off"])
             const wasRecording = root.recording
             root.recording = false
             root.stopping = false
