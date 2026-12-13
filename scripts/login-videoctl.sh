@@ -98,8 +98,8 @@ case ${1:-} in
         command -v ffmpeg >/dev/null 2>&1 && command -v ffprobe >/dev/null 2>&1 \
             || fail 'Install ffmpeg to prepare login videos.'
         shared_target
-        if ! ffprobe -v error -select_streams v:0 -show_entries stream=codec_type \
-                -of csv=p=0 -- "$selected" 2>/dev/null | grep -qx video; then
+        if ! grep -qx video < <(ffprobe -v error -select_streams v:0 \
+                -show_entries stream=codec_type -of csv=p=0 -- "$selected" 2>/dev/null); then
             fail 'This file does not contain a readable video. The previous login video was kept.'
         fi
         tmp=$(mktemp "$shared/.login-video.XXXXXXXX") || fail 'Could not prepare the login video.'

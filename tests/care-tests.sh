@@ -175,13 +175,15 @@ printf '#%%PAM-1.0\nauth include system-login\nsession include system-login\n' >
 [[ $(bash "$ROOT/scripts/system-care.sh" check) == *'FAIL the login does not unlock the keyring'* ]] \
     || fail "a PAM file without the keyring must fail the check"
 : > "$MOCK_LOG"
-bash "$ROOT/scripts/system-care.sh" apply | grep -q 'OK the login password now unlocks the keyring' || fail "keyring PAM not added"
+grep -q 'OK the login password now unlocks the keyring' \
+    < <(bash "$ROOT/scripts/system-care.sh" apply) || fail "keyring PAM not added"
 grep -q "sudo install -m 0644 .* $tmp/sddm.pam" "$MOCK_LOG" || fail "the PAM file must be written with sudo"
 grep -qx -- '-auth       optional    pam_gnome_keyring.so' "$tmp/sddm.pam" \
     && grep -qx -- '-session    optional    pam_gnome_keyring.so auto_start' "$tmp/sddm.pam" \
     && grep -qx 'auth include system-login' "$tmp/sddm.pam" || fail "PAM lines: $(cat "$tmp/sddm.pam")"
 cp "$tmp/sddm.pam" "$tmp/sddm.before"
-bash "$ROOT/scripts/system-care.sh" apply | grep -q 'OK the login password unlocks the keyring' || fail "second apply"
+grep -q 'OK the login password unlocks the keyring' \
+    < <(bash "$ROOT/scripts/system-care.sh" apply) || fail "second apply"
 cmp -s "$tmp/sddm.pam" "$tmp/sddm.before" || fail "a second apply must not add the lines again"
 [[ $(bash "$ROOT/scripts/system-care.sh" check) == *'NOTE Secret Service is D-Bus-activatable'* ]] || fail "keyring check after apply"
 # A big disk warns at 10 GiB, not at 10%.
@@ -223,7 +225,7 @@ bash "$ROOT/scripts/default-apps.sh" apply
 # A fresh account without the file.
 rm -f "$list"
 bash "$ROOT/scripts/default-apps.sh" apply
-head -n 1 "$list" | grep -qx '\[Default Applications\]' || fail "new mimeapps.list needs the section"
+[[ $(head -n 1 "$list") == '[Default Applications]' ]] || fail "new mimeapps.list needs the section"
 grep -qx 'image/png=org.xfce.ristretto.desktop;' "$list" || fail "fresh picture default"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/xdg-open"; chmod +x "$tmp/bin/xdg-open"
 out=$(bash "$ROOT/scripts/default-apps.sh" check)
@@ -341,11 +343,13 @@ done
 # "Try again" (a clean exit) gives the real shell a fresh start.
 : > "$MOCK_LOG"; printf '1\n1\n1\n1\n0\n0\n' > "$tmp/codes"
 run_shell || fail "after Try again, a clean exit ends the supervisor cleanly"
-grep '^start' "$MOCK_LOG" | sed -n 5p | grep -q -- "^start -n -p $ROOT/safe\$" \
+grep -q -- "^start -n -p $ROOT/safe\$" \
+    < <(grep '^start' "$MOCK_LOG" | sed -n 5p) \
     || fail "safe mode must start after the fourth failure: $(cat "$MOCK_LOG")"
 grep -q "^reason It stopped 4 times within two minutes (last exit code 1). (root $ROOT)\$" "$MOCK_LOG" \
     || fail "safe mode needs the reason and the checkout: $(cat "$MOCK_LOG")"
-grep '^start' "$MOCK_LOG" | sed -n 6p | grep -q -- "^start -n -p $ROOT\$" || fail "Try again restarts the real shell"
+grep -q -- "^start -n -p $ROOT\$" \
+    < <(grep '^start' "$MOCK_LOG" | sed -n 6p) || fail "Try again restarts the real shell"
 [[ $(grep -c '^start' "$MOCK_LOG") == 6 ]] || fail "safe mode flow: $(cat "$MOCK_LOG")"
 grep -q 'notify' "$MOCK_LOG" && fail "safe mode is the message; no notification on top"
 grep -q 'safe mode after 3 restarts' "$XDG_STATE_HOME/minimal/shell-restarts.log" || fail "safe mode must be logged"

@@ -300,7 +300,8 @@ install_yay() {
     commit=$(git -C "$tmp/yay-bin" rev-parse HEAD)
     # Refuse a PKGBUILD that downloads from anywhere but the upstream project.
     grep -Eq '^[[:space:]]*source(_[a-z0-9_]+)?=.*https://github\.com/Jguer/yay/' "$tmp/yay-bin/PKGBUILD" \
-        && ! grep -E '^[[:space:]]*source' "$tmp/yay-bin/PKGBUILD" | grep -Eo 'https?://[^/"]+' | grep -vqx 'https://github.com' \
+        && ! grep -vqx 'https://github.com' \
+            < <(grep -E '^[[:space:]]*source' "$tmp/yay-bin/PKGBUILD" | grep -Eo 'https?://[^/"]+') \
         || { rm -rf "$tmp"; die "yay-bin PKGBUILD ($commit) has unexpected sources; install an AUR helper manually and rerun."; }
     log_info "Building yay-bin at AUR commit $commit"
     (cd "$tmp/yay-bin" && makepkg -si --noconfirm) || { rm -rf "$tmp"; die "Building yay failed; install paru or yay manually and rerun."; }
@@ -515,7 +516,7 @@ mkdir -p "$CONFIG_HOME/hypr" "$CONFIG_HOME/foot" "$CONFIG_HOME/minimal" \
 rm -f -- "$CONFIG_HOME/minimal/root"
 printf '%s\n' "$ROOT_DIR" > "$CONFIG_HOME/minimal/root"
 
-cp -rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
+cp -Rf --remove-destination "$ROOT_DIR/hypr/." "$CONFIG_HOME/hypr/"
 # Migrate a previously generated resident launcher binding back to Rofi
 # without changing other managed bindings or disabled preferences.
 bash "$ROOT_DIR/scripts/shortcutctl.sh" migrate \

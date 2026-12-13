@@ -25,7 +25,7 @@ fi
 items="$count saved item"; (( count == 1 )) || items+="s"
 
 answer=
-if have notify-send && notify-send --help 2>&1 | grep -q -- '--action'; then
+if have notify-send && grep -q -- '--action' < <(notify-send --help 2>&1); then
     # The card stays answerable for a while; an ignored card means "keep".
     answer=$(timeout 30 notify-send -a Minimal -t 10000 -A clear="Clear all" -w \
         "Clear clipboard history?" "$items will be deleted. This cannot be undone." 2>/dev/null) || answer=

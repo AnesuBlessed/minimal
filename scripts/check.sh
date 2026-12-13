@@ -220,7 +220,7 @@ for artifact in lock-bg.png palette.qml avatar.png lock-status.qml; do
     fi
 done
 if command -v fc-match >/dev/null 2>&1 \
-        && fc-match "Noto Sans" | grep -qi "Noto Sans"; then
+        && grep -qi "Noto Sans" < <(fc-match "Noto Sans"); then
     log_ok "Noto Sans font resolves"
 else
     log_warn "Noto Sans font is not installed or not resolvable"

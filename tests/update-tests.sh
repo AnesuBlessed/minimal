@@ -150,7 +150,7 @@ update_log=$(run_update "$mu/home/zenith/scripts/minimal-update.sh" 2>&1) || fai
 [[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$(git -C "$mu/author" rev-parse HEAD)" ]] || fail "not at origin/main"
 [[ -f $mu/home/minimal/feature && ! -e $mu/home/minimal/notes.txt ]] || fail "worktree not updated"
 [[ $(cat "$mu/home/minimal/picker/config.json") == '{"number_of_pictures":9}' ]] || fail "picker choice lost"
-git -C "$mu/home/minimal" stash list | grep -q 'minimal-update' || fail "local edits not stashed"
+grep -q 'minimal-update' < <(git -C "$mu/home/minimal" stash list) || fail "local edits not stashed"
 # The system upgrade is skipped by default (install.sh decides whether it is
 # safe); the user's arguments follow.
 [[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain' ]] || fail "install.sh arguments not passed through"

@@ -36,7 +36,7 @@ if ! command -v hyprctl >/dev/null 2>&1; then
 fi
 
 layer_present() {
-    hyprctl layers -j 2>/dev/null | grep -q "\"namespace\": \"$1\""
+    grep -q "\"namespace\": \"$1\"" < <(hyprctl layers -j 2>/dev/null)
 }
 
 # Leave the surface closed so the next measurement starts from zero.

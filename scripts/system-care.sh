@@ -61,7 +61,7 @@ memory_guard() {
         fi
     done
     if systemctl is-active --quiet systemd-oomd.service 2>/dev/null \
-            && have oomctl && oomctl 2>/dev/null | grep -q 'Path:'; then
+            && have oomctl && grep -q 'Path:' < <(oomctl 2>/dev/null); then
         printf 'systemd-oomd\n'
         return 0
     fi
