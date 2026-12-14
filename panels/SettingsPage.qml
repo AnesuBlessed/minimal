@@ -847,6 +847,17 @@ Item {
                                             displayControl.run("preview-place", [name, anchor, side, alignment])
                                     }
 
+                                    DisplaySpecialControl {
+                                        id: specialDisplays
+                                        Layout.fillWidth: true
+                                        active: root.section === "displays" && root.visible
+                                        display: displayOverview.selected
+                                        displays: displayOverview.displays
+                                        previewing: displayControl.previewing
+                                        controllerBusy: displayControl.inFlight
+                                        onPreviewRequested: (action, args) => displayControl.run(action, args)
+                                    }
+
                                     DisplayScaleControl {
                                         id: displayControl
                                         Component.onCompleted: root.displayController = displayControl
@@ -907,18 +918,7 @@ Item {
                                     SettingsAdvanced {
                                         open: root.advancedOpen
                                         onToggled: root.advancedOpen = !root.advancedOpen
-                                        summary: "Exact position, mirroring, automatic restore, saved layouts"
-
-                                        DisplaySpecialControl {
-                                            id: specialDisplays
-                                            Layout.fillWidth: true
-                                            active: root.section === "displays" && root.visible
-                                            display: displayOverview.selected
-                                            displays: displayOverview.displays
-                                            previewing: displayControl.previewing
-                                            controllerBusy: displayControl.inFlight
-                                            onPreviewRequested: (action, args) => displayControl.run(action, args)
-                                        }
+                                        summary: "Exact position, automatic restore, saved layouts"
 
                                         DisplayAutoControl {
                                             Layout.fillWidth: true

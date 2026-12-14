@@ -18,7 +18,9 @@ Rectangle {
     property string errorText: ""
     property bool reloadAfter: false
     property bool inFlight: false
+    property bool mirrorChooserOpen: false
     readonly property var others: (displays || []).filter(d => d.name !== display?.name && !d.mirrored)
+    readonly property bool canEdit: active && !!display && !previewing && !controllerBusy
     signal previewRequested(string action, var args)
     function refresh(): void {
         if (!active) return
@@ -33,6 +35,45 @@ Rectangle {
             item?.name === reference || String(item?.id ?? "") === reference)
         return target?.name || reference
     }
+    function isCurrent(kind: string): bool {
+        if (!display)
+            return false
+        if (kind === "duplicate")
+            return !!display.mirrored
+        if (kind === "extend")
+            return !display.mirrored
+        return false
+    }
+    function canChoose(kind: string): bool {
+        if (!canEdit)
+            return false
+        if (kind === "extend")
+            return !!display.mirrored
+        if (kind === "duplicate")
+            return !display.mirrored && others.length > 0
+        if (kind === "disable")
+            return !display.mirrored && displays.length >= 2
+        return false
+    }
+    function applyProjection(kind: string): void {
+        if (!canEdit || !display)
+            return
+        if (kind === "extend") {
+            if (display.mirrored)
+                previewRequested("preview-special-restore", [display.name])
+        } else if (kind === "duplicate") {
+            if (display.mirrored)
+                return
+            if (others.length === 1)
+                previewRequested("preview-mirror", [display.name, others[0].name])
+            else if (others.length > 1)
+                mirrorChooserOpen = !mirrorChooserOpen
+        } else if (kind === "disable") {
+            if (!display.mirrored && displays.length >= 2)
+                previewRequested("preview-disable", [display.name])
+        }
+    }
+    onDisplayChanged: mirrorChooserOpen = false
     onActiveChanged: if (active) refresh()
     onPreviewingChanged: if (!previewing) refresh()
     Component.onCompleted: if (active) refresh()
@@ -69,21 +110,31 @@ Rectangle {
         anchors.margins: Theme.space3
         spacing: Theme.space2
         Text {
-            text: "Mirroring & displays"
+            text: "Projection"
             color: Theme.surfaceText; font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false); font.weight: Font.DemiBold
         }
         Text {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
-            text: "Preview projection changes before keeping them. The last active display stays on."
+            text: "Choose how this display joins the desktop. Every change previews for 20 seconds before it is kept."
             color: Theme.surfaceVariantText; font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
-        Text {
-            text: "Projection options"
-            color: Theme.surfaceText; font.family: Config.appearance.fontFamily
-            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-            font.weight: Font.DemiBold
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Theme.space2
+            Kicker {
+                Layout.fillWidth: true
+                text: "Projection options"
+            }
+            Text {
+                visible: !!root.display
+                text: root.display?.mirrored ? "Duplicating"
+                    : root.display ? "Extended" : ""
+                color: Theme.surfaceVariantText
+                font.family: Typefaces.softMedium
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            }
         }
         Flow {
             Layout.fillWidth: true
@@ -91,18 +142,18 @@ Rectangle {
             spacing: Theme.space1
             Repeater {
                 model: [
-                    { kind: "extend", label: "Extend", detail: "Separate desktops" },
-                    { kind: "mirror", label: "Mirror", detail: "Same image on both" },
-                    { kind: "disable", label: "Disable", detail: "Turn one output off" }
+                    { kind: "extend", label: "Extend", detail: "Own desktop" },
+                    { kind: "duplicate", label: "Duplicate", detail: "Same picture" },
+                    { kind: "disable", label: "Disable", detail: "Output off" }
                 ]
                 delegate: ProjectionChoice {
                     required property var modelData
                     kind: modelData.kind
                     label: modelData.label
                     detail: modelData.detail
-                    selected: !!root.display && (kind === "extend"
-                        ? !root.display.mirrored
-                        : kind === "mirror" && !!root.display.mirrored)
+                    selected: root.isCurrent(kind)
+                    available: root.canChoose(kind)
+                    onActivated: root.applyProjection(kind)
                 }
             }
         }
@@ -110,9 +161,20 @@ Rectangle {
             visible: !!root.display
             Layout.fillWidth: true
             text: root.display?.mirrored
-                ? "Current: mirroring " + root.mirrorTargetName() + ". Use Extend below to restore a separate desktop."
-                : "Current: extended across its own desktop. Choose a mirror target or disable this output below."
+                ? "This display duplicates " + root.mirrorTargetName()
+                    + ". Choose Extend for its own desktop."
+                : "This display has its own desktop. Duplicate it on another display or turn the output off."
             color: Theme.surfaceVariantText
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+            wrapMode: Text.WordWrap
+        }
+        Text {
+            visible: root.mirrorChooserOpen && !!root.display
+                && !root.display?.mirrored && root.others.length > 1
+            Layout.fillWidth: true
+            text: "Choose the display to duplicate on:"
+            color: Theme.surfaceText
             font.family: Config.appearance.fontFamily
             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
             wrapMode: Text.WordWrap
@@ -123,20 +185,18 @@ Rectangle {
             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
         }
         Flow {
+            visible: !!root.display && !root.display?.mirrored
+                && root.others.length > 0
+                && (root.others.length === 1 || root.mirrorChooserOpen)
             Layout.fillWidth: true; Layout.preferredHeight: childrenRect.height; spacing: Theme.space1
             Repeater {
                 model: root.others
                 delegate: TextButton {
                     required property var modelData
-                    text: "Mirror on " + modelData.name
-                    enabled: root.active && root.display && !root.display.mirrored && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
+                    text: "Duplicate on " + modelData.name
+                    enabled: root.canEdit
                     onClicked: root.previewRequested("preview-mirror", [root.display.name, modelData.name])
                 }
-            }
-            TextButton {
-                text: root.display ? "Disable " + root.display.name : "Disable display"
-                enabled: root.active && root.display && !root.display.mirrored && root.displays.length >= 2 && !root.previewing && !root.controllerBusy
-                onClicked: root.previewRequested("preview-disable", [root.display.name])
             }
         }
         Repeater {
@@ -171,16 +231,29 @@ Rectangle {
         property string label: ""
         property string detail: ""
         property bool selected: false
+        property bool available: false
+        signal activated()
         readonly property real cardWidth: Math.min(150,
             Math.max(108, (root.width - Theme.space2 * 2) / 3))
         width: cardWidth
-        height: 92
+        height: 98
         radius: Theme.radiusSmall
-        color: selected ? Qt.alpha(Theme.primary, 0.10) : Theme.fillSubtle
-        border.width: selected ? 1 : 0
-        border.color: selected ? Qt.alpha(Theme.primary, 0.75) : Theme.hairline
-        Accessible.role: Accessible.StaticText
-        Accessible.name: label + ". " + detail + (selected ? ". Current mode" : "")
+        color: selected ? Qt.alpha(Theme.primary, 0.10)
+            : pointer.hovered && available ? Theme.fillHover : Theme.fillSubtle
+        border.width: selected || (pointer.hovered && available) ? 1 : 0
+        border.color: selected ? Qt.alpha(Theme.primary, 0.75)
+            : pointer.hovered && available ? Qt.alpha(Theme.primary, 0.45)
+            : Theme.hairline
+        opacity: selected || available ? 1 : 0.58
+        activeFocusOnTab: available
+        Accessible.role: Accessible.Button
+        Accessible.name: label + ". " + detail
+            + (selected ? ". Current mode" : "")
+        Accessible.checked: selected
+        Accessible.onPressAction: if (available) choice.activated()
+        Keys.onReturnPressed: if (available) choice.activated()
+        Keys.onEnterPressed: if (available) choice.activated()
+        Keys.onSpacePressed: if (available) choice.activated()
 
         ColumnLayout {
             anchors.fill: parent
@@ -223,14 +296,23 @@ Rectangle {
             }
             Text {
                 Layout.fillWidth: true
-                visible: choice.selected
-                text: "CURRENT"
-                color: Theme.primary
+                visible: choice.selected || choice.available
+                text: choice.selected ? "CURRENT" : "PREVIEW"
+                color: choice.selected ? Theme.primary : Theme.surfaceVariantText
                 horizontalAlignment: Text.AlignHCenter
                 font.family: Typefaces.headingSemiBold
                 font.weight: Font.DemiBold
                 font.pixelSize: Config.island.expandedPixelSize(7, false)
                 font.letterSpacing: 0.8
+            }
+        }
+
+        HoverHandler { id: pointer }
+        TapHandler {
+            enabled: choice.available
+            onTapped: {
+                choice.forceActiveFocus()
+                choice.activated()
             }
         }
     }
@@ -302,7 +384,7 @@ Rectangle {
                 anchors.rightMargin: 3
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 1
-                text: monitorGlyph.kind === "mirror" ? "A"
+                text: monitorGlyph.kind === "duplicate" ? "A"
                     : monitorGlyph.displayIndex === 0 ? "A" : "B"
                 color: Theme.surfaceText
                 font.family: Typefaces.headingSemiBold
