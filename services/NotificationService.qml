@@ -119,6 +119,10 @@ QtObject {
             body: plainText(notification.body).slice(0, 4096),
             urgency: notification.urgency,
             critical: critical,
+            // The sender offers an inline reply (chat apps, mail clients).
+            // It needs the live D-Bus object, so it is not persisted.
+            hasInlineReply: !!notification.hasInlineReply,
+            inlineReplyPlaceholder: String(notification.inlineReplyPlaceholder || "").slice(0, 200),
             // Milliseconds as sent over D-Bus; -1 = server default, 0 = never.
             expireTimeout: Number(notification.expireTimeout ?? -1),
             popupEligible: shouldPresent,
@@ -152,6 +156,12 @@ QtObject {
         notification.imageChanged.connect(schedule)
         notification.urgencyChanged.connect(schedule)
         notification.actionsChanged.connect(schedule)
+        // Inline reply is newer than the rest of the API; a quickshell
+        // without it must still deliver notifications.
+        if (notification.hasInlineReplyChanged)
+            notification.hasInlineReplyChanged.connect(schedule)
+        if (notification.inlineReplyPlaceholderChanged)
+            notification.inlineReplyPlaceholderChanged.connect(schedule)
         notification.closed.connect(reason => {
             const live = root.history.find(item => item.id === entry.id
                 && item.source === notification)
@@ -192,6 +202,8 @@ QtObject {
                 urgency: n.urgency, critical: critical, popupEligible: eligible,
                 expireTimeout: Number(n.expireTimeout ?? -1),
                 actions: (n.actions || []).filter(action => !!action),
+                hasInlineReply: !!n.hasInlineReply,
+                inlineReplyPlaceholder: String(n.inlineReplyPlaceholder || "").slice(0, 200),
                 timestamp: Math.max(Date.now(), old.timestamp + 1), unread: true
             })
             updated.provenance = HyprlandService.identityProvenance(
@@ -236,6 +248,8 @@ QtObject {
             body: String(body || "").slice(0, 4096),
             urgency: urgency,
             critical: critical,
+            hasInlineReply: false,
+            inlineReplyPlaceholder: "",
             expireTimeout: -1,
             popupEligible: shouldPresent,
             timestamp: Date.now(),
@@ -304,6 +318,7 @@ QtObject {
                 .slice(0, Config.notifications.historyLimit)
                 .map((entry, index) => Object.assign({}, entry, {
                     source: null, actions: [], active: false, popupEligible: false,
+                    hasInlineReply: false, inlineReplyPlaceholder: "",
                     unread: entry.unread === undefined ? index < legacyUnread : !!entry.unread
                 }))
             unread = history.filter(entry => entry.unread).length
@@ -315,7 +330,8 @@ QtObject {
         history = history.map(entry => {
             if (entry.id !== id || entry.timestamp !== timestamp)
                 return entry
-            return Object.assign({}, entry, { active: false, source: null, actions: [] })
+            return Object.assign({}, entry, { active: false, source: null, actions: [],
+                hasInlineReply: false, inlineReplyPlaceholder: "" })
         })
         persistHistory()
         if (current?.id === id && current?.timestamp === timestamp) {
@@ -344,6 +360,35 @@ QtObject {
     function visibleActions(entry): var {
         return (entry?.actions || []).filter(action =>
             plainText(action?.text || "").length > 0)
+    }
+
+    // An inline reply needs the live D-Bus notification and the API call;
+    // restored history rows, shell-generated cards and a quickshell without
+    // the call cannot answer.
+    function canReply(entry): bool {
+        return !!entry?.source && !!entry.hasInlineReply
+            && typeof entry.source.sendInlineReply === "function"
+    }
+
+    function sendReply(entry, text): void {
+        const reply = String(text || "").trim()
+        if (!canReply(entry) || reply.length === 0)
+            return
+        // A future quickshell could drop or rename the call. Fail the reply,
+        // not the whole notification service.
+        if (typeof entry.source.sendInlineReply !== "function") {
+            console.warn("Minimal: this quickshell has no inline reply API; open the app instead")
+            return
+        }
+        try {
+            entry.source.sendInlineReply(reply)
+        } catch (error) {
+            console.warn("Minimal: inline reply failed:", error)
+            return
+        }
+        // The server closes a non-resident notification after the reply and
+        // emits `closed`, which marks the card inactive. Closing it here as
+        // well would touch an already-deleted notification.
     }
 
     function queueExactFocus(provenance): void {
@@ -601,8 +646,12 @@ QtObject {
             bodyImagesSupported: false
             actionsSupported: true
             actionIconsSupported: false
-            imageSupported: false
-            inlineReplySupported: false
+            // Minimal draws `image` hints (album art, photos) as a preview.
+            // bodyImages is markup inside the body, which stays plain text.
+            imageSupported: true
+            // Chat and mail clients register an "inline-reply" action; the
+            // card shows a reply field for it.
+            inlineReplySupported: true
 
             onNotification: notification => root.receive(notification)
         }

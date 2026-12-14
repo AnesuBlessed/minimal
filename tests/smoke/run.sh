@@ -149,6 +149,21 @@ else
 fi
 
 # --- 2. every page ----------------------------------------------------------
+# The notification server tells clients which card features exist. Inline
+# replies and image previews only work when they are advertised here.
+if have_gdbus=$(timeout 10 gdbus call --session \
+        --dest org.freedesktop.Notifications \
+        --object-path /org/freedesktop/Notifications \
+        --method org.freedesktop.Notifications.GetCapabilities 2>&1); then
+    if [[ $have_gdbus == *inline-reply* && $have_gdbus == *icon-static* ]]; then
+        pass "notifications advertise inline replies and images"
+    else
+        fail "notification capabilities: $have_gdbus"
+    fi
+else
+    fail "could not read the notification capabilities: $have_gdbus"
+fi
+
 # name | open call | close call. Each must change the screen and leave the
 # shell running.
 pages=(

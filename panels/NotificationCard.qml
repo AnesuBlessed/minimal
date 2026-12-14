@@ -13,8 +13,15 @@ Rectangle {
     property bool continued: false
     readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
+    // Only path-like images are content (album art, screenshots); bare names
+    // are icon-theme lookups and belong in the small tile.
+    readonly property string previewSource: {
+        const image = String(root.entry?.image || "")
+        return image.startsWith("/") || image.startsWith("file://")
+            || image.startsWith("image://") ? image : ""
+    }
     readonly property var iconCandidates: NotificationService.iconCandidates(
-        entry?.image || "", entry?.appIcon || "")
+        root.previewSource !== "" ? "" : (entry?.image || ""), entry?.appIcon || "")
     property int iconAttempt: 0
     onIconCandidatesChanged: iconAttempt = 0
     readonly property string iconSource: iconCandidates[iconAttempt] || ""
@@ -130,6 +137,107 @@ Rectangle {
                 font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
 
+            // Media and image-rich notifications (album art, a screenshot,
+            // a received photo) get a real preview instead of a 34 px tile.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space1 + 2
+                Layout.preferredHeight: 120
+                visible: root.previewSource !== ""
+                radius: Theme.radiusMedium
+                color: Theme.fillHover
+                clip: true
+
+                Image {
+                    anchors.fill: parent
+                    source: root.previewSource
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    smooth: true
+                    sourceSize.width: 480
+                    sourceSize.height: 240
+                }
+            }
+
+            // Chat and mail senders that support inline replies get a field
+            // here; Enter or Send answers without opening the app.
+            Rectangle {
+                id: replyRow
+                Layout.fillWidth: true
+                Layout.topMargin: Theme.space1 + 2
+                Layout.preferredHeight: 32
+                visible: NotificationService.canReply(root.entry)
+                radius: height / 2
+                color: Theme.fillSubtle
+                border.width: 1
+                border.color: replyField.activeFocus
+                    ? Qt.alpha(Theme.accent, 0.55) : Theme.hairline
+
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.left: parent.left
+                    anchors.leftMargin: Theme.space3
+                    anchors.right: replySend.left
+                    anchors.rightMargin: Theme.space2
+                    visible: replyField.text.length === 0
+                    text: root.entry?.inlineReplyPlaceholder || "Reply…"
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                }
+
+                TextInput {
+                    id: replyField
+                    anchors.fill: parent
+                    anchors.leftMargin: Theme.space3
+                    anchors.rightMargin: replySend.width + Theme.space3 * 2
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.surfaceText
+                    selectionColor: Theme.fillSelected
+                    selectedTextColor: Theme.surfaceText
+                    font.family: Typefaces.soft
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    clip: true
+                    Accessible.role: Accessible.EditableText
+                    Accessible.name: root.entry?.inlineReplyPlaceholder || "Reply"
+                    onAccepted: {
+                        const reply = text
+                        text = ""
+                        NotificationService.sendReply(root.entry, reply)
+                    }
+                    Keys.onEscapePressed: {
+                        text = ""
+                        focus = false
+                    }
+                }
+
+                Text {
+                    id: replySend
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: Theme.space3
+                    text: "Send"
+                    color: replyField.text.trim().length > 0
+                        ? Theme.surfaceText : Theme.surfaceVariantText
+                    font.family: Typefaces.softMedium
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.weight: Font.Medium
+
+                    TapHandler {
+                        onTapped: {
+                            const reply = replyField.text
+                            if (reply.trim().length === 0)
+                                return
+                            replyField.text = ""
+                            NotificationService.sendReply(root.entry, reply)
+                        }
+                    }
+                }
+
+                HoverHandler { id: replyHover }
+            }
+
             // Actions get their own line under the text, sized to their
             // labels, so "Show in folder" is never cut to "Show in fol…".
             Flow {
@@ -186,6 +294,7 @@ Rectangle {
     HoverHandler { id: cardHover }
     TapHandler {
         enabled: NotificationService.canActivate(root.entry)
+            && !replyField.activeFocus && !replyHover.hovered
         onTapped: NotificationService.activate(root.entry)
     }
 

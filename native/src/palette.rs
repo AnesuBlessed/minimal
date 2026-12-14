@@ -34,6 +34,50 @@ pub fn to_hex(r: f64, g: f64, b: f64) -> String {
     format!("#{:02x}{:02x}{:02x}", c(r), c(g), c(b))
 }
 
+fn linear_channel(value: u8) -> f64 {
+    let v = value as f64 / 255.0;
+    if v <= 0.03928 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn relative_luminance(hex: &str) -> Option<f64> {
+    let (r, g, b) = parse_hex(hex)?;
+    Some(0.2126 * linear_channel(r) + 0.7152 * linear_channel(g) + 0.0722 * linear_channel(b))
+}
+
+fn contrast_ratio(a: &str, b: &str) -> Option<f64> {
+    let (lighter, darker) = {
+        let la = relative_luminance(a)?;
+        let lb = relative_luminance(b)?;
+        if la >= lb {
+            (la, lb)
+        } else {
+            (lb, la)
+        }
+    };
+    Some((lighter + 0.05) / (darker + 0.05))
+}
+
+/// Keep the scheme's tinted foreground when it already reads, otherwise use
+/// the pure foreground with the most contrast. Any background is at least
+/// ~4.58:1 from black or white, so themed text never falls below WCAG AA
+/// because a bright wallpaper seed produced a pale accent.
+fn readable_on(background: &str, preferred: &str) -> String {
+    if contrast_ratio(background, preferred).unwrap_or(0.0) >= 4.5 {
+        return preferred.to_string();
+    }
+    let black = contrast_ratio(background, "#000000").unwrap_or(0.0);
+    let white = contrast_ratio(background, "#ffffff").unwrap_or(0.0);
+    if black >= white {
+        "#000000".into()
+    } else {
+        "#ffffff".into()
+    }
+}
+
 pub fn rgb_to_hsl(r: u8, g: u8, b: u8) -> Hsl {
     let r = r as f64 / 255.0;
     let g = g as f64 / 255.0;
@@ -155,11 +199,15 @@ fn palette_for(seed: (u8, u8, u8), scheme: &str, light_mode: bool) -> Value {
     let hue = base.h + s.hue_shift;
     let chroma = s.saturation.max(0.12);
     if light_mode {
+        let primary = tone(hue, chroma, 0.40, 1.0);
+        let primary_container = tone(hue, 0.85, 0.90, chroma);
+        let on_primary = readable_on(&primary, "#ffffff");
+        let on_primary_container = readable_on(&primary_container, &tone(hue, 0.55, 0.16, chroma));
         json!({
-            "primary": tone(hue, chroma, 0.40, 1.0),
-            "onPrimary": "#ffffff",
-            "primaryContainer": tone(hue, 0.85, 0.90, chroma),
-            "onPrimaryContainer": tone(hue, 0.55, 0.16, chroma),
+            "primary": primary,
+            "onPrimary": on_primary,
+            "primaryContainer": primary_container,
+            "onPrimaryContainer": on_primary_container,
             "secondary": tone(hue + 8.0, 0.22, 0.42, chroma),
             "tertiary": tone(hue + 60.0, 0.32, 0.42, chroma),
             "surface": tone(hue, 0.30, 0.985, chroma),
@@ -175,11 +223,15 @@ fn palette_for(seed: (u8, u8, u8), scheme: &str, light_mode: bool) -> Value {
             "success": "#216e45",
         })
     } else {
+        let primary = tone(hue, chroma, 0.82, 0.78);
+        let primary_container = tone(hue, 0.65, 0.40, chroma);
+        let on_primary = readable_on(&primary, &tone(hue, 0.60, 0.18, chroma));
+        let on_primary_container = readable_on(&primary_container, &tone(hue, 0.42, 0.94, chroma));
         json!({
-            "primary": tone(hue, chroma, 0.82, 0.78),
-            "onPrimary": tone(hue, 0.60, 0.18, chroma),
-            "primaryContainer": tone(hue, 0.65, 0.40, chroma),
-            "onPrimaryContainer": tone(hue, 0.42, 0.94, chroma),
+            "primary": primary,
+            "onPrimary": on_primary,
+            "primaryContainer": primary_container,
+            "onPrimaryContainer": on_primary_container,
             "secondary": tone(hue + 8.0, 0.26, 0.82, chroma),
             "tertiary": tone(hue + 60.0, 0.40, 0.80, chroma),
             "surface": tone(hue, 0.26, 0.055, chroma),
@@ -601,5 +653,65 @@ mod app_dark_tests {
         assert_eq!(app_palette_group("light", true), "dark");
         assert_eq!(app_palette_group("dark", true), "dark");
         assert_eq!(app_palette_group("light", false), "light");
+    }
+}
+
+#[cfg(test)]
+mod contrast_tests {
+    use super::{contrast_ratio, palette_for};
+
+    /// Every generated scheme must keep body text legible on the surfaces it
+    /// is drawn on. A bright wallpaper seed previously produced a pale accent
+    /// with white ink on it; the readable foregrounds fix that.
+    #[test]
+    fn generated_palettes_meet_wcag_aa_for_text() {
+        let schemes = [
+            "scheme-vibrant",
+            "scheme-content",
+            "scheme-expressive",
+            "scheme-fidelity",
+            "scheme-fruit-salad",
+            "scheme-neutral",
+            "scheme-monochrome",
+            "scheme-rainbow",
+            "scheme-tonal-spot",
+        ];
+        let seeds = [
+            (255, 255, 255),
+            (0, 0, 0),
+            (255, 0, 0),
+            (0, 255, 0),
+            (0, 0, 255),
+            (255, 255, 0),
+            (0, 255, 255),
+            (255, 0, 255),
+            (232, 182, 76),
+            (76, 182, 232),
+            (120, 120, 120),
+            (18, 18, 22),
+        ];
+        let pairs = [
+            ("onPrimary", "primary", 4.5),
+            ("onPrimaryContainer", "primaryContainer", 4.5),
+            ("onSurface", "surface", 4.5),
+            ("onSurface", "surfaceContainer", 4.5),
+            ("onSurfaceVariant", "surfaceContainerHigh", 4.5),
+        ];
+        for scheme in schemes {
+            for seed in seeds {
+                for light in [true, false] {
+                    let palette = palette_for(seed, scheme, light);
+                    for (fg, bg, need) in pairs {
+                        let a = palette[fg].as_str().unwrap();
+                        let b = palette[bg].as_str().unwrap();
+                        let ratio = contrast_ratio(a, b).unwrap();
+                        assert!(
+                            ratio >= need,
+                            "{scheme} {seed:?} light={light}: {fg} on {bg} is {ratio:.2}, need {need}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

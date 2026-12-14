@@ -79,7 +79,7 @@ jobs:
       - name: Arch packages
         run: |
           pacman -Syu --noconfirm --needed git quickshell sway grim imagemagick jq \
-            rust gcc pkgconf systemd-libs dbus procps-ng which \
+            glib2 rust gcc pkgconf systemd-libs dbus procps-ng which \
             qt6-declarative qt6-5compat qt6-svg qt6-multimedia-ffmpeg qt6-imageformats \
             inter-font ttf-jetbrains-mono-nerd noto-fonts
           # Arch ships sway with cap_sys_nice (to raise its own priority);

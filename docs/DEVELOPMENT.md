@@ -42,9 +42,25 @@ Typical state locations: `$XDG_CONFIG_HOME/minimal/settings.json`; `$XDG_STATE_H
 
 - Multi-display restore proceeds one guarded output at a time. Layouts that require an unsafe intermediate state may not complete, and a failed restore may leave earlier safe steps applied. Restoration requires complete physical identity fields and an exact topology match; unavailable modes are rejected. Recovery must not overwrite external changes.
 - The responsive lock renderer applies only to Minimal's marked, parseable configuration, and the updater intentionally does not migrate copied user/system configuration. Backup/restore is selective, not a complete system recovery mechanism.
-- Notification inline replies, media/image-rich cards and agent-approval hooks are not implemented. Lock-screen cards are held for replay, not drawn by Hyprlock. A complete screen-reader, contrast and reduced-motion review and further adaptation of resting/notification surfaces on very small displays remain unverified.
+- Notification inline replies and content-image previews are implemented for live notifications; sender-specific agent-approval flows are not. Lock-screen cards are held for replay, not drawn by Hyprlock. Generated and fallback palettes are tested to WCAG AA for text pairs, and shell animations honor the reduced-motion setting, but a complete screen-reader review and further adaptation of resting/notification surfaces on very small displays remain unverified.
 - Independent wallpaper/palette outputs cannot be published globally atomically. The SDDM theme contains existing TODOs for additional translations/layout handling and initialization performance; investigate before promising those are complete.
 - Performance proposals are hypotheses until measured. Existing Island page-loading and service-timer behavior should be inspected before changing it; preserve the original Rofi launcher and avoid introducing a resident replacement.
+
+## Quickshell upgrades
+
+Quickshell links Qt at build time, and its QML API can change between
+releases. `scripts/quickshellctl.sh status --check` compares the Qt version
+embedded in the binary with the installed `qt6-base`. When they differ,
+`rebuild` fetches the official Arch PKGBUILD for the installed quickshell
+version, builds it against the current Qt, and installs it with a local
+package release that sorts above the distribution build; the next real
+distribution rebuild replaces it normally. `install.sh` and
+`minimal-update` run the same check and rebuild instead of leaving a shell
+that quickshell itself says may crash.
+
+The weekly **Quickshell next** workflow builds upstream git HEAD and runs the
+real headless shell suite against it, so an upstream API change is visible
+before the distribution package ships it. A failure there is advisory.
 
 ## Automated verification
 
@@ -118,6 +134,11 @@ Earlier notes reported roughly 145 ms Rofi launcher, 125 ms clipboard and 450 ms
 ./scripts/backup.sh restore SNAPSHOT-NAME config/hypr
 ./scripts/update.sh --check
 ./scripts/update.sh --apply
+
+# Quickshell and Qt (run after a distribution Qt upgrade)
+./scripts/quickshellctl.sh status
+./scripts/quickshellctl.sh rebuild
+./scripts/quickshellctl.sh verify   # real shell, headless, when sway is installed
 ```
 
 Restore is per item; `--replace` preserves the old destination in a recovery directory and `--yes` skips confirmation. The update tool requires a clean checkout and configured upstream; `--rebuild` rebuilds the current commit without fetching. Both have limits described above. The repository `LICENSE` and `sddm/silent/fonts/OFL.txt` are licensing files and must be retained.

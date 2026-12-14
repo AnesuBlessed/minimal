@@ -115,6 +115,105 @@ assert '"check-recording"' in text and "function finishRecording(" in text
 print("capture: real audio source, no probe wait, recordings verified")
 PY
 
+section "notification inline reply and image preview"
+python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+
+
+def squash(path):
+    return re.sub(r"\s+", " ", (root / path).read_text())
+
+
+service = squash("services/NotificationService.qml")
+card = squash("panels/NotificationCard.qml")
+for token in ("hasInlineReply", "inlineReplyPlaceholder", "sendInlineReply",
+              "function canReply", "function sendReply"):
+    assert token in service, f"missing {token}"
+# Signals and calls the current quickshell lacks must not break delivery.
+assert "if (notification.hasInlineReplyChanged)" in service
+assert "if (notification.inlineReplyPlaceholderChanged)" in service
+# The server must advertise the capability or clients never offer the action.
+assert "inlineReplySupported: true" in service
+assert "imageSupported: true" in service
+# A restored row has no live D-Bus object, so it must never offer a dead field.
+assert "hasInlineReply: false" in service
+assert "typeof entry.source.sendInlineReply === \"function\"" in service
+assert "NotificationService.canReply(root.entry)" in card
+assert "NotificationService.sendReply(root.entry" in card
+# Content images get a preview; bare icon names stay in the small tile.
+assert "readonly property string previewSource" in card
+assert "Image.PreserveAspectCrop" in card
+assert "root.previewSource !== \"\" ? \"\" : (entry?.image" in card
+print("inline replies and content-image previews are wired")
+PY
+
+section "fallback palette contrast"
+python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+text = Path(sys.argv[1], "core", "Theme.qml").read_text()
+
+
+def palette(name):
+    match = re.search(
+        r"readonly property var " + name + r": \(\{(.*?)\}\)", text, re.S)
+    assert match, f"no {name} palette"
+    return dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', match.group(1)))
+
+
+def luminance(color):
+    channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+              for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+def ratio(a, b):
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+pairs = [
+    ("onPrimary", "primary"), ("onPrimaryContainer", "primaryContainer"),
+    ("onSurface", "surface"), ("onSurface", "surfaceContainer"),
+    ("onSurfaceVariant", "surfaceContainerHigh"),
+]
+for name in ("fallbackDark", "fallbackLight"):
+    colors = palette(name)
+    for fg, bg in pairs:
+        value = ratio(colors[fg], colors[bg])
+        assert value >= 4.5, f"{name}: {fg} on {bg} is {value:.2f}:1"
+print("fallback text meets WCAG AA on every shipped surface")
+PY
+
+section "reduced motion gates every looping animation"
+python3 - "$ROOT" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+problems = []
+for path in root.rglob("*.qml"):
+    relative = path.relative_to(root)
+    if relative.parts[0] in ("tests", "sddm"):
+        continue
+    text = path.read_text()
+    loops = text.count("Animation.Infinite")
+    if loops == 0:
+        continue
+    gated = len(re.findall(r"reducedMotion", text))
+    if gated < loops:
+        problems.append(f"{relative}: {loops} infinite animation(s), {gated} gate(s)")
+assert not problems, "; ".join(problems)
+print("spinners and pulses stop when reduced motion is on")
+PY
+
 section "notification countdown accessibility cadence"
 python3 - "$ROOT" <<'PY'
 import re
