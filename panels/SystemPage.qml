@@ -63,8 +63,37 @@ Item {
         : NetworkService.ethernetConnected
             ? (SystemService.networkInterface || "Wired link")
             : NetworkService.connected ? NetworkService.detailLabel : ""
+    readonly property color cpuTone: SystemService.cpuPercent >= 90 ? Theme.error
+        : SystemService.cpuPercent >= 75 ? Theme.warning : Theme.tertiary
+    readonly property color cpuTemperatureTone: !SystemService.temperatureAvailable
+        ? Theme.surfaceVariantText
+        : SystemService.temperatureInt >= 85 ? Theme.error
+        : SystemService.temperatureInt >= 75 ? Theme.warning
+        : Theme.surfaceVariantText
+    readonly property string cpuStateLabel: !SystemService.cpuAvailable ? "No data"
+        : SystemService.cpuPercent >= 90 ? "Heavy"
+        : SystemService.cpuPercent >= 75 ? "Busy" : "Nominal"
+    readonly property int cpuAveragePercent: averagePercent(SystemService.cpuHistory)
+    readonly property int cpuPeakPercent: peakPercent(SystemService.cpuHistory)
     readonly property real rowHeight: Math.max(1,
         (height - Theme.space2) / 2)
+
+    function averagePercent(values): int {
+        const list = values || []
+        if (list.length === 0)
+            return 0
+        let total = 0
+        for (const value of list)
+            total += Number(value) || 0
+        return Math.round(total / list.length * 100)
+    }
+
+    function peakPercent(values): int {
+        let peak = 0
+        for (const value of values || [])
+            peak = Math.max(peak, Number(value) || 0)
+        return Math.round(peak * 100)
+    }
 
     GridLayout {
         anchors.fill: parent
@@ -87,22 +116,53 @@ Item {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.space3
-                spacing: Theme.space1
+                spacing: Theme.space2
 
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: Theme.space2
+
                     Kicker {
                         Layout.fillWidth: true
-                        text: "Processor · last " + SystemService.historyWindowLabel
+                        text: "Processor"
                     }
                     Text {
-                        text: SystemService.temperatureAvailable
-                            ? "CPU " + SystemService.temperatureInt + "°C" : "CPU temp —"
-                        color: Theme.surfaceVariantText
-                        font.family: Typefaces.numeral
+                        text: root.cpuStateLabel
+                        color: root.cpuTone
+                        font.family: Typefaces.headingSemiBold
                         font.pixelSize: Config.island.expandedPixelSize(
-                            Theme.textCaption, false)
-                        font.features: { "tnum": 1 }
+                            Theme.textMicro, false)
+                        font.weight: Font.DemiBold
+                        font.capitalization: Font.AllUppercase
+                        font.letterSpacing: 0.8
+                    }
+                    Rectangle {
+                        Layout.preferredHeight: 19
+                        implicitWidth: temperatureRow.implicitWidth + Theme.space3
+                        radius: height / 2
+                        color: Qt.alpha(root.cpuTemperatureTone, 0.10)
+                        border.width: 1
+                        border.color: Qt.alpha(root.cpuTemperatureTone, 0.22)
+
+                        RowLayout {
+                            id: temperatureRow
+                            anchors.centerIn: parent
+                            spacing: Theme.space1
+                            Text {
+                                text: Icons.thermometer
+                                color: root.cpuTemperatureTone
+                                font.family: Icons.family
+                                font.pixelSize: Config.island.expandedPixelSize(9, true)
+                            }
+                            Text {
+                                text: SystemService.temperatureAvailable
+                                    ? SystemService.temperatureInt + "°C" : "—"
+                                color: root.cpuTemperatureTone
+                                font.family: Typefaces.numeral
+                                font.pixelSize: Config.island.expandedPixelSize(10, false)
+                                font.features: { "tnum": 1 }
+                            }
+                        }
                     }
                 }
 
@@ -111,28 +171,53 @@ Item {
                     Layout.preferredHeight: Config.island.expandedPixelSize(38, false)
                     spacing: Theme.space2
 
-                    Text {
-                        objectName: "system-cpu-now"
-                        text: SystemService.cpuAvailable
-                            ? SystemService.cpuPercent + "%" : "—"
-                        color: SystemService.cpuPercent >= 90 ? Theme.error
-                            : SystemService.cpuPercent >= 75 ? Theme.warning
-                            : Theme.surfaceText
-                        font.family: Typefaces.numeral
-                        font.pixelSize: Config.island.expandedPixelSize(30, false)
-                        font.weight: Font.DemiBold
-                        font.features: { "tnum": 1 }
+                    Item {
+                        implicitWidth: cpuValue.implicitWidth
+                            + cpuUnit.implicitWidth + 1
+                        implicitHeight: cpuValue.implicitHeight
+
+                        Text {
+                            id: cpuValue
+                            objectName: "system-cpu-now"
+                            text: SystemService.cpuAvailable
+                                ? SystemService.cpuPercent : "—"
+                            color: root.cpuTone
+                            font.family: Typefaces.numeral
+                            font.pixelSize: Config.island.expandedPixelSize(34, false)
+                            font.features: { "tnum": 1 }
+                        }
+                        Text {
+                            id: cpuUnit
+                            anchors.left: cpuValue.right
+                            anchors.baseline: cpuValue.baseline
+                            visible: SystemService.cpuAvailable
+                            text: "%"
+                            color: Qt.alpha(root.cpuTone, 0.7)
+                            font.family: Typefaces.softMedium
+                            font.weight: Font.Medium
+                            font.pixelSize: Config.island.expandedPixelSize(12, false)
+                        }
                     }
-                    Text {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: SystemService.cpuModel
-                        color: Theme.surfaceVariantText
-                        elide: Text.ElideRight
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: Config.island.expandedPixelSize(8, false)
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        verticalAlignment: Text.AlignVCenter
+                        spacing: 1
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Current load"
+                            color: Theme.surfaceVariantText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(
+                                Theme.textMicro, false)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: SystemService.cpuModel
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            font.family: Typefaces.softMedium
+                            font.weight: Font.Medium
+                            font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        }
                     }
                 }
 
@@ -144,7 +229,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: Theme.fillSubtle
+                        color: Qt.alpha(Theme.surfaceContainer, 0.34)
                         border.width: 1
                         border.color: Theme.hairline
                     }
@@ -161,11 +246,9 @@ Item {
                             : SystemService.cpuAvailable ? [SystemService.cpuUsage] : []
                         capacity: SystemService.historyLength
                         maxValue: 1
-                        lineColor: SystemService.cpuPercent >= 90 ? Theme.error
-                            : SystemService.cpuPercent >= 75 ? Theme.warning
-                            : Theme.tertiary
-                        fillOpacity: 0.18
-                        lineWidth: 1.5
+                        lineColor: root.cpuTone
+                        fillOpacity: 0.22
+                        lineWidth: 1.6
                         showHead: true
                     }
 
@@ -195,6 +278,22 @@ Item {
                         color: Theme.surfaceVariantText
                         font.family: Typefaces.numeral
                         font.pixelSize: Config.island.expandedPixelSize(7, false)
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space2
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Avg " + root.cpuAveragePercent + "%  ·  Peak "
+                            + root.cpuPeakPercent + "%  ·  last "
+                            + SystemService.historyWindowLabel
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.numeral
+                        font.pixelSize: Config.island.expandedPixelSize(8, false)
+                        font.features: { "tnum": 1 }
                     }
                 }
             }
@@ -299,30 +398,80 @@ Item {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: Theme.space3
-                spacing: Theme.space1
+                spacing: Theme.space2
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Kicker { Layout.fillWidth: true; text: "Network" }
+                    spacing: Theme.space2
+
                     Rectangle {
-                        Layout.preferredHeight: 18
+                        Layout.preferredWidth: 24
+                        Layout.preferredHeight: 24
+                        Layout.alignment: Qt.AlignTop
+                        radius: 7
+                        color: Qt.alpha(root.networkStateColor, 0.12)
+                        border.width: 1
+                        border.color: Qt.alpha(root.networkStateColor, 0.24)
+                        Text {
+                            anchors.centerIn: parent
+                            text: NetworkService.icon
+                            color: root.networkStateColor
+                            font.family: Icons.family
+                            font.pixelSize: Config.island.expandedPixelSize(12, true)
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Theme.space2
+                            Kicker {
+                                Layout.fillWidth: true
+                                text: "Network"
+                            }
+                            Text {
+                                visible: root.networkDetail.length > 0
+                                text: root.networkDetail
+                                textFormat: Text.PlainText
+                                color: Theme.surfaceVariantText
+                                elide: Text.ElideLeft
+                                font.family: Typefaces.numeral
+                                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                                font.features: { "tnum": 1 }
+                            }
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.networkName
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            elide: Text.ElideRight
+                            font.family: Typefaces.softMedium
+                            font.pixelSize: Config.island.expandedPixelSize(13, false)
+                            font.weight: Font.Medium
+                        }
+                    }
+                    Rectangle {
+                        Layout.preferredHeight: 20
+                        Layout.alignment: Qt.AlignTop
                         Layout.minimumWidth: 50
                         implicitWidth: statePillContent.implicitWidth + Theme.space2
                         radius: height / 2
-                        color: Qt.alpha(root.networkStateColor, 0.14)
+                        color: Qt.alpha(root.networkStateColor, 0.12)
                         border.width: 1
-                        border.color: Qt.alpha(root.networkStateColor, 0.34)
+                        border.color: Qt.alpha(root.networkStateColor, 0.30)
                         RowLayout {
                             id: statePillContent
                             anchors.fill: parent
                             anchors.leftMargin: Theme.space1
                             anchors.rightMargin: Theme.space1
                             spacing: Theme.space1
-                            Text {
-                                text: NetworkService.icon
+                            Rectangle {
+                                width: 5
+                                height: 5
+                                radius: 2.5
                                 color: root.networkStateColor
-                                font.family: Icons.family
-                                font.pixelSize: Config.island.expandedPixelSize(9, true)
                             }
                             Text {
                                 text: root.networkStateLabel
@@ -337,74 +486,50 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.networkName
-                        textFormat: Text.PlainText
-                        color: Theme.surfaceText
-                        elide: Text.ElideRight
-                        font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
-                        font.weight: Font.Medium
-                    }
-                    Text {
-                        visible: root.networkDetail.length > 0
-                        text: root.networkDetail
-                        textFormat: Text.PlainText
-                        color: Theme.surfaceVariantText
-                        elide: Text.ElideLeft
-                        font.family: Typefaces.numeral
-                        font.pixelSize: Config.island.expandedPixelSize(8, false)
-                        font.features: { "tnum": 1 }
-                    }
-                }
+                    spacing: Theme.space2
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.space3
-                    Text {
-                        text: "↓ " + (SystemService.networkAvailable
-                            ? SystemService.downRateLabel : "—")
-                        color: Theme.primary
-                        font.family: Typefaces.numeral
-                        font.pixelSize: Config.island.expandedPixelSize(
-                            Theme.textBody, false)
-                        font.weight: Font.Medium
-                        font.features: { "tnum": 1 }
+                    RateTile {
+                        Layout.fillWidth: true
+                        label: "Download"
+                        value: SystemService.networkAvailable
+                            ? SystemService.downRateLabel : "—"
+                        tone: Theme.primary
+                        arrow: "↓"
                     }
-                    Text {
-                        text: "↑ " + (SystemService.networkAvailable
-                            ? SystemService.upRateLabel : "—")
-                        color: Theme.secondary
-                        font.family: Typefaces.numeral
-                        font.pixelSize: Config.island.expandedPixelSize(
-                            Theme.textBody, false)
-                        font.weight: Font.Medium
-                        font.features: { "tnum": 1 }
+                    RateTile {
+                        Layout.fillWidth: true
+                        label: "Upload"
+                        value: SystemService.networkAvailable
+                            ? SystemService.upRateLabel : "—"
+                        tone: Theme.secondary
+                        arrow: "↑"
                     }
-                    Item { Layout.fillWidth: true }
                 }
 
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.minimumHeight: 28
-                    spacing: Theme.space1
+                    Layout.minimumHeight: 36
+                    spacing: 2
                     RowLayout {
                         Layout.fillWidth: true
-                        Kicker { Layout.fillWidth: true; text: "Rate · B/s · last " + SystemService.historyWindowLabel }
+                        Kicker {
+                            Layout.fillWidth: true
+                            text: "Throughput · B/s · last "
+                                + SystemService.historyWindowLabel
+                        }
                         RowLayout {
                             spacing: Theme.space2
                             Rectangle { width: 5; height: 5; radius: 2.5; color: Theme.primary }
                             Text {
-                                text: "↓ Down"
+                                text: "Down"
                                 color: Theme.surfaceVariantText
                                 font.family: Config.appearance.fontFamily
                                 font.pixelSize: Config.island.expandedPixelSize(7, false)
                             }
                             Rectangle { width: 5; height: 5; radius: 2.5; color: Theme.secondary }
                             Text {
-                                text: "↑ Up"
+                                text: "Up"
                                 color: Theme.surfaceVariantText
                                 font.family: Config.appearance.fontFamily
                                 font.pixelSize: Config.island.expandedPixelSize(7, false)
@@ -418,7 +543,7 @@ Item {
                         Rectangle {
                             anchors.fill: parent
                             radius: Theme.radiusSmall
-                            color: Theme.fillSubtle
+                            color: Qt.alpha(Theme.surfaceContainer, 0.34)
                             border.width: 1
                             border.color: Theme.hairline
                         }
@@ -437,8 +562,8 @@ Item {
                             minimumScale: 1024
                             lineColor: Theme.primary
                             secondColor: Theme.secondary
-                            fillOpacity: 0.16
-                            lineWidth: 1.3
+                            fillOpacity: 0.18
+                            lineWidth: 1.4
                             showHead: false
                         }
                     }
@@ -463,15 +588,53 @@ Item {
                 anchors.margins: Theme.space3
                 spacing: Theme.space1
 
-                Kicker {
+                RowLayout {
                     Layout.fillWidth: true
-                    text: "This device"
+                    spacing: Theme.space2
+
+                    Kicker {
+                        Layout.fillWidth: true
+                        text: "This device"
+                    }
+                    Rectangle {
+                        Layout.preferredHeight: 20
+                        implicitWidth: uptimeRow.implicitWidth + Theme.space3
+                        radius: height / 2
+                        color: Theme.fillSubtle
+                        border.width: 1
+                        border.color: Theme.hairline
+
+                        RowLayout {
+                            id: uptimeRow
+                            anchors.centerIn: parent
+                            spacing: Theme.space1
+                            Text {
+                                text: Icons.clock
+                                color: Theme.surfaceVariantText
+                                font.family: Icons.family
+                                font.pixelSize: Config.island.expandedPixelSize(9, true)
+                            }
+                            Text {
+                                text: "Up " + SystemService.uptimeLabel
+                                color: Theme.surfaceVariantText
+                                font.family: Typefaces.numeral
+                                font.pixelSize: Config.island.expandedPixelSize(8, false)
+                                font.features: { "tnum": 1 }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.hairline
                 }
 
                 SystemInfoRow {
                     objectName: "system-device-gpu"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    icon: Icons.gpu
                     label: "GPU"
                     value: SystemService.gpuModel
                     accent: Theme.primary
@@ -479,7 +642,7 @@ Item {
                 SystemInfoRow {
                     objectName: "system-device-display"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    icon: Icons.monitor
                     label: "Display"
                     value: root.displayResolution
                     accent: Theme.tertiary
@@ -487,7 +650,7 @@ Item {
                 SystemInfoRow {
                     objectName: "system-device-os"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    icon: Icons.layers
                     label: "OS"
                     value: root.osLabel
                     accent: Theme.secondary
@@ -495,19 +658,65 @@ Item {
                 SystemInfoRow {
                     objectName: "system-device-battery"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
+                    icon: BatteryService.available
+                        ? BatteryService.icon : Icons.plugZap
                     label: "Battery"
                     value: root.batteryHealthLabel
                     accent: BatteryService.healthAvailable
                         ? Theme.warning : Theme.surfaceVariantText
                 }
-                SystemInfoRow {
-                    objectName: "system-device-uptime"
+                Item { Layout.fillHeight: true }
+            }
+        }
+    }
+
+    component RateTile: Rectangle {
+        id: rate
+        property string label: ""
+        property string value: "—"
+        property color tone: Theme.primary
+        property string arrow: "↓"
+        implicitHeight: 36
+        radius: Theme.radiusSmall
+        color: Qt.alpha(rate.tone, 0.07)
+        border.width: 1
+        border.color: Qt.alpha(rate.tone, 0.16)
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.space2
+            anchors.rightMargin: Theme.space2
+            spacing: Theme.space1
+
+            Text {
+                text: rate.arrow
+                color: rate.tone
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                font.weight: Font.DemiBold
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+                Text {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 18
-                    label: "Uptime"
-                    value: SystemService.uptimeLabel
-                    accent: Theme.warning
+                    text: rate.label
+                    color: Theme.surfaceVariantText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.headingSemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(7, false)
+                    font.weight: Font.DemiBold
+                    font.capitalization: Font.AllUppercase
+                    font.letterSpacing: 0.7
+                }
+                Text {
+                    Layout.fillWidth: true
+                    text: rate.value
+                    color: Theme.surfaceText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(12, false)
+                    font.features: { "tnum": 1 }
                 }
             }
         }
