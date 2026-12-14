@@ -248,6 +248,16 @@ main() {
     if [[ -n $moved_from ]]; then
         printf 'The checkout now lives in %s.\n' "$root"
     fi
+    # A system upgrade can replace Qt under quickshell. Do not leave a shell
+    # that quickshell itself says may crash; rebuild it now and keep the
+    # update usable even when the rebuild cannot run.
+    if [[ $(./scripts/quickshellctl.sh status 2>/dev/null \
+            | sed -n 's/^STATE=//p') == mismatch ]]; then
+        note "quickshell needs a rebuild for the installed Qt; rebuilding..."
+        if ! ./scripts/quickshellctl.sh rebuild --yes; then
+            note "quickshell rebuild failed; run scripts/quickshellctl.sh rebuild when ready."
+        fi
+    fi
     write_whats_new "$before_full"
     # No surprise reboot: the user chooses now, later, or --reboot up front.
     finish_update

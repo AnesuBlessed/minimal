@@ -1,0 +1,68 @@
+name: Quickshell next
+
+# Quickshell links Qt at build time and its QML API can change between
+# releases. The normal CI installs the distribution package; this job builds
+# upstream's current git HEAD and runs the real shell against it, so an
+# upstream change that would break Minimal is visible before it reaches the
+# repositories. A failure here is advisory: the distribution package still
+# works until it is upgraded.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-next:
+    name: Real shell on quickshell git
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 60
+    steps:
+      - name: Build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git base-devel sudo \
+            cli11 cmake ninja qt6-base qt6-declarative qt6-svg qt6-wayland \
+            qt6-shadertools qt6-5compat qt6-multimedia-ffmpeg qt6-imageformats \
+            spirv-tools vulkan-headers wayland-protocols cpptrace jemalloc \
+            libdrm libpipewire libxcb mesa pam polkit wayland libglvnd \
+            sway grim imagemagick jq glib2 rust gcc pkgconf systemd-libs dbus \
+            procps-ng which inter-font ttf-jetbrains-mono-nerd noto-fonts
+          # Arch ships sway with cap_sys_nice; an unprivileged container
+          # cannot exec a binary that asks for it.
+          setcap -r "$(command -v sway)" 2>/dev/null || true
+
+      - name: Build quickshell from upstream
+        run: |
+          useradd -m builder
+          printf 'builder ALL=(ALL) NOPASSWD: ALL\n' > /etc/sudoers.d/builder
+          su builder -c '
+            set -e
+            git clone --depth 1 https://aur.archlinux.org/quickshell-git.git /tmp/qs
+            cd /tmp/qs
+            makepkg -s --noconfirm
+          '
+          pacman -U --noconfirm /tmp/qs/quickshell-git-*.pkg.tar.zst
+          quickshell --version
+
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: native/target
+          key: smoke-native-${{ hashFiles('native/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Build native components
+        run: bash scripts/build-native.sh "$PWD" "$PWD/build"
+      - name: Run the real shell
+        run: |
+          useradd -m tester
+          chown -R tester: "$PWD"
+          runuser -u tester -- env GITHUB_ACTIONS=true bash tests/smoke/run.sh
+      - name: Keep screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-shell-smoke-next
+          path: build/smoke
+          if-no-files-found: ignore

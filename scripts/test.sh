@@ -28,7 +28,7 @@ if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
 fi
 
 suites=(lint rust native-clients agents qml installer app-theme avatar backup bench display
-    lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library shell)
+    lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library quickshell shell)
 slow=(display)
 # Run only when named: the real shell needs quickshell, sway and grim (the
 # "Real shell (headless)" CI job runs it on Arch).
@@ -142,6 +142,7 @@ EOF
     return $status
 }
 suite_qml() { bash tests/qml-tests.sh; }
+suite_quickshell() { bash tests/quickshell-tests.sh; }
 suite_smoke() {
     local tool
     for tool in quickshell sway grim magick dbus-run-session; do

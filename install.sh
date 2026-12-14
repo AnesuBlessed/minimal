@@ -999,6 +999,17 @@ fi
 # -----------------------------------------------------------------------------
 # 9. Verification
 # -----------------------------------------------------------------------------
+# Quickshell links Qt at build time. A fresh install may have just upgraded
+# Qt, leaving the distribution's quickshell built against the previous one;
+# quickshell warns that it may crash. Rebuild before verifying so the first
+# login does not start a mismatched shell.
+if [[ $(bash "$ROOT_DIR/scripts/quickshellctl.sh" status 2>/dev/null \
+        | sed -n 's/^STATE=//p') == mismatch ]]; then
+    log_info "Rebuilding quickshell for the installed Qt..."
+    bash "$ROOT_DIR/scripts/quickshellctl.sh" rebuild --yes \
+        || log_warn "Could not rebuild quickshell; run scripts/quickshellctl.sh rebuild before logging in."
+fi
+
 install_stage 7
 log_info "Verifying installation..."
 # The way into the desktop after the reboot: SDDM enabled, the graphical

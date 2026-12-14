@@ -117,15 +117,15 @@ done
 required_failures=$missing_core
 
 # Quickshell links Qt at build time. A distro Qt upgrade without a matching
-# quickshell rebuild can crash the shell; quickshell says so at startup. The
-# build-time version is embedded in the binary, so compare it with the
-# installed package instead of waiting for a crash.
-if command -v quickshell >/dev/null 2>&1 && command -v pacman >/dev/null 2>&1; then
-    qs_qt=$(grep -aoE '6\.[0-9]+\.[0-9]+' "$(command -v quickshell)" 2>/dev/null \
-        | sort -Vu | tail -n 1 || true)
-    sys_qt=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
-    if [[ -n $qs_qt && -n $sys_qt && $qs_qt != "$sys_qt" ]]; then
-        log_warn "quickshell was built against Qt $qs_qt but Qt $sys_qt is installed; rebuild it (paru -S --rebuild quickshell) or the shell may crash"
+# quickshell rebuild can crash the shell; quickshell says so at startup.
+# quickshellctl compares the embedded Qt with the installed package and is the
+# single implementation the installer and updater also use.
+if command -v quickshell >/dev/null 2>&1; then
+    qs_status=$(bash "$MINIMAL_ROOT/scripts/quickshellctl.sh" status 2>/dev/null || true)
+    if [[ $qs_status == *STATE=mismatch* ]]; then
+        qs_build=$(sed -n 's/^BUILD_QT=//p' <<< "$qs_status")
+        qs_system=$(sed -n 's/^SYSTEM_QT=//p' <<< "$qs_status")
+        log_warn "quickshell was built against Qt $qs_build but Qt $qs_system is installed; rebuild it with scripts/quickshellctl.sh rebuild or the shell may crash"
     fi
 fi
 fi

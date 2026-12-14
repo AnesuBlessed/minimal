@@ -36,6 +36,12 @@ report() {
         printf 'minimal     local changes present\n'
     fi
     have quickshell && printf 'quickshell  %s\n' "$(run quickshell --version | head -n 1)"
+    if have quickshell && have pacman; then
+        qs_status=$(run bash "$ROOT/scripts/quickshellctl.sh" status 2>/dev/null || true)
+        printf 'quickshell  Qt built %s, system %s\n' \
+            "$(sed -n 's/^BUILD_QT=//p' <<< "$qs_status")" \
+            "$(sed -n 's/^SYSTEM_QT=//p' <<< "$qs_status")"
+    fi
     have hyprctl && printf 'hyprland    %s\n' "$(run hyprctl version | head -n 1)"
     printf 'rollback    %s\n' "$(bash "$ROOT/scripts/rollback.sh" status 2>/dev/null || echo unknown)"
     printf 'kernel      %s\n' "$(uname -r)"
