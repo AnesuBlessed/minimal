@@ -115,8 +115,10 @@ QtObject {
         : expandedContentHeight
 
     function statePriority(state): int {
+        // A real notification outranks the brief capture confirmation: a
+        // screenshot produces both at once, and the card is the useful one.
         if (state === screenshot)
-            return 55
+            return 42
         if (state === expanded)
             return 50
         if (state === notification)

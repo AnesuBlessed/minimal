@@ -1146,6 +1146,50 @@ grep -Fq 'This display is mirroring' "$ROOT/panels/DisplayScaleControl.qml"
 grep -Fq 'Projection options' "$ROOT/panels/DisplaySpecialControl.qml"
 grep -Fq 'root.display?.mirrored' "$ROOT/panels/DisplayScaleControl.qml"
 
+# The projection cards are the primary control, not decoration: they preview
+# Extend/Duplicate/Disable when tapped, and they live in the Displays section
+# rather than behind Advanced.
+grep -Fq 'function applyProjection(kind: string)' "$ROOT/panels/DisplaySpecialControl.qml"
+grep -Fq 'signal activated()' "$ROOT/panels/DisplaySpecialControl.qml"
+grep -Fq 'enabled: choice.available' "$ROOT/panels/DisplaySpecialControl.qml"
+grep -Fq 'text: "Duplicate on "' "$ROOT/panels/DisplaySpecialControl.qml"
+python3 - "$ROOT/panels/SettingsPage.qml" <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+projection = text.index("DisplaySpecialControl {")
+advanced = text.index('summary: "Exact position')
+assert projection < advanced, "projection choices must be outside Advanced"
+PY
+
+section "calendar week placement"
+grep -Fq 'text: "Week " + root.isoWeek(root.selectedDate)' \
+    "$ROOT/panels/CalendarPage.qml"
+if grep -Fq '" · Day "' "$ROOT/panels/CalendarPage.qml"; then
+    fail "the week/day footnote must not sit under the calendar facts"
+fi
+
+section "notification presentation outranks capture feedback"
+python3 - "$ROOT/island/IslandController.qml" "$ROOT/island/Island.qml" <<'PY'
+import re
+import sys
+
+controller = open(sys.argv[1]).read()
+island = open(sys.argv[2]).read()
+
+
+def priority(state):
+    match = re.search(r"if \(state === %s\)\s*\n\s*return (\d+)" % state, controller)
+    assert match, f"missing {state} priority"
+    return int(match.group(1))
+
+
+assert priority("screenshot") < priority("notification"), (
+    "a screenshot confirmation must not replace a real notification")
+assert "const waiting = NotificationService.current" in island, (
+    "notification presentation must not wait for the native bridge to be active")
+assert "if (!presentationTarget || !NotificationBridge.active)" not in island
+PY
+
 section "shared empty-media artwork"
 grep -Fq 'MediaEmptyArtwork' "$ROOT/panels/DashboardMediaCard.qml"
 grep -Fq 'MediaEmptyArtwork' "$ROOT/panels/MediaPage.qml"

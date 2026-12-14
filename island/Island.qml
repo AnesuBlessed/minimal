@@ -36,22 +36,27 @@ PanelWindow {
     // open Island page. Reconcile after state transitions have settled.
     property bool notificationSurfaceHeld: false
     function reconcileNotificationSurface(): void {
-        if (!presentationTarget || !NotificationBridge.active) {
+        if (!presentationTarget) {
             if (notificationSurfaceHeld) {
                 notificationSurfaceHeld = false
                 NotificationBridge.release("surface")
             }
             return
         }
-        if (islandController.visualState !== islandController.notification
+        // The notification service is the source of truth for whether a card
+        // is waiting. Requiring the native bridge to be active first made the
+        // first card (or a card arriving while the bridge restarted) wait for
+        // a hover before it appeared.
+        const waiting = NotificationService.current
+        if (waiting && islandController.visualState !== islandController.notification
                 && !islandController.transientActive
                 && !islandController.expandedActive
                 && !islandController.dismissing
-                && !islandController.notificationDismissing
-                && NotificationService.current)
-            islandController.showNotification(NotificationService.current.critical)
-        const blocked = islandController.visualState !== islandController.notification
-            || islandController.notificationDismissing
+                && !islandController.notificationDismissing)
+            islandController.showNotification(waiting.critical)
+        const blocked = !!waiting && (islandController.visualState
+            !== islandController.notification
+            || islandController.notificationDismissing)
         if (blocked && !notificationSurfaceHeld) {
             notificationSurfaceHeld = true
             NotificationBridge.hold("surface")
