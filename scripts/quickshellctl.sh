@@ -37,11 +37,12 @@ say() { printf 'quickshellctl: %s\n' "$*"; }
 die() { printf 'quickshellctl: %s\n' "$*" >&2; exit 1; }
 
 installed_version() {
-    "$PACMAN" -Q "$PKGNAME" 2>/dev/null | awk 'NR == 1 { print $2 }'
+    # A package that is absent exits nonzero; state must still be printable.
+    "$PACMAN" -Q "$PKGNAME" 2>/dev/null | awk 'NR == 1 { print $2 }' || true
 }
 
 system_qt() {
-    "$PACMAN" -Q qt6-base 2>/dev/null | awk 'NR == 1 { print $2 }' | cut -d- -f1
+    "$PACMAN" -Q qt6-base 2>/dev/null | awk 'NR == 1 { print $2 }' | cut -d- -f1 || true
 }
 
 # The Qt version linked when the binary was built. Quickshell itself prints
@@ -52,7 +53,7 @@ build_qt() {
     [[ -n $binary && -r $binary ]] || return 0
     command -v strings >/dev/null 2>&1 || return 0
     strings -a "$binary" 2>/dev/null \
-        | grep -aoE '6\.[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1
+        | grep -aoE '6\.[0-9]+(\.[0-9]+)+' | sort -Vu | tail -n 1 || true
 }
 
 status_text() {

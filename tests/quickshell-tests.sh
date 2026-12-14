@@ -50,6 +50,13 @@ grep -qx 'STATE=ok' <<< "$out" || fail "matching Qt not accepted: $out"
 bash "$ROOT/scripts/quickshellctl.sh" status --check >/dev/null \
     || fail "status --check rejected matching versions"
 
+section "status: a missing package is a clean report, not a crash"
+rc=0
+out=$(PACMAN=false bash "$ROOT/scripts/quickshellctl.sh" status) || rc=$?
+[[ $rc == 1 ]] || fail "missing package must exit 1, got $rc"
+grep -qx 'INSTALLED=missing' <<< "$out" || fail "missing package not reported: $out"
+grep -qx 'STATE=missing' <<< "$out" || fail "missing state not reported: $out"
+
 section "plan: local release sorts above the distributor's"
 out=$(bash "$ROOT/scripts/quickshellctl.sh" plan)
 grep -qx 'PKGVER=0.3.2' <<< "$out" || fail "pkgver: $out"
