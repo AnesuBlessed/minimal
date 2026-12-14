@@ -212,10 +212,10 @@ Item {
                             Layout.fillWidth: true
                             Kicker {
                                 Layout.fillWidth: true
-                                text: Qt.formatDate(root.selectedDate, "yyyy")
+                                text: "Week " + root.isoWeek(root.selectedDate)
                             }
                             Text {
-                                text: Math.floor(root.yearProgress * 100) + "%"
+                                text: "Year " + Math.floor(root.yearProgress * 100) + "%"
                                 color: Theme.surfaceVariantText
                                 font.family: Config.appearance.fontFamily
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
@@ -246,17 +246,6 @@ Item {
                     font.family: Typefaces.softMedium
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: "Week " + root.isoWeek(root.selectedDate)
-                        + " · Day " + root.dayOfYear(root.selectedDate)
-                        + " of " + root.daysInYear(root.selectedDate.getFullYear())
-                    color: Theme.surfaceVariantText
-                    wrapMode: Text.WordWrap
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                    font.features: { "tnum": 1 }
                 }
                 // Shown only once a calendar source fills `events`.
                 Text {
