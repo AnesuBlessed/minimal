@@ -26,7 +26,8 @@
 #
 #   session-services.sh install   write the units (installer; idempotent)
 #   session-services.sh start     autostart: bring the helpers up for this login
-#   session-services.sh stop      logout: stop them
+#   session-services.sh stop      logout: stop them (units and direct helpers)
+#   session-services.sh stop-direct  stop only helpers started without systemd
 #   session-services.sh status    OK|FAIL|NOTE lines (self-check, minimal-doctor)
 #   session-services.sh run-polkit | run-usbd | run-hypridle
 #   session-services.sh run-clipboard text|image
@@ -133,6 +134,91 @@ user_manager() {
     return 1
 }
 
+# Where direct-mode helpers record their pid. Same rule as lock.sh: the user's
+# runtime dir when it is usable, otherwise the user cache (never world-writable
+# /tmp). Prints the directory.
+direct_dir() {
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR && ! -L $XDG_RUNTIME_DIR ]]; then
+        printf '%s/minimal' "$XDG_RUNTIME_DIR"
+    else
+        printf '%s/minimal' "${XDG_CACHE_HOME:-$HOME/.cache}"
+    fi
+}
+
+# Kernel start time of a pid (field 22 of /proc/<pid>/stat), so a recycled pid
+# is never signalled. Empty when the process is gone.
+proc_starttime() { # pid
+    local line rest fields=()
+    { IFS= read -r line < "/proc/$1/stat"; } 2>/dev/null || return 1
+    rest=${line##*) }
+    read -r -a fields <<< "$rest"
+    printf '%s' "${fields[19]:-}"
+}
+
+# `run-*` invocations are the direct (no systemd) helpers. Record `pid start`
+# before exec'ing the real program: exec keeps the pid, so stop_services can
+# end exactly this instance later and never an unrelated process that reused
+# the number.
+record_direct_pid() { # name
+    local dir file start
+    # A unit (systemd) owns its process; no pid file is needed there.
+    [[ -z ${INVOCATION_ID:-} ]] || return 0
+    dir=$(direct_dir)
+    start=$(proc_starttime "$$") || return 0
+    [[ -n $start ]] || return 0
+    { mkdir -p -- "$dir" && chmod 700 "$dir"; } 2>/dev/null || return 0
+    file=$dir/session-helper-$1.pid
+    # Private write + rename: a reader never sees half a line.
+    if ! (umask 077; printf '%s %s\n' "$$" "$start" > "$file.tmp.$$" \
+            && mv -f -- "$file.tmp.$$" "$file") 2>/dev/null; then
+        rm -f -- "$file.tmp.$$" 2>/dev/null || true
+    fi
+    return 0
+}
+
+# Signal a recorded direct helper and its descendants. start_direct puts each
+# helper in its own session (setsid), so the process group is signalled too
+# when the pid really is that group's leader: a wrapper script that forked
+# children (wl-paste --watch, for one) has them closed with it. The check
+# keeps a recycled pid that is not a group leader from hitting its caller's
+# group. $2 is the signal.
+direct_signal() { # pid signal
+    local line rest fields=()
+    if { IFS= read -r line < "/proc/$1/stat"; } 2>/dev/null; then
+        rest=${line##*) }
+        read -r -a fields <<< "$rest"
+        if [[ ${fields[2]:-} == "$1" ]]; then
+            kill "-$2" -- "-$1" 2>/dev/null && return 0
+        fi
+    fi
+    kill "-$2" "$1" 2>/dev/null || true
+}
+
+# Stop the helpers recorded by record_direct_pid. Shared with `stop`.
+stop_direct() {
+    local dir file pid start now_start i
+    dir=$(direct_dir)
+    for file in "$dir"/session-helper-*.pid; do
+        [[ -f $file && ! -L $file ]] || continue
+        read -r pid start 2>/dev/null < "$file" || pid=
+        [[ $pid =~ ^[0-9]+$ ]] || { rm -f -- "$file"; continue; }
+        now_start=$(proc_starttime "$pid") || now_start=''
+        if [[ -n $start && $now_start == "$start" ]]; then
+            direct_signal "$pid" TERM
+            for ((i = 0; i < 20; i++)); do
+                now_start=$(proc_starttime "$pid") || now_start=''
+                [[ -n $now_start && $now_start == "$start" ]] || break
+                sleep 0.05
+            done
+            if [[ -n ${now_start:-} && $now_start == "$start" ]]; then
+                direct_signal "$pid" KILL
+            fi
+        fi
+        rm -f -- "$file"
+    done
+    return 0
+}
+
 # The helpers started the old way: straight from this login.
 start_direct() {
     setsid -f "$0" run-polkit >/dev/null 2>&1
@@ -165,8 +251,12 @@ start_services() {
 }
 
 stop_services() {
-    user_manager || return 0
-    systemctl --user stop minimal-session.target "${SERVICES[@]/%/.service}" >/dev/null 2>&1 || true
+    if user_manager; then
+        systemctl --user stop minimal-session.target "${SERVICES[@]/%/.service}" >/dev/null 2>&1 || true
+    fi
+    # Directly started helpers (no user manager, or units never installed) are
+    # not in any unit; they are stopped by the pid files they wrote at start.
+    stop_direct
 }
 
 status() {
@@ -199,6 +289,7 @@ status() {
 # --- what the units run ----------------------------------------------------------
 
 run_polkit() {
+    record_direct_pid polkit
     local agent=$ROOT/build/minimal-native
     if [[ -x $agent ]]; then
         # polkitd takes one agent per session and refuses the rest. Process
@@ -218,6 +309,7 @@ run_polkit() {
 }
 
 run_usbd() {
+    record_direct_pid usbd
     local usbd=$ROOT/build/minimal-native
     [[ -x $usbd ]] && exec "$usbd" usbd --file-manager thunar
     echo "build/minimal-native is missing; using udiskie (run minimal-update)" >&2
@@ -227,11 +319,15 @@ run_usbd() {
 }
 
 run_hypridle() {
+    record_direct_pid hypridle
     have hypridle || { echo "hypridle is missing" >&2; exit 127; }
     exec hypridle
 }
 
 run_clipboard() {
+    case ${1:-} in
+        text|image) record_direct_pid "clipboard-$1" ;;
+    esac
     if ! have wl-paste || ! have cliphist; then echo "wl-paste or cliphist is missing" >&2; exit 1; fi
     case ${1:-} in
         text) exec wl-paste --type text --watch cliphist store ;;
@@ -245,10 +341,11 @@ case ${1:-} in
     install) install_units ;;
     start) start_services ;;
     stop) stop_services ;;
+    stop-direct) stop_direct ;;
     status) status ;;
     run-polkit) run_polkit ;;
     run-usbd) run_usbd ;;
     run-hypridle) run_hypridle ;;
     run-clipboard) run_clipboard "${2:-}" ;;
-    *) echo "usage: ${0##*/} install|start|stop|status|run-polkit|run-usbd|run-hypridle|run-clipboard text|image" >&2; exit 2 ;;
+    *) echo "usage: ${0##*/} install|start|stop|stop-direct|status|run-polkit|run-usbd|run-hypridle|run-clipboard text|image" >&2; exit 2 ;;
 esac

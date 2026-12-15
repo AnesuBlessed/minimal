@@ -179,9 +179,45 @@ pub fn generate_quiet() -> Result {
     generate_reporting(false, false)
 }
 
+/// Remove `.<name>.tmp-<pid>` leftovers from a thumbnail run that was killed
+/// mid-encode. A temp file is only removed when it is a plain file and its
+/// owning pid is gone, so a concurrent generation is never disturbed and a
+/// symlink planted in the directory is never touched.
+fn sweep_temps(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.starts_with('.') {
+            continue;
+        }
+        let Some((_, tail)) = name.rsplit_once(".tmp-") else {
+            continue;
+        };
+        let Ok(pid) = tail.parse::<u32>() else {
+            continue;
+        };
+        if pid == std::process::id() {
+            continue;
+        }
+        let Ok(meta) = entry.path().symlink_metadata() else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        if Path::new(&format!("/proc/{pid}")).exists() {
+            continue;
+        }
+        let _ = std::fs::remove_file(entry.path());
+    }
+}
+
 fn generate_reporting(force: bool, report: bool) -> Result {
     let dir = thumb_dir();
     std::fs::create_dir_all(&dir)?;
+    sweep_temps(&dir);
     let mut generated = 0usize;
     let items = crate::wallpaper::discover();
     let names = unique_names(&items);
@@ -269,6 +305,26 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty());
         assert!(thumbnail(&dir.join("missing.png"), &dir.join("out/missing.png")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn stale_temp_files_are_swept() {
+        let dir = std::env::temp_dir().join(format!("minimal-thumb-swp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // u32::MAX is never a live pid, so its temp file is stale.
+        let stale = dir.join(".old.jpg.tmp-4294967295");
+        let busy_name = format!(".busy.jpg.tmp-{}", std::process::id());
+        let live = dir.join(&busy_name);
+        let keep = dir.join("thumb.jpg");
+        std::fs::write(&stale, b"x").unwrap();
+        std::fs::write(&live, b"x").unwrap();
+        std::fs::write(&keep, b"x").unwrap();
+        sweep_temps(&dir);
+        assert!(!stale.exists());
+        assert!(live.exists());
+        assert!(keep.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
