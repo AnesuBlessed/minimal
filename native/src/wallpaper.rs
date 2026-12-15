@@ -759,8 +759,8 @@ fn set_locked(
         remember_varied(index);
     }
 
-    if std::fs::read(&palette_path).ok() != palette_before && exists("hyprctl") {
-        let _ = run("hyprctl", &["reload"]);
+    if std::fs::read(&palette_path).ok() != palette_before {
+        crate::theme::report_reload(crate::theme::reload_hyprland());
     }
 
     println!("STATE=ready");

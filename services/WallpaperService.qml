@@ -263,6 +263,10 @@ QtObject {
         const kind = operationKind
         const output = operationOutput
         const detail = operationError.trim()
+        // Native stderr names the failing step (publication, Hyprland reload).
+        // Keep it in the journal for later sessions; the UI text is transient.
+        if (detail.length > 0)
+            console.warn("Minimal wallpaper:", detail)
         parseStatus(output)
         operationKind = ""
 
