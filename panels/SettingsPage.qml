@@ -36,6 +36,18 @@ Item {
     function saveWeatherLocation(): void {
         WeatherService.saveLocation(weatherNameDraft)
     }
+    // "no window for 10 minutes" — short enough for a Settings row.
+    function residentAgeLabel(seconds: real): string {
+        const total = Math.max(0, Math.round(Number(seconds) || 0))
+        if (total < 60)
+            return "under a minute"
+        if (total < 3600) {
+            const minutes = Math.round(total / 60)
+            return minutes + (minutes === 1 ? " minute" : " minutes")
+        }
+        const hours = Math.floor(total / 3600)
+        return hours + (hours === 1 ? " hour" : " hours")
+    }
     // The Displays section is only built while open (or while a scale preview
     // is pending); its controller registers here for the confirmation banner.
     property var displayController: null
@@ -93,6 +105,9 @@ Item {
         { id: "idle", icon: Icons.coffee, label: "Power & Idle", group: "System",
             subtitle: "Power modes, battery, and sleep",
             keywords: "keep awake hypridle dim lock display off suspend hibernate brightness power mode profile performance balanced saver battery charge limit threshold conservation care tlp" },
+        { id: "apps", icon: Icons.layers, label: "Background apps", group: "System",
+            subtitle: "Close apps left running after their window closes",
+            keywords: "resident unused steam bionic lm studio close terminate background tray memory swap helpers" },
         { id: "notifications", icon: Icons.bell, label: "Notifications", group: "System",
             subtitle: "Alerts and history",
             keywords: "do not disturb dnd banners critical alerts timeout time history" },
@@ -820,6 +835,90 @@ Item {
                                             }
                                         }
                                         ResetRow { onReset: IdleService.resetPolicy() }
+                                    }
+                                }
+                            }
+                        }
+
+                        Loader {
+                            active: root.section === "apps"
+                            visible: root.section === "apps"
+                            Layout.fillWidth: true
+                            sourceComponent: Component {
+                                ColumnLayout {
+                                    spacing: Theme.space2
+                                    Component.onCompleted: AppLifecycleService.refresh()
+
+                                    SettingsGroup {
+                                        ToggleRow {
+                                            divider: false
+                                            title: "Close unused background apps"
+                                            detail: "After " + Config.apps.graceMinutes
+                                                + " minutes without a window, end the app and its helpers. "
+                                                + "Windows, terminals, and session services are never touched."
+                                            checked: Config.apps.closeUnused
+                                            onToggled: enabled => {
+                                                SettingsStore.setCloseUnusedApps(enabled)
+                                                if (enabled)
+                                                    AppLifecycleService.refresh()
+                                            }
+                                        }
+                                        StepRow {
+                                            title: "Wait before closing"
+                                            detail: "Leave time for a slow app to open its window"
+                                            value: Config.apps.graceMinutes
+                                            from: 2; to: 120; suffix: "min"
+                                            onAdjusted: value =>
+                                                SettingsStore.setAppGraceMinutes(value)
+                                        }
+                                    }
+
+                                    GroupLabel { text: "Resident now" }
+                                    SettingsGroup {
+                                        SettingsRow {
+                                            divider: false
+                                            title: AppLifecycleService.statusLabel
+                                            detail: AppLifecycleService.actionMessage.length > 0
+                                                ? AppLifecycleService.actionMessage
+                                                : "Only apps with no open window are listed"
+                                            detailColor: AppLifecycleService.actionMessage.length > 0
+                                                ? Theme.success : Theme.surfaceVariantText
+                                            SettingsChoice {
+                                                compact: true
+                                                label: "Rescan"
+                                                available: !AppLifecycleService.busy
+                                                onActivated: AppLifecycleService.refresh()
+                                            }
+                                        }
+                                        Repeater {
+                                            model: AppLifecycleService.residentApps
+                                            delegate: SettingsRow {
+                                                required property var modelData
+                                                title: modelData.name
+                                                detail: modelData.rssMb + " MB · no window for "
+                                                    + root.residentAgeLabel(
+                                                        modelData.residentSeconds)
+                                                TextButton {
+                                                    compact: true
+                                                    text: "Close"
+                                                    accessibleName: "Close " + modelData.name
+                                                    busy: AppLifecycleService.busy
+                                                    onClicked: AppLifecycleService.terminate(
+                                                        modelData.group)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    InfoStrip {
+                                        visible: AppLifecycleService.errorMessage.length > 0
+                                            || !AppLifecycleService.windowsAvailable
+                                        Layout.fillWidth: true
+                                        error: AppLifecycleService.errorMessage.length > 0
+                                        glyph: Icons.info
+                                        message: AppLifecycleService.errorMessage.length > 0
+                                            ? AppLifecycleService.errorMessage
+                                            : AppLifecycleService.reason
                                     }
                                 }
                             }

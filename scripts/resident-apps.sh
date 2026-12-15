@@ -1,0 +1,543 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  MINIMAL — resident app reaper
+# =============================================================================
+#  Desktop apps such as Steam and LM Studio keep a background client alive
+#  after their last window closes (tray icon, helper server, renderer). This
+#  helper finds those process groups, waits a grace period and closes them.
+#
+#  Commands (consumed by services/AppLifecycleService.qml):
+#    list [--grace MIN]        JSON snapshot of resident groups; no killing
+#    reap [--grace MIN]        same snapshot, then close groups past grace
+#    terminate <group>         close one group now, unless it has a window
+#
+#  Safety:
+#    * nothing is touched unless `hyprctl clients` answers;
+#    * if any window does not expose a PID (some X11 clients), reaping waits;
+#    * session-critical processes and systemd user services are protected;
+#    * an app running inside a terminal (a windowed ancestor) is protected;
+#    * a group is only closed when none of its processes has a window;
+#    * the window list is fetched again immediately before every kill.
+#
+#  Groups are stable identities: AppImage mount, install directory, desktop
+#  entry name, or Steam/LM Studio. The grace timer is keyed by that identity,
+#  so a helper process restarting does not reset it.
+# =============================================================================
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+# shellcheck source=scripts/lib-common.sh
+source "$ROOT/scripts/lib-common.sh"
+
+RUNTIME_DIR=${XDG_RUNTIME_DIR:-/tmp}
+STATE_DIR="$RUNTIME_DIR/minimal"
+STATE_FILE="$STATE_DIR/app-reaper-state"
+LOCK_FILE="$STATE_DIR/app-reaper.lock"
+PAUSE_FILE="$STATE_DIR/app-reaper-paused"
+DEFAULT_GRACE=10
+# An app gets a minute to produce its first window before it can be counted.
+MIN_AGE=${MINIMAL_APP_MIN_AGE:-60}
+HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
+PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
+
+# Never even consider these as an app root. Descendants of a real app are
+# still closed with it; this list keeps a session service or a tray utility
+# from being mistaken for a closed app.
+PROTECTED_NAMES="
+systemd systemd-logind systemd-journald systemd-udevd dbus-daemon dbus-broker
+dbus-broker-launch pipewire pipewire-pulse wireplumber pulseaudio rtkit-daemon
+gnome-keyring-daemon gvfsd gvfsd-fuse gvfs-afc-volume-monitor
+gvfs-gphoto2-volume-monitor gvfs-mtp-volume-monitor
+gvfs-udisks2-volume-monitor gvfs-metadata xdg-desktop-portal
+xdg-desktop-portal-gtk xdg-desktop-portal-hyprland xdg-document-portal
+xdg-permission-store at-spi-bus-launcher at-spi2-registryd dconf-service
+hyprland Hyprland Xwayland Xorg quickshell hypridle hyprlock hyprpaper
+awww-daemon swww-daemon mpvpaper fdm syncthing nextcloud dropbox insync
+opencode keepassxc keepass keepassx
+kwalletd5 kwalletd6 swaync dunst mako fnott nm-applet blueman-applet
+pasystray volumeicon cbatticon hyprsunset redshift gammastep wl-paste
+cliphist udiskie udisksd snapperd
+mpv vlc celluloid totem parole spotify elisa strawberry audacious
+rhythmbox cmus mpd mpc obs obs-studio easyeffects
+"
+
+# Diagnostics go to stderr: stdout is the JSON contract with the shell.
+log() {
+    printf '%s\n' "$*" >&2
+    have logger && logger -t minimal-app-reaper -- "$*" 2>/dev/null || true
+}
+
+usage() {
+    cat >&2 <<'USAGE'
+usage: resident-apps.sh list [--grace MIN]
+       resident-apps.sh reap [--grace MIN]
+       resident-apps.sh terminate <group>
+USAGE
+    exit 2
+}
+
+valid_uint() { [[ ${1:-} =~ ^[0-9]+$ ]]; }
+
+# --- process and window snapshots -------------------------------------------
+
+declare -A PROC_PPID=() PROC_START=() PROC_COMM=() PROC_EXE=()
+declare -A PROC_CMD=() PROC_RSS=() PROC_CGROUP=()
+declare -A DESKTOP_EXE=() DESKTOP_NAME=()
+declare -A GROUP_PIDS=() GROUP_RSS=() GROUP_START=() GROUP_ACTIVE=()
+declare -A GROUP_PROTECTED=() EFFECTIVE=() WINDOW_SET=() SINCE=()
+WINDOWS_AVAILABLE=0
+WINDOWS_UNMAPPED=0
+WINDOW_PIDS=()
+
+load_desktop_index() {
+    local dir file line base word words dirs=() search
+    dirs+=("$HOME/.local/share/applications")
+    IFS=: read -r -a search <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+    for dir in "${search[@]}"; do dirs+=("$dir/applications"); done
+    for dir in "${dirs[@]}"; do
+        [[ -d $dir ]] || continue
+        for file in "$dir"/*.desktop; do
+            [[ -f $file ]] || continue
+            local name="" exec_line=""
+            # Read the file once in bash instead of forking sed twice per
+            # entry; desktop entries are re-read on every scan.
+            while IFS= read -r line; do
+                case $line in
+                    Exec=*) [[ -n $exec_line ]] || exec_line=${line#Exec=} ;;
+                    Name=*) [[ -n $name ]] || name=${line#Name=} ;;
+                esac
+            done < "$file"
+            line=$exec_line
+            [[ -n $line ]] || continue
+            read -r -a words <<< "$line"
+            local index=0
+            [[ ${words[0]:-} == flatpak ]] && index=2
+            for (( ; index < ${#words[@]}; index++ )); do
+                word=${words[$index]//[\"\']/}
+                [[ -z $word || $word == %* || $word == *=* ]] && continue
+                base=${word##*/}
+                case $base in
+                    env|sh|bash|flatpak|systemd-run|gtk-launch|gio) continue ;;
+                esac
+                DESKTOP_EXE[$base]=1
+                [[ -n $name ]] && DESKTOP_NAME[$base]=$name
+                break
+            done
+        done
+    done
+}
+
+scan_processes() {
+    local dir pid line rest rss_pages exe cgroup fields=()
+    PROC_PPID=(); PROC_START=(); PROC_COMM=(); PROC_EXE=()
+    PROC_CMD=(); PROC_RSS=(); PROC_CGROUP=()
+    for dir in /proc/[0-9]*; do
+        pid=${dir##*/}
+        [[ -r $dir/stat ]] || continue
+        # /proc/<pid> is owned by the process UID; -O is a builtin, so this
+        # does not fork `stat` once per process on a two-core machine.
+        [[ -O $dir ]] || continue
+        line=$(<"$dir/stat") || continue
+        rest=${line##*) }
+        read -r -a fields <<< "$rest"
+        PROC_PPID[$pid]=${fields[1]:-0}
+        PROC_START[$pid]=${fields[19]:-0}
+        local comm=""
+        read -r comm < "$dir/comm" 2>/dev/null || comm=""
+        PROC_COMM[$pid]=$comm
+        exe=$(readlink "$dir/exe" 2>/dev/null) || exe=""
+        PROC_EXE[$pid]=${exe% (deleted)}
+        PROC_CMD[$pid]=$(tr '\0' ' ' < "$dir/cmdline" 2>/dev/null)
+        PROC_CMD[$pid]=${PROC_CMD[$pid]:0:2048}
+        rss_pages=0
+        read -r _ rss_pages _ < "$dir/statm" 2>/dev/null || true
+        PROC_RSS[$pid]=$(( ${rss_pages:-0} * PAGE_KB ))
+        cgroup=$(cat "$dir/cgroup" 2>/dev/null) || cgroup=""
+        PROC_CGROUP[$pid]=$cgroup
+    done
+}
+
+fetch_windows() {
+    local raw pid
+    WINDOW_PIDS=(); WINDOW_SET=(); WINDOWS_AVAILABLE=0; WINDOWS_UNMAPPED=0
+    have hyprctl || return 0
+    # Outside a Hyprland session there is nothing to compare against.
+    [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
+    raw=$(hyprctl clients -j 2>/dev/null) || return 0
+    printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1 || return 0
+    while IFS= read -r pid; do
+        [[ -n $pid ]] || continue
+        if ! valid_uint "$pid" || (( pid <= 0 )); then
+            WINDOWS_UNMAPPED=1
+            continue
+        fi
+        WINDOW_PIDS+=("$pid")
+        WINDOW_SET[$pid]=1
+    done < <(printf '%s' "$raw" | jq -r '.[].pid // empty' 2>/dev/null)
+    WINDOWS_AVAILABLE=1
+}
+
+# --- classification ----------------------------------------------------------
+
+app_like() {
+    local pid=$1 exe=${PROC_EXE[$1]:-} cmd=${PROC_CMD[$1]:-} comm=${PROC_COMM[$1]:-}
+    local token base
+    [[ -n $exe ]] || return 1
+    case $exe in
+        /tmp/.mount_*|/var/lib/flatpak/*|"$HOME"/.local/share/flatpak/*|\
+        "$HOME"/Applications/*|"$HOME"/AppImages/*|"$HOME"/.local/opt/*|\
+        "$HOME"/.steam/*|"$HOME"/.local/share/Steam/*|"$HOME"/.lmstudio/*)
+            return 0 ;;
+    esac
+    for token in "$comm" $cmd; do
+        base=${token##*/}
+        [[ -n $base && -n ${DESKTOP_EXE[$base]:-} ]] && return 0
+    done
+    return 1
+}
+
+group_key() {
+    local pid=$1 exe=${PROC_EXE[$1]:-} cmd=${PROC_CMD[$1]:-} comm=${PROC_COMM[$1]:-}
+    local rest base token
+    # LM Studio's AppImage is named `bionic` and its workers live in
+    # ~/.lmstudio; name the package the way its window does.
+    case "$exe $cmd $comm" in
+        *bionic*|*lmstudio*|*"LM Studio"*)
+            printf 'lmstudio\n'; return ;;
+        */.steam/*|*/Steam/*|*steamapps*|*steamwebhelper*|*'/steam'*)
+            printf 'steam\n'; return ;;
+    esac
+    if [[ $exe == /tmp/.mount_* ]]; then
+        rest=${exe#/tmp/}
+        printf 'appimage:%s\n' "${rest%%/*}"
+        return
+    fi
+    if [[ $exe =~ /flatpak/([^/]+)/ ]]; then
+        printf 'flatpak:%s\n' "${BASH_REMATCH[1]}"
+        return
+    fi
+    for token in "$comm" $cmd; do
+        base=${token##*/}
+        if [[ -n $base && -n ${DESKTOP_EXE[$base]:-} ]]; then
+            printf 'desktop:%s\n' "$base"
+            return
+        fi
+    done
+    printf 'exe:%s\n' "${exe##*/}"
+}
+
+display_name() {
+    local group=$1 pid=$2 name=""
+    case $group in
+        steam) name="Steam" ;;
+        lmstudio) name="LM Studio" ;;
+        appimage:*)
+            name=${PROC_COMM[$pid]:-}
+            ;;
+        desktop:*)
+            local base=${group#desktop:}
+            name=${DESKTOP_NAME[$base]:-$base}
+            ;;
+        exe:*) name=${group#exe:} ;;
+        flatpak:*) name=${group#flatpak:} ;;
+    esac
+    name=${name//[-_.]/ }
+    if [[ -n $name ]]; then
+        printf '%s%s\n' "${name:0:1}" "${name:1}"
+    else
+        printf '%s\n' "$group"
+    fi
+}
+
+protected_name() {
+    local name=$1 candidate
+    [[ $name == minimal-* ]] && return 0
+    for candidate in $PROTECTED_NAMES; do
+        [[ $name == "$candidate" ]] && return 0
+    done
+    return 1
+}
+
+ancestor_has_window() {
+    local pid=$1 parent guard=0
+    parent=${PROC_PPID[$pid]:-0}
+    while (( parent > 1 && guard++ < 48 )); do
+        [[ -n ${WINDOW_SET[$parent]:-} ]] && return 0
+        parent=${PROC_PPID[$parent]:-0}
+    done
+    return 1
+}
+
+build_groups() {
+    local pid group parent guard
+    GROUP_PIDS=(); GROUP_RSS=(); GROUP_START=(); GROUP_ACTIVE=()
+    GROUP_PROTECTED=(); EFFECTIVE=()
+
+    # Only the top of an app tree owns the identity. An Electron helper or a
+    # Steam game is app-like too, but it must join its launcher's group rather
+    # than become a separate candidate.
+    for pid in "${!PROC_PPID[@]}"; do
+        if app_like "$pid" && ! app_like "${PROC_PPID[$pid]:-0}"; then
+            EFFECTIVE[$pid]=$(group_key "$pid")
+        fi
+    done
+    # Everything else inherits the identity of the nearest app ancestor.
+    for pid in "${!PROC_PPID[@]}"; do
+        [[ -n ${EFFECTIVE[$pid]:-} ]] && continue
+        parent=${PROC_PPID[$pid]:-0}
+        guard=0
+        while (( parent > 1 && guard++ < 48 )); do
+            if [[ -n ${EFFECTIVE[$parent]:-} ]]; then
+                EFFECTIVE[$pid]=${EFFECTIVE[$parent]}
+                break
+            fi
+            parent=${PROC_PPID[$parent]:-0}
+        done
+    done
+
+    for pid in "${!EFFECTIVE[@]}"; do
+        group=${EFFECTIVE[$pid]}
+        GROUP_PIDS[$group]+=" $pid"
+        GROUP_RSS[$group]=$(( ${GROUP_RSS[$group]:-0} + ${PROC_RSS[$pid]:-0} ))
+        if [[ -z ${GROUP_START[$group]:-} ]] \
+            || (( ${PROC_START[$pid]:-0} < GROUP_START[$group] )); then
+            GROUP_START[$group]=${PROC_START[$pid]:-0}
+        fi
+        if [[ -n ${WINDOW_SET[$pid]:-} ]] || ancestor_has_window "$pid"; then
+            GROUP_ACTIVE[$group]=1
+        fi
+    done
+
+    # A group built around a supervised service or a protected root is never
+    # a candidate. Only the root's name counts, so an Electron helper called
+    # `node` inside Bionic does not make Bionic look protected.
+    for group in "${!GROUP_PIDS[@]}"; do
+        local root="" members=${GROUP_PIDS[$group]}
+        for pid in $members; do
+            parent=${PROC_PPID[$pid]:-1}
+            if ! app_like "$parent"; then
+                root=$pid
+                break
+            fi
+        done
+        [[ -n $root ]] || continue
+        if protected_name "${PROC_COMM[$root]:-}"; then
+            GROUP_PROTECTED[$group]=1
+            continue
+        fi
+        for pid in $members; do
+            if [[ ${PROC_CGROUP[$pid]:-} == *.service* ]]; then
+                GROUP_PROTECTED[$group]=1
+                break
+            fi
+        done
+    done
+}
+
+# --- grace state -------------------------------------------------------------
+
+load_state() {
+    local group since
+    SINCE=()
+    [[ -f $STATE_FILE ]] || return 0
+    while IFS=$'\t' read -r group since; do
+        [[ -n $group ]] && valid_uint "$since" && SINCE[$group]=$since
+    done < "$STATE_FILE"
+}
+
+save_state() { # groups passed as arguments
+    local group tmp
+    tmp=$(mktemp "$STATE_DIR/.app-reaper-state.XXXXXXXX") || return 1
+    for group in "$@"; do
+        printf '%s\t%s\n' "$group" "${SINCE[$group]}" >> "$tmp"
+    done
+    mv -f -- "$tmp" "$STATE_FILE"
+}
+
+# --- termination -------------------------------------------------------------
+
+process_alive() { # pid, starttime
+    local pid=$1 start=$2 line rest fields=()
+    [[ -r /proc/$pid/stat ]] || return 1
+    line=$(<"/proc/$pid/stat") || return 1
+    rest=${line##*) }
+    read -r -a fields <<< "$rest"
+    [[ ${fields[19]:-} == "$start" ]]
+}
+
+group_has_window_now() {
+    local group=$1 raw pid parent guard members
+    members=" ${GROUP_PIDS[$group]:-} "
+    [[ -n ${members// /} ]] || return 0
+    have hyprctl || return 0
+    raw=$(hyprctl clients -j 2>/dev/null) || return 0
+    printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1 || return 0
+    while IFS= read -r pid; do
+        [[ -n $pid ]] || continue
+        ! valid_uint "$pid" && return 0
+        (( pid <= 0 )) && return 0
+        [[ $members == *" $pid "* ]] && return 0
+        parent=${PROC_PPID[$pid]:-0}
+        guard=0
+        while (( parent > 1 && guard++ < 48 )); do
+            [[ $members == *" $parent "* ]] && return 0
+            parent=${PROC_PPID[$parent]:-0}
+        done
+    done < <(printf '%s' "$raw" | jq -r '.[].pid // empty' 2>/dev/null)
+    return 1
+}
+
+terminate_group() {
+    local group=$1 name=$2 pid start pids=() survivors=()
+    local members=${GROUP_PIDS[$group]:-}
+    [[ -n ${members// /} ]] || return 1
+    for pid in $members; do
+        start=${PROC_START[$pid]:-}
+        process_alive "$pid" "$start" && pids+=("$pid")
+    done
+    (( ${#pids[@]} )) || return 0
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    for _ in {1..20}; do
+        survivors=()
+        for pid in "${pids[@]}"; do
+            process_alive "$pid" "${PROC_START[$pid]}" && survivors+=("$pid")
+        done
+        (( ${#survivors[@]} == 0 )) && break
+        sleep 0.1
+    done
+    if (( ${#survivors[@]} )); then
+        kill -KILL "${survivors[@]}" 2>/dev/null || true
+    fi
+    log "closed $name (${#pids[@]} process(es))"
+    return 0
+}
+
+# --- main --------------------------------------------------------------------
+
+command=${1:-list}
+shift || true
+grace=$DEFAULT_GRACE
+group_arg=""
+if [[ $command == terminate ]]; then
+    group_arg=${1:-}
+    [[ -n $group_arg ]] || usage
+    shift || true
+fi
+while (( $# )); do
+    case $1 in
+        --grace) grace=${2:-}; shift 2 ;;
+        --grace=*) grace=${1#--grace=}; shift ;;
+        *) usage ;;
+    esac
+done
+valid_uint "$grace" || usage
+have jq || { echo "resident-apps: jq is required" >&2; exit 1; }
+
+mkdir -p -- "$STATE_DIR" || exit 1
+chmod 700 "$STATE_DIR" 2>/dev/null || true
+if have flock; then
+    exec 9>"$LOCK_FILE" || exit 0
+    flock -n 9 || exit 0
+fi
+
+load_desktop_index
+scan_processes
+fetch_windows
+build_groups
+
+# Without window data there is no safe way to tell "closed" from "not opened
+# yet", so only report and never close.
+if (( WINDOWS_AVAILABLE != 1 )); then
+    jq -n '{ok:true, windows:false, reason:"window list unavailable",
+        graceMinutes:0, apps:[], closed:[]}'
+    exit 0
+fi
+reap_enabled=1
+if [[ ${MINIMAL_APP_REAPER:-} == off || -f $PAUSE_FILE ]]; then
+    reap_enabled=0
+fi
+if (( WINDOWS_UNMAPPED )); then
+    reap_enabled=0
+fi
+
+now=$(date +%s)
+uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+load_state
+resident_groups=()
+app_lines=()
+closed_lines=()
+
+for group in "${!GROUP_PIDS[@]}"; do
+    root=""
+    for pid in ${GROUP_PIDS[$group]}; do
+        parent=${PROC_PPID[$pid]:-1}
+        if ! app_like "$parent"; then root=$pid; break; fi
+    done
+    name=$(display_name "$group" "${root:-0}")
+
+    # An explicit terminate gets an answer even when the app is refused:
+    # protected, or still holding a window. Automatic reaping simply skips it.
+    if [[ $command == terminate && $group == "$group_arg" ]]; then
+        if [[ -n ${GROUP_PROTECTED[$group]:-} ]]; then
+            log "kept $name: protected"
+            closed_lines+=("$group"$'\t'"$name"$'\t'"0")
+        elif [[ -n ${GROUP_ACTIVE[$group]:-} ]] || group_has_window_now "$group"; then
+            log "kept $name: a window is open"
+            closed_lines+=("$group"$'\t'"$name"$'\t'"0")
+        elif terminate_group "$group" "$name"; then
+            closed_lines+=("$group"$'\t'"$name"$'\t'"1")
+            continue
+        fi
+        # The group survived the request: keep its grace timestamp so a later
+        # reap still waits for the full period instead of restarting it.
+        if [[ -z ${SINCE[$group]:-} ]]; then
+            SINCE[$group]=$now
+        fi
+        resident_seconds=$(( now - SINCE[$group] ))
+        (( resident_seconds < 0 )) && resident_seconds=0
+        resident_groups+=("$group")
+        rss_mb=$(( ${GROUP_RSS[$group]:-0} / 1024 ))
+        app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }")
+        continue
+    fi
+
+    [[ -n ${GROUP_PROTECTED[$group]:-} ]] && continue
+    [[ -n ${GROUP_ACTIVE[$group]:-} ]] && continue
+    age=$(( uptime - ${GROUP_START[$group]:-0} / HZ ))
+    (( age >= MIN_AGE )) || continue
+    if [[ -z ${SINCE[$group]:-} ]]; then
+        SINCE[$group]=$now
+    fi
+    resident_seconds=$(( now - SINCE[$group] ))
+    (( resident_seconds < 0 )) && resident_seconds=0
+    resident_groups+=("$group")
+    rss_mb=$(( ${GROUP_RSS[$group]:-0} / 1024 ))
+
+    if [[ $command == reap && $reap_enabled == 1 ]] \
+        && (( resident_seconds >= grace * 60 )); then
+        if ! group_has_window_now "$group"; then
+            if terminate_group "$group" "$name"; then
+                closed_lines+=("$group"$'\t'"$name"$'\t'"1")
+                continue
+            fi
+        fi
+    fi
+    app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }")
+done
+
+save_state "${resident_groups[@]}"
+
+apps_json=$(printf '%s\n' "${app_lines[@]}" | jq -R -s '
+    split("\n") | map(select(length > 0) | split("\t")
+    | {group: .[0], name: .[1], rssMb: (.[2] | tonumber),
+       residentSeconds: (.[3] | tonumber),
+       pids: (.[4] | split(" ") | map(select(length > 0) | tonumber))})
+    | sort_by(-.rssMb)')
+closed_json=$(printf '%s\n' "${closed_lines[@]}" | jq -R -s '
+    split("\n") | map(select(length > 0) | split("\t")
+    | {group: .[0], name: .[1], closed: (.[2] == "1")})')
+
+jq -n --argjson apps "$apps_json" --argjson closed "$closed_json" \
+    --argjson grace "$grace" --argjson reap "$reap_enabled" '
+    {ok:true, windows:true, reason:(if $reap == 0 then "reaping paused" else "" end),
+     graceMinutes:$grace, apps:$apps, closed:$closed}'

@@ -379,6 +379,23 @@ QtObject {
         save()
     }
 
+    function setCloseUnusedApps(enabled: bool): void {
+        setValue("apps", "closeUnused", enabled)
+    }
+
+    function setAppGraceMinutes(minutes: real): bool {
+        const numeric = Number(minutes)
+        if (!Number.isFinite(numeric))
+            return false
+        setValue("apps", "graceMinutes",
+            Math.round(Math.max(2, Math.min(120, numeric))))
+        return true
+    }
+
+    function resetApps(): void {
+        resetSection("apps")
+    }
+
     function setIslandMonitorPolicy(policy: string): bool {
         return setValidatedValue("displays", "islandPolicy", policy,
             validIslandPolicies)

@@ -177,6 +177,7 @@ pages=(
     "notifications|notifications open|notifications close"
     "settings|settings open|settings close"
     "settings-idle|settings idle|settings close"
+    "settings-apps|settings apps|settings close"
     "settings-displays|settings displays|settings close"
     "session|session-page open|session-page close"
     "capture|capture-page open|capture-page close"

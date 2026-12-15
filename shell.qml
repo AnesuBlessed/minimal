@@ -41,6 +41,12 @@ ShellRoot {
         AlertService.start()
         NightLightService.start()
         SoundService.start()
+        // Create the singleton at startup: its IPC target (`theme-export`) did
+        // not exist until Settings happened to ask for a refresh, and stale
+        // exports stayed stale after a restart.
+        ThemeExportService.refresh()
+        // Start the resident-app watcher even if Settings is never opened.
+        AppLifecycleService.start()
     }
 
     // Restarts awww-daemon (and repaints) if it aborts; its panic message is

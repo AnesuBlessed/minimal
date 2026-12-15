@@ -130,6 +130,11 @@ QtObject {
             return "SETTINGS_IDLE_OPEN_SUCCESS"
         }
 
+        function apps(): string {
+            root.settingsOpenRequested("apps")
+            return "SETTINGS_APPS_OPEN_SUCCESS"
+        }
+
         function displays(): string {
             root.settingsOpenRequested("displays")
             return "SETTINGS_DISPLAYS_OPEN_SUCCESS"

@@ -27,7 +27,7 @@ if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
     done
 fi
 
-suites=(lint rust native-clients agents qml installer app-theme avatar backup bench display
+suites=(lint rust native-clients agents qml installer app-theme apps avatar backup bench display
     lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library quickshell shell)
 slow=(display)
 # Run only when named: the real shell needs quickshell, sway and grim (the
@@ -154,6 +154,7 @@ suite_installer() {
     bash tests/installer-tests.sh && python3 tools/installer-ui-tests.py
 }
 suite_app-theme() { bash tests/app-theme-tests.sh; }
+suite_apps() { bash tests/app-reaper-tests.sh; }
 suite_avatar() { bash tests/avatar-tests.sh; }
 suite_backup() { bash tests/backup-tests.sh; }
 suite_bench() { bash tests/bench-tests.sh && bash tests/perf-snapshot-tests.sh; }

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Resident app reaper: grouping, window checks, protections and grace state.
+set -euo pipefail
+ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
+# shellcheck source=tests/lib.sh
+source "$ROOT/tests/lib.sh"
+
+tmp=$(mktemp -d)
+pids=()
+cleanup() {
+    local pid
+    for pid in "${pids[@]}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait 2>/dev/null || true
+    rm -rf -- "$tmp"
+}
+trap cleanup EXIT
+
+mkdir -p "$tmp/home/Applications" "$tmp/bin" "$tmp/runtime" "$tmp/data" \
+    "$tmp/config"
+cp /bin/sleep "$tmp/home/Applications/demoapp"
+cp /bin/sleep "$tmp/home/Applications/fdm"
+
+cat > "$tmp/bin/hyprctl" <<'SH'
+#!/bin/sh
+if [ "$1" = clients ] && [ "$2" = -j ]; then
+    if [ -n "${HYPR_MOCK_FILE:-}" ] && [ -f "$HYPR_MOCK_FILE" ]; then
+        cat "$HYPR_MOCK_FILE"
+    else
+        printf '[]\n'
+    fi
+    exit 0
+fi
+exit 1
+SH
+chmod +x "$tmp/bin/hyprctl"
+# Keep test app names out of the journal: the reaper logs every close.
+printf '#!/bin/sh\ncat >/dev/null\n' > "$tmp/bin/logger"
+chmod +x "$tmp/bin/logger"
+
+export HYPR_MOCK_FILE="$tmp/windows.json"
+printf '[]\n' > "$HYPR_MOCK_FILE"
+
+reaper() {
+    env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+        XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$tmp/config" \
+        HYPRLAND_INSTANCE_SIGNATURE=test PATH="$tmp/bin:$PATH" \
+        MINIMAL_APP_MIN_AGE=0 HYPR_MOCK_FILE="$HYPR_MOCK_FILE" \
+        bash "$ROOT/scripts/resident-apps.sh" "$@"
+}
+
+start_app() { # path
+    env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+        XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test \
+        PATH="$tmp/bin:$PATH" "$1" 300 &
+    LAST_PID=$!
+    pids+=("$LAST_PID")
+}
+
+wait_gone() { # pid
+    wait "$1" 2>/dev/null || true
+    ! kill -0 "$1" 2>/dev/null
+}
+
+section 'resident app is listed; protected and windowed apps are not'
+start_app "$tmp/home/Applications/demoapp"
+demo_pid=$LAST_PID
+start_app "$tmp/home/Applications/fdm"
+protected_pid=$LAST_PID
+sleep 0.2
+
+out=$(reaper list --grace 10)
+[[ $(jq -r '.windows' <<< "$out") == true ]]
+[[ $(jq -r '.apps[].group' <<< "$out") == exe:demoapp ]]
+if jq -e '.apps[] | select(.group == "exe:fdm")' <<< "$out" >/dev/null; then
+    fail 'protected fdm was listed as a candidate'
+fi
+
+printf '[{"pid":%s}]\n' "$demo_pid" > "$HYPR_MOCK_FILE"
+out=$(reaper list --grace 10)
+[[ $(jq -r '.apps | length' <<< "$out") == 0 ]]
+
+section 'unmapped X11 windows pause reaping entirely'
+printf '[{"pid":0}]\n' > "$HYPR_MOCK_FILE"
+out=$(reaper reap --grace 0)
+[[ $(jq -r '.reason' <<< "$out") == 'reaping paused' ]]
+if ! kill -0 "$demo_pid" 2>/dev/null; then
+    fail 'app was closed while a window lacked a PID'
+fi
+
+section 'manual terminate closes an app; a window refuses it'
+printf '[]\n' > "$HYPR_MOCK_FILE"
+out=$(reaper terminate exe:demoapp)
+[[ $(jq -r '.closed | length' <<< "$out") == 1 ]]
+[[ $(jq -r '.closed[0].closed' <<< "$out") == true ]]
+wait_gone "$demo_pid" || fail 'manual terminate did not close the app'
+kill -0 "$protected_pid" 2>/dev/null || fail 'protected app was closed'
+
+section 'grace period delays closing'
+start_app "$tmp/home/Applications/demoapp"
+demo2=$LAST_PID
+sleep 0.2
+reaper list --grace 10 >/dev/null
+reaper reap --grace 10 >/dev/null
+if ! kill -0 "$demo2" 2>/dev/null; then
+    fail 'app closed before the grace period elapsed'
+fi
+state_file="$tmp/runtime/minimal/app-reaper-state"
+old=$(( $(date +%s) - 3600 ))
+printf 'exe:demoapp\t%s\n' "$old" > "$state_file"
+printf '[{"pid":%s}]\n' "$demo2" > "$HYPR_MOCK_FILE"
+out=$(reaper terminate exe:demoapp)
+[[ $(jq -r '.closed[0].closed' <<< "$out") == false ]]
+kill -0 "$demo2" 2>/dev/null || fail 'terminate ignored an open window'
+
+printf '[]\n' > "$HYPR_MOCK_FILE"
+out=$(reaper reap --grace 10)
+[[ $(jq -r '.closed[0].group' <<< "$out") == exe:demoapp ]]
+wait_gone "$demo2" || fail 'app was not closed after its grace period'
+kill -0 "$protected_pid" 2>/dev/null || fail 'protected app was closed by reap'
+
+section 'no window data means no reaping'
+start_app "$tmp/home/Applications/demoapp"
+demo3=$LAST_PID
+sleep 0.2
+out=$(env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+    XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$tmp/config" \
+    HYPRLAND_INSTANCE_SIGNATURE=test PATH="/usr/bin:/bin" \
+    MINIMAL_APP_MIN_AGE=0 bash "$ROOT/scripts/resident-apps.sh" reap --grace 0)
+[[ $(jq -r '.windows' <<< "$out") == false ]]
+kill -0 "$demo3" 2>/dev/null || fail 'app was closed without a window list'
+
+section 'Steam and LM Studio helpers share a stable identity'
+# Steam's helper tree and LM Studio's relocated `node` helper are app-like by
+# path, not by name; neither may be mistaken for a protected tray process.
+printf '[]\n' > "$HYPR_MOCK_FILE"
+mkdir -p "$tmp/home/.steam/steam/ubuntu12_32" \
+    "$tmp/home/.lmstudio/apps/bionic/.internal/utils"
+cp /bin/sleep "$tmp/home/.steam/steam/ubuntu12_32/steam"
+cp /bin/sleep "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node"
+start_app "$tmp/home/.steam/steam/ubuntu12_32/steam"
+start_app "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node"
+sleep 0.2
+out=$(reaper list --grace 10)
+jq -e '.apps[] | select(.group == "steam")' <<< "$out" >/dev/null \
+    || fail 'Steam helper was not grouped under Steam'
+jq -e '.apps[] | select(.group == "lmstudio" and .name == "LM Studio")' \
+    <<< "$out" >/dev/null || fail 'LM Studio helper was not grouped as LM Studio'
+
+echo 'Resident app reaper tests passed.'

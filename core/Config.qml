@@ -269,6 +269,19 @@ QtObject {
         readonly property string storagePath: "/"
     }
 
+    // Apps left resident after their last window closes (Steam's tray client,
+    // LM Studio's background server). A closed app should not hold RAM and
+    // swap on this machine.
+    readonly property QtObject apps: QtObject {
+        readonly property bool closeUnused: SettingsStore.boolValue(
+            "apps", "closeUnused", true)
+        readonly property int graceMinutes: SettingsStore.numberValue(
+            "apps", "graceMinutes", 10, 2, 120)
+        // A minute is often enough for a ten-minute grace period and keeps
+        // /proc + desktop-entry scans off the slow disk every few seconds.
+        readonly property int scanInterval: 60000
+    }
+
     readonly property QtObject animations: QtObject {
         readonly property int fast: root.appearance.reducedMotion ? 1
             : Math.round(150 * root.appearance.motionScale)
