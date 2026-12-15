@@ -189,6 +189,19 @@ if grep -q '^systemctl' "$IDLE_TRACE"; then
     fail 'without a unit restart must not call systemctl'
 fi
 
+section 'status reports managed policy and Keep Awake'
+bash "$ROOT/scripts/idlectl.sh" inhibit >/dev/null
+out=$(bash "$ROOT/scripts/idlectl.sh" status)
+grep -Fxq 'MANAGED=true' <<< "$out"
+grep -Fxq 'INHIBITED=true' <<< "$out"
+bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
+out=$(bash "$ROOT/scripts/idlectl.sh" status)
+grep -Fxq 'INHIBITED=false' <<< "$out"
+bash "$ROOT/scripts/idlectl.sh" remove >/dev/null
+out=$(bash "$ROOT/scripts/idlectl.sh" status)
+grep -Fxq 'MANAGED=false' <<< "$out"
+grep -Fxq 'INHIBITED=false' <<< "$out"
+
 section 'OSD marker matching and consumption'
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'

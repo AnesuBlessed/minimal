@@ -143,10 +143,26 @@ QtObject {
             root.errorMessage = ""
             root.installed = root.lastOutput.includes("MANAGED=true")
 
+            if (action === "probe") {
+                // Keep Awake lives in the generated hypridle config as a
+                // managed file with no listeners. Probe that state so a shell
+                // restart does not silently turn the toggle off while every
+                // idle stage stays disabled.
+                const match = /(?:^|\n)INHIBITED=(true|false)/.exec(
+                    root.lastOutput)
+                if (match) {
+                    const active = match[1] === "true"
+                    if (root.inhibited !== active) {
+                        root.inhibited = active
+                        root.inhibitionChanged(active)
+                    }
+                }
+            }
+
             if (action === "inhibit") {
                 root.inhibited = true
                 root.inhibitionChanged(true)
-            } else if (action === "resume") {
+            } else if (action === "resume" || action === "remove") {
                 root.inhibited = false
                 root.inhibitionChanged(false)
             }

@@ -3,10 +3,14 @@
 #  MINIMAL — Idle Policy Helper (hypridle)
 # =============================================================================
 #  Protocol (consumed by services/IdleService.qml):
-#    status                     -> MANAGED=true|false
+#    status                     -> MANAGED=true|false, INHIBITED=true|false
 #    apply <dim> <lock> <displayOff> <suspend> <hibernate> <dimPercent>
 #    remove
 #  All timeouts are seconds. A timeout of 0 disables that listener.
+#
+#  Keep Awake is written as a managed config with no listener blocks. That
+#  state must survive a shell restart: `status` reports INHIBITED=true for it,
+#  so the toggle comes back on instead of claiming the normal policy runs.
 # =============================================================================
 set -euo pipefail
 
@@ -45,6 +49,14 @@ require_uint() {
         echo "idlectl: invalid $1 '$2'" >&2
         exit 1
     fi
+}
+
+# Keep Awake disables every listener. Counting the blocks is the only state
+# that survives a shell restart: the managed marker alone cannot tell an
+# inhibited policy from a normal one.
+listener_count() {
+    [[ -f $CONFIG ]] || { echo 0; return; }
+    grep -cE '^[[:space:]]*listener[[:space:]]*\{' "$CONFIG" 2>/dev/null || true
 }
 
 # Tag only the expected idle brightness value. The shell consumes the tag
@@ -264,16 +276,28 @@ case "$cmd" in
         migrate_idle_sleep
         if [[ -f $CONFIG ]] && grep -qF "$MARKER" "$CONFIG"; then
             echo "MANAGED=true"
+            if [[ $(listener_count) -eq 0 ]]; then
+                echo "INHIBITED=true"
+            else
+                echo "INHIBITED=false"
+            fi
         else
             echo "MANAGED=false"
+            echo "INHIBITED=false"
         fi
         ;;
 
     status)
         if [[ -f "$CONFIG" ]] && grep -qF "$MARKER" "$CONFIG"; then
             echo "MANAGED=true"
+            if [[ $(listener_count) -eq 0 ]]; then
+                echo "INHIBITED=true"
+            else
+                echo "INHIBITED=false"
+            fi
         else
             echo "MANAGED=false"
+            echo "INHIBITED=false"
         fi
         ;;
 
