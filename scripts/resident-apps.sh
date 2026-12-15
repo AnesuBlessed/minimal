@@ -39,6 +39,10 @@ DEFAULT_GRACE=10
 MIN_AGE=${MINIMAL_APP_MIN_AGE:-60}
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
+# A .service cgroup that differs from the reaper's own belongs to a separate
+# supervised unit. The shell (and a test runner) may itself run under a
+# service, in which case apps inherit that same cgroup and are not services.
+SELF_CGROUP=$(cat "/proc/$$/cgroup" 2>/dev/null) || SELF_CGROUP=""
 
 # Never even consider these as an app root. Descendants of a real app are
 # still closed with it; this list keeps a session service or a tray utility
@@ -326,7 +330,9 @@ build_groups() {
             continue
         fi
         for pid in $members; do
-            if [[ ${PROC_CGROUP[$pid]:-} == *.service* ]]; then
+            local cgroup=${PROC_CGROUP[$pid]:-}
+            if [[ $cgroup == *.service* ]] \
+                && { [[ -z $SELF_CGROUP ]] || [[ $cgroup != "$SELF_CGROUP" ]]; }; then
                 GROUP_PROTECTED[$group]=1
                 break
             fi
