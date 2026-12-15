@@ -77,6 +77,13 @@ for n in 1 2 3 4 5 6 7; do
     printf 'minimal-config-snapshot-v1\n' > "$dir/format"
     printf 'snapshot %s\n' "$n" > "$dir/config/marker"
 done
+# Installer backups live in the same store. They interleave with snapshots by
+# timestamp; their names never sort against snapshot-* names (install- <
+# snapshot- lexically), so age must come from the timestamp, not the name.
+for day in 04 06 08; do
+    dir="$prune_store/install-202601$day-120000-AbC123"
+    mkdir -p "$dir/config" "$dir/home" "$dir/system"
+done
 # Entries the tool does not manage must survive a prune untouched.
 printf 'notes\n' > "$prune_store/notes.txt"
 mkdir -p "$prune_store/snapshot-not-a-snapshot"
@@ -86,11 +93,15 @@ if XDG_STATE_HOME="$prune_state" "$helper" prune --keep 0 >/dev/null 2>&1; then
 fi
 out=$(XDG_STATE_HOME="$prune_state" "$helper" prune --keep 3) || fail 'prune failed'
 left=$(printf '%s\n' "$out" | sed -n 's/^Removed //p' | sort | tr '\n' ' ')
-[[ $left == 'snapshot-20260101-000000-AbCdEfGh snapshot-20260102-000000-AbCdEfGh snapshot-20260103-000000-AbCdEfGh snapshot-20260104-000000-AbCdEfGh ' ]] \
+[[ $left == 'install-20260104-120000-AbC123 snapshot-20260101-000000-AbCdEfGh snapshot-20260102-000000-AbCdEfGh snapshot-20260103-000000-AbCdEfGh snapshot-20260104-000000-AbCdEfGh snapshot-20260105-000000-AbCdEfGh snapshot-20260106-000000-AbCdEfGh ' ]] \
     || fail "prune removed the wrong snapshots: $left"
 [[ -f $prune_store/notes.txt && -d $prune_store/snapshot-not-a-snapshot ]] \
     || fail 'prune removed entries it does not manage'
-[[ -f $prune_store/snapshot-20260107-000000-AbCdEfGh/format && ! -e $prune_store/snapshot-20260101-000000-AbCdEfGh ]] \
+# The three newest entries by timestamp are kept, whichever kind they are.
+[[ -f $prune_store/snapshot-20260107-000000-AbCdEfGh/format \
+    && -d $prune_store/install-20260106-120000-AbC123 \
+    && -d $prune_store/install-20260108-120000-AbC123 \
+    && ! -e $prune_store/snapshot-20260101-000000-AbCdEfGh ]] \
     || fail 'prune kept the wrong end of the history'
 XDG_STATE_HOME="$prune_state" "$helper" prune --keep 5 >"$tmp/prune-out" 2>&1 \
     || fail 'prune failed when nothing had to be removed'

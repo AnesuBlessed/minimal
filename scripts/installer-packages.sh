@@ -219,6 +219,49 @@ minimal_intel_video_driver() {
     fi
 }
 
+# The command line install.sh accepts: minimal_parse_install_args() below.
+MINIMAL_INSTALL_USAGE="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
+
+# A whole number of seconds the post-install reboot countdown may last.
+minimal_valid_reboot_delay() {
+    [[ $1 =~ ^[0-9]{1,4}$ ]] && (( 10#$1 <= 3600 ))
+}
+
+# Parse install.sh's options into the caller's assume_yes, skip_upgrade, plain
+# and replace_dm variables and MINIMAL_REBOOT_DELAY. -h/--help prints the
+# usage line and exits 0. An invalid or unknown option calls the caller's
+# die() so nothing is installed or changed on a typo. Kept here, not inline in
+# install.sh, so tests/installer-tests.sh can run the real parser.
+minimal_parse_install_args() {
+    local value has_delay
+    while (($#)); do
+        has_delay=false
+        case "$1" in
+            --yes) assume_yes=true ;;
+            --skip-upgrade) skip_upgrade=true ;;
+            --plain) plain=true ;;
+            --replace-display-manager) replace_dm=true ;;
+            --reboot-delay)
+                (($# >= 2)) || die "$MINIMAL_INSTALL_USAGE"
+                value=$2
+                has_delay=true
+                shift ;;
+            --reboot-delay=*) value=${1#--reboot-delay=}; has_delay=true ;;
+            # Accepted and ignored: an older minimal-update still passes it
+            # while it deploys the new copy (see install.sh).
+            --no-reboot) shift; continue ;;
+            -h|--help) printf '%s\n' "$MINIMAL_INSTALL_USAGE"; exit 0 ;;
+            *) die "$MINIMAL_INSTALL_USAGE" ;;
+        esac
+        if [[ $has_delay == true ]]; then
+            minimal_valid_reboot_delay "$value" \
+                || die "--reboot-delay takes a whole number of seconds, 0 to 3600."
+            MINIMAL_REBOOT_DELAY=$value
+        fi
+        shift
+    done
+}
+
 # The power mode service to install, as package names. TLP with tlp-pd is
 # the default: tlp-pd serves the same D-Bus API as power-profiles-daemon with
 # all three modes on any CPU (scripts/battery-care.sh gives CPUs without an

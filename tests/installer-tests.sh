@@ -139,8 +139,8 @@ grep -q "trap '' INT QUIT TSTP" "$ROOT/scripts/reboot-after.sh" \
     || fail "Ctrl+C must not cancel the reboot after an install"
 # The reboot delay is configurable: --reboot-delay N on install.sh, the
 # second argument to reboot-after.sh, and MINIMAL_REBOOT_DELAY as fallback.
-grep -q -- '--reboot-delay' "$ROOT/install.sh" \
-    || fail "install.sh must accept --reboot-delay"
+grep -q 'minimal_parse_install_args "\$@"' "$ROOT/install.sh" \
+    || fail "install.sh must parse its options with minimal_parse_install_args"
 grep -q 'reboot-after.sh" install "${MINIMAL_REBOOT_DELAY:-10}"' "$ROOT/install.sh" \
     || fail "install.sh must pass the delay to reboot-after.sh"
 grep -q 'reboot-after.sh" update "${MINIMAL_REBOOT_DELAY:-10}"' "$ROOT/scripts/minimal-update.sh" \
@@ -149,6 +149,53 @@ grep -q 'delay=${2:-' "$ROOT/scripts/reboot-after.sh" \
     || fail "reboot-after.sh must accept a delay argument"
 grep -q '^sync 2>/dev/null || true$' "$ROOT/scripts/reboot-after.sh" \
     || fail "reboot-after.sh must flush filesystem writes before rebooting"
+
+section "install.sh command line"
+# Run the real parser (scripts/installer-packages.sh) as install.sh does: the
+# flags it sets are printed so every form can be checked.
+parse_install() {
+    (
+        die() { printf 'die: %s\n' "$*" >&2; exit 1; }
+        assume_yes=false plain=false replace_dm=false skip_upgrade=false
+        MINIMAL_REBOOT_DELAY=
+        minimal_parse_install_args "$@"
+        printf 'yes=%s plain=%s replace-dm=%s skip-upgrade=%s delay=%s\n' \
+            "$assume_yes" "$plain" "$replace_dm" "$skip_upgrade" "$MINIMAL_REBOOT_DELAY"
+    )
+}
+[[ $(parse_install) == 'yes=false plain=false replace-dm=false skip-upgrade=false delay=' ]] \
+    || fail "defaults: $(parse_install)"
+[[ $(parse_install --yes --plain --replace-display-manager --skip-upgrade) \
+    == 'yes=true plain=true replace-dm=true skip-upgrade=true delay=' ]] \
+    || fail "boolean options: $(parse_install --yes --plain --replace-display-manager --skip-upgrade)"
+# Both spellings of --reboot-delay, in any position, with the other options
+# after it: the old for-loop dropped everything that followed the space form.
+[[ $(parse_install --reboot-delay 30 --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=30' ]] \
+    || fail "space form: $(parse_install --reboot-delay 30 --yes)"
+[[ $(parse_install --yes --reboot-delay=45) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=45' ]] \
+    || fail "equals form: $(parse_install --yes --reboot-delay=45)"
+[[ $(parse_install --reboot-delay=0) == 'yes=false plain=false replace-dm=false skip-upgrade=false delay=0' ]] \
+    || fail "a zero delay must be accepted"
+# --no-reboot stays accepted and ignored for older minimal-update copies.
+[[ $(parse_install --no-reboot --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=' ]] \
+    || fail "--no-reboot must be ignored"
+[[ $(parse_install --yes) == "$(parse_install --no-reboot --yes)" ]] \
+    || fail "--no-reboot must change nothing"
+# Bad values and unknown options fail before any installation work.
+for bad in '--reboot-delay' '--reboot-delay abc' '--reboot-delay=abc' '--reboot-delay=-5' \
+        '--reboot-delay 3601' '--reboot-delay=4000' '--reboot-delay 1.5' '--unknown' '--reboot-delay 10 --nope'; do
+    # shellcheck disable=SC2086 # the cases are word lists on purpose
+    if parse_install $bad >/dev/null 2>&1; then
+        fail "parser accepted: $bad"
+    fi
+done
+# --help prints the options and succeeds without touching anything.
+help_out=$(parse_install --help) || fail "--help must exit 0"
+[[ $help_out == Usage:*'--reboot-delay N'* && $help_out == *--yes* && $help_out == *--plain* ]] \
+    || fail "--help output: $help_out"
+parse_install -h >/dev/null || fail "-h must exit 0"
+# The delay limit the parser enforces matches what install.sh documents.
+[[ $(parse_install --reboot-delay 3600) == *'delay=3600' ]] || fail "3600 must be the maximum delay"
 
 section "alternatives and missing packages"
 [[ $(minimal_pick_alternative 'rofi-wayland|rofi') == rofi-wayland ]] || fail "provision should resolve the first alternative"

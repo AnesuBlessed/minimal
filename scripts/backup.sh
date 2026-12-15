@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 fail() { printf 'Backup: %s\n' "$*" >&2; exit 1; }
-usage() { printf '%s\n' 'Usage: backup.sh create | list | prune [--keep N] | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
+usage() { printf '%s\n' 'Usage: backup.sh create | list | prune [--keep N | N] | preview SNAPSHOT | restore SNAPSHOT ITEM [--replace] [--yes]' 'Items: config/hypr config/foot config/minimal config/fastfetch state/monitors.lua state/display-profiles.json state/display-auto.json state/palette.json state/notifications.json'; }
 config=${XDG_CONFIG_HOME:-${HOME:?HOME is required}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $config == /* && $state == /* ]] || fail 'XDG config and state directories must be absolute.'
@@ -110,12 +110,17 @@ case "${1:-}" in
             printf 'Nothing to prune: %d snapshot(s), keeping %d.\n' "$total" "$keep"
             exit 0
         fi
-        # Snapshot names are timestamped, so lexical order is age order.
-        mapfile -t sorted < <(printf '%s\n' "${entries[@]}" | sort)
+        # Snapshot names carry a timestamp (snapshot-YYYYMMDD-HHMMSS-XXXX,
+        # install-YYYYMMDD-HHMMSS-XXXXXX), so sort by that timestamp, not by
+        # the whole name: lexical order puts every install-* entry before every
+        # snapshot-* one, whichever is newer.
+        mapfile -t sorted < <(printf '%s\n' "${entries[@]}" | sort -t- -k2,3)
         for (( index = 0; index < total - keep; index++ )); do
             id=${sorted[index]}
             check_snapshot "$id" || fail "Refusing to remove unvalidated entry: $id"
-            rm -rf -- "$snap" || fail "Could not remove $id."
+            target="$store/$id"
+            [[ $target == "$snap" ]] || fail "Refusing to remove an unexpected path: $id"
+            rm -rf -- "$target" || fail "Could not remove $id."
             printf 'Removed %s\n' "$id"
         done
         printf 'Kept the newest %d snapshot(s).\n' "$keep"

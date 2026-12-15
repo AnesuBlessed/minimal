@@ -167,6 +167,48 @@ update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" 2>&1) || fa
 # --full asks for the whole system upgrade and is not passed on itself.
 update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full 2>&1) || fail "full update failed: $update_log"
 [[ $(sed -n 2p "$mu/log") == '--yes --plain' ]] || fail "--full must drop --skip-upgrade: $(sed -n 2p "$mu/log")"
+# install.sh options other than --full are passed through in order, including
+# the space form of --reboot-delay.
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --reboot-delay 25 2>&1) \
+    || fail "delayed update failed: $update_log"
+[[ $(sed -n 2p "$mu/log") == '--skip-upgrade --yes --plain --reboot-delay 25' ]] \
+    || fail "--reboot-delay must be passed through: $(sed -n 2p "$mu/log")"
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --full --reboot-delay=0 2>&1) \
+    || fail "full delayed update failed: $update_log"
+[[ $(sed -n 2p "$mu/log") == '--yes --plain --reboot-delay=0' ]] \
+    || fail "--full with --reboot-delay must drop only --skip-upgrade: $(sed -n 2p "$mu/log")"
+# A typo must fail before any git command, stash or checkout change: the quiet
+# preflight also proves an unknown option reaches no install.sh at all.
+git -C "$mu/home/minimal" stash list > "$mu/stash-before"
+head_before=$(git -C "$mu/home/minimal" rev-parse HEAD)
+update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --nope 2>&1) \
+    && fail "unknown option accepted"
+grep -q "unknown option '--nope'" <<< "$update_log" || fail "no unknown-option message: $update_log"
+grep -q -- '--help' <<< "$update_log" || fail "no pointer to --help: $update_log"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$head_before" ]] \
+    || fail "an unknown option must not move the checkout"
+git -C "$mu/home/minimal" stash list > "$mu/stash-after"
+cmp -s "$mu/stash-before" "$mu/stash-after" || fail "an unknown option must not stash anything"
+# --reboot-delay is validated before any work too.
+if update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --reboot-delay abc 2>&1); then
+    fail "invalid --reboot-delay accepted"
+fi
+grep -q 'whole number of seconds' <<< "$update_log" || fail "no delay error: $update_log"
+if update_log=$(run_update "$mu/home/minimal/scripts/minimal-update.sh" --reboot-delay=9999 2>&1); then
+    fail "out-of-range --reboot-delay accepted"
+fi
+# --help works from any directory, changes nothing and exits 0 without
+# touching git; it used to reach install.sh after the checkout was reset.
+help_log=$( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" --help 2>&1 ) || fail "--help must exit 0"
+[[ $help_log == *'Usage: minimal-update'* && $help_log == *'--reboot-delay N'* \
+    && $help_log == *'--rollback'* ]] || fail "--help output: $help_log"
+[[ $(git -C "$mu/home/minimal" rev-parse HEAD) == "$head_before" ]] || fail "--help must not move the checkout"
+# Same for -h.
+( cd / && env -u HYPRLAND_INSTANCE_SIGNATURE HOME="$mu/home" XDG_CONFIG_HOME="$mu/home/.config" \
+    bash "$mu/home/minimal/scripts/minimal-update.sh" -h ) >/dev/null || fail "-h must exit 0"
+# A local checkout with an uncommitted "feature" is not affected by a rejected
+# option either: the working tree stays exactly as it was.
 
 # --rollback also defers the legacy rename until its rollback preflight has
 # succeeded, and the EXIT cleanup restores ~/zenith after a failed redeploy.

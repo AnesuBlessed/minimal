@@ -1,15 +1,15 @@
 # Minimal — development and testing notes
 
 User documentation is in the [README](../README.md); contributor workflow is in
-[CONTRIBUTING.md](../CONTRIBUTING.md). This document records what was implemented, what was actually checked, and what a future agent should verify on the user's Linux desktop. Do not treat simulated tests, syntax parsing, or historical measurements as proof of live desktop behavior.
+[CONTRIBUTING.md](../CONTRIBUTING.md). This document records what was implemented, what was actually checked, and what should still be verified on a real Linux desktop. Do not treat simulated tests, syntax parsing, or historical measurements as proof of live desktop behavior.
 
 ## Project and constraints
 
 Minimal is an Arch/Hyprland desktop built around a Quickshell Dynamic Island, Hyprland Lua configuration, a Rust native wallpaper/theme/notification engine, small C dispatchers, shell helpers, Rofi, foot, Hyprlock and an SDDM theme. The application has no Python runtime dependency; Python in `tools/` is for developer tests.
 
-The user wants a distinct, usable Minimal implementation. **Do not install the Omarchy plugin or replace the original Rofi launcher with a resident launcher.** Super+A is the original dual-pane Rofi launcher; the earlier extra Super+Shift+A launcher binding was rejected. Use subtle rounded rectangles, not predominantly pill-shaped surfaces. The shell follows the "Quiet" direction: near-monochrome, font-led, thin Lucide icons from the bundled `assets/fonts/lucide.ttf` (via `core/Icons.qml`), and the wallpaper colour only as a small accent. The resting Island is the clock, one automatic slot (screenshot countdown → recording → critical battery → media title → charging notice → low battery → weather or "Rain 16:00") and a dim tray for muted, Do Not Disturb and keep awake. Usage rings (`components/UsageRing.qml`) are 270° dials that warn at 75% and turn red at 90%. Preserve personal configuration and back up existing files before redeploying or replacing them.
+Minimal aims for a distinct, usable implementation. **Do not install the Omarchy plugin or replace the original Rofi launcher with a resident launcher.** Super+A is the original dual-pane Rofi launcher; the earlier extra Super+Shift+A launcher binding was rejected. Use subtle rounded rectangles, not predominantly pill-shaped surfaces. The shell follows the "Quiet" direction: near-monochrome, font-led, thin Lucide icons from the bundled `assets/fonts/lucide.ttf` (via `core/Icons.qml`), and the wallpaper colour only as a small accent. The resting Island is the clock, one automatic slot (screenshot countdown → recording → critical battery → media title → charging notice → low battery → weather or "Rain 16:00") and a dim tray for muted, Do Not Disturb and keep awake. Usage rings (`components/UsageRing.qml`) are 270° dials that warn at 75% and turn red at 90%. Preserve personal configuration and back up existing files before redeploying or replacing them.
 
-The user plans to do the physical desktop test; another agent may assist with performance measurements and follow-up fixes. Keep reporting actual limitations instead of presenting an untested feature as verified.
+The physical desktop test runs on real hardware; performance measurements and follow-up fixes build on its results. Keep reporting actual limitations instead of presenting an untested feature as verified.
 
 ## What was implemented
 
@@ -90,7 +90,7 @@ hardware.
 
 ## Live desktop test checklist
 
-Back up the user's configuration first. Avoid changing personal/system files or invoking suspend, reboot, shutdown, SDDM or display-disabling operations without the user's consent and a recovery route. Perform tests on the actual installed versions and record hardware, software versions, setup, commands, results and any errors.
+Back up the configuration first. Avoid changing personal/system files or invoking suspend, reboot, shutdown, SDDM or display-disabling operations without consent and a recovery route. Perform tests on the actual installed versions and record hardware, software versions, setup, commands, results and any errors.
 
 1. **Install and update:** test fresh install, existing customized install, terminal UI/plain modes and failure handling. Verify the installed Hyprland modules, shell, scripts, SDDM, foot, cursor and native binaries. Run `./scripts/check.sh` after installation. Test `./scripts/update.sh --check`, a safe fast-forward update, binary rebuild, interrupted publication recovery and deliberate refusal of dirty/diverged checkouts. Copied configs and SDDM are not automatically upgraded: review and deploy them separately.
 2. **Displays:** with a recovery route, exercise 1–3+ monitors, differing resolutions/scales/orientations, fractional logical sizes, hotplug, mirror/disable/enable, external monitor rules, free coordinates, drag suggestions, mode/color formats and saved presets. Confirm Keep/Revert, timeout when the shell exits, interrupted confirmation, external topology changes, startup/hotplug restoration and stale/replacement identities. Check windows/workspaces, cursor and Island routing after changes. Reload personal Hyprland configuration if recovery is needed.
@@ -106,7 +106,7 @@ is a December 2026 measurement pass on one 2-core Celeron laptop. It records
 what was measured and what still missed its budget; it is history, not a
 current guarantee. Re-measure on the machine in question.
 
-Run on the target desktop only, with the user aware that the latency test opens and closes matching surfaces:
+Run on the target desktop only, with anyone using the machine aware that the latency test opens and closes matching surfaces:
 
 ```bash
 RUNS=10 ./scripts/bench.sh latency
@@ -116,7 +116,7 @@ IDLE=30 ./scripts/bench.sh idle
 
 The latency helper measures **dispatcher execution to Hyprland's layer-map event**, not physical keypress, first rendered frame or input readiness. Rofi's generic namespace can match another Rofi surface. Idle output samples only the first matching process per name, reports PSS where accessible, CPU as a percentage of one core, and `vol_cs` as a count of voluntary context switches during the sample—not actual wakeups. Measure actual elapsed time, frame latency/jank, GPU use, power and wakeups with suitable external tools if those are required. Close animated terminals/TUIs before idle measurements.
 
-Earlier notes reported roughly 145 ms Rofi launcher, 125 ms clipboard and 450 ms picker layer mapping on a Celeron N4000/UHD 600 system, and about 70 MB shell PSS shortly after reload. These are **historical, unverified here and not current guarantees**. Repeat cold/warm measurements and compare like-for-like before optimizing. Profile launcher scanning/icon loading, picker effects and thumbnail decode, Island page construction, notification snapshot activity, display hotplug, idle CPU/PSS and GPU/frame times. Preserve the user-rejected resident launcher constraint. Some notification/picker overlay and event-driven daemon ideas remain possible future work, not implemented performance results.
+Earlier notes reported roughly 145 ms Rofi launcher, 125 ms clipboard and 450 ms picker layer mapping on a Celeron N4000/UHD 600 system, and about 70 MB shell PSS shortly after reload. These are **historical, unverified here and not current guarantees**. Repeat cold/warm measurements and compare like-for-like before optimizing. Profile launcher scanning/icon loading, picker effects and thumbnail decode, Island page construction, notification snapshot activity, display hotplug, idle CPU/PSS and GPU/frame times. Preserve the project's decision against a resident launcher. Some notification/picker overlay and event-driven daemon ideas remain possible future work, not implemented performance results.
 
 ## Useful commands
 

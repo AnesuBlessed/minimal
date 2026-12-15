@@ -49,6 +49,10 @@ const MAX_WATCHES: usize = 512;
 /// creation is ignored and its final close arrives when it is complete.
 const SETTLE_MS: c_int = 300;
 const POLLIN: i16 = 1;
+/// prctl(2) option: deliver a signal when the parent thread dies.
+const PR_SET_PDEATHSIG: c_int = 1;
+/// The signal delivered by PR_SET_PDEATHSIG when the shell ends.
+const SIGTERM: c_ulong = 15;
 
 extern "C" {
     fn inotify_init1(flags: c_int) -> c_int;
@@ -178,9 +182,8 @@ fn refresh() {
 }
 
 pub fn watch() -> Result {
-    let sigterm: c_ulong = 15;
     // SAFETY: prctl(PR_SET_PDEATHSIG, SIGTERM): end with the shell.
-    unsafe { prctl(1, sigterm) };
+    unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM) };
     // SAFETY: inotify_init1 returns a new descriptor or -1.
     let raw = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
     if raw < 0 {

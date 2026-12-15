@@ -91,21 +91,10 @@ skip_upgrade=false
 # copy already running during an update) passes it.
 reboot_now=true
 [[ ${MINIMAL_REBOOT_BY_CALLER:-0} == 1 ]] && reboot_now=false
-usage="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
-for arg in "$@"; do
-    case "$arg" in
-        --yes) assume_yes=true ;;
-        --skip-upgrade) skip_upgrade=true ;;
-        --plain) plain=true ;;
-        --replace-display-manager) replace_dm=true ;;
-        --reboot-delay) shift; [[ $# -gt 0 && $1 =~ ^[0-9]+$ ]] \
-            || die "Usage: ./install.sh --reboot-delay N"; MINIMAL_REBOOT_DELAY=$1 ;;
-        --reboot-delay=*) MINIMAL_REBOOT_DELAY=${arg#*=} ;;
-        --no-reboot) ;;
-        -h|--help) printf '%s\n' "$usage"; exit 0 ;;
-        *) die "$usage" ;;
-    esac
-done
+# Options, their validation and --help: minimal_parse_install_args() in
+# scripts/installer-packages.sh. It sets the flags above and
+# MINIMAL_REBOOT_DELAY, and exits before anything changes on a bad option.
+minimal_parse_install_args "$@"
 # From here on a cancelled or failed run really did stop an installation, so
 # the exit notice must say the login screen was not updated.
 INSTALL_ATTEMPTED=1

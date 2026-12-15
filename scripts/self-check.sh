@@ -172,10 +172,14 @@ fi
 vaapi=$(find /usr/lib/dri /usr/lib64/dri -maxdepth 1 -name '*_drv_video.so' -printf '%f\n' 2>/dev/null \
     | sort -u | tr '\n' ' ' || true)
 # Intel needs the driver for its generation (the installer's own rule):
-# iHD for Broadwell and newer, i965 for Haswell and older.
+# iHD for Broadwell and newer, i965 for Haswell and older. The rule lives in
+# scripts/installer-packages.sh, which only defines functions and changes
+# nothing, so call the same function install.sh uses instead of copying it.
 intel_driver=""
 if have lspci; then
-    eval "$(sed -n '/^minimal_intel_video_driver() {$/,/^}$/p' "$ROOT_DIR/install.sh")"
+    # shellcheck source=scripts/installer-packages.sh
+    [[ -r "$ROOT_DIR/scripts/installer-packages.sh" ]] \
+        && source "$ROOT_DIR/scripts/installer-packages.sh"
     if declare -F minimal_intel_video_driver >/dev/null; then
         intel_driver=$(minimal_intel_video_driver "$(lspci -nn 2>/dev/null)")
     fi

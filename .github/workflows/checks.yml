@@ -17,14 +17,14 @@ jobs:
     name: Rust format and lints
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Native build dependencies
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libsystemd-dev
       # Also registers problem matchers: rustc, clippy and rustfmt findings
       # become annotations on the pull request.
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           components: rustfmt, clippy
           cache-workspaces: native
@@ -43,16 +43,16 @@ jobs:
       QT_QPA_PLATFORM: offscreen
       LC_ALL: C.UTF-8
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           cache-workspaces: native
           # Warnings fail the lint job; here they must not hide test results.
           rustflags: ""
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "22"
       - name: System packages
@@ -86,8 +86,8 @@ jobs:
           # an unprivileged container cannot exec a binary that asks for it.
           setcap -r "$(command -v sway)" 2>/dev/null || true
           quickshell --version || true
-      - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: native/target
           key: smoke-native-${{ hashFiles('native/Cargo.lock', 'rust-toolchain.toml') }}
@@ -101,7 +101,7 @@ jobs:
           runuser -u tester -- env GITHUB_ACTIONS=true bash tests/smoke/run.sh
       - name: Keep screenshots and logs
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: real-shell-smoke
           path: build/smoke

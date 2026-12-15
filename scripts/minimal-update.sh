@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # minimal-update — bring Minimal up to date in one step.
 #
-#   minimal-update             fetch main and redeploy with install.sh
-#   minimal-update --reboot    reboot after success (with a cancelable countdown)
-#   minimal-update --no-reboot never prompt or reboot after success
-#   minimal-update --yes       skip install.sh's confirmation prompt
-#   minimal-update --full      also upgrade the whole system (pacman -Syu)
-#   minimal-update --rollback  go back to the version before the last update
-#   minimal-update --force   install the newest version even when it is the
-#                            one you went back from
+#   minimal-update                fetch main and redeploy with install.sh
+#   minimal-update --reboot       reboot after success (with a cancelable countdown)
+#   minimal-update --no-reboot    never prompt or reboot after success
+#   minimal-update --yes          skip install.sh's confirmation prompt
+#   minimal-update --plain        plain installer log instead of the full-screen view
+#   minimal-update --full         also upgrade the whole system (pacman -Syu)
+#   minimal-update --reboot-delay N
+#                                 seconds before the update reboot countdown
+#                                 (default 10; also --reboot-delay=N)
+#   minimal-update --replace-display-manager
+#                                 replace another display manager with SDDM
+#   minimal-update --rollback     go back to the version before the last update
+#   minimal-update --force        install the newest version even when it is
+#                                 the one you went back from
+#   minimal-update --help         show these options
 #
 # Each update records the version it replaces (scripts/rollback.sh). If the
 # new shell will not start after the reboot, shell-run.sh goes back to it by
@@ -18,8 +25,9 @@
 # is already installed (install.sh --skip-upgrade), so an update takes
 # seconds; a missing package still gets the full upgrade, since Arch does
 # not support partial upgrades. Upgrade the system yourself with
-# `sudo pacman -Syu`, or pass --full. Other install.sh options (such as
-# --plain) are passed through. Local edits
+# `sudo pacman -Syu`, or pass --full. The other install.sh options above are
+# passed through; anything else is rejected before git, the checkout or the
+# system is touched. Local edits
 # are set aside with `git stash` (listed by `git stash list`), never lost; the
 # wallpaper picker's settings are kept when the update leaves that file
 # alone. install.sh backs up configuration before it changes anything.
@@ -35,6 +43,22 @@ set -euo pipefail
 main() {
     note() { printf 'minimal-update: %s\n' "$*"; }
     fail() { printf 'minimal-update: %s\n' "$*" >&2; exit 1; }
+    usage() {
+        cat <<'USAGE'
+Usage: minimal-update [--yes] [--plain] [--full] [--reboot | --no-reboot]
+                      [--reboot-delay N] [--replace-display-manager]
+                      [--rollback] [--force] [--help]
+  --yes             skip install.sh's confirmation prompt
+  --plain           plain installer log instead of the full-screen view
+  --full            upgrade the whole system (pacman -Syu) too
+  --reboot          reboot after success (cancelable countdown)
+  --no-reboot       never prompt or reboot after success
+  --reboot-delay N  seconds before the update reboot countdown (default 10)
+  --replace-display-manager  replace another display manager with SDDM
+  --rollback        go back to the version before the last update
+  --force           install the newest version even after --rollback
+USAGE
+    }
     finish_update() {
         case $reboot_mode in
             now)
@@ -140,25 +164,48 @@ main() {
     }
     cd "$root"
 
-    local arg rollback=false force=false reboot_mode=ask
+    # Every option is checked here, before any git command, stash or move, so
+    # a typo fails while nothing has changed yet. Only the install.sh options
+    # below are passed on; an unknown option is an error, not a surprise for
+    # install.sh to reject after the checkout was reset.
+    local rollback=false force=false full=false reboot_mode=ask
     local -a passthrough=()
-    for arg in "$@"; do
-        case $arg in
+    while (($#)); do
+        case $1 in
+            -h|--help) usage; exit 0 ;;
             --rollback) rollback=true ;;
             --force) force=true ;;
+            --full) full=true ;;
             --reboot) reboot_mode=now ;;
             --no-reboot) reboot_mode=never ;;
-            *) passthrough+=("$arg") ;;
+            --yes|--plain|--skip-upgrade|--replace-display-manager) passthrough+=("$1") ;;
+            --reboot-delay)
+                (($# >= 2)) || fail '--reboot-delay needs a number of seconds; see minimal-update --help.'
+                [[ $2 =~ ^[0-9]{1,4}$ ]] && (( 10#$2 <= 3600 )) \
+                    || fail "--reboot-delay takes a whole number of seconds, 0 to 3600; nothing was changed."
+                passthrough+=("$1" "$2")
+                shift ;;
+            --reboot-delay=*)
+                [[ ${1#--reboot-delay=} =~ ^[0-9]{1,4}$ ]] && (( 10#${1#--reboot-delay=} <= 3600 )) \
+                    || fail "--reboot-delay takes a whole number of seconds, 0 to 3600; nothing was changed."
+                passthrough+=("$1") ;;
+            *) fail "unknown option '$1'. Run 'minimal-update --help' for the options; nothing was changed." ;;
         esac
+        shift
     done
     set -- "${passthrough[@]}"
+    # The arguments install.sh receives: --skip-upgrade unless --full asked for
+    # the whole system upgrade, then the passed-through options in order.
+    local -a install_args=()
+    $full || install_args+=(--skip-upgrade)
+    install_args+=("$@")
 
     if $rollback; then
         [[ -f scripts/rollback.sh ]] || fail "this version cannot roll back yet; update once first."
         bash scripts/rollback.sh shell || fail "nothing was changed."
         move_legacy_checkout
         note "redeploying the earlier version with install.sh..."
-        MINIMAL_REBOOT_BY_CALLER=1 ./install.sh --skip-upgrade "$@" \
+        MINIMAL_REBOOT_BY_CALLER=1 ./install.sh "${install_args[@]}" \
             || fail "install.sh stopped (see above); the earlier version is checked out. Run ./install.sh from the checkout to finish; the machine was not rebooted."
         printf '\nMinimal went back to %s. minimal-update skips the version you left until a newer one is out.\n' \
             "$(git log --oneline -1)"
@@ -225,16 +272,6 @@ main() {
 
     # The installer must not reboot halfway through deployment. Once the
     # summary is printed, finish_update asks first unless --reboot was given.
-    local -a install_args=(--skip-upgrade)
-    for arg in "$@"; do
-        if [[ $arg == --full ]]; then
-            install_args=()
-        fi
-    done
-    for arg in "$@"; do
-        [[ $arg == --full ]] || install_args+=("$arg")
-    done
-
     move_legacy_checkout
     note "redeploying with install.sh (it backs up first)..."
     if ! MINIMAL_REBOOT_BY_CALLER=1 ./install.sh "${install_args[@]}"; then
