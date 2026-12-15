@@ -19,8 +19,12 @@ trap cleanup EXIT
 
 mkdir -p "$tmp/home/Applications" "$tmp/bin" "$tmp/runtime" "$tmp/data" \
     "$tmp/config"
-cp /bin/sleep "$tmp/home/Applications/demoapp"
-cp /bin/sleep "$tmp/home/Applications/fdm"
+# A copied bash keeps the copied name in /proc/comm and stays alive. A copied
+# coreutils binary is a multicall executable on Arch (argv[0] must be known),
+# so copying /bin/sleep would exit with "unknown program".
+SLEEPER='while :; do sleep 1; done'
+cp /bin/bash "$tmp/home/Applications/demoapp"
+cp /bin/bash "$tmp/home/Applications/fdm"
 
 cat > "$tmp/bin/hyprctl" <<'SH'
 #!/bin/sh
@@ -50,10 +54,12 @@ reaper() {
         bash "$ROOT/scripts/resident-apps.sh" "$@"
 }
 
-start_app() { # path
+start_app() { # path [arguments...]
+    local path=$1
+    shift
     env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
         XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test \
-        PATH="$tmp/bin:$PATH" "$1" 300 &
+        PATH="$tmp/bin:$PATH" "$path" "$@" &
     LAST_PID=$!
     pids+=("$LAST_PID")
 }
@@ -64,9 +70,9 @@ wait_gone() { # pid
 }
 
 section 'resident app is listed; protected and windowed apps are not'
-start_app "$tmp/home/Applications/demoapp"
+start_app "$tmp/home/Applications/demoapp" -c "$SLEEPER"
 demo_pid=$LAST_PID
-start_app "$tmp/home/Applications/fdm"
+start_app "$tmp/home/Applications/fdm" -c "$SLEEPER"
 protected_pid=$LAST_PID
 sleep 0.2
 
@@ -98,7 +104,7 @@ wait_gone "$demo_pid" || fail 'manual terminate did not close the app'
 kill -0 "$protected_pid" 2>/dev/null || fail 'protected app was closed'
 
 section 'grace period delays closing'
-start_app "$tmp/home/Applications/demoapp"
+start_app "$tmp/home/Applications/demoapp" -c "$SLEEPER"
 demo2=$LAST_PID
 sleep 0.2
 reaper list --grace 10 >/dev/null
@@ -121,7 +127,7 @@ wait_gone "$demo2" || fail 'app was not closed after its grace period'
 kill -0 "$protected_pid" 2>/dev/null || fail 'protected app was closed by reap'
 
 section 'no window data means no reaping'
-start_app "$tmp/home/Applications/demoapp"
+start_app "$tmp/home/Applications/demoapp" -c "$SLEEPER"
 demo3=$LAST_PID
 sleep 0.2
 out=$(env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
@@ -137,10 +143,10 @@ section 'Steam and LM Studio helpers share a stable identity'
 printf '[]\n' > "$HYPR_MOCK_FILE"
 mkdir -p "$tmp/home/.steam/steam/ubuntu12_32" \
     "$tmp/home/.lmstudio/apps/bionic/.internal/utils"
-cp /bin/sleep "$tmp/home/.steam/steam/ubuntu12_32/steam"
-cp /bin/sleep "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node"
-start_app "$tmp/home/.steam/steam/ubuntu12_32/steam"
-start_app "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node"
+cp /bin/bash "$tmp/home/.steam/steam/ubuntu12_32/steam"
+cp /bin/bash "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node"
+start_app "$tmp/home/.steam/steam/ubuntu12_32/steam" -c "$SLEEPER"
+start_app "$tmp/home/.lmstudio/apps/bionic/.internal/utils/node" -c "$SLEEPER"
 sleep 0.2
 out=$(reaper list --grace 10)
 jq -e '.apps[] | select(.group == "steam")' <<< "$out" >/dev/null \
