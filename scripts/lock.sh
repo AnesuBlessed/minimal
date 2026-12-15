@@ -255,9 +255,11 @@ fi
 # 9>&- keeps the flock out of hyprlock, so a killed lock.sh can never leave
 # the guard held by a surviving locker.
 # The SDDM greeter mirror is launched once hyprlock has had time to map its
-# first frame: `snapshot` runs two NetworkManager queries (nmcli), and on a
-# 2-core machine those delayed the lock screen itself. The delay runs
-# detached from the lock's critical path and never holds the guard fd (9>&-).
+# first frame, so even its one jq pass cannot compete with the lock's start-up
+# on a 2-core machine. The snapshot itself no longer probes NetworkManager,
+# playerctl or sysfs (the greeter reads only the cached weather block). The
+# delay runs detached from the lock's critical path and never holds the guard
+# fd (9>&-).
 ( sleep 0.5; exec $LOW "$SCRIPT_DIR/lock-status.sh" snapshot ) 9>&- >/dev/null 2>&1 &
 if [ -n "$LOCK_CONFIG" ]; then
     hyprlock --config "$LOCK_CONFIG" 9>&-

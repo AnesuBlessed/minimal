@@ -491,6 +491,38 @@ touch -d '2020-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
 printf '%s\n' '{"temperature":25,"condition":"Cloudy"}' > "$tmp/wxb/minimal/weather.json"
 touch -d '2099-01-01 00:00:00' "$tmp/wxb/minimal/weather.json"
 [[ $(wx "$tmp/wxb" temp) == *'>25°C<'* && $(wx "$tmp/wxb" condition) == Cloudy ]]
+# The greeter snapshot carries only the properties sddm/silent reads (the
+# weather block): nothing in sddm/ reads weather/wifi/battery/media, so the
+# snapshot must not probe NetworkManager, playerctl or sysfs at lock time.
+# Fake nmcli/playerctl leave a marker: the check fails if either is run.
+mkdir -p "$tmp/snapbin" "$tmp/snapout" "$tmp/snapstate/minimal"
+printf '#!/bin/sh\ntouch "%s"\n' "$tmp/snapbin/called" > "$tmp/snapbin/nmcli"
+cp "$tmp/snapbin/nmcli" "$tmp/snapbin/playerctl"
+chmod +x "$tmp/snapbin/nmcli" "$tmp/snapbin/playerctl"
+printf '%s\n' '{"temperature":23.4,"temperatureUnit":"celsius","highTemperature":27.2,"lowTemperature":14.8,"condition":"Partly cloudy","icon":"cloud-sun","location":"Harare, Zimbabwe","updatedAt":"2026-12-15T12:00:00.000Z"}' \
+    > "$tmp/snapstate/minimal/weather.json"
+snapshot() { MINIMAL_LOCK_STATUS_FILE="$2" XDG_STATE_HOME="$1" PATH="$tmp/snapbin:$PATH" \
+    MINIMAL_LOCK_LUCIDE=false sh "$ROOT/scripts/lock-status.sh" snapshot; }
+snapshot "$tmp/snapstate" "$tmp/snapout/lock-status.qml"
+[[ ! -e $tmp/snapbin/called ]] || fail 'lock snapshot ran nmcli/playerctl for text the greeter never reads'
+snap=$(cat "$tmp/snapout/lock-status.qml")
+[[ $snap == *'import QtQml'* && $snap == *'QtObject {'* && $snap == *'}'* ]] || fail "snapshot is not a QML object: $snap"
+for prop in weatherUpdated weatherIcon weatherTemperature weatherCondition weatherDetail; do
+    [[ $snap == *"property "*" $prop:"* ]] || fail "snapshot lost $prop: $snap"
+done
+[[ $snap == *'weatherTemperature: "23°C"'* && $snap == *'weatherDetail: "High 27° · Low 15° · Harare"'* ]] \
+    || fail "snapshot weather values: $snap"
+for dead in 'property string weather:' 'property string wifi:' 'property string battery:' 'property string media:'; do
+    [[ $snap != *"$dead"* ]] || fail "snapshot still writes unused '$dead'"
+done
+# Missing weather.json still writes a valid empty object (the greeter loads it as text).
+snapshot "$tmp/empty-state" "$tmp/snapout/empty.qml"
+tr -d ' \n' < "$tmp/snapout/empty.qml" | grep -qx 'importQtQmlQtObject{}' \
+    || fail "empty snapshot: $(cat "$tmp/snapout/empty.qml")"
+# No weather/wifi/battery/media strings in the snapshot branch.
+if sed -n '/^  snapshot)/,/^    ;;/p' "$ROOT/scripts/lock-status.sh" | grep -Eq '"\$0" (weather|wifi|battery|media)|qml_escape'; then
+    fail 'snapshot branch must not call the per-label commands'
+fi
 # The greeting's first name comes from GECOS without cut pipelines.
 mkdir -p "$tmp/hellobin"
 printf '#!/bin/sh\necho "anesu:x:1000:1000:Anesu Blessed,,,:/home/anesu:/usr/bin/fish"\n' > "$tmp/hellobin/getent"

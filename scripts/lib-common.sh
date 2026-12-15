@@ -48,12 +48,6 @@ valid_color() {
 # shellcheck disable=SC2154 # $group is assigned by the calling script
 token() { printf '%s' "$group" | jq -r --arg k "$1" '.[$k] // "#a899e6"'; }
 
-# Escape a string for inclusion inside a QML string literal ("...").
-# Backslashes first, then double quotes. Used by lock-status.sh's snapshot.
-qml_escape() {
-    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
-
 # Escape a string for XML/SVG/Pango markup (& < >). Used by lock-status.sh.
 xml_escape() {
     printf '%s' "$1" | sed -e 's/&/\\&amp;/g' -e 's/</\\&lt;/g' -e 's/>/\\&gt;/g'

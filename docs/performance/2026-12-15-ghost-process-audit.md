@@ -216,3 +216,58 @@ These are the code changes made in response to the audit, with what was actually
 - **3.3 `/tmp/minimal-blur-off` fallback** — `shell.qml:syncBlurMarker()` returns early when `XDG_RUNTIME_DIR` is unset instead of creating `/tmp/minimal-blur-off` (which `minimal-ctl.c blur_is_off()` would ignore anyway).
 
 All 25 runnable suites in `scripts/test.sh --quick` passed locally (11 skips: no shellcheck/ruff/cargo/PySide6/qmlformat/fish/ffmpeg/lua/libsystemd in this sandbox).
+
+---
+
+## 8. Follow-up: Zn singleton (2.2b) and the lock snapshot (3.2, second pass)
+
+The earlier follow-up (§7) deferred 2.2b and handled 3.2 by moving the snapshot after hyprlock started. This pass closes both properly. Only the changes are described; nothing here needs a new measurement on this sandbox (see §5 for the laptop-only numbers).
+
+### 2.2b — `Zn` now sleeps with the picker
+
+`picker/theme/Zn.qml` is a QML singleton (`picker/theme/qmldir`), so the object itself still lives for the engine's lifetime (destroying a singleton is not supported and would break the `Connections { target: root.open ? Zn : null }` binding in `PickerHost`). What changed is that it no longer *does* anything while the picker is closed:
+
+- New `active` flag with `activate()` / `deactivate()`. `PickerHost.onOpenChanged` calls `Zn.activate()` on open and `Zn.deactivate()` on close, before the existing `root.closed()` + `Qt.callLater(gc)`.
+- `pictureCounter` / `videoCounter`: were `FolderListModel`s alive from first open; now `Loader { active: root.active; sourceComponent: … }` over a `Component` holding the model. The folder worker thread and its inotify watch exist only while open — the index is no longer re-scanned on every `wallpaper set`/library refresh with the picker closed. `pictureCount` / `videoCount` read `item ? item.count : 0`.
+- `numeralLoader` / `headingLoader` / `softLoader`: the three `FontLoader`s moved into `Component`s behind `Loader { active: root.active }`, with the same `"Bebas Neue"` / `"Montserrat"` / `"Jost"` fallbacks when `item` is null. Qt caches application fonts by URL inside `QFontDatabase`, so the ttf files are still decoded once per session; only the QML objects are sheddable. (`FontLoader.source` is never cleared to `""` — the Qt source shows an empty URL takes the network-download branch and logs `Protocol "" is unknown`.)
+- `paletteFile` / `settingsFile`: `path: root.active ? root.palettePath : ""` (an empty `FileView.path` clears the data and disconnects/deletes its `QFileSystemWatcher` in Quickshell's `fileview.cpp`, so no inotify watch and no reload while closed), and `onLoaded` is gated on `root.active`.
+- Thumbnails: `generateThumbs()` now sets `thumbsPending` and only starts the 700 ms `thumbsDelay` when active. `onActiveChanged` starts the delayed scan when a request is pending, and on close clears pending, stops the timer and terminates a running `thumbsProcess`. This is needed because the host's `onOpenChanged` handler and the layout Loader's `Component.onCompleted` (which calls `Zn.generateThumbs()`) are independent bindings on `open`; the handler can run first, so a request made while `active` has not flipped yet must be remembered. Verified in a PySide6 probe of the same pattern: the singleton's handler did run before the sibling loader's `Component.onCompleted`.
+- Unchanged: `shownKind`, `shownFilters`, `toggleKind()`, `mediaKind`, `close()`, the layout's own `FolderListModel` and its `Zn.generateThumbs()` call, `KindSwitch`'s `objectName`, and every QML test invariant.
+
+**Not verified live**: there is no Quickshell/Wayland in this sandbox. What was verified: `python tools/qml-load-tests.py` → "All 38 core/services singletons load and 129 QML files compile."; `bash tests/qml-tests.sh` → "QML tests passed."; all other QML and shell suites below. On the laptop, open the picker once, close it, and confirm `[ -e /proc/$(pgrep -f quickshell)/fd/* ] | grep -c inotify`-style watch counts for the picker cache drop (or `ls /proc/<pid>/task | wc -l` for the folder worker thread), and watch `smaps_rollup` PSS stay flat across several closed-picker `wallpaper set` runs.
+
+### 3.2 — `lock-status.sh snapshot` only writes what the greeter reads
+
+`sddm/silent/components/Minimal.qml` reads exactly five properties from `/var/lib/minimal/lock-status.qml` via `statusValue()` / `statusValues`: `weatherUpdated`, `weatherIcon`, `weatherTemperature`, `weatherCondition`, `weatherDetail`. The `weather`, `wifi`, `battery` and `media` string properties that `snapshot)` computed are read by nothing in `sddm/` (`LockScreen.qml:11` still has only a TODO). The earlier pass kept those probes and merely delayed the snapshot; this pass deletes them:
+
+- `snapshot)` no longer calls `"$0" weather|wifi|battery|media` (which ran `nmcli` twice + `awk` twice, `iwgetid`, `cat` on sysfs battery files, and `playerctl` three times) and no longer emits the four string properties. It keeps the single `jq` pass over `$STATE/minimal/weather.json` and always writes a valid `import QtQml` / `QtObject { … }` file (an empty object when `weather.json` is missing or has no temperature).
+- `SNAPSHOT_FILE` is now `${MINIMAL_LOCK_STATUS_FILE:-/var/lib/minimal/lock-status.qml}` so the suite can exercise the branch without root.
+- `qml_escape()` in `scripts/lib-common.sh` was only ever used by the deleted string properties; it is removed (the remaining snapshot output uses `@json`, and the `weather*)`/`wifi)`/`battery)`/`media)` subcommands are kept — they are still the legacy `hyprlock-v1`/`condition` labels' contract and the usage line still lists them).
+- Header comment in `scripts/lock-status.sh` updated; comment block in `scripts/lock.sh` above the delayed launch updated (the launch itself stays: the one jq pass and the mv still should not overlap hyprlock's first frame); header comment in `Minimal.qml` notes the file now holds only the weather block.
+- New regression check in `tests/shell-tests.sh` (§ "lock clock"): fake `nmcli`/`playerctl` touch a flag file and the test fails if the snapshot runs them; the written file must contain `import QtQml`, a `QtObject {`, all five `weather*` properties with `"23°C"` / `"High 27° · Low 15° · Harare"`, none of the four dead `property string …` lines, and an empty object when `weather.json` is absent; a source-level grep rejects `"$0" weather|wifi|battery|media` and `qml_escape` inside the `snapshot)` branch.
+
+**Measured in the sandbox** (75-process synthetic desktop with 50 same-UID sleepers; fake `hyprctl clients -j` → `[]`; `MINIMAL_APP_MIN_AGE=0`; `list --grace 10`; 5 runs):
+
+| | forks per run | wall time per run |
+|---|---|---|
+| `resident-apps.sh` `f96a80f` (pre-fix, 3.1) | 344 | 0.44 s |
+| `resident-apps.sh` `c47ae93` (current) | 13 | 0.09 s |
+| `lock-status.sh snapshot` `c47ae93` (kept the 4 probes) | 45 | 0.27 s |
+| `lock-status.sh snapshot` now | 6 | 0.03 s |
+
+(Reaper numbers re-run this pass on the same 75-process set; earlier pass measured 0.072 s on 13 processes. The snapshot numbers use fake `nmcli`/`playerctl` that sleep 40 ms each, with `weather.json` present and matching; the old code forks 8 external tools plus subshells and the new code forks only `jq`. The reaper's synthetic set is not a real desktop, so absolute CPU figures are indicative only.)
+
+### Suites run after these edits (all pass)
+
+`tools/qml-load-tests.py` (38 singletons, 129 QML files), `tests/qml-tests.sh`, `tests/shell-tests.sh`, `tests/lock-runtime-tests.sh`, `tests/picker-protocol-tests.sh`, `tests/app-reaper-tests.sh`, `tests/idle-tests.sh`, `tests/session-tests.sh`, `tests/lock-layout-tests.sh`; `shellcheck -S warning` on `scripts/lock-status.sh scripts/lib-common.sh scripts/lock.sh tests/shell-tests.sh tests/picker-protocol-tests.sh`; `ruff check tools/`. `scripts/test.sh --quick` in this environment skips the PySide6/qmlformat/cargo/fish/ffmpeg/lua/systemd checks as before.
+
+### Still laptop-only (from §5)
+
+```sh
+# fork count and lock latency with/without the delayed, now probe-free snapshot
+LOCK_BENCH_VISUAL=1 tools/lock-bench.sh                 # RUNS, MONITOR, OUT env as before
+scripts/perf-snapshot.sh --kv                          # shell_running=, new_processes_per_minute=, load=
+# PSS drift and thread/watch counts around a picker open/close:
+grep -E 'VmRSS|Pss' /proc/$(pgrep -f 'quickshell|qs -c minimal')/smaps_rollup
+# in the sandbox there is no quickshell/hyprlock/Wayland, so none of these ran here.
+```

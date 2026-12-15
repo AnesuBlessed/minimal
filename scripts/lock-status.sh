@@ -2,8 +2,10 @@
 # lock-status.sh — Dynamic widget data for Minimal lock screen
 #
 # The individual commands feed hyprlock's cmd[update:] labels. `snapshot`
-# writes the same strings into a small QML object that the SDDM greeter loads,
-# so the login screen and the lock screen show the same status widgets.
+# writes the SDDM greeter's weather block into a small QML object the greeter
+# loads (the only values it reads from the file): the shell's cached
+# weather.json straight through one jq pass. Nothing else is probed at lock
+# time, so the snapshot cannot compete with hyprlock's first frame.
 # Output is plain text (or Pango markup for the two-tone clock/chips) so every
 # label can use Noto Sans with JetBrainsMono Nerd Font glyphs.
 
@@ -14,7 +16,7 @@ else
     . "$(dirname -- "$(readlink -f -- "$0")")/lib-common.sh"
 fi
 
-SNAPSHOT_FILE="/var/lib/minimal/lock-status.qml"
+SNAPSHOT_FILE="${MINIMAL_LOCK_STATUS_FILE:-/var/lib/minimal/lock-status.qml}"
 
 # The greeting line for this moment, with "{name}" still in it: the same
 # lines and the same choice as services/Greetings.js (the power menu), so the
@@ -490,13 +492,12 @@ case "$1" in
     # Best-effort mirror for the SDDM greeter. The directory is created and
     # owned by install.sh; failure here must never prevent locking.
     [ -d "$(dirname "$SNAPSHOT_FILE")" ] || exit 0
-    WEATHER=$("$0" weather 2>/dev/null)
-    WIFI=$("$0" wifi 2>/dev/null)
-    BATTERY=$("$0" battery 2>/dev/null)
-    MEDIA=$("$0" media 2>/dev/null)
     # The greeter's poster weather block, straight from the shell's cache in
     # one jq pass. @json strings are valid QML string literals. The greeter
     # hides the block once weatherUpdated is older than six hours.
+    # It is the only thing the greeter reads from this file, so there is no
+    # wifi/battery/media probe (nmcli, playerctl) here: those took the lock's
+    # first-frame CPU window on a 2-core machine for text nobody displayed.
     STATE="$(state_home)"
     WEATHER_QML=$(jq -r '
         (if .temperatureUnit == "fahrenheit" then "°F" else "°C" end) as $unit
@@ -516,10 +517,6 @@ case "$1" in
     {
       printf 'import QtQml\n\n'
       printf 'QtObject {\n'
-      printf '  readonly property string weather: "%s"\n' "$(qml_escape "$WEATHER")"
-      printf '  readonly property string wifi: "%s"\n' "$(qml_escape "$WIFI")"
-      printf '  readonly property string battery: "%s"\n' "$(qml_escape "$BATTERY")"
-      printf '  readonly property string media: "%s"\n' "$(qml_escape "$MEDIA")"
       [ -z "$WEATHER_QML" ] || printf '%s\n' "$WEATHER_QML"
       printf '}\n'
     } > "$TMP" 2>/dev/null && mv -f "$TMP" "$SNAPSHOT_FILE" 2>/dev/null || {

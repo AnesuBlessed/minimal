@@ -10,8 +10,10 @@ import QtQuick
 //                      into the installed theme by install.sh
 //   /var/lib/minimal/   palette.qml (written by the native engine on every
 //                      wallpaper change) and lock-status.qml (written by
-//                      scripts/lock-status.sh snapshot at lock time), both
-//                      read as text, never executed
+//                      scripts/lock-status.sh snapshot at lock time; it holds
+//                      only the weather block read below, one cached jq pass
+//                      and no network/battery/media probes), both read as
+//                      text, never executed
 // Every value has a fallback, so a missing file only drops a detail.
 QtObject {
     id: root

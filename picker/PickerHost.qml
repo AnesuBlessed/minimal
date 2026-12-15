@@ -33,7 +33,15 @@ Scope {
     }
 
     onOpenChanged: {
-        if (!open) {
+        if (open) {
+            // Zn is a QML singleton: it lives as long as the engine, and this
+            // host runs inside the desktop shell. It holds its watchers,
+            // folder counters, font loaders and thumbnail run only between
+            // these two calls, so nothing of the picker stays alive (or keeps
+            // re-reading palette.json and the picker index) while it is closed.
+            Zn.activate()
+        } else {
+            Zn.deactivate()
             root.closed()
             // The layout is gone; hand its JavaScript heap back too.
             Qt.callLater(gc)
