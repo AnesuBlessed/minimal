@@ -87,6 +87,16 @@ SyslogIdentifier=${4:-minimal}
 UNIT
 }
 
+# minimal-polkit.service owns this session's authentication agent. Hyprland's
+# agent is D-Bus activated through hyprpolkitagent.service and segfaults when a
+# second agent is refused, filling the journal with cores. Mask the unit so
+# activation fails quietly; the native agent keeps running.
+mask_conflicting_polkit() {
+    have systemctl || return 0
+    systemctl --user stop hyprpolkitagent.service >/dev/null 2>&1 || true
+    systemctl --user mask hyprpolkitagent.service >/dev/null 2>&1 || true
+}
+
 install_units() {
     local changed=0 result
     mkdir -p -- "$UNIT_DIR" || { echo "FAIL cannot create $UNIT_DIR" >&2; return 1; }
@@ -106,8 +116,9 @@ Wants=${SERVICES[*]/%/.service}"
     result=$?; (( result == 0 )) && changed=1; (( result == 2 )) && return 1
     write_unit minimal-hypridle.service "$(service_unit "idle lock, DPMS and suspend policy" run-hypridle session.slice minimal-hypridle always hypridle.service)"
     result=$?; (( result == 0 )) && changed=1; (( result == 2 )) && return 1
-    if (( changed )) && have systemctl; then
-        systemctl --user daemon-reload >/dev/null 2>&1 || true
+    mask_conflicting_polkit
+    if have systemctl; then
+        (( changed )) && systemctl --user daemon-reload >/dev/null 2>&1 || true
     fi
     echo "UNITS=$( ((changed)) && echo written || echo current)"
 }
@@ -134,6 +145,7 @@ start_direct() {
 start_services() {
     local present=() name
     if user_manager && [[ -f $UNIT_DIR/minimal-session.target ]]; then
+        mask_conflicting_polkit
         for name in "${SESSION_VARS[@]}"; do
             [[ -n ${!name:-} ]] && present+=("$name")
         done
