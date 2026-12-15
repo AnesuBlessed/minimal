@@ -67,7 +67,9 @@ hl.config({
     },
 
     misc = {
-        vrr                      = 1, -- Adaptive Sync enabled
+        -- Only request Adaptive Sync when enabled explicitly (MINIMAL_VRR=on);
+        -- this panel has no VRR support, so the global request only logged.
+        vrr                      = hardware.vrr and 1 or 0,
         disable_hyprland_logo    = true,
         disable_splash_rendering = true,
         mouse_move_enables_dpms  = true,
@@ -81,7 +83,9 @@ hl.config({
     },
 
     cursor = {
-        no_hardware_cursors  = false,
+        -- Haswell ULT KMS cursor imports fail here; software cursors avoid
+        -- the repeated renderer errors. MINIMAL_HW_CURSORS=off overrides it.
+        no_hardware_cursors  = hardware.software_cursors,
         -- Bibata is an XCursor theme; use it for compositor and clients alike.
         enable_hyprcursor    = false,
         sync_gsettings_theme = true,
