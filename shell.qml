@@ -25,7 +25,13 @@ ShellRoot {
         displayHotplugRestore.running = true
     }
     function syncBlurMarker(): void {
-        const marker = (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/minimal-blur-off"
+        // native/minimal-ctl.c (blur_is_off) only reads this marker from
+        // XDG_RUNTIME_DIR and ignores it otherwise, so without a runtime dir
+        // there is nothing to tell Rofi: do not create a world-readable file
+        // in /tmp that can never be honoured.
+        const runtime = Quickshell.env("XDG_RUNTIME_DIR")
+        if (!runtime) return
+        const marker = runtime + "/minimal-blur-off"
         blurMarker.command = shellRoot.surfacesBlurred
             ? ["rm", "-f", marker] : ["touch", marker]
         blurMarker.running = false

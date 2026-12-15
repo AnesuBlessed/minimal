@@ -41,6 +41,14 @@ restart_idle() {
     else
         pkill -x hypridle >/dev/null 2>&1 || true
     fi
+    # Wait for the old daemon to exit before starting a new one: `setsid`
+    # right after `pkill` can race it and leave two hypridle instances (both
+    # listening for lock/suspend). The systemd branch above waits for the same
+    # reason; the fallback needs the same bound.
+    for _ in {1..20}; do
+        pgrep -x hypridle >/dev/null 2>&1 || break
+        sleep 0.05
+    done
     setsid hypridle >/dev/null 2>&1 &
 }
 

@@ -44,6 +44,14 @@ stop_wallpaper_daemon() {
     if have systemctl; then
         systemctl --user stop minimal-session.target >/dev/null 2>&1 || true
     fi
+    # Helpers started without systemd (no user manager, or units never
+    # installed) are not in the target; they wrote pid files and are stopped
+    # by session-services.sh's direct sweep. Silent and bounded.
+    local services
+    services="$(dirname -- "$0")/session-services.sh"
+    if [[ -f $services ]]; then
+        bash "$services" stop-direct >/dev/null 2>&1 || true
+    fi
     have pkill || return 0
     pkill -TERM -u "$uid" -x 'awww-daemon|swww-daemon|hypridle' >/dev/null 2>&1 || return 0
     for ((i = 0; i < 20; i++)); do

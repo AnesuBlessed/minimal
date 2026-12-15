@@ -25,7 +25,7 @@
 # =============================================================================
 set -uo pipefail
 
-ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+ROOT=$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd -P)
 # shellcheck source=scripts/lib-common.sh
 source "$ROOT/scripts/lib-common.sh"
 
@@ -37,12 +37,25 @@ PAUSE_FILE="$STATE_DIR/app-reaper-paused"
 DEFAULT_GRACE=10
 # An app gets a minute to produce its first window before it can be counted.
 MIN_AGE=${MINIMAL_APP_MIN_AGE:-60}
+# Read a file into the variable named by $1 without forking. Returns non-zero
+# when it cannot be opened.
+read_file_into() { # varname path
+    local _fd
+    # The group redirect keeps `exec`'s 2>/dev/null from leaking into the
+    # shell's own stderr for the rest of the run.
+    { exec {_fd}<"$2"; } 2>/dev/null || return 1
+    IFS= read -r -d '' "$1" <&"$_fd" || true
+    exec {_fd}<&-
+    return 0
+}
+
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
 # A .service cgroup that differs from the reaper's own belongs to a separate
 # supervised unit. The shell (and a test runner) may itself run under a
 # service, in which case apps inherit that same cgroup and are not services.
-SELF_CGROUP=$(cat "/proc/$$/cgroup" 2>/dev/null) || SELF_CGROUP=""
+SELF_CGROUP=""
+read_file_into SELF_CGROUP "/proc/$$/cgroup" || SELF_CGROUP=""
 
 # Never even consider these as an app root. Descendants of a real app are
 # still closed with it; this list keeps a session service or a tray utility
@@ -81,6 +94,28 @@ USAGE
 }
 
 valid_uint() { [[ ${1:-} =~ ^[0-9]+$ ]]; }
+
+# The executable path of a process without forking `readlink`: the first
+# path-bearing line of /proc/<pid>/maps is the binary itself (the same target
+# `readlink /proc/<pid>/exe` reports). Sets PROC_EXE_PATH rather than printing
+# so scanning a process costs no subshell; falls back to readlink(1) only when
+# no mapping has a path, which does not happen for real user processes.
+proc_exe() { # path-to-proc-dir
+    local line exe=""
+    while IFS= read -r line; do
+        exe=$line
+        for _ in 1 2 3 4 5; do exe=${exe#*[[:space:]]}; done
+        exe=${exe#"${exe%%[![:space:]]*}"}
+        exe=${exe% (deleted)}
+        [[ $exe == /* ]] && break
+        exe=""
+    done 2>/dev/null < "$1/maps"
+    if [[ -z $exe ]]; then
+        exe=$(readlink "$1/exe" 2>/dev/null) || exe=""
+        exe=${exe% (deleted)}
+    fi
+    PROC_EXE_PATH=$exe
+}
 
 # --- process and window snapshots -------------------------------------------
 
@@ -132,12 +167,14 @@ load_desktop_index() {
 }
 
 scan_processes() {
-    local dir pid line rest rss_pages exe cgroup fields=()
+    local dir pid line rest rss_pages cgroup fields=() args=()
     PROC_PPID=(); PROC_START=(); PROC_COMM=(); PROC_EXE=()
     PROC_CMD=(); PROC_RSS=(); PROC_CGROUP=()
+    # /proc/uptime is read once here so process ages need no `date` fork.
+    read -r UPTIME _ 2>/dev/null < /proc/uptime || UPTIME=0
+    UPTIME=${UPTIME%.*}
     for dir in /proc/[0-9]*; do
         pid=${dir##*/}
-        [[ -r $dir/stat ]] || continue
         # /proc/<pid> is owned by the process UID; -O is a builtin, so this
         # does not fork `stat` once per process on a two-core machine.
         [[ -O $dir ]] || continue
@@ -147,28 +184,32 @@ scan_processes() {
         PROC_PPID[$pid]=${fields[1]:-0}
         PROC_START[$pid]=${fields[19]:-0}
         local comm=""
-        read -r comm < "$dir/comm" 2>/dev/null || comm=""
+        read -r comm 2>/dev/null < "$dir/comm" || comm=""
         PROC_COMM[$pid]=$comm
-        exe=$(readlink "$dir/exe" 2>/dev/null) || exe=""
-        PROC_EXE[$pid]=${exe% (deleted)}
-        PROC_CMD[$pid]=$(tr '\0' ' ' < "$dir/cmdline" 2>/dev/null)
-        PROC_CMD[$pid]=${PROC_CMD[$pid]:0:2048}
+        proc_exe "$dir"
+        PROC_EXE[$pid]=$PROC_EXE_PATH
+        args=()
+        mapfile -d '' -t args 2>/dev/null < "$dir/cmdline" || true
+        PROC_CMD[$pid]=${args[*]:0:2048}
         rss_pages=0
-        read -r _ rss_pages _ < "$dir/statm" 2>/dev/null || true
+        read -r _ rss_pages _ 2>/dev/null < "$dir/statm" || true
         PROC_RSS[$pid]=$(( ${rss_pages:-0} * PAGE_KB ))
-        cgroup=$(cat "$dir/cgroup" 2>/dev/null) || cgroup=""
-        PROC_CGROUP[$pid]=$cgroup
+        cgroup=""
+        read_file_into cgroup "$dir/cgroup" && PROC_CGROUP[$pid]=$cgroup
     done
 }
 
 fetch_windows() {
-    local raw pid
+    local raw pids pid
     WINDOW_PIDS=(); WINDOW_SET=(); WINDOWS_AVAILABLE=0; WINDOWS_UNMAPPED=0
     have hyprctl || return 0
     # Outside a Hyprland session there is nothing to compare against.
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
     raw=$(hyprctl clients -j 2>/dev/null) || return 0
-    printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1 || return 0
+    # One jq pass: a non-array errors out (non-zero) and means the compositor
+    # did not answer with a window list.
+    pids=$(jq -r 'if type != "array" then error("not an array")
+        else (.[].pid // empty) end' <<<"$raw" 2>/dev/null) || return 0
     while IFS= read -r pid; do
         [[ -n $pid ]] || continue
         if ! valid_uint "$pid" || (( pid <= 0 )); then
@@ -177,7 +218,7 @@ fetch_windows() {
         fi
         WINDOW_PIDS+=("$pid")
         WINDOW_SET[$pid]=1
-    done < <(printf '%s' "$raw" | jq -r '.[].pid // empty' 2>/dev/null)
+    done <<<"$pids"
     WINDOWS_AVAILABLE=1
 }
 
@@ -352,11 +393,16 @@ load_state() {
 }
 
 save_state() { # groups passed as arguments
-    local group tmp
-    tmp=$(mktemp "$STATE_DIR/.app-reaper-state.XXXXXXXX") || return 1
+    local group tmp content="" existing=""
     for group in "$@"; do
-        printf '%s\t%s\n' "$group" "${SINCE[$group]}" >> "$tmp"
+        printf -v content '%s%s\t%s\n' "$content" "$group" "${SINCE[$group]:-0}"
     done
+    if [[ -f $STATE_FILE ]] && read_file_into existing "$STATE_FILE" \
+        && [[ $existing == "$content" ]]; then
+        return 0
+    fi
+    tmp=$(mktemp "$STATE_DIR/.app-reaper-state.XXXXXXXX") || return 1
+    printf '%s' "$content" > "$tmp"
     mv -f -- "$tmp" "$STATE_FILE"
 }
 
@@ -372,12 +418,13 @@ process_alive() { # pid, starttime
 }
 
 group_has_window_now() {
-    local group=$1 raw pid parent guard members
+    local group=$1 raw pids pid parent guard members
     members=" ${GROUP_PIDS[$group]:-} "
     [[ -n ${members// /} ]] || return 0
     have hyprctl || return 0
     raw=$(hyprctl clients -j 2>/dev/null) || return 0
-    printf '%s' "$raw" | jq -e 'type == "array"' >/dev/null 2>&1 || return 0
+    pids=$(jq -r 'if type != "array" then error("not an array")
+        else (.[].pid // empty) end' <<<"$raw" 2>/dev/null) || return 0
     while IFS= read -r pid; do
         [[ -n $pid ]] || continue
         ! valid_uint "$pid" && return 0
@@ -389,7 +436,7 @@ group_has_window_now() {
             [[ $members == *" $parent "* ]] && return 0
             parent=${PROC_PPID[$parent]:-0}
         done
-    done < <(printf '%s' "$raw" | jq -r '.[].pid // empty' 2>/dev/null)
+    done <<<"$pids"
     return 1
 }
 
@@ -439,8 +486,10 @@ done
 valid_uint "$grace" || usage
 have jq || { echo "resident-apps: jq is required" >&2; exit 1; }
 
-mkdir -p -- "$STATE_DIR" || exit 1
-chmod 700 "$STATE_DIR" 2>/dev/null || true
+if [[ ! -d $STATE_DIR ]]; then
+    mkdir -p -- "$STATE_DIR" || exit 1
+    chmod 700 "$STATE_DIR" 2>/dev/null || true
+fi
 if have flock; then
     exec 9>"$LOCK_FILE" || exit 0
     flock -n 9 || exit 0
@@ -466,8 +515,8 @@ if (( WINDOWS_UNMAPPED )); then
     reap_enabled=0
 fi
 
-now=$(date +%s)
-uptime=$(cut -d. -f1 /proc/uptime 2>/dev/null || echo 0)
+now=${EPOCHSECONDS:-$(date +%s)}
+uptime=${UPTIME:-0}
 load_state
 resident_groups=()
 app_lines=()
@@ -533,17 +582,19 @@ done
 
 save_state "${resident_groups[@]}"
 
-apps_json=$(printf '%s\n' "${app_lines[@]}" | jq -R -s '
-    split("\n") | map(select(length > 0) | split("\t")
-    | {group: .[0], name: .[1], rssMb: (.[2] | tonumber),
-       residentSeconds: (.[3] | tonumber),
-       pids: (.[4] | split(" ") | map(select(length > 0) | tonumber))})
-    | sort_by(-.rssMb)')
-closed_json=$(printf '%s\n' "${closed_lines[@]}" | jq -R -s '
-    split("\n") | map(select(length > 0) | split("\t")
-    | {group: .[0], name: .[1], closed: (.[2] == "1")})')
-
-jq -n --argjson apps "$apps_json" --argjson closed "$closed_json" \
+app_text=""
+closed_text=""
+(( ${#app_lines[@]} )) && printf -v app_text '%s\n' "${app_lines[@]}"
+(( ${#closed_lines[@]} )) && printf -v closed_text '%s\n' "${closed_lines[@]}"
+jq -n --arg apps "$app_text" --arg closed "$closed_text" \
     --argjson grace "$grace" --argjson reap "$reap_enabled" '
+    def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     {ok:true, windows:true, reason:(if $reap == 0 then "reaping paused" else "" end),
-     graceMinutes:$grace, apps:$apps, closed:$closed}'
+     graceMinutes:$grace,
+     apps: (rows($apps) | map(
+         {group: .[0], name: .[1], rssMb: (.[2] | tonumber),
+          residentSeconds: (.[3] | tonumber),
+          pids: (.[4] | split(" ") | map(select(length > 0) | tonumber))})
+         | sort_by(-.rssMb)),
+     closed: (rows($closed) | map(
+         {group: .[0], name: .[1], closed: (.[2] == "1")}))}'
