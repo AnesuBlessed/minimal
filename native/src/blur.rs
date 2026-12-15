@@ -70,10 +70,7 @@ impl Context {
             .map(PathBuf::from)
             .filter(|dir| dir.is_dir());
         let signature = env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
-        Self {
-            signature,
-            runtime,
-        }
+        Self { signature, runtime }
     }
 
     /// The marker file, or None when there is no runtime directory to put it
@@ -235,9 +232,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&marker).unwrap(), "instance-a\n");
         assert_eq!(
             fake.window_rules(),
-            vec![
-                "eval hl.window_rule({ name = \"minimal_unblurred_opaque\", enabled = true })"
-            ]
+            vec!["eval hl.window_rule({ name = \"minimal_unblurred_opaque\", enabled = true })"]
         );
         fs::remove_dir_all(dir).unwrap();
     }
@@ -285,11 +280,17 @@ mod tests {
         let ctx = context(&dir, "instance-a");
 
         apply(&run, &ctx, "off");
-        assert!(!marker.exists(), "nothing to remember when blur was already off");
+        assert!(
+            !marker.exists(),
+            "nothing to remember when blur was already off"
+        );
         assert_eq!(fake.blur_changes(), 0);
 
         apply(&run, &ctx, "on");
-        assert!(!fake.enabled.get(), "blur the user turned off must stay off");
+        assert!(
+            !fake.enabled.get(),
+            "blur the user turned off must stay off"
+        );
         assert_eq!(fake.blur_changes(), 0);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -367,7 +368,10 @@ mod tests {
         fake.fail_next_config.set(true);
         apply(&run, &ctx, "on");
 
-        assert!(marker.exists(), "the marker must stay so blur is restored later");
+        assert!(
+            marker.exists(),
+            "the marker must stay so blur is restored later"
+        );
         assert!(!fake.enabled.get());
 
         apply(&run, &ctx, "on");

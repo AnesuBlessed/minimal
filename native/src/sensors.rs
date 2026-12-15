@@ -121,7 +121,10 @@ mod tests {
 
         assert_eq!(
             thermal_in(&thermal, &hwmon),
-            thermal.join("thermal_zone1/temp").to_string_lossy().into_owned()
+            thermal
+                .join("thermal_zone1/temp")
+                .to_string_lossy()
+                .into_owned()
         );
         fs::remove_dir_all(dir).unwrap();
     }
@@ -138,7 +141,10 @@ mod tests {
 
         assert_eq!(
             thermal_in(&thermal, &hwmon),
-            hwmon.join("hwmon0/temp1_input").to_string_lossy().into_owned()
+            hwmon
+                .join("hwmon0/temp1_input")
+                .to_string_lossy()
+                .into_owned()
         );
         fs::remove_dir_all(dir).unwrap();
     }
@@ -153,7 +159,10 @@ mod tests {
 
         assert_eq!(
             thermal_in(&thermal, &hwmon),
-            hwmon.join("hwmon1/temp1_input").to_string_lossy().into_owned()
+            hwmon
+                .join("hwmon1/temp1_input")
+                .to_string_lossy()
+                .into_owned()
         );
         fs::remove_dir_all(dir).unwrap();
     }
@@ -179,7 +188,10 @@ mod tests {
         touch(&power.join("BAT1/capacity"));
         touch(&power.join("BAT2/capacity"));
 
-        assert_eq!(battery_in(&power), power.join("BAT1").to_string_lossy().into_owned());
+        assert_eq!(
+            battery_in(&power),
+            power.join("BAT1").to_string_lossy().into_owned()
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
