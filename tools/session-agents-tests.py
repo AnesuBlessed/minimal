@@ -641,6 +641,43 @@ printf 'hunter2\\n'
     finally:
         stranger.disconnect()
         await stop(agent_proc)
+
+    # The shell socket lives in $XDG_RUNTIME_DIR/minimal. A directory someone
+    # else could have planted (a symlink, a directory another user owns) must
+    # never receive the password dialog.
+    world.agents.clear()
+    evil = tmp / "evil"
+    evil.mkdir(mode=0o755)
+    runtime_link = tmp / "runtime-link"
+    runtime_link.mkdir(mode=0o700)
+    (runtime_link / "minimal").symlink_to(evil)
+    agent_proc = subprocess.Popen([str(build / "minimal-polkit")],
+                                  env=dict(agent_env, XDG_RUNTIME_DIR=str(runtime_link)),
+                                  stderr=subprocess.PIPE, text=True)
+    try:
+        check(await until(lambda: world.agents), "polkit: a symlinked runtime directory still registers")
+        await asyncio.sleep(0.3)
+        check(not (evil / "polkit.sock").exists(),
+              "polkit: a symlinked runtime directory is refused for the shell socket")
+    finally:
+        check(await stop(agent_proc) == 0, "polkit: exits cleanly after refusing a symlinked runtime directory")
+        check("shell socket" in agent_proc.stderr.read(), "polkit: the refused shell socket is logged")
+
+    # A real directory with wider permissions is tightened to 0700 and used.
+    world.agents.clear()
+    loose = tmp / "runtime-loose"
+    (loose / "minimal").mkdir(parents=True, mode=0o755)
+    sock_loose = loose / "minimal" / "polkit.sock"
+    agent_proc = subprocess.Popen([str(build / "minimal-polkit")],
+                                  env=dict(agent_env, XDG_RUNTIME_DIR=str(loose)))
+    try:
+        check(await until(lambda: world.agents), "polkit: a pre-existing runtime directory still registers")
+        check(await until(sock_loose.exists) and (sock_loose.stat().st_mode & 0o777) == 0o600
+              and ((loose / "minimal").stat().st_mode & 0o777) == 0o700,
+              "polkit: a pre-existing runtime directory is tightened to 0700")
+    finally:
+        check(await stop(agent_proc) == 0, "polkit: exits cleanly after tightening the runtime directory")
+        check(not sock_loose.exists(), "polkit: removes the socket from the tightened directory")
     bus.disconnect()
 
 

@@ -41,6 +41,10 @@ const MAX_WATCHES: usize = 512;
 const MAX_DEPTH: usize = 16;
 const SETTLE_MS: c_int = 120;
 const POLLIN: i16 = 1;
+/// prctl(2) option: deliver a signal when the parent thread dies.
+const PR_SET_PDEATHSIG: c_int = 1;
+/// The signal delivered by PR_SET_PDEATHSIG when the shell ends.
+const SIGTERM: c_ulong = 15;
 
 extern "C" {
     fn inotify_init1(flags: c_int) -> c_int;
@@ -251,7 +255,7 @@ fn reconcile(cache: &Path, roots: &[PathBuf]) -> std::io::Result<()> {
 
 pub fn watch() -> Result {
     // End with Quickshell if it exits. SAFETY: PR_SET_PDEATHSIG with SIGTERM.
-    unsafe { prctl(1, 15 as c_ulong) };
+    unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM) };
     let raw = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
     if raw < 0 {
         return Err(std::io::Error::last_os_error().into());

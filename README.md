@@ -39,8 +39,9 @@ cd ~/minimal
 Keep the checkout: Minimal's configuration refers to it. When the installation
 is complete the installer reboots into SDDM with **Hyprland** and your user
 already selected, so the machine comes back as a desktop instead of a console.
-Every install and every update ends with this reboot. The project is under active
-development; hardware and compositor compatibility can vary.
+A fresh install always ends with this reboot. An update does not reboot on its
+own: it asks first, as described under [Update](#update). The project is under
+active development; hardware and compositor compatibility can vary.
 
 ## Update
 

@@ -6,6 +6,10 @@
 # Usage: minimal-login-preview [seconds]     (default 60)
 set -euo pipefail
 
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+    echo "Usage: minimal-login-preview [seconds]   (1 or more; default 60)"
+    exit 0
+fi
 seconds=${1:-60}
 # timeout(1) treats 0 as "no limit", so require at least one second.
 if [[ ! $seconds =~ ^[0-9]+$ ]] || (( 10#$seconds < 1 )); then
@@ -14,7 +18,9 @@ if [[ ! $seconds =~ ^[0-9]+$ ]] || (( 10#$seconds < 1 )); then
 fi
 seconds=$((10#$seconds))
 
-theme=/usr/share/sddm/themes/minimal
+# Overridable so the tests can run the real script against a stand-in theme
+# without an installed SDDM (the installed desktop keeps the default).
+theme=${MINIMAL_SDDM_THEME:-/usr/share/sddm/themes/minimal}
 greeter=$(command -v sddm-greeter-qt6 || command -v sddm-greeter || true)
 if [[ -z $greeter ]]; then
     echo "minimal-login-preview: sddm-greeter is not installed" >&2

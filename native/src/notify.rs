@@ -42,6 +42,13 @@ const SETTLED_PX: f64 = 0.01;
 /// Steady countdown snapshots keep the card ring on the engine's clock.
 const COUNTDOWN_PUBLISH_MS: u64 = 250;
 const REDUCED_COUNTDOWN_PUBLISH_MS: u64 = 1000;
+/// open(2) flag: refuse to follow a symlink. The same value on every Linux
+/// architecture (x86, arm, riscv all share asm-generic's O_NOFOLLOW).
+const O_NOFOLLOW: i32 = 0o400000;
+/// flock(2) operations (asm-generic/fcntl.h).
+const LOCK_EX: i32 = 2;
+const LOCK_NB: i32 = 4;
+const LOCK_UN: i32 = 8;
 
 fn runtime_minimal_dir() -> PathBuf {
     env::var_os("XDG_RUNTIME_DIR")
@@ -661,10 +668,9 @@ fn acquire_daemon_lock(dir: &Path) -> Result<fs::File> {
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .custom_flags(0o400000) // O_NOFOLLOW
+        .custom_flags(O_NOFOLLOW)
         .open(dir.join("notify.lock"))?;
-    // LOCK_EX | LOCK_NB
-    if unsafe { flock(file.as_raw_fd(), 2 | 4) } != 0 {
+    if unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } != 0 {
         let err = std::io::Error::last_os_error();
         return Err(if err.kind() == ErrorKind::WouldBlock {
             error("notify daemon is already running")
@@ -702,11 +708,11 @@ fn minimal_lock_held() -> Option<bool> {
         return None;
     }
     let file = fs::File::open(path).ok()?;
-    // LOCK_EX | LOCK_NB; a conflicting flock returns EWOULDBLOCK on Linux.
-    if unsafe { flock(file.as_raw_fd(), 2 | 4) } == 0 {
+    // A conflicting flock returns EWOULDBLOCK on Linux.
+    if unsafe { flock(file.as_raw_fd(), LOCK_EX | LOCK_NB) } == 0 {
         unsafe {
-            flock(file.as_raw_fd(), 8);
-        } // LOCK_UN
+            flock(file.as_raw_fd(), LOCK_UN);
+        }
         Some(false)
     } else if std::io::Error::last_os_error().kind() == ErrorKind::WouldBlock {
         Some(true)

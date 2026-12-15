@@ -18,7 +18,8 @@ notify() { have notify-send && notify-send -a Minimal -t 2500 "Clipboard" "$1" >
 have cliphist || exit 0
 count=$(cliphist list 2>/dev/null | wc -l)
 count=${count//[!0-9]/}
-if (( ${count:-0} == 0 )); then
+count=${count:-0}
+if (( count == 0 )); then
     notify "Clipboard history is already empty"
     exit 0
 fi

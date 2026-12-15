@@ -314,6 +314,25 @@ static int on_ui_connect(sd_event_source *src, int fd, uint32_t revents, void *d
     return 0;
 }
 
+/* Create (if needed) and verify the directory holding the shell socket. A
+ * directory that already exists is not trusted: in a shared location another
+ * user could pre-create it, or swap it for a symlink, to receive the dialog
+ * (and with it the password) or redirect the socket. Require a real directory
+ * owned by us and make it private, through one descriptor so the check and the
+ * chmod cannot be split by a swap. Mirrors ensure_private_dir() in
+ * native/minimal-ctl.c. */
+static int ensure_ui_dir(const char *dir) {
+    if (mkdir(dir, 0700) != 0 && errno != EEXIST) return -errno;
+    int fd = open(dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) return -errno;
+    struct stat st;
+    int ok = fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == getuid();
+    if (ok && (st.st_mode & 0777) != 0700) ok = fchmod(fd, 0700) == 0;
+    int saved = ok ? 0 : (errno ? errno : EPERM);
+    close(fd);
+    return ok ? 0 : -saved;
+}
+
 static int ui_listen(void) {
     const char *runtime = getenv("XDG_RUNTIME_DIR");
     if (!runtime || !*runtime) {
@@ -326,17 +345,27 @@ static int ui_listen(void) {
         ui_path[0] = '\0';
         return 0;
     }
-    if (mkdir(dir, 0700) < 0 && errno != EEXIST) return -errno;
+    int r = ensure_ui_dir(dir);
+    if (r < 0) {
+        ui_path[0] = '\0';
+        return r;
+    }
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     memcpy(addr.sun_path, ui_path, strlen(ui_path) + 1);
     ui_listen_fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
     if (ui_listen_fd < 0) return -errno;
-    unlink(ui_path);
+    /* Remove a stale socket left by a crash, but never a symlink or file that
+     * is not a socket: bind() would otherwise replace it or fail obscurely. */
+    struct stat existing;
+    if (lstat(ui_path, &existing) == 0 && S_ISSOCK(existing.st_mode)) unlink(ui_path);
     if (bind(ui_listen_fd, (struct sockaddr *)&addr, sizeof(addr)) < 0 || listen(ui_listen_fd, 4) < 0) {
-        int r = -errno;
+        int err = -errno;
         close_fd(&ui_listen_fd);
-        return r;
+        return err;
     }
+    /* A socket created by bind() is already protected by the private directory
+     * and by SO_PEERCRED (on_ui_connect checks the peer uid); keep 0600 too so
+     * the socket stays private even where the directory rules differ. */
     chmod(ui_path, 0600);
     return sd_event_add_io(event, &ui_listen_src, ui_listen_fd, EPOLLIN, on_ui_connect, NULL);
 }

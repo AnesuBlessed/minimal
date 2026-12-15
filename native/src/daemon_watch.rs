@@ -38,6 +38,14 @@ const RESTART_WINDOW: Duration = Duration::from_secs(600);
 const SYS_PIDFD_OPEN: c_long = 434;
 const POLLIN: i16 = 1;
 const O_NOFOLLOW: i32 = 0o400000;
+/// flock(2) operation: exclusive lock, blocking.
+const LOCK_EX: c_int = 2;
+/// prctl(2) option: deliver a signal when the parent thread dies.
+const PR_SET_PDEATHSIG: c_int = 1;
+/// waitpid(2) option: report the state only, never block.
+const WNOHANG: c_int = 1;
+/// The signal delivered by PR_SET_PDEATHSIG when the shell ends.
+const SIGTERM: c_ulong = 15;
 
 extern "C" {
     fn syscall(number: c_long, ...) -> c_long;
@@ -238,7 +246,7 @@ pub(crate) fn lock_exclusive(path: &Path) -> Result<fs::File> {
         .custom_flags(O_NOFOLLOW)
         .open(path)?;
     // SAFETY: a valid descriptor; LOCK_EX, blocking.
-    while unsafe { flock(file.as_raw_fd(), 2) } != 0 {
+    while unsafe { flock(file.as_raw_fd(), LOCK_EX) } != 0 {
         let err = std::io::Error::last_os_error();
         if err.kind() != ErrorKind::Interrupted {
             return Err(err.into());
@@ -271,9 +279,8 @@ pub fn watch() -> Result {
     let parent = std::os::unix::process::parent_id();
     // End with the shell: PR_SET_PDEATHSIG, SIGTERM. A parent that died
     // before this call is caught by `session_gone` below.
-    let sigterm: c_ulong = 15;
     // SAFETY: prctl with an option and one integer argument.
-    unsafe { prctl(1, sigterm) };
+    unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM) };
     let _lock = watch_lock()?;
     let daemon = wallpaper::daemon_name();
     let mut restarts: Vec<Instant> = Vec::new();
@@ -299,7 +306,7 @@ pub fn watch() -> Result {
         let waited = wait_for_exit(pid, parent);
         // Reap it if this watcher started it; otherwise this does nothing.
         // SAFETY: WNOHANG never blocks; a null status pointer is allowed.
-        unsafe { waitpid(pid, std::ptr::null_mut(), 1) };
+        unsafe { waitpid(pid, std::ptr::null_mut(), WNOHANG) };
         if waited == Wait::SessionGone {
             return Ok(());
         }

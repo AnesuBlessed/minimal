@@ -79,7 +79,7 @@ skip_suite() {
 
 suite_lint() {
     local files status=0
-    mapfile -t files < <(git ls-files 'install.sh' 'scripts/*.sh' 'tests/*.sh')
+    mapfile -t files < <(git ls-files 'install.sh' 'scripts/*.sh' 'tests/*.sh' 'tools/*.sh')
     for f in "${files[@]}"; do bash -n "$f" || status=1; done
     if command -v shellcheck >/dev/null 2>&1; then
         shellcheck -S warning "${files[@]}" || status=1

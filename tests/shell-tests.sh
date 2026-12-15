@@ -2970,6 +2970,169 @@ grep -q 'blurProbe.running = true' \
     < <(grep -A6 'function onTopologyChanged' "$ROOT/shell.qml") \
     || fail "a config reload must re-probe the blur"
 
+# clipboard-wipe.sh asks before clearing the history: the notification card's
+# "Clear all" action, a zenity dialog when the server has no buttons, and an
+# ignored question all keep the history; cliphist wipe runs only on a yes.
+section "clipboard wipe asks first"
+cw=$tmp/clipwipe
+mkdir -p "$cw/bin" "$cw/state"
+cat > "$cw/bin/cliphist" <<MOCK
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$cw/calls"
+case \$1 in
+    list) printf 'entry one\nentry two\n' ;;
+    wipe) [[ \${CW_WIPE_FAIL:-0} != 1 ]] ;;
+esac
+MOCK
+cat > "$cw/bin/notify-send" <<MOCK
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "\$*" >> "$cw/calls"
+for a in "\$@"; do
+    [[ \$a == --help ]] && { printf 'Usage:\n  --action SPEC  add an action\n'; exit 0; }
+done
+mode=\$(cat "$cw/notify-mode" 2>/dev/null || echo clear)
+case \$mode in
+    clear) printf 'clear\n' ;;
+    ignored) sleep 40 ;;
+    fail) exit 1 ;;
+esac
+MOCK
+cat > "$cw/bin/zenity" <<MOCK
+#!/usr/bin/env bash
+printf 'zenity %s\n' "\$*" >> "$cw/calls"
+[[ \$(cat "$cw/zenity-mode" 2>/dev/null) == yes ]]
+MOCK
+cat > "$cw/bin/sleep" <<MOCK
+#!/usr/bin/env bash
+exit 0
+MOCK
+chmod +x "$cw/bin/"*
+cw_run() { PATH="$cw/bin:$PATH" bash "$ROOT/scripts/clipboard-wipe.sh" 2>&1; }
+cw_reset() { : > "$cw/calls"; rm -f "$cw/notify-mode" "$cw/zenity-mode" "$cw/state/empty"; }
+# The card's Clear all button wipes the history.
+cw_reset
+out=$(cw_run) || fail "notify card wipe failed: $out"
+grep -qx 'wipe' "$cw/calls" || fail "Clear all must wipe the history: $(cat "$cw/calls")"
+grep -q 'notify-send -a Minimal -t 10000 -A clear=Clear all -w' "$cw/calls" \
+    || fail "the card must offer a Clear all action: $(cat "$cw/calls")"
+grep -q 'Clipboard history cleared (2 saved items)' "$cw/calls" \
+    || fail "no confirmation after wiping: $(cat "$cw/calls")"
+# An ignored card (no answer) keeps the history.
+cw_reset
+echo ignored > "$cw/notify-mode"
+out=$(cw_run) || fail "ignored card failed: $out"
+if grep -q '^wipe' "$cw/calls"; then fail "an ignored card must not wipe"; fi
+# A server without button support falls back to zenity: yes wipes, Cancel keeps.
+cat > "$cw/bin/notify-send" <<MOCK
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "\$*" >> "$cw/calls"
+for a in "\$@"; do [[ \$a == --help ]] && { printf 'Usage:\n  no actions\n'; exit 0; }; done
+exit 0
+MOCK
+chmod +x "$cw/bin/notify-send"
+cw_reset
+echo yes > "$cw/zenity-mode"
+out=$(cw_run) || fail "zenity wipe failed: $out"
+grep -q '^zenity --question --title=Clear clipboard history --text=Delete 2 saved items?' "$cw/calls" \
+    || fail "zenity dialog missing: $(cat "$cw/calls")"
+grep -qx 'wipe' "$cw/calls" || fail "zenity yes must wipe"
+cw_reset
+echo no > "$cw/zenity-mode"
+out=$(cw_run) || fail "zenity cancel failed: $out"
+if grep -q '^wipe' "$cw/calls"; then fail "zenity Cancel must keep the history"; fi
+# timeout(1), which bounds the card's answer window, must be available.
+command -v timeout >/dev/null 2>&1 || fail "timeout is required for the clipboard-wipe test"
+# A failed wipe is reported and exits 1.
+cw_reset
+cat > "$cw/bin/notify-send" <<MOCK
+#!/usr/bin/env bash
+printf 'notify-send %s\n' "\$*" >> "$cw/calls"
+for a in "\$@"; do [[ \$a == --help ]] && { printf 'Use --action SPEC\n'; exit 0; }; done
+printf 'clear\n'
+MOCK
+chmod +x "$cw/bin/notify-send"
+rc=0; out=$(CW_WIPE_FAIL=1 cw_run) || rc=$?
+[[ $rc == 1 ]] || fail "a failed wipe must exit 1, got $rc"
+grep -q 'Could not clear the clipboard history' "$cw/calls" || fail "failed wipe not reported"
+# An empty history says so and never asks.
+cat > "$cw/bin/cliphist" <<MOCK
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$cw/calls"
+exit 0
+MOCK
+chmod +x "$cw/bin/cliphist"
+cw_reset
+out=$(cw_run) || fail "empty history failed: $out"
+grep -q 'Clipboard history is already empty' "$cw/calls" || fail "empty history not reported"
+if grep -q '^wipe\|zenity' "$cw/calls"; then fail "an empty history must not ask or wipe"; fi
+# No cliphist at all: nothing to do, exit 0.
+rm -f "$cw/bin/cliphist"
+cw_reset
+cw_run || fail "missing cliphist must be a no-op"
+[[ ! -s $cw/calls ]] || fail "missing cliphist must not run anything: $(cat "$cw/calls")"
+
+# clipboard-mode.sh runs the native clipboard view from the checkout build, or
+# the installed minimal-native when the checkout has not been built.
+section "clipboard mode launcher"
+cm=$tmp/clipmode
+mkdir -p "$cm/scripts" "$cm/build" "$cm/bin"
+cp "$ROOT/scripts/clipboard-mode.sh" "$cm/scripts/"
+printf '#!/usr/bin/env bash\nprintf "build-clipboard-mode %%s\\n" "$*"' > "$cm/build/minimal-native"
+printf '#!/usr/bin/env bash\nprintf "installed-clipboard-mode %%s\\n" "$*"' > "$cm/bin/minimal-native"
+chmod +x "$cm/build/minimal-native" "$cm/bin/minimal-native"
+[[ $(bash "$cm/scripts/clipboard-mode.sh" about) == 'build-clipboard-mode clipboard-mode about' ]] \
+    || fail "clipboard-mode.sh must prefer build/minimal-native"
+rm "$cm/build/minimal-native"
+# Built without an argument: the wrapper still passes the subcommand.
+[[ $(PATH="$cm/bin:$PATH" bash "$cm/scripts/clipboard-mode.sh") == 'installed-clipboard-mode clipboard-mode' ]] \
+    || fail "clipboard-mode.sh must fall back to minimal-native on PATH"
+rc=0; PATH=/usr/bin:/bin bash "$cm/scripts/clipboard-mode.sh" 2>/dev/null || rc=$?
+[[ $rc == 127 ]] || fail "clipboard-mode.sh without the binary must fail to exec, got $rc"
+
+# login-preview.sh shows the installed greeter in test mode: argument
+# validation, missing greeter or theme, timeout/signal handling and real
+# failures with the tail of the greeter's output.
+section "login preview"
+lp=$tmp/loginpreview
+mkdir -p "$lp/bin" "$lp/theme/components"
+: > "$lp/theme/components/Minimal.qml"
+printf '#!/usr/bin/env bash\nprintf "greeter args: %%s\\n" "$*" >> "$LP_LOG"\nprintf "env %%s|%%s|%%s\\n" "$QML2_IMPORT_PATH" "$QML_XHR_ALLOW_FILE_READ" "$QT_IM_MODULE" >> "$LP_LOG"\nprintf "greeter noise\\n" >&2\nexit "${LP_EXIT:-0}"\n' > "$lp/bin/sddm-greeter-qt6"
+chmod +x "$lp/bin/sddm-greeter-qt6"
+lp_run() { PATH="$lp/bin:$PATH" MINIMAL_SDDM_THEME="$lp/theme" LP_LOG="$lp/log" bash "$ROOT/scripts/login-preview.sh" "$@"; }
+: > "$lp/log"
+out=$(lp_run 5) || fail "login preview failed: $out"
+grep -qx 'greeter args: --test-mode --theme '"$lp/theme" "$lp/log" || fail "greeter args: $(cat "$lp/log")"
+grep -q "^env $lp/theme/components/|1|qtvirtualkeyboard$" "$lp/log" || fail "greeter environment: $(cat "$lp/log")"
+[[ $out == 'Showing the login screen for 5s'* ]] || fail "login preview output: $out"
+# Default duration is 60 s.
+out=$(lp_run) || fail "default duration failed"
+[[ $out == 'Showing the login screen for 60s'* ]] || fail "default duration output: $out"
+# signal-terminated and timed-out greeters are normal endings.
+for code in 124 130 143; do
+    LP_EXIT=$code lp_run 1 >/dev/null || fail "greeter exit $code must count as closed"
+done
+# Any other exit status is a failure that shows the greeter's last messages.
+rc=0; err=$(LP_EXIT=3 lp_run 1 2>&1 >/dev/null) || rc=$?
+[[ $rc == 1 ]] || fail "greeter exit 3 must fail, got $rc"
+[[ $err == *'stopped with status 3'* && $err == *'greeter noise'* ]] || fail "greeter failure output: $err"
+# Argument validation and --help.
+rc=0; lp_run abc >/dev/null 2>&1 || rc=$?
+[[ $rc == 2 ]] || fail "non-numeric seconds must exit 2, got $rc"
+rc=0; lp_run 0 >/dev/null 2>&1 || rc=$?
+[[ $rc == 2 ]] || fail "zero seconds must exit 2, got $rc"
+lp_run --help | grep -q 'Usage: minimal-login-preview \[seconds\]' || fail "--help output"
+# No greeter on PATH (only the tools the script itself needs).
+mkdir -p "$lp/nogreeter"
+for tool in bash mktemp timeout tail; do
+    ln -sf "$(command -v "$tool")" "$lp/nogreeter/$tool"
+done
+rc=0; err=$(PATH="$lp/nogreeter" MINIMAL_SDDM_THEME="$lp/theme" bash "$ROOT/scripts/login-preview.sh" 2>&1) || rc=$?
+[[ $rc == 1 && $err == *'sddm-greeter is not installed'* ]] || fail "missing greeter: rc=$rc $err"
+# A greeter but no installed theme (out of date).
+rm -rf "$lp/theme/components"
+rc=0; err=$(lp_run 1 2>&1) || rc=$?
+[[ $rc == 1 && $err == *'out of date; run ./install.sh'* ]] || fail "missing theme: rc=$rc $err"
+
 # power-saver-effects.sh: Power saver pauses window animations, another mode
 # brings them back, only when it turned them off itself.
 section "power saver effects"
@@ -3220,6 +3383,22 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
     bash "$ROOT/scripts/self-check.sh" 2>&1) && fail "self-check must report a crash after the update"
 [[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11 awww-daemon)'* ]] || fail "crash report: $out"
+
+# self-check names the Intel VA-API driver for this GPU with the installer's
+# own rule (scripts/installer-packages.sh). The rule used to be extracted from
+# install.sh with sed, which stopped finding it once it moved, so the check
+# silently never fired.
+cat >> "$sc/bin/lspci" <<'MOCK'
+#!/usr/bin/env bash
+echo '00:02.0 VGA compatible controller [0300]: Intel Corporation HD Graphics 5500 [8086:1616] (rev 09)'
+MOCK
+chmod +x "$sc/bin/lspci"
+intel_out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || true
+[[ $intel_out == *'this Intel GPU needs intel-media-driver for hardware video decoding'* ]] \
+    || fail "self-check must name the missing Intel VA-API driver: $intel_out"
+rm -f "$sc/bin/lspci"
 
 # blur-bench.sh: applies each candidate live and always restores the
 # settings it found, including blur that was off (getoption "bool": false).

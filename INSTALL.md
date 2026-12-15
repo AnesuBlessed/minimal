@@ -46,6 +46,11 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 | `--plain` | Plain log output instead of the full-screen progress view |
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
 | `--skip-upgrade` | Install only what is missing instead of running the full `pacman -Syu` (`minimal-update` passes this) |
+| `--reboot-delay N` | Seconds to count down before the post-install reboot (default 10; 0–3600). Also accepts `--reboot-delay=N` |
+| `-h`, `--help` | Print the options and exit |
+
+`--no-reboot` is still accepted and ignored, because an older `minimal-update`
+passes it while deploying the new one; a fresh install always reboots.
 
 **A fresh install reboots automatically** into the SDDM login screen with
 **Hyprland** and your user selected, so even a console-only install ends in
