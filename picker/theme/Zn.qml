@@ -11,8 +11,24 @@ import "../../services" as Services
 // `minimal-native`), so the picker always matches the running theme. All
 // wallpaper mutations go through `minimal-native`, which owns swww, the
 // palette, the launcher crops and the state file.
+//
+// A QML singleton lives for the whole engine, and the desktop shell hosts the
+// picker, so this object outlives every picker close. Nothing in it may keep
+// watching or scanning while the picker is closed: PickerHost calls activate()
+// when it opens and deactivate() when it closes, and the FileViews, folder
+// counters, font loaders and thumbnail process exist only while `active`.
 QtObject {
     id: root
+
+    // True between PickerHost's open and close. Everything that watches,
+    // scans, decodes or starts a process is bound to this flag.
+    property bool active: false
+    function activate(): void {
+        active = true
+    }
+    function deactivate(): void {
+        active = false
+    }
 
     readonly property string home: Quickshell.env("HOME")
     readonly property string stateHome: Quickshell.env("XDG_STATE_HOME")
@@ -82,18 +98,34 @@ QtObject {
             patterns.push("*." + ext, "*." + ext.toUpperCase())
         return patterns
     }
-    property FolderListModel pictureCounter: FolderListModel {
-        folder: root.wallpaperFolder
-        showDirs: false
-        nameFilters: root.globs(root.imageExtensions)
+    // The counters only exist while the picker is open: a FolderListModel
+    // starts a worker thread and an inotify watch on the folder, and both
+    // would otherwise sit in the shell process (re-scanning the picker index
+    // on every wallpaper change) for the rest of the session.
+    readonly property Component pictureCounterComponent: Component {
+        FolderListModel {
+            folder: root.wallpaperFolder
+            showDirs: false
+            nameFilters: root.globs(root.imageExtensions)
+        }
     }
-    property FolderListModel videoCounter: FolderListModel {
-        folder: root.wallpaperFolder
-        showDirs: false
-        nameFilters: root.globs(root.videoExtensions)
+    readonly property Component videoCounterComponent: Component {
+        FolderListModel {
+            folder: root.wallpaperFolder
+            showDirs: false
+            nameFilters: root.globs(root.videoExtensions)
+        }
     }
-    readonly property int pictureCount: pictureCounter.count
-    readonly property int videoCount: videoCounter.count
+    property Loader pictureCounter: Loader {
+        active: root.active
+        sourceComponent: root.pictureCounterComponent
+    }
+    property Loader videoCounter: Loader {
+        active: root.active
+        sourceComponent: root.videoCounterComponent
+    }
+    readonly property int pictureCount: pictureCounter.item ? pictureCounter.item.count : 0
+    readonly property int videoCount: videoCounter.item ? videoCounter.item.count : 0
     // The chosen kind, unless it is empty and the other is not.
     readonly property string shownKind: mediaKind === "videos"
         ? (videoCount > 0 || pictureCount === 0 ? "videos" : "pictures")
@@ -109,22 +141,40 @@ QtObject {
     // figures, Montserrat for tracked capitals, Jost for soft text. Loaded
     // from the checkout, with the fontconfig names install.sh registers as
     // the fallback.
+    // Loaded while the picker is open only. Qt caches application fonts by
+    // URL inside QFontDatabase, so the files are decoded once per session; the
+    // FontLoader objects themselves are created and dropped with the picker.
     readonly property string fontAssets: repoRoot + "/assets/fonts/display/"
-    readonly property FontLoader numeralLoader: FontLoader {
-        source: "file://" + root.fontAssets + "BebasNeue-Regular.ttf"
+    readonly property Component numeralFontComponent: Component {
+        FontLoader { source: "file://" + root.fontAssets + "BebasNeue-Regular.ttf" }
     }
-    readonly property FontLoader headingLoader: FontLoader {
-        source: "file://" + root.fontAssets + "Montserrat-SemiBold.ttf"
+    readonly property Component headingFontComponent: Component {
+        FontLoader { source: "file://" + root.fontAssets + "Montserrat-SemiBold.ttf" }
     }
-    readonly property FontLoader softLoader: FontLoader {
-        source: "file://" + root.fontAssets + "Jost-Regular.ttf"
+    readonly property Component softFontComponent: Component {
+        FontLoader { source: "file://" + root.fontAssets + "Jost-Regular.ttf" }
     }
-    readonly property string fontNumeral: numeralLoader.status === FontLoader.Ready
-        ? numeralLoader.font.family : "Bebas Neue"
-    readonly property string fontHeading: headingLoader.status === FontLoader.Ready
-        ? headingLoader.font.family : "Montserrat"
-    readonly property string fontSoft: softLoader.status === FontLoader.Ready
-        ? softLoader.font.family : "Jost"
+    property Loader numeralLoader: Loader {
+        active: root.active
+        sourceComponent: root.numeralFontComponent
+    }
+    property Loader headingLoader: Loader {
+        active: root.active
+        sourceComponent: root.headingFontComponent
+    }
+    property Loader softLoader: Loader {
+        active: root.active
+        sourceComponent: root.softFontComponent
+    }
+    readonly property string fontNumeral: numeralLoader.item
+        && numeralLoader.item.status === FontLoader.Ready
+        ? numeralLoader.item.font.family : "Bebas Neue"
+    readonly property string fontHeading: headingLoader.item
+        && headingLoader.item.status === FontLoader.Ready
+        ? headingLoader.item.font.family : "Montserrat"
+    readonly property string fontSoft: softLoader.item
+        && softLoader.item.status === FontLoader.Ready
+        ? softLoader.item.font.family : "Jost"
     property bool settings24Hour: true
     readonly property string timeFormat: settings24Hour ? "HH:mm" : "h:mm AP"
 
@@ -145,13 +195,19 @@ QtObject {
     readonly property color outline: tokens.outlineVariant || "#48464f"
     readonly property color scrim: dark ? "#05070a" : "#e9e5ee"
 
+    // path is set by activate() and cleared by deactivate(): an empty path
+    // means no file loaded and no inotify watch on palette.json or its folder
+    // (FileView only watches while a path is set).
     property FileView paletteFile: FileView {
-        path: root.palettePath
+        path: root.active ? root.palettePath : ""
         watchChanges: true
         blockLoading: true
         preload: true
         printErrors: false
-        onLoaded: root.load(text())
+        onLoaded: {
+            if (root.active)
+                root.load(text())
+        }
         onFileChanged: reload()
     }
 
@@ -217,12 +273,15 @@ QtObject {
     }
 
     property FileView settingsFile: FileView {
-        path: root.settingsPath
+        path: root.active ? root.settingsPath : ""
         watchChanges: true
         blockLoading: true
         preload: true
         printErrors: false
-        onLoaded: root.loadSettings(text())
+        onLoaded: {
+            if (root.active)
+                root.loadSettings(text())
+        }
         onFileChanged: reload()
     }
 
@@ -230,18 +289,42 @@ QtObject {
     // scan competed with opening the window. Thumbnails are normally cached
     // already; a new wallpaper still appears, because FolderListModel watches
     // the index this refreshes.
+    // The layout asks for thumbnails when it completes; activate() may still
+    // be on its way (the host's open handler and the layout loader are
+    // independent bindings on the same property), so the request is kept
+    // pending until `active` is true and dropped when the picker closes.
+    property bool thumbsPending: false
     function generateThumbs(): void {
         if (thumbsRunning || thumbsDelay.running)
             return
-        thumbsDelay.start()
+        thumbsPending = true
+        if (active)
+            thumbsDelay.start()
     }
 
     property Timer thumbsDelay: Timer {
         interval: 700
         onTriggered: {
+            root.thumbsPending = false
+            if (!root.active)
+                return
             root.thumbsRunning = true
             root.thumbsProcess.command = [root.nativeBinary, "wallpaper", "thumbs"]
             root.thumbsProcess.running = true
+        }
+    }
+
+    // A picker that closes within 700 ms of opening must not leave the
+    // thumbnail scan running, or queued to run, behind it.
+    onActiveChanged: {
+        if (active) {
+            if (thumbsPending && !thumbsRunning && !thumbsDelay.running)
+                thumbsDelay.start()
+        } else {
+            thumbsPending = false
+            thumbsDelay.stop()
+            if (thumbsProcess.running)
+                thumbsProcess.running = false
         }
     }
 
