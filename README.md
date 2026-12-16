@@ -11,12 +11,18 @@ and colours drawn from your wallpaper.
 
 </div>
 
----
+![Minimal Island dashboard over a white and silver winged wallpaper](docs/screenshots/home.webp)
 
 ### Your desktop, in one place.
 
 Notifications, media and controls live in the Island. A wallpaper picker,
 launcher, clipboard history and lock screen complete the experience.
+
+| App launcher | Wallpaper picker |
+| :---: | :---: |
+| ![App search with a wallpaper preview](docs/screenshots/launcher.webp) | ![Wallpaper carousel with the active image selected](docs/screenshots/picker.webp) |
+| **Hourly weather** | **Clipboard history** |
+| ![Hourly forecast in the Island](docs/screenshots/weather.webp) | ![Clipboard dropdown with sample entries](docs/screenshots/clipboard.webp) |
 
 ### Before you begin
 
