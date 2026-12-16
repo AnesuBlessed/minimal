@@ -2166,7 +2166,7 @@ vm.runInContext(methods('/services/WallpaperService.qml', 'function syncCommitte
 vm.runInContext(methods('/services/WallpaperService.qml', 'function applyWallpaper(',
   'function bootstrap('), wallpaper);
 vm.runInContext(methods('/services/WallpaperService.qml', 'function finishOperation(',
-  'property Process discoveryProcess:'), wallpaper);
+  'property Process operationProcess:'), wallpaper);
 assert.equal(wallpaper.applyWallpaper('/wall/new one.jpg', 'fade', 0.9, false, false), true);
 assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg', 'overlay source previews before image processing');
 assert(wallpaper.operationProcess.command.includes('/wall/new one.jpg'));
@@ -3391,7 +3391,10 @@ PY
 grep -Fq 'border:                      1px;' "$ROOT/rofi/launcher.rasi" || fail "launcher crop geometry and Rofi border must stay in sync"
 # New library files are thumbnailed when they land, and the shell reloads.
 grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
-grep -F 'WallpaperService.refresh()' "$ROOT/shell.qml" >/dev/null || fail "library changes must reload the list"
+grep -F 'WallpaperService.thumbnailRevision++' "$ROOT/shell.qml" >/dev/null || fail "library changes must refresh cached cards"
+if grep -Eq 'property var wallpapers:|discoveryProcess|"wallpaper", "list"' "$ROOT/services/WallpaperService.qml"; then
+    fail "the idle shell must not duplicate the picker's wallpaper index"
+fi
 
 section "self-check"
 # The one-command device check runs end to end against stand-ins.

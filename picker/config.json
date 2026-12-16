@@ -12,6 +12,7 @@
     "flv",
     "wmv",
     "mpeg",
+    "mpg",
     "3gp"
   ],
   "video_thumbnail_interval": 5

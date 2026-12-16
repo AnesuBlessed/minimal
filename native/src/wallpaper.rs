@@ -138,16 +138,8 @@ pub fn discover() -> Vec<WallpaperItem> {
             continue;
         }
         for path in walk(&root_dir) {
-            let ext = path
-                .extension()
-                .map(|e| e.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if !["png", "jpg", "jpeg", "webp"].contains(&ext.as_str()) && !is_video(&path) {
-                continue;
-            }
-            // Without mpvpaper a video can never be displayed, so keep it out of
-            // the picker/library instead of offering an action that always fails.
-            if is_video(&path) && !videos_supported {
+            // The watcher uses the same file types to ignore unrelated changes.
+            if !(is_picture(&path) || (videos_supported && is_video(&path))) {
                 continue;
             }
             if let Ok(canonical) = path.canonicalize() {
@@ -180,6 +172,14 @@ pub fn discover() -> Vec<WallpaperItem> {
     }
     items.sort_by(|a, b| a.path.cmp(&b.path));
     items
+}
+
+pub fn is_picture(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| {
+        ["png", "jpg", "jpeg", "webp"]
+            .iter()
+            .any(|kind| ext.eq_ignore_ascii_case(kind))
+    })
 }
 
 pub fn is_video(path: &Path) -> bool {

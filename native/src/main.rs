@@ -16,7 +16,7 @@ mod wallpaper_align;
 
 use config::*;
 use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 // FFI to the C helper binaries, compiled into a static library by build.rs.
 // Each C file's main() was renamed so all five live in one binary.
@@ -124,15 +124,7 @@ fn dispatch(args: &[String]) -> Result {
                     let items = wallpaper::discover();
                     let names = thumbs::unique_names_for(&items);
                     for (item, name) in items.iter().zip(names.iter()) {
-                        let thumb = if wallpaper::is_video(&item.path) {
-                            let stem = Path::new(name)
-                                .file_stem()
-                                .map(|s| s.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            format!("{stem}.jpg")
-                        } else {
-                            name.clone()
-                        };
+                        let thumb = thumbs::card_name(name);
                         println!("{}\t{}", item.path.display(), thumb);
                     }
                     Ok(())

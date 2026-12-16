@@ -121,9 +121,17 @@ and uses one background worker to return freed memory during idle periods.
 Builds using other allocators may see no benefit. An existing `MALLOC_CONF`
 takes precedence, including an empty value for allocator defaults.
 
-The picker shares its picture and video indexes across monitors. Each
-monitor reuses at most seven card delegates, including the two neighbours
-just outside the viewport.
+The picker shares its picture and video indexes across monitors while open.
+Each monitor reuses at most seven card delegates, including the two neighbours
+just outside the viewport. The closed shell retains a preview revision counter
+and leaves the library on disk. To check this, compare the same session with a
+small and a large library, including a replacement under the same filename.
+
+The watcher ignores unrelated file changes. A scan keeps one JPEG preview per
+indexed wallpaper, bounded to 900 × 500 pixels. It invalidates replaced files
+and removes previews when their entries leave the index. A video uses a frame
+at two seconds or the first frame for shorter clips.
+
 The hosted picker delays thumbnail maintenance until after opening and skips
 repeat scans for a minute after a successful run with a populated index.
 The library watcher still handles new files. Standalone picker sessions
@@ -162,7 +170,9 @@ The latency helper measures **dispatcher execution to Hyprland's layer-map event
 ./scripts/update.sh --check
 ./scripts/update.sh --apply
 
-# Quickshell and Qt (run after a distribution Qt upgrade)
+# Quickshell and Qt (run after a distribution Qt upgrade).
+# A successful rebuild keeps the package and log. makepkg cleans up its
+# working files, including precompiled headers and object files.
 ./scripts/quickshellctl.sh status
 ./scripts/quickshellctl.sh rebuild
 ./scripts/quickshellctl.sh verify   # real shell, headless, when sway is installed

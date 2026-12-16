@@ -104,6 +104,83 @@ fn assert_success(output: &Output) {
 }
 
 #[test]
+fn thumbnail_cache_tracks_replacement_removal_and_duplicate_names() {
+    let f = Fixture::new();
+    let library = f.root.join("home/Pictures/Wallpapers");
+    let cards = f.root.join("cache/minimal/thumbs");
+    let index = f.root.join("cache/minimal/picker");
+    for (album, width) in [("A", 30), ("B", 50)] {
+        fs::create_dir_all(library.join(album)).unwrap();
+        RgbImage::new(width, 10)
+            .save(library.join(album).join("photo.png"))
+            .unwrap();
+    }
+    let scan = || {
+        let output = f.run(&["wallpaper", "thumbs"]);
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(scan().contains("THUMBS=2"));
+    assert!(scan().contains("THUMBS=0"));
+    // Cards keep the source filename, but their contents are always JPEG.
+    let dimensions = || {
+        image::ImageReader::open(cards.join("photo.png"))
+            .unwrap()
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap()
+    };
+    assert_eq!(dimensions(), (30, 10));
+    fs::write(index.join(".current"), "keep").unwrap();
+    fs::write(cards.join("unrelated"), "keep").unwrap();
+
+    // Replace a file under the same name, then drop it. The older photo
+    // from B now occupies A's slot and must get its own preview there.
+    std::thread::sleep(std::time::Duration::from_millis(25));
+    RgbImage::new(40, 10)
+        .save(library.join("A/photo.png"))
+        .unwrap();
+    assert!(scan().contains("THUMBS=1"));
+    assert_eq!(dimensions(), (40, 10));
+    fs::remove_file(library.join("A/photo.png")).unwrap();
+    assert!(scan().contains("THUMBS=1"));
+    assert_eq!(dimensions(), (50, 10));
+    assert!(!cards.join("photo-2.png").exists());
+    assert!(cards.join("unrelated").exists());
+    assert!(index.join(".current").exists());
+}
+
+#[test]
+fn short_video_uses_first_frame_and_keeps_only_one_card() {
+    let f = Fixture::new();
+    let library = f.root.join("home/Pictures/Wallpapers");
+    fs::create_dir_all(&library).unwrap();
+    fs::write(library.join("short.mp4"), "clip").unwrap();
+    for (name, body) in [
+        ("mpvpaper", "exit 0"),
+        (
+            "ffmpeg",
+            r#"for arg; do target=$arg; done
+            [ "$5" = "-ss" ] && [ "$6" = "0" ] || exit 0
+            printf preview > "$target""#,
+        ),
+    ] {
+        let path = f.bin.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    assert_success(&f.run(&["wallpaper", "thumbs"]));
+    assert_eq!(f.read("cache/minimal/thumbs/short.jpg"), b"preview");
+    assert_eq!(
+        fs::read_dir(f.root.join("cache/minimal/thumbs"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     let f = Fixture::new();
     let success = f.set("old.png");

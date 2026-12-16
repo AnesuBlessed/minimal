@@ -54,7 +54,7 @@ PanelWindow {
     readonly property int cardSourceW: Math.round(main.unit / 3)
     readonly property int cardSourceH: Math.round(main.unit / 3 * 9 / 16)
 
-    readonly property var defaultVideoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif", "m4v", "flv", "wmv", "mpeg", "3gp"]
+    readonly property var defaultVideoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif", "m4v", "flv", "wmv", "mpeg", "mpg", "3gp"]
     readonly property var videoExtensions: (configs.video_extensions && configs.video_extensions.length > 0)
         ? configs.video_extensions
         : defaultVideoExtensions
@@ -134,7 +134,7 @@ PanelWindow {
             if (lastDot > 0)
                 thumbnailFileName = fileName.substring(0, lastDot) + ".jpg"
         }
-        return Zn.thumbBase + encodeURIComponent(thumbnailFileName)
+        return Zn.thumbBase + encodeURIComponent(thumbnailFileName) + "?revision=" + Zn.thumbRevision
     }
 
     // Every card stands on this line; reflections start here.
@@ -206,6 +206,9 @@ PanelWindow {
 
     Item {
         id: contentRoot
+        // Qt's software renderer cannot draw the opacity masks. Keep the
+        // cards usable without allocating offscreen layers on that backend.
+        readonly property bool shaders: GraphicsInfo.api !== GraphicsInfo.Software
         anchors.fill: parent
         opacity: main.contentRevealed ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -213,7 +216,9 @@ PanelWindow {
         Backdrop {
             id: backdrop
             anchors.fill: parent
-            source: main.getThumbnailSource(main.names[Carousel.wrap(main.position, main.names.length)])
+            source: contentRoot.shaders
+                ? main.getThumbnailSource(main.names[Carousel.wrap(main.position, main.names.length)])
+                : ""
             onReadyChanged: if (ready) main.reveal()
         }
 
@@ -287,7 +292,7 @@ PanelWindow {
                                 y: parent.height + Math.round(2 * main.uiScale)
                                 width: parent.width
                                 height: parent.height
-                                visible: card.distance <= 2
+                                visible: contentRoot.shaders && card.distance <= 2
                                 opacity: card.distance === 0 ? 1 : (card.distance === 1 ? 0.7 : 0.45)
                                 layer.enabled: visible
                                 layer.effect: OpacityMask { maskSource: reflectionMask }
@@ -297,7 +302,7 @@ PanelWindow {
                                     fillMode: Image.PreserveAspectCrop
                                     asynchronous: true
                                     cache: true
-                                    source: cardImage.status === Image.Ready ? card.thumb : ""
+                                    source: reflection.visible && cardImage.status === Image.Ready ? card.thumb : ""
                                     sourceSize.width: main.cardSourceW
                                     sourceSize.height: main.cardSourceH
                                     transform: Scale { yScale: -1; origin.y: reflection.height / 2 }
@@ -345,13 +350,15 @@ PanelWindow {
                                 source: retryTimer.running ? "" : requested
                                 sourceSize.width: main.cardSourceW
                                 sourceSize.height: main.cardSourceH
-                                layer.enabled: true
+                                layer.enabled: contentRoot.shaders
                                 layer.effect: OpacityMask { maskSource: cardMask }
 
                                 // The thumbnailer may still be writing new
                                 // files; retry a few times, then give up.
                                 property int attempts: 0
                                 onStatusChanged: {
+                                    if (!contentRoot.shaders && status === Image.Ready && card.distance === 0)
+                                        main.reveal()
                                     if (status === Image.Error && attempts < 3) {
                                         attempts++
                                         retryTimer.start()
@@ -367,7 +374,7 @@ PanelWindow {
                             // Hairline rim, brighter on the selection.
                             Rectangle {
                                 anchors.fill: parent
-                                radius: Zn.radiusLarge
+                                radius: contentRoot.shaders ? Zn.radiusLarge : 0
                                 color: "transparent"
                                 border.width: 1
                                 border.color: Qt.alpha(Zn.text, card.distance === 0 ? 0.28 : 0.1)

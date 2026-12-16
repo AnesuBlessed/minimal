@@ -93,6 +93,7 @@ MOCK
 cat > "$tmp/bin/makepkg" <<'MOCK'
 #!/usr/bin/env bash
 grep -qx 'pkgrel=2' PKGBUILD || exit 1
+[[ " $* " == *" --clean "* && " $* " == *" --cleanbuild "* ]] || exit 1
 printf 'package' > quickshell-0.3.2-2-x86_64.pkg.tar.zst
 MOCK
 cat > "$tmp/bin/sudo" <<'MOCK'
@@ -109,6 +110,20 @@ grep -q 'pacman -U --noconfirm .*quickshell-0.3.2-2-x86_64.pkg.tar.zst' "$SUDO_L
     || fail "the built package was not installed: $(cat "$SUDO_LOG")"
 grep -qx 'pkgrel=2' "$XDG_CACHE_HOME/minimal/quickshell-build/PKGBUILD" \
     || fail "pkgrel was not raised"
+
+section "rebuild: cancellation and overlapping rebuilds leave the previous work alone"
+cache="$XDG_CACHE_HOME/minimal/quickshell-build"
+touch "$cache/marker"
+bash "$ROOT/scripts/quickshellctl.sh" rebuild <<< n > "$tmp/cancel.log"
+[[ -f $cache/marker ]] || fail "cancelled rebuild cleared the cache"
+(
+    flock -n 9
+    if bash "$ROOT/scripts/quickshellctl.sh" rebuild --yes > "$tmp/busy.log" 2>&1; then
+        fail "a concurrent build replaced the working directory"
+    fi
+    grep -q 'another Quickshell rebuild' "$tmp/busy.log"
+    [[ -f $cache/marker ]] || fail "running build was disturbed"
+) 9>"$cache.lock"
 
 section "rebuild: a recipe for another version is refused"
 make_quickshell 6.12.0

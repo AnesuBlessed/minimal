@@ -1,5 +1,6 @@
 use crate::config::*;
 use image::ImageEncoder;
+use std::os::unix::fs::MetadataExt;
 use std::{
     fs::File,
     io::BufWriter,
@@ -16,36 +17,44 @@ fn thumbnail(source: &Path, target: &Path) -> Result {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let image = image::open(source)?;
-    let scaled = if image.height() > 500 {
-        let ratio = 500.0 / image.height() as f64;
-        let width = (image.width() as f64 * ratio).round().max(1.0) as u32;
-        // `thumbnail` averages whole source pixels per target pixel: several
-        // times faster than a Triangle resize of a full-size photo, and the
-        // same look at 500 px.
-        image.thumbnail_exact(width, 500)
-    } else {
-        image
-    };
-    let rgb = scaled.to_rgb8();
-    // Encode into a sibling temporary file and rename it into place, so the
-    // picker never loads a half-written thumbnail.
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "thumb".into());
+    // Publish only finished JPEGs, even for videos and interrupted scans.
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
     let temp = target.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
     let encoded = (|| -> Result {
-        let file = BufWriter::new(File::create(&temp)?);
-        // JPEG, not PNG: photo thumbnails decode several times faster, which is
-        // exactly what the picker's per-card Image items pay at open time.
-        // QML Image detects the real format from content, not the file name.
-        image::codecs::jpeg::JpegEncoder::new_with_quality(file, 86).write_image(
-            rgb.as_raw(),
-            rgb.width(),
-            rgb.height(),
-            image::ExtendedColorType::Rgb8,
-        )?;
+        if crate::wallpaper::is_video(source) {
+            // Extract the final card directly. The desktop uses a separate
+            // still, so retaining a high-resolution copy here wasted space.
+            let filters = [
+                "-vf", "scale=w='min(900,iw)':h='min(500,ih)':force_original_aspect_ratio=decrease:out_range=full,format=yuvj420p",
+                "-q:v", "3", "-c:v", "mjpeg", "-f", "image2", "-update", "1",
+            ];
+            // Prefer a frame beyond the opening fade, but support short clips.
+            if !ffmpeg_frame(source, &temp, "2", &filters)
+                && !ffmpeg_frame(source, &temp, "0", &filters)
+            {
+                return Err(error("no video frame available"));
+            }
+        } else {
+            let image = image::open(source)?;
+            // Bound panoramas as well as portrait photos. Drop full-size
+            // pixels before encoding and reuse an RGB buffer when possible.
+            let scaled = if image.height() > 500 || image.width() > 900 {
+                let scaled = image.thumbnail(900, 500);
+                drop(image);
+                scaled
+            } else {
+                image
+            };
+            let rgb = scaled.into_rgb8();
+            let mut file = BufWriter::new(File::create(&temp)?);
+            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut file, 86).write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )?;
+            std::io::Write::flush(&mut file)?;
+        }
         std::fs::rename(&temp, target)?;
         Ok(())
     })();
@@ -55,8 +64,25 @@ fn thumbnail(source: &Path, target: &Path) -> Result {
     encoded
 }
 
-fn video_still(source: &Path, target: &Path) -> bool {
-    ffmpeg_frame(source, target, "2", &["-vf", "scale='min(2560,iw)':-2"])
+pub fn card_name(name: &str) -> String {
+    let path = Path::new(name);
+    if crate::wallpaper::is_video(path) {
+        path.with_extension("jpg").to_string_lossy().into_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+fn fresh(source: &Path, target: &Path) -> bool {
+    let Ok(card) = target.symlink_metadata() else {
+        return false;
+    };
+    // ctime catches replacements even if a copy preserved the original mtime.
+    card.is_file()
+        && card.len() > 0
+        && source.metadata().is_ok_and(|file| {
+            (file.ctime(), file.ctime_nsec()) <= (card.ctime(), card.ctime_nsec())
+        })
 }
 
 pub fn picker_dir() -> PathBuf {
@@ -118,6 +144,15 @@ fn refresh_picker_index(items: &[crate::wallpaper::WallpaperItem], names: &[Stri
     let dir = picker_dir();
     std::fs::create_dir_all(&dir)?;
     let mut wanted = std::collections::HashSet::new();
+    let cards = thumb_dir();
+    // A duplicate basename may now point to a different (even older) file.
+    // Evict only the card attached to the retired index entry.
+    let evict = |name: &str| {
+        let card = cards.join(card_name(name));
+        if !cards.is_symlink() && card.symlink_metadata().is_ok_and(|m| m.is_file()) {
+            let _ = std::fs::remove_file(card);
+        }
+    };
     for (item, name) in items.iter().zip(names.iter()) {
         wanted.insert(name.clone());
         let link = dir.join(name);
@@ -126,6 +161,9 @@ fn refresh_picker_index(items: &[crate::wallpaper::WallpaperItem], names: &[Stri
             .unwrap_or(false);
         if correct {
             continue;
+        }
+        if link.is_symlink() {
+            evict(name);
         }
         let _ = std::fs::remove_file(&link);
         std::os::unix::fs::symlink(&item.path, &link)?;
@@ -137,7 +175,8 @@ fn refresh_picker_index(items: &[crate::wallpaper::WallpaperItem], names: &[Stri
             if name == ".current" {
                 continue;
             }
-            if !wanted.contains(&name) {
+            if !wanted.contains(&name) && entry.path().is_symlink() {
+                evict(&name);
                 let _ = std::fs::remove_file(entry.path());
             }
         }
@@ -221,29 +260,17 @@ fn sweep_temps(dir: &Path) {
 fn generate_reporting(force: bool, report: bool) -> Result {
     let dir = thumb_dir();
     std::fs::create_dir_all(&dir)?;
+    // Login, picker warmup and the watcher can all request a scan at once.
+    // Use a separate lock so normal wallpaper changes never wait on ffmpeg.
+    let _scan = crate::daemon_watch::lock_exclusive(&cache().join("thumbs.lock"))?;
     sweep_temps(&dir);
     let mut generated = 0usize;
     let items = crate::wallpaper::discover();
     let names = unique_names(&items);
     refresh_picker_index(&items, &names)?;
     for (item, name) in items.iter().zip(names.iter()) {
-        if crate::wallpaper::is_video(&item.path) {
-            let stem = Path::new(name)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let still = dir.join(format!("{stem}.hq.jpg"));
-            let card = dir.join(format!("{stem}.jpg"));
-            if (force || !still.is_file()) && !video_still(&item.path, &still) {
-                continue;
-            }
-            if (force || !card.is_file()) && thumbnail(&still, &card).is_ok() {
-                generated += 1;
-            }
-            continue;
-        }
-        let target = dir.join(name);
-        if !force && target.is_file() {
+        let target = dir.join(card_name(name));
+        if !force && fresh(&item.path, &target) {
             continue;
         }
         match thumbnail(&item.path, &target) {
@@ -302,6 +329,10 @@ mod tests {
         thumbnail(&source, &target).unwrap();
         let thumb = image::open(&target).unwrap();
         assert_eq!((thumb.width(), thumb.height()), (150, 500));
+        assert!(fresh(&source, &target));
+        image::RgbImage::new(2000, 500).save(&source).unwrap();
+        thumbnail(&source, &target).unwrap();
+        assert_eq!(image::image_dimensions(&target).unwrap(), (900, 225));
         let leftovers: Vec<_> = std::fs::read_dir(dir.join("out"))
             .unwrap()
             .flatten()

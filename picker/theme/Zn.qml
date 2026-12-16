@@ -88,7 +88,7 @@ QtObject {
     // Share the two filtered models across all screens, including the counts.
     readonly property var imageExtensions: ["png", "jpg", "jpeg", "webp"]
     readonly property var videoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif",
-        "m4v", "flv", "wmv", "mpeg", "3gp"]
+        "m4v", "flv", "wmv", "mpeg", "mpg", "3gp"]
     property string mediaKind: "pictures"
     // FolderListModel filters are case-sensitive; native also lists IMG.JPG.
     function globs(extensions: var): var {
@@ -296,6 +296,9 @@ QtObject {
     // pending until `active` is true and dropped when the picker closes.
     // The shell watcher handles new files. Coalesce fallback scans on
     // quick reopens, but retry immediately after failure or an empty index.
+    property int scanRevision: 0
+    readonly property int thumbRevision: scanRevision
+        + (shellHosted ? Services.WallpaperService.thumbnailRevision : 0)
     property double lastThumbScan: 0
     property bool thumbsPending: false
     function generateThumbs(): void {
@@ -337,6 +340,12 @@ QtObject {
     }
 
     property Process thumbsProcess: Process {
+        stdout: SplitParser {
+            onRead: line => {
+                if (/^THUMBS=[1-9]/.test(line))
+                    root.scanRevision++
+            }
+        }
         onExited: code => {
             root.thumbsRunning = false
             if (code === 0)

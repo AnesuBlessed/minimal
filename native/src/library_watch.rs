@@ -8,11 +8,11 @@
 //! finished (written and closed, moved in, moved out or deleted), waits for
 //! the burst to settle, then refreshes the index and makes the missing
 //! thumbnails at once. It prints `LIBRARY=changed` so the shell can reload its
-//! own list. It ends with the shell.
+//! visible previews. It ends with the shell.
 
 use crate::{config::*, thumbs, wallpaper};
 use std::{
-    ffi::CString,
+    ffi::{CString, OsStr},
     fs,
     io::Write,
     os::{
@@ -20,7 +20,7 @@ use std::{
         raw::{c_char, c_int, c_ulong, c_void},
         unix::ffi::OsStrExt,
     },
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 const IN_NONBLOCK: c_int = 0o4000;
@@ -69,17 +69,31 @@ struct PollFd {
     revents: i16,
 }
 
-/// Whether one inotify event means the set of finished library files may
-/// have changed. A file being created is not finished yet (its close or
-/// move-in follows); a new folder is, because files may already be in it.
-fn relevant(mask: u32) -> bool {
-    if mask & IN_Q_OVERFLOW != 0 {
-        return true;
+// Only directory changes need a second tree walk to register watches.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum Change {
+    None,
+    Files,
+    Folders,
+}
+
+fn change(mask: u32, name: &[u8]) -> Change {
+    if mask & IN_IGNORED != 0 {
+        return Change::None;
     }
-    if mask & IN_CREATE != 0 {
-        return mask & IN_ISDIR != 0;
+    if mask & (IN_Q_OVERFLOW | IN_MOVE_SELF | IN_DELETE_SELF) != 0
+        || mask & IN_ISDIR != 0 && mask & (IN_CREATE | MOVES | DELETES) != 0
+    {
+        return Change::Folders;
     }
-    mask & FINISHED != 0
+    // IN_CREATE alone fires before the file is ready. Ignore editor
+    // temporaries, metadata and other files discovery would skip.
+    let path = Path::new(OsStr::from_bytes(name));
+    if mask & FINISHED != 0 && (wallpaper::is_picture(path) || wallpaper::is_video(path)) {
+        Change::Files
+    } else {
+        Change::None
+    }
 }
 
 fn u32_at(buffer: &[u8], at: usize) -> u32 {
@@ -88,17 +102,21 @@ fn u32_at(buffer: &[u8], at: usize) -> u32 {
 
 /// Walks a raw inotify buffer: `struct inotify_event` is wd, mask, cookie and
 /// len (four 32-bit fields) followed by `len` name bytes.
-fn any_relevant(buffer: &[u8]) -> bool {
+fn changes(buffer: &[u8]) -> Change {
+    let mut result = Change::None;
     let mut offset = 0;
     while offset + 16 <= buffer.len() {
         let mask = u32_at(buffer, offset + 4);
         let len = u32_at(buffer, offset + 12) as usize;
-        if mask & IN_IGNORED == 0 && relevant(mask) {
-            return true;
-        }
-        offset += 16 + len;
+        let start = offset + 16;
+        let Some(name) = buffer.get(start..start.saturating_add(len)) else {
+            break;
+        };
+        let end = name.iter().position(|b| *b == 0).unwrap_or(len);
+        result = result.max(change(mask, &name[..end]));
+        offset = start + len;
     }
-    false
+    result
 }
 
 /// Every library folder to watch: the roots and their sub-folders, skipping
@@ -147,7 +165,7 @@ fn add_watches(fd: c_int, dirs: &[PathBuf]) {
 
 /// Waits up to `timeout` ms (-1: forever) for events and reports whether any
 /// relevant one arrived. Drains everything that is queued.
-fn wait_for_events(fd: c_int, timeout: c_int) -> bool {
+fn wait_for_events(fd: c_int, timeout: c_int) -> Change {
     let mut poll_fd = PollFd {
         fd,
         events: POLLIN,
@@ -155,17 +173,17 @@ fn wait_for_events(fd: c_int, timeout: c_int) -> bool {
     };
     // SAFETY: one valid pollfd.
     if unsafe { poll(&mut poll_fd, 1, timeout) } <= 0 {
-        return false;
+        return Change::None;
     }
     let mut buffer = [0u8; 8192];
-    let mut found = false;
+    let mut found = Change::None;
     loop {
         // SAFETY: reading into a buffer of the stated size.
         let read_bytes = unsafe { read(fd, buffer.as_mut_ptr().cast(), buffer.len()) };
         if read_bytes <= 0 {
             break;
         }
-        found |= any_relevant(&buffer[..read_bytes as usize]);
+        found = found.max(changes(&buffer[..read_bytes as usize]));
     }
     found
 }
@@ -195,12 +213,20 @@ pub fn watch() -> Result {
     let roots = wallpaper::roots();
     add_watches(fd, &folders(&roots, MAX_WATCHES));
     loop {
-        if !wait_for_events(fd, -1) {
+        let mut batch = wait_for_events(fd, -1);
+        if batch == Change::None {
             continue;
         }
-        while wait_for_events(fd, SETTLE_MS) {}
-        // Pick up folders that appeared (or reappeared) meanwhile.
-        add_watches(fd, &folders(&roots, MAX_WATCHES));
+        loop {
+            let next = wait_for_events(fd, SETTLE_MS);
+            if next == Change::None {
+                break;
+            }
+            batch = batch.max(next);
+        }
+        if batch == Change::Folders {
+            add_watches(fd, &folders(&roots, MAX_WATCHES));
+        }
         refresh();
     }
 }
@@ -222,21 +248,25 @@ mod tests {
 
     #[test]
     fn only_finished_files_and_new_folders_count() {
-        assert!(relevant(IN_CLOSE_WRITE));
-        assert!(relevant(IN_MOVED_TO));
-        assert!(relevant(IN_DELETE));
-        assert!(relevant(IN_CREATE | IN_ISDIR));
-        assert!(!relevant(IN_CREATE), "a file still being written must wait");
-        assert!(relevant(IN_Q_OVERFLOW));
+        assert_eq!(change(IN_CLOSE_WRITE, b"winter.JPG"), Change::Files);
+        assert_eq!(change(IN_MOVED_TO, b"clip.mp4"), Change::Files);
+        assert_eq!(change(IN_DELETE, b"sky.webp"), Change::Files);
+        assert_eq!(change(IN_CREATE | IN_ISDIR, b"Art"), Change::Folders);
+        assert_eq!(change(IN_CREATE, b"winter.jpg"), Change::None);
+        assert_eq!(change(IN_CLOSE_WRITE, b".download.part"), Change::None);
+        assert_eq!(change(IN_DELETE, b"readme.txt"), Change::None);
+        assert_eq!(change(IN_Q_OVERFLOW, b""), Change::Folders);
     }
 
     #[test]
     fn parses_a_buffer_of_events() {
         let mut buffer = event(IN_CREATE, b"half.jpg");
-        assert!(!any_relevant(&buffer));
+        assert_eq!(changes(&buffer), Change::None);
         buffer.extend(event(IN_CLOSE_WRITE, b"half.jpg"));
-        assert!(any_relevant(&buffer));
-        assert!(!any_relevant(&event(IN_IGNORED, b"")));
+        assert_eq!(changes(&buffer), Change::Files);
+        buffer.extend(event(IN_MOVED_TO | IN_ISDIR, b"new"));
+        assert_eq!(changes(&buffer), Change::Folders);
+        assert_eq!(changes(&event(IN_IGNORED, b"")), Change::None);
     }
 
     #[test]

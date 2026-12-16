@@ -121,7 +121,7 @@ run_install() {
 }
 
 rebuild() {
-    local assume_yes=$1 installed pkgver local_rel tag builddir log package
+    local assume_yes=$1 installed pkgver local_rel tag builddir log package build_lock
     installed=$(installed_version)
     [[ -n $installed ]] || die "$PKGNAME is not installed; install it first."
     # The installer, updater and a cautious user can all call this freely; a
@@ -135,17 +135,8 @@ rebuild() {
     tag=$(plan_text | sed -n 's/^TAG=//p')
     builddir="$(cache_home)/minimal/quickshell-build"
     log="$(state_home)/minimal/quickshell-rebuild.log"
-    mkdir -p -- "$(dirname -- "$log")"
-    rm -rf -- "$builddir"
-    mkdir -p -- "$builddir"
-
     say "rebuilding $PKGNAME $pkgver-$local_rel for Qt $(system_qt)"
     say "build log: $log"
-    if ! fetch_pkgbuild "$tag" "$builddir" "$pkgver"; then
-        die "could not download the official PKGBUILD for $pkgver from $PKGBUILD_REPO (tag $tag); check the network, then rerun."
-    fi
-    sed -i "s/^pkgrel=.*/pkgrel=$local_rel/" "$builddir/PKGBUILD"
-
     if [[ $assume_yes != true ]]; then
         printf 'Build and install %s %s-%s now? [Y/n] ' "$PKGNAME" "$pkgver" "$local_rel"
         local answer=""
@@ -155,11 +146,21 @@ rebuild() {
         esac
     fi
 
-    # -s installs any missing build dependency; the package list above is
-    # already present on a Minimal install. Build with two jobs on small
-    # machines to stay inside memory.
+    # A simultaneous update must not clear another build's work directory.
+    mkdir -p -- "$(dirname -- "$log")" "$(dirname -- "$builddir")"
+    exec {build_lock}>"$builddir.lock"
+    flock -n "$build_lock" || die "another Quickshell rebuild is running"
+    rm -rf -- "$builddir"
+    mkdir -p -- "$builddir"
+    if ! fetch_pkgbuild "$tag" "$builddir" "$pkgver"; then
+        die "could not download the official PKGBUILD for $pkgver from $PKGBUILD_REPO (tag $tag); check the network, then rerun."
+    fi
+    sed -i "s/^pkgrel=.*/pkgrel=$local_rel/" "$builddir/PKGBUILD"
+
+    # --cleanbuild starts fresh. --clean releases the multi-GiB compiler
+    # intermediates on success, keeping the archive needed by pacman.
     if ! (cd "$builddir" && CMAKE_BUILD_PARALLEL_LEVEL="${QUICKSHELL_BUILD_JOBS:-2}" \
-            makepkg -s --noconfirm --cleanbuild --force) >>"$log" 2>&1; then
+            makepkg -s --noconfirm --cleanbuild --clean --force) >>"$log" 2>&1; then
         tail -n 20 -- "$log" >&2
         die "build failed; the full log is in $log"
     fi

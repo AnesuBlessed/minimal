@@ -43,7 +43,6 @@ ShellRoot {
     }
     Component.onCompleted: {
         ShellState.start()
-        WallpaperService.refresh()
         WallpaperService.bootstrap(false)
         displayAutostart.running = shellRoot.hyprlandSession
         blurSaver.request(shellRoot.blurSaverActive)
@@ -75,14 +74,14 @@ ShellRoot {
     }
 
     // New pictures in the wallpaper folders get their picker thumbnail as
-    // soon as they finish copying, not when the picker next opens; the
-    // Island's gallery list reloads too. Ends with the shell.
+    // soon as they finish copying. Invalidate cached images even when an
+    // existing file was replaced without changing its name.
     Process {
         id: libraryWatch
         running: true
         command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "library-watch"]
         stdout: SplitParser {
-            onRead: line => { if (line === "LIBRARY=changed") WallpaperService.refresh() }
+            onRead: line => { if (line === "LIBRARY=changed") WallpaperService.thumbnailRevision++ }
         }
         onExited: code => { if (code !== 0) libraryWatchRetry.restart() }
     }
