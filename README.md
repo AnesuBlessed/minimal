@@ -11,33 +11,68 @@ and colours drawn from your wallpaper.
 
 </div>
 
-![Minimal Island dashboard over a white and silver winged wallpaper](docs/screenshots/home.webp)
+[![The Island at rest showing only the clock and weather](docs/screenshots/resting.webp)](docs/screenshots/resting.webp)
 
-### Your desktop, in one place.
+Select any screenshot to open the full **1366 × 768** image.
 
-Notifications, media and controls live in the Island. A wallpaper picker,
-launcher, clipboard history and lock screen complete the experience.
+### Island dashboard
 
-| Resting Island | SDDM login screen |
-| :---: | :---: |
-| ![The Island at rest showing only the clock and weather](docs/screenshots/resting.webp) | ![SDDM login preview with the date and password field](docs/screenshots/login.webp) |
-| **App launcher** | **Wallpaper picker** |
-| ![App search with a wallpaper preview](docs/screenshots/launcher.webp) | ![Wallpaper carousel with the active image selected](docs/screenshots/picker.webp) |
-| **Hourly weather** | **Clipboard history** |
-| ![Hourly forecast in the Island](docs/screenshots/weather.webp) | ![Clipboard dropdown with sample entries](docs/screenshots/clipboard.webp) |
+[![Minimal Island dashboard over a white and silver winged wallpaper](docs/screenshots/home.webp)](docs/screenshots/home.webp)
+
+### Control Center
+
+[![Connectivity, volume, brightness and power profiles](docs/screenshots/controls.webp)](docs/screenshots/controls.webp)
+
+### App launcher
+
+[![App search with a wallpaper preview](docs/screenshots/launcher.webp)](docs/screenshots/launcher.webp)
+
+### Wallpaper picker
+
+[![Wallpaper carousel with the active image selected](docs/screenshots/picker.webp)](docs/screenshots/picker.webp)
+
+### SDDM login screen
+
+[![SDDM login preview with the date and password field](docs/screenshots/login.webp)](docs/screenshots/login.webp)
+
+### Screenshot controls
+
+[![Screenshot targets, save options and delay](docs/screenshots/capture.webp)](docs/screenshots/capture.webp)
+
+### Screen recording
+
+[![Active recording with elapsed time and Stop button](docs/screenshots/recording.webp)](docs/screenshots/recording.webp)
 
 <details>
-<summary>More screenshots · Controls, screen recording, calendar, notifications and settings</summary>
+<summary>More screenshots · Weather, clipboard, calendar, notifications and settings</summary>
 
-| Calendar | Notification history |
-| :---: | :---: |
-| ![Monthly calendar with the date and daylight hours](docs/screenshots/calendar.webp) | ![Notification center with sample alerts](docs/screenshots/alerts.webp) |
-| **Screenshots** | **Screen recording** |
-| ![Screenshot targets, save options and delay](docs/screenshots/capture.webp) | ![Active recording with elapsed time and Stop button](docs/screenshots/recording.webp) |
-| **Control Center** | **Keyboard shortcuts** |
-| ![Connectivity, volume, brightness and power profiles](docs/screenshots/controls.webp) | ![Settings for managing Hyprland shortcuts](docs/screenshots/shortcuts.webp) |
-| **Appearance** | **Island and motion** |
-| ![Theme colours and surface opacity](docs/screenshots/appearance.webp) | ![Island size, placement and animation settings](docs/screenshots/island.webp) |
+**Hourly weather**
+
+[![Hourly forecast in the Island](docs/screenshots/weather.webp)](docs/screenshots/weather.webp)
+
+**Clipboard history**
+
+[![Clipboard dropdown with sample entries](docs/screenshots/clipboard.webp)](docs/screenshots/clipboard.webp)
+
+**Calendar**
+
+[![Monthly calendar with the date and daylight hours](docs/screenshots/calendar.webp)](docs/screenshots/calendar.webp)
+
+**Notification history**
+
+[![Notification center with sample alerts](docs/screenshots/alerts.webp)](docs/screenshots/alerts.webp)
+
+**Appearance**
+
+[![Theme colours and surface opacity](docs/screenshots/appearance.webp)](docs/screenshots/appearance.webp)
+
+**Island and motion**
+
+[![Island size, placement and animation settings](docs/screenshots/island.webp)](docs/screenshots/island.webp)
+
+**Keyboard shortcuts**
+
+[![Settings for managing Hyprland shortcuts](docs/screenshots/shortcuts.webp)](docs/screenshots/shortcuts.webp)
 
 </details>
 
