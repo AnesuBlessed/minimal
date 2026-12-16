@@ -94,6 +94,11 @@ cd ~/minimal
 ./install.sh
 ```
 
+For a smaller installation, run `./install.sh --lean` in place of
+`./install.sh`. It keeps the shell, Firefox, Thunar and screen recording.
+See [package profiles](INSTALL.md#package-profiles) for the omitted extras
+and the trade-off in rebuild time.
+
 Keep the checkout: Minimal's configuration refers to it. When the installation
 is complete the installer reboots into SDDM with **Hyprland** and your user
 already selected, so the machine comes back as a desktop instead of a console.

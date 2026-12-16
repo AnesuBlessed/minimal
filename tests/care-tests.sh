@@ -315,6 +315,7 @@ section "shell supervisor: restarts after a crash, not after a stop"
 cat > "$tmp/bin/fakeshell" <<'MOCK'
 #!/usr/bin/env bash
 echo "start $*" >> "$MOCK_LOG"
+printf '%s\n' "${MALLOC_CONF-unset}" > "$MOCK_DIR/allocator"
 [[ -n ${MINIMAL_SAFE_REASON:-} ]] && echo "reason $MINIMAL_SAFE_REASON (root $MINIMAL_SAFE_ROOT)" >> "$MOCK_LOG"
 code=$(head -n 1 "$MOCK_DIR/codes"); sed -i 1d "$MOCK_DIR/codes"
 exit "${code:-0}"
@@ -331,6 +332,17 @@ run_shell || fail "a shell that ends cleanly must end the supervisor cleanly"
 grep -q -- "^start -n -p $ROOT\$" "$MOCK_LOG" || fail "the shell must start with -n -p <checkout>"
 [[ $(grep -c 'restarted after exit' "$XDG_STATE_HOME/minimal/shell-restarts.log") == 2 ]] \
     || fail "restarts must be logged"
+
+(
+    unset MALLOC_CONF
+    run_shell
+    grep -q 'max_background_threads:1' "$MOCK_DIR/allocator" || fail "missing shell allocation policy"
+    [[ ! -v MALLOC_CONF ]] || fail "allocator policy escaped the shell"
+    MALLOC_CONF=narenas:4 run_shell
+    [[ $(cat "$MOCK_DIR/allocator") == narenas:4 ]] || fail "custom allocator settings lost"
+    MALLOC_CONF='' run_shell
+    [[ $(cat "$MOCK_DIR/allocator") == "" ]] || fail "explicit opt-out lost"
+)
 
 for code in 143 130 129; do
     : > "$MOCK_LOG"; printf '%s\n1\n' "$code" > "$tmp/codes"

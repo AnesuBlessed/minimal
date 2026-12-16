@@ -8,6 +8,7 @@ DashboardCard {
     id: root
 
     signal pageRequested()
+    readonly property bool compact: height < 240
     readonly property color systemAccent: SystemService.cpuPercent >= 90
         || SystemService.memoryPercent >= 90 ? Theme.error
         : SystemService.cpuPercent >= 75 || SystemService.memoryPercent >= 75
@@ -19,8 +20,8 @@ DashboardCard {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Theme.space3
-        spacing: Theme.space2
+        anchors.margins: root.compact ? Theme.space2 : Theme.space3
+        spacing: root.compact ? Theme.space1 : Theme.space2
 
         RowLayout {
             Layout.fillWidth: true
@@ -44,7 +45,7 @@ DashboardCard {
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: 78
-            Layout.minimumHeight: 72
+            Layout.minimumHeight: root.compact ? 60 : 72
             spacing: Theme.space1
 
             UsageRing {
@@ -107,7 +108,8 @@ DashboardCard {
                 font.weight: Font.DemiBold
             }
             Text {
-                text: "Last " + SystemService.historyWindowLabel
+                text: root.compact ? "Up " + SystemService.uptimeLabel
+                    : "Last " + SystemService.historyWindowLabel
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(11, false)
@@ -118,7 +120,7 @@ DashboardCard {
             objectName: "dashboard-system-history"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 44
+            Layout.minimumHeight: root.compact ? 24 : 44
             values: SystemService.cpuHistory.length > 0
                 ? SystemService.cpuHistory
                 : SystemService.cpuAvailable ? [SystemService.cpuUsage] : []
@@ -129,6 +131,7 @@ DashboardCard {
 
         Text {
             Layout.fillWidth: true
+            visible: !root.compact
             text: "Up " + SystemService.uptimeLabel
             color: Theme.surfaceVariantText
             elide: Text.ElideRight

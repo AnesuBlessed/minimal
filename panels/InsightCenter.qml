@@ -6,7 +6,7 @@ import "../services"
 Item {
     id: root
 
-    property string selectedPage: "weather"
+    property string selectedPage: ""
     signal pageRequested(string page)
 
     readonly property var pages: [
@@ -96,41 +96,17 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            // One page is built per tab. Keep Weather and System warm as
-            // common Home destinations; less-used detail tabs remain on
-            // demand instead of constructing five heavy views together.
-            property var visited: ({})
+            // Only the selected tab owns a live page.
             readonly property var currentLoader: root.selectedPage === "calendar" ? calendarLoader
                 : root.selectedPage === "media-center" ? mediaLoader
                 : root.selectedPage === "system" ? systemLoader
                 : root.selectedPage === "battery" ? batteryLoader : weatherLoader
-            Component.onCompleted: {
-                markVisited(root.selectedPage)
-                markVisited("weather")
-                markVisited("system")
-            }
-
-            function markVisited(id: string): void {
-                if (visited[id])
-                    return
-                const next = Object.assign({}, visited)
-                next[id] = true
-                visited = next
-            }
-
-            Connections {
-                target: root
-                function onSelectedPageChanged(): void {
-                    pageContent.markVisited(root.selectedPage)
-                }
-            }
-
             // Each page comes from its file, so a mistake in one shows
             // "Unable to load this page" in its place; the others still open.
             PageLoader {
                 id: weatherLoader
                 objectName: "page-weather"
-                active: root.selectedPage === "weather" || pageContent.visited.weather === true
+                active: root.selectedPage === "weather"
                 visible: root.selectedPage === "weather"
                 source: Qt.resolvedUrl("WeatherPage.qml")
             }
@@ -138,7 +114,7 @@ Item {
             PageLoader {
                 id: calendarLoader
                 objectName: "page-calendar"
-                active: root.selectedPage === "calendar" || pageContent.visited.calendar === true
+                active: root.selectedPage === "calendar"
                 visible: root.selectedPage === "calendar"
                 source: Qt.resolvedUrl("CalendarPage.qml")
             }
@@ -146,7 +122,7 @@ Item {
             PageLoader {
                 id: mediaLoader
                 objectName: "page-media-center"
-                active: root.selectedPage === "media-center" || pageContent.visited["media-center"] === true
+                active: root.selectedPage === "media-center"
                 visible: root.selectedPage === "media-center"
                 source: Qt.resolvedUrl("MediaPage.qml")
             }
@@ -154,7 +130,7 @@ Item {
             PageLoader {
                 id: systemLoader
                 objectName: "page-system"
-                active: root.selectedPage === "system" || pageContent.visited.system === true
+                active: root.selectedPage === "system"
                 visible: root.selectedPage === "system"
                 source: Qt.resolvedUrl("SystemPage.qml")
             }
@@ -162,7 +138,7 @@ Item {
             PageLoader {
                 id: batteryLoader
                 objectName: "page-battery"
-                active: root.selectedPage === "battery" || pageContent.visited.battery === true
+                active: root.selectedPage === "battery"
                 visible: root.selectedPage === "battery"
                 source: Qt.resolvedUrl(BatteryService.available ? "BatteryPage.qml" : "PowerPage.qml")
             }

@@ -85,8 +85,7 @@ QtObject {
     readonly property string wallpaperDir: cacheHome + "/minimal/picker"
     readonly property string wallpaperFolder: "file://" + wallpaperDir
     readonly property string wallpaperBase: "file://" + wallpaperDir + "/"
-    // Pictures and videos are shown apart. The layouts filter their folder
-    // model with shownFilters; these two models only count each kind.
+    // Share the two filtered models across all screens, including the counts.
     readonly property var imageExtensions: ["png", "jpg", "jpeg", "webp"]
     readonly property var videoExtensions: ["mp4", "webm", "mov", "avi", "mkv", "gif",
         "m4v", "flv", "wmv", "mpeg", "3gp"]
@@ -106,6 +105,7 @@ QtObject {
         FolderListModel {
             folder: root.wallpaperFolder
             showDirs: false
+            sortField: FolderListModel.Name
             nameFilters: root.globs(root.imageExtensions)
         }
     }
@@ -113,6 +113,7 @@ QtObject {
         FolderListModel {
             folder: root.wallpaperFolder
             showDirs: false
+            sortField: FolderListModel.Name
             nameFilters: root.globs(root.videoExtensions)
         }
     }
@@ -130,7 +131,7 @@ QtObject {
     readonly property string shownKind: mediaKind === "videos"
         ? (videoCount > 0 || pictureCount === 0 ? "videos" : "pictures")
         : (pictureCount > 0 || videoCount === 0 ? "pictures" : "videos")
-    readonly property var shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)
+    readonly property var shownModel: shownKind === "videos" ? videoCounter.item : pictureCounter.item
     function toggleKind(): void {
         mediaKind = shownKind === "videos" ? "pictures" : "videos"
     }

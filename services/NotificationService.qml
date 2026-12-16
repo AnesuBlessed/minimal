@@ -100,6 +100,25 @@ QtObject {
             .trim()
     }
 
+    // Drop the rows before dismissing their sources. A synchronous closed()
+    // signal must not reinsert a removed row or write the history again.
+    function keepHistory(entries, limit: int): void {
+        history = entries.slice(0, limit)
+        for (let i = limit; i < entries.length; ++i) {
+            const removed = entries[i]
+            if (removed.active && removed.source)
+                removed.source.dismiss()
+        }
+        if (current && !history.some(item => item.id === current.id
+                && item.timestamp === current.timestamp)) {
+            current = history.find(item => item.active && item.popupEligible) || null
+            if (!current)
+                presentationDismissRequested()
+        }
+        unread = history.filter(item => item.unread).length
+        persistHistory()
+    }
+
     function receive(notification: Notification): void {
         if (!notification)
             return
@@ -137,17 +156,12 @@ QtObject {
         entry.key = String(entry.id) + ":" + String(entry.timestamp)
         entry.provenance = HyprlandService.identityProvenance(
             entry.desktopEntry, entry.appName)
-        const combined = [entry].concat(history.filter(existing => existing.id !== entry.id))
-        history = combined.slice(0, Config.notifications.historyLimit)
-        // Evicted live entries must not remain tracked forever by D-Bus.
-        for (const removed of combined.slice(Config.notifications.historyLimit))
-            if (removed.active && removed.source) removed.source.dismiss()
-        unread = history.filter(item => item.unread).length
-        persistHistory()
+        keepHistory([entry].concat(history.filter(existing => existing.id !== entry.id)),
+            Config.notifications.historyLimit)
         SoundService.notificationArrived(critical, notification.hints)
         // Quickshell updates the existing object for replaces_id; it does not
         // emit another onNotification. Coalesce property signals into one update.
-        const schedule = () => root.scheduleSourceUpdate(entry.id)
+        const schedule = () => root.scheduleSourceUpdate(notification.id)
         notification.summaryChanged.connect(schedule)
         notification.bodyChanged.connect(schedule)
         notification.appNameChanged.connect(schedule)
@@ -163,8 +177,7 @@ QtObject {
         if (notification.inlineReplyPlaceholderChanged)
             notification.inlineReplyPlaceholderChanged.connect(schedule)
         notification.closed.connect(reason => {
-            const live = root.history.find(item => item.id === entry.id
-                && item.source === notification)
+            const live = root.history.find(item => item.source === notification)
             if (live) root.markClosed(live.id, live.timestamp)
         })
 
@@ -186,8 +199,10 @@ QtObject {
         pendingUpdates = ({})
         updateScheduled = false
         let newest = null
-        history = history.map(old => {
+        let changed = false
+        const next = history.map(old => {
             if (!ids[String(old.id)] || !old.active || !old.source) return old
+            changed = true
             const n = old.source
             const critical = n.urgency === NotificationUrgency.Critical
             const eligible = critical ? Config.notifications.allowCriticalAlerts
@@ -211,6 +226,9 @@ QtObject {
             if (eligible && !newest) newest = updated
             return updated
         })
+        // A queued update can arrive after a close or eviction.
+        if (!changed) return
+        history = next
         unread = history.filter(entry => entry.unread).length
         persistHistory()
         if (newest) {
@@ -260,10 +278,7 @@ QtObject {
         entry.key = "shell:" + String(entry.timestamp)
         entry.provenance = HyprlandService.identityProvenance(
             entry.desktopEntry, entry.appName)
-        history = [entry].concat(history)
-        history = history.slice(0, Config.notifications.historyLimit)
-        unread = history.filter(item => item.unread).length
-        persistHistory()
+        keepHistory([entry].concat(history), Config.notifications.historyLimit)
         SoundService.notificationArrived(critical, null)
         if (shouldPresent) {
             current = entry
@@ -292,7 +307,9 @@ QtObject {
             critical: !!entry.critical,
             timestamp: entry.timestamp,
             provenance: entry.provenance || null,
-            active: !!entry.active,
+            // Persist only passive rows. Closing a live source changes
+            // nothing on disk and needs no synchronous history rewrite.
+            active: false,
             unread: !!entry.unread
         }
     }
@@ -335,14 +352,16 @@ QtObject {
     }
 
     function markClosed(id: int, timestamp: double): void {
-        history = history.map(entry => {
-            if (entry.id !== id || entry.timestamp !== timestamp)
-                return entry
-            return Object.assign({}, entry, { active: false, source: null, actions: [],
-                image: persistentImage(entry.image),
-                hasInlineReply: false, inlineReplyPlaceholder: "" })
-        })
-        persistHistory()
+        // dismiss() and expire() can deliver closed() synchronously.
+        const index = history.findIndex(item => item.id === id
+            && item.timestamp === timestamp && item.active)
+        if (index < 0) return
+        const next = history.slice()
+        const entry = next[index]
+        next[index] = Object.assign({}, entry, { active: false, source: null, actions: [],
+            image: persistentImage(entry.image),
+            hasInlineReply: false, inlineReplyPlaceholder: "" })
+        history = next
         if (current?.id === id && current?.timestamp === timestamp) {
             current = history.find(entry => entry.active && entry.popupEligible && (entry.critical
                 ? Config.notifications.allowCriticalAlerts
@@ -477,10 +496,15 @@ QtObject {
     function remove(entry): void {
         if (!entry)
             return
-        if (entry.active && entry.source)
-            entry.source.dismiss()
-        history = history.filter(existing => existing.id !== entry.id
-            || existing.timestamp !== entry.timestamp)
+        // A transient dismissal may finish after the sender replaced the row.
+        const index = history.findIndex(item => item.id === entry.id
+            && item.timestamp === entry.timestamp)
+        if (index < 0) return
+        const next = history.slice()
+        const removed = next.splice(index, 1)[0]
+        history = next
+        if (removed.active && removed.source)
+            removed.source.dismiss()
         unread = history.filter(item => item.unread).length
         persistHistory()
         if (current?.id === entry.id && current?.timestamp === entry.timestamp) {
@@ -513,16 +537,7 @@ QtObject {
     }
 
     function clearHistory(): void {
-        for (const entry of history) {
-            if (entry.active && entry.source)
-                entry.source.dismiss()
-        }
-        if (current)
-            presentationDismissRequested()
-        current = null
-        history = []
-        unread = 0
-        persistHistory()
+        keepHistory(history, 0)
     }
 
     function toggleDoNotDisturb(): void {
@@ -566,18 +581,13 @@ QtObject {
 
     function setHistoryLimit(limit: real): void {
         if (SettingsStore.setNotificationHistoryLimit(limit)) {
-            history = history.slice(0, Math.round(Math.max(20,
-                Math.min(100, limit))))
-            unread = history.filter(entry => entry.unread).length
-            persistHistory()
+            keepHistory(history, Math.round(Math.max(20, Math.min(100, limit))))
         }
     }
 
     function resetPreferences(): void {
         SettingsStore.resetNotifications()
-        history = history.slice(0, 50)
-        unread = history.filter(entry => entry.unread).length
-        persistHistory()
+        keepHistory(history, 50)
         preferencesChanged()
     }
 

@@ -42,6 +42,8 @@ back to it, so keep the checkout. `./install.sh --help` lists the options:
 
 | Option | Effect |
 | --- | --- |
+| `--lean` | Skip optional applications and discard intermediate Rust build files |
+| `--complete` | Use the original package set (default on first install) |
 | `--yes` | Do not ask for confirmation (for scripted installs) |
 | `--plain` | Plain log output instead of the full-screen progress view |
 | `--replace-display-manager` | Replace another display manager (GDM, LightDM, ...) with SDDM without asking |
@@ -71,6 +73,27 @@ safety net, a login on the first console (tty1) starts Hyprland by itself
 (`scripts/tty-session.sh`, hooked into your login shell: fish, bash or zsh), so
 you never have to type `start-hyprland`. Create
 `~/.config/minimal/no-tty-autostart` to turn that off.
+
+### Package profiles
+
+Choose `./install.sh --lean` to keep Firefox, Thunar, the Island, screenshot
+and recording tools, the wallpaper picker, clipboard and SDDM while skipping
+these direct package requests:
+
+- VSCodium, the extra Tela icon theme and the mpvpaper video wallpaper backend
+- Ristretto, mpv and its MPRIS plugin, Mousepad, Xarchiver, unzip and 7-Zip
+- Phone and camera integrations, Thunar volume and archive plugins, and Tumbler
+- Swappy for annotation and Tesseract with English data for copying text
+
+The lean build uses a temporary Cargo target directory under `build/`.
+It frees that directory when the build ends, so subsequent builds take longer.
+Existing build caches and installed packages stay in place. Dependencies may
+still bring in some of these packages.
+
+A successful install saves the choice in
+`${XDG_STATE_HOME:-~/.local/state}/minimal/install-profile`.
+Updates reuse it. Run `./install.sh --complete` to request the extras again.
+Both profiles use the same upgrade, backup, desktop setup and reboot steps.
 
 ### What the installer changes
 

@@ -92,6 +92,36 @@ export PATH="$tmp/bin:$PATH" MINIMAL_SYSTEMD_DIR="$tmp/systemd"
 
 eval "$helpers"
 
+section "package profiles preserve core commands and update choices"
+(
+    marker=$tmp/profile
+    minimal_select_profile "$marker"
+    [[ $install_profile == complete && ${#AUR_OPTIONAL[@]} -gt 0 ]]
+    printf 'lean\n' > "$marker"
+    install_profile=
+    minimal_parse_install_args --complete
+    minimal_select_profile "$marker"
+    [[ $install_profile == complete ]]
+    install_profile=
+    minimal_select_profile "$marker"
+    [[ $install_profile == lean && ${#AUR_OPTIONAL[@]} == 0 ]]
+    for entry in "${CORE_COMMANDS[@]}"; do
+        spec=${entry#*:}
+        [[ " ${PACKAGES[*]} ${AUR_PACKAGES[*]} " == *" ${spec%:*} "* ]] || fail "missing $entry"
+    done
+)
+(
+    minimal_parse_install_args --lean --yes
+    minimal_select_profile "$tmp/absent"
+    [[ $install_profile == lean ]]
+    for extra in tesseract mpv mousepad gvfs-mtp swappy; do
+        [[ " ${PACKAGES[*]} " != *" $extra "* ]] || fail "lean includes $extra"
+    done
+    for app in firefox thunar wf-recorder sddm; do
+        [[ " ${PACKAGES[*]} " == *" $app "* ]] || fail "lean omits $app"
+    done
+)
+
 section "install finishes in SDDM with Hyprland preselected"
 expected_state=$'[Last]\nSession=/usr/share/wayland-sessions/hyprland.desktop\nUser=anesu'
 [[ $(minimal_sddm_state /usr/share/wayland-sessions/hyprland.desktop anesu) == "$expected_state" ]] \

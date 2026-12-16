@@ -109,7 +109,7 @@ safe_mode() {
 }
 
 while :; do
-    "$quickshell" -n -p "$root" &
+    minimal_exec_shell "$quickshell" "$root" &
     child=$!
     # A new version that keeps running for a minute is confirmed.
     if bash "$root/scripts/rollback.sh" pending 2>/dev/null; then

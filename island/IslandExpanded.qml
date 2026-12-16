@@ -9,25 +9,12 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
-    // Keep the first-choice surfaces ready after startup. Less-used pages are
-    // still loaded on demand and released after an idle minute.
-    property var warmPages: ({})
-    readonly property var startupWarmPages: [
-        "overview", "control-center", "insight", "settings"]
+    // Keep Home ready. Cache other destinations only across short reopens.
+    property var warmPages: ({ "overview": true })
     function markWarm(id: string): void {
         if (warmPages[id]) return
         const next = Object.assign({}, warmPages)
         next[id] = true
-        warmPages = next
-    }
-    function warmStartupPages(): void {
-        const next = Object.assign({}, warmPages)
-        for (const id of startupWarmPages) next[id] = true
-        warmPages = next
-    }
-    function retainStartupPages(): void {
-        const next = {}
-        for (const id of startupWarmPages) next[id] = true
         warmPages = next
     }
     function warmSlot(which: string): string {
@@ -49,22 +36,16 @@ Item {
             markWarm(warmSlot(page))
         } else {
             evictionTimer.restart()
-            prewarmTimer.restart()
         }
     }
     Timer {
-        id: prewarmTimer
-        interval: 1500
-        repeat: false
-        onTriggered: root.warmStartupPages()
-    }
-    Timer {
         id: evictionTimer
-        interval: 60000
+        interval: 15000
         repeat: false
         onTriggered: {
-            // Startup surfaces stay ready; only views opened later are released.
-            root.retainStartupPages()
+            if (root.active || Object.keys(root.warmPages).length <= 1)
+                return
+            root.warmPages = { "overview": true }
             reclaimTimer.restart()
         }
     }
@@ -113,11 +94,7 @@ Item {
         || page === "system" || (page === "battery" && !BatteryService.available))
     onMetricsVisibleChanged: SystemService.setConsumerVisible(root, metricsVisible)
     Component.onCompleted: {
-        // The current/default page and Settings begin warming immediately;
-        // the remaining common destinations follow after the dormant frame.
-        root.markWarm(root.warmSlot(root.page))
-        root.markWarm("settings")
-        prewarmTimer.start()
+        if (active) markWarm(warmSlot(page))
         SystemService.setConsumerVisible(root, metricsVisible)
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)

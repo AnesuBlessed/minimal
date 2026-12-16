@@ -71,8 +71,7 @@ def squash(path):
 
 for layout in ("shell-floating",):
     text = squash(f"picker/layouts/{layout}.qml")
-    # One kind at a time: the folder model lists only the shown kind.
-    assert text.count("nameFilters:") == 1 and "nameFilters: Zn.shownFilters" in text, layout
+    assert "folderModel: Zn.shownModel" in text and "model: main.cards.length" in text, layout
     assert "KindSwitch {" in text, f"{layout}: no Pictures | Videos switch"
     assert "Zn.toggleKind()" in text and "Qt.Key_Backtab" in text, (
         f"{layout}: Tab must switch pictures and videos"
@@ -84,7 +83,9 @@ kind_switch = squash("picker/theme/KindSwitch.qml")
 assert 'objectName: "picker-kind-tab"' in kind_switch and "Zn.toggleKind()" in kind_switch, "KindSwitch: Tab keycap"
 
 zn = squash("picker/theme/Zn.qml")
-assert 'shownFilters: globs(shownKind === "videos" ? videoExtensions : imageExtensions)' in zn
+assert 'shownModel: shownKind === "videos" ? videoCounter.item : pictureCounter.item' in zn
+for kind in ("image", "video"):
+    assert f"nameFilters: root.globs(root.{kind}Extensions)" in zn
 
 
 def extensions(name):

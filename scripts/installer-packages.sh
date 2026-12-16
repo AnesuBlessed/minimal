@@ -93,6 +93,30 @@ AUR_OPTIONAL=(
     tela-circle-icon-theme-dracula
 )
 
+# Resolve once, before preflight and conflict detection. Older installs
+# without a marker keep the original package set.
+minimal_select_profile() {
+    local marker=$1 spec
+    local -a selected=()
+    if [[ -z ${install_profile:-} ]]; then
+        install_profile=complete
+        if [[ -f $marker && -r $marker && $(<"$marker") == lean ]]; then
+            install_profile=lean
+        fi
+    fi
+    [[ $install_profile == lean ]] || return 0
+    for spec in "${PACKAGES[@]}"; do
+        case $spec in
+            gvfs-mtp|gvfs-gphoto2|thunar-volman|tumbler|thunar-archive-plugin|android-udev) continue ;;
+            ristretto|mpv|mpv-mpris|mousepad|xarchiver|unzip|'7zip|p7zip') continue ;;
+            swappy|tesseract|tesseract-data-eng) continue ;;
+        esac
+        selected+=("$spec")
+    done
+    PACKAGES=("${selected[@]}")
+    AUR_OPTIONAL=()
+}
+
 # Commands verified after installation: command:package-spec:source.
 CORE_COMMANDS=(
     "Hyprland:hyprland:repo" "hyprctl:hyprland:repo" "hyprlock:hyprlock:repo"
@@ -220,7 +244,7 @@ minimal_intel_video_driver() {
 }
 
 # The command line install.sh accepts: minimal_parse_install_args() below.
-MINIMAL_INSTALL_USAGE="Usage: ./install.sh [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
+MINIMAL_INSTALL_USAGE="Usage: ./install.sh [--lean|--complete] [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
 
 # A whole number of seconds the post-install reboot countdown may last.
 minimal_valid_reboot_delay() {
@@ -237,6 +261,8 @@ minimal_parse_install_args() {
     while (($#)); do
         has_delay=false
         case "$1" in
+            --lean) install_profile=lean ;;
+            --complete) install_profile=complete ;;
             --yes) assume_yes=true ;;
             --skip-upgrade) skip_upgrade=true ;;
             --plain) plain=true ;;

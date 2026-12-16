@@ -517,10 +517,10 @@ for dead in 'property string weather:' 'property string wifi:' 'property string 
 done
 # Missing weather.json still writes a valid empty object (the greeter loads it as text).
 snapshot "$tmp/empty-state" "$tmp/snapout/empty.qml"
-tr -d ' \n' < "$tmp/snapout/empty.qml" | grep -qx 'importQtQmlQtObject{}' \
+[[ $(tr -d ' \n' < "$tmp/snapout/empty.qml") == 'importQtQmlQtObject{}' ]] \
     || fail "empty snapshot: $(cat "$tmp/snapout/empty.qml")"
 # No weather/wifi/battery/media strings in the snapshot branch.
-if sed -n '/^  snapshot)/,/^    ;;/p' "$ROOT/scripts/lock-status.sh" | grep -Eq '"\$0" (weather|wifi|battery|media)|qml_escape'; then
+if sed -n '/^  snapshot)/,/^    ;;/p' "$ROOT/scripts/lock-status.sh" | grep -E '"\$0" (weather|wifi|battery|media)|qml_escape' >/dev/null; then
     fail 'snapshot branch must not call the per-label commands'
 fi
 # The greeting's first name comes from GECOS without cut pipelines.
@@ -1253,6 +1253,24 @@ grep -Fq 'outputs.join(",")' "$ROOT/native/src/wallpaper.rs"
 if command -v node >/dev/null 2>&1; then
 ROOT="$ROOT" node <<'JS'
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
+// A single step recycles only the far edge, including across the wrap.
+const carousel = {};
+vm.createContext(carousel);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/picker/layouts/Carousel.js', 'utf8'), carousel);
+for (const count of [0,1,2,3,4,5,6,7,8,9,999,10000]) {
+  for (const pos of [-count-1,-1,0,1,count-1,count,count+1]) {
+    const cards = carousel.windowFor(pos, count);
+    assert.equal(cards.length, Math.min(7, count));
+    assert.equal(new Set(cards.map(c => c.row)).size, cards.length);
+    if (!count) continue;
+    const next = carousel.windowFor(pos+1, count);
+    for (const [slot, card] of cards.entries()) {
+      assert(Math.abs(card.offset) <= 3);
+      assert.equal(card.row, ((pos + card.offset) % count + count) % count);
+      if (count >= 7 && card.offset > -3) assert.equal(next[slot].row, card.row);
+    }
+  }
+}
 // Rofi/Wayland's northeast placement uses screenWidth - menuWidth + xOffset
 // (equivalently, a right layer-shell margin of -xOffset). Check that the
 // configured panel remains inside common screen widths; this is not a live
@@ -1306,6 +1324,7 @@ ctx.loadHistory();
 assert.equal(ctx.history[0].image, '', 'restored images must not refer to expired handles');
 assert.equal(ctx.history[1].image, 'file:///tmp/preview.png');
 assert.equal(ctx.serializeEntry({image:'image://qsimage/1/1'}).image, '');
+assert.equal(ctx.serializeEntry({active:true}).active, false);
 assert.equal(ctx.unread, 1);
 assert.equal(ctx.history[0].active, false);
 assert.equal(ctx.history[0].popupEligible, false);
@@ -1339,6 +1358,56 @@ assert.equal(deferred.length, 1); deferred.shift()();
 assert.equal(updates.history[0].title, 'Complete');
 assert.equal(updates.history[0].key, originalKey);
 assert(updates.history[0].timestamp > originalTime);
+// History limits also apply to local cards and settings changes.
+vm.runInContext(methods('/services/NotificationService.qml', 'function showCard(', 'function persistentImage('), updates);
+vm.runInContext(methods('/services/NotificationService.qml', 'function setHistoryLimit(', 'Component.onCompleted:'), updates);
+updates.SettingsStore = {setNotificationHistoryLimit:()=>true, resetNotifications(){}};
+updates.preferencesChanged = () => {};
+let released = 0;
+notification.dismiss = () => { released++; notification.closed.emit(); };
+updates.Config.notifications.historyLimit = 1;
+updates.doNotDisturb = true;
+updates.showCard('One', 'Local', 'Minimal', 1);
+assert.equal(released, 1);
+assert.equal(updates.current, null);
+assert.equal(updates.history.length, 1);
+const batch = n => Array.from({length:n}, (_,id)=>({id,active:true,unread:true,
+  source:{dismiss(){released++}}}));
+updates.history = batch(30);
+updates.setHistoryLimit(20);
+assert.equal(released, 11);
+assert.equal(updates.unread, 20);
+updates.history = batch(60);
+updates.resetPreferences();
+assert.equal(released, 21);
+assert.equal(updates.history.length, 50);
+// Expiry changes only live state. A queued replacement that arrives after
+// expiry and a synchronous closed() must not rewrite the history file.
+vm.runInContext(methods('/services/NotificationService.qml', 'function persistentImage(', 'function serializeEntry('), updates);
+vm.runInContext(methods('/services/NotificationService.qml', 'function markClosed(', 'function visibleActions('), updates);
+vm.runInContext(methods('/services/NotificationService.qml', 'function remove(', 'function requestTransientDismiss('), updates);
+let writes = 0;
+updates.persistHistory = () => { writes++; };
+const live = {id:12, timestamp:456, active:true, source:{
+  expire(){updates.markClosed(12,456)}, dismiss(){updates.markClosed(12,456); released++}
+}};
+updates.history = [live];
+updates.current = live;
+updates.scheduleSourceUpdate(12);
+updates.expire(live);
+const closedRows = updates.history;
+deferred.shift()();
+assert.strictEqual(updates.history, closedRows);
+assert.equal(updates.history[0].source, null);
+assert.equal(updates.current, null);
+assert.equal(writes, 0);
+updates.history = [live];
+updates.remove({...live, timestamp:455});
+assert.equal(released, 21, 'a stale dismissal must leave the replacement alone');
+updates.remove(live);
+assert.equal(released, 22);
+assert.equal(updates.history.length, 0);
+assert.equal(writes, 1);
 // Notification clicks reach the app: loose identity matching, newest window.
 const hypr = {toplevels: [], validAddress: a => /^0x[0-9a-f]+$/.test(String(a)), stableClientId: () => ''};
 hypr.root = hypr; vm.createContext(hypr);
@@ -1479,20 +1548,13 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
     && !line.includes('.currentLoader.'));
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
-assert(pageLoadingSource.includes('id: prewarmTimer'), 'initial Island surfaces should warm before first use');
-assert(pageLoadingSource.includes('prewarmTimer.start()')
-  && !pageLoadingSource.includes('prewarmTimer.stop()'),
-  'prewarming continues if the Island is opened during its startup delay');
-for (const id of ['overview', 'control-center', 'insight', 'settings'])
-  assert(pageLoadingSource.includes('"' + id + '"'), 'startup warm set missing ' + id);
-assert(pageLoadingSource.includes('root.retainStartupPages()'),
-  'ready-first surfaces must remain warm after temporary-page eviction');
+assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewarm');
+assert(pageLoadingSource.includes('root.warmPages = { "overview": true }'),
+  'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
 assert(pageLoadingSource.includes('"Loading…"'), 'load failure fallback remains available before prewarm completes');
 const insightSource = fs.readFileSync(process.env.ROOT + '/panels/InsightCenter.qml', 'utf8');
-assert(insightSource.includes('markVisited("weather")')
-  && insightSource.includes('markVisited("system")'),
-  'common Home detail pages should be ready with the prewarmed Insight surface');
+assert(!insightSource.includes('markVisited('), 'detail pages load only when selected');
 const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
 assert(!mediaSource.includes('availabilityPoll'), 'player selection should sleep between events');
 assert(mediaSource.includes('onSelectablePlayersChanged: resolveActivePlayer()'));
@@ -2175,8 +2237,8 @@ for (const token of ['dashboard-system-cpu', 'dashboard-system-memory',
   'dashboard-system-storage', 'UsageRing {', 'SystemService.cpuUsage',
   'SystemService.memoryUsage', 'SystemService.diskUsage', 'HistoryGraph {',
   'SystemService.cpuHistory', 'SystemService.historyWindowLabel',
-  'text: "CPU load"', 'text: "Last "',
-  'Layout.fillHeight: true', 'Layout.minimumHeight: 44', 'Theme.hairline'])
+  'text: "CPU load"', 'root.compact ? "Up "', 'visible: !root.compact',
+  'Layout.fillHeight: true', 'Layout.minimumHeight: root.compact ? 24 : 44', 'Theme.hairline'])
   assert(sysCard.includes(token), 'Dashboard system view missing ' + token);
 assert(!/Item\s*\{\s*Layout\.fillHeight:\s*true\s*\}/.test(sysCard),
   'the CPU graph must not be pushed down by a fill-height spacer');
@@ -3237,7 +3299,7 @@ rc=0; lp_run abc >/dev/null 2>&1 || rc=$?
 [[ $rc == 2 ]] || fail "non-numeric seconds must exit 2, got $rc"
 rc=0; lp_run 0 >/dev/null 2>&1 || rc=$?
 [[ $rc == 2 ]] || fail "zero seconds must exit 2, got $rc"
-lp_run --help | grep -q 'Usage: minimal-login-preview \[seconds\]' || fail "--help output"
+lp_run --help | grep -F 'Usage: minimal-login-preview [seconds]' >/dev/null || fail "--help output"
 # No greeter on PATH (only the tools the script itself needs).
 mkdir -p "$lp/nogreeter"
 for tool in bash mktemp timeout tail; do

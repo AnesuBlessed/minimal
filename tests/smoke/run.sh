@@ -120,7 +120,9 @@ changed() {
 # --- 1. startup -------------------------------------------------------------
 [[ -x $ROOT/build/minimal-native ]] || echo "note: build/minimal-native missing; run scripts/build-native.sh first"
 start=$(date +%s.%N)
-quickshell -n -p "$ROOT" > "$OUT/shell.log" 2>&1 &
+# shellcheck source=scripts/lib-common.sh
+source "$ROOT/scripts/lib-common.sh"
+minimal_exec_shell quickshell "$ROOT" > "$OUT/shell.log" 2>&1 &
 shell_pid=$!
 ready=""
 for _ in $(seq 1 240); do
@@ -258,7 +260,7 @@ fi
 # Environment gaps (no NetworkManager, UPower, PipeWire or Hyprland in a
 # container) are expected and listed in tests/smoke/allowed.txt; anything
 # else naming one of our files is a bug.
-pattern='TypeError|ReferenceError|SyntaxError|RangeError|is not a type|is not defined|is not a function|Cannot assign|Unable to assign|Cannot read propert|Cannot call method|Binding loop|unavailable|is not installed|Failed to load|failed to load|Error:|Could not|Non-existent'
+pattern='TypeError|ReferenceError|SyntaxError|RangeError|is not a type|is not defined|is not a function|Cannot assign|Unable to assign|Cannot read propert|Cannot call method|Cannot load font|Binding loop|unavailable|is not installed|Failed to load|failed to load|Error:|Could not|Non-existent'
 grep -hE "$pattern" "$OUT/shell.log" "$OUT/safe.log" 2>/dev/null \
     | grep -E "$ROOT|file://|qml:|@[a-zA-Z/]+\.qml" \
     | sed -E 's/\x1b\[[0-9;]*m//g' \

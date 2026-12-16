@@ -5,6 +5,7 @@ import Qt.labs.folderlistmodel
 import Qt5Compat.GraphicalEffects
 import Quickshell.Wayland
 import "../theme"
+import "Carousel.js" as Carousel
 
 // Floating gallery: one straight row of wallpapers standing on a shared
 // floor, each with a mirror reflection beneath it. The selection is always
@@ -13,9 +14,8 @@ import "../theme"
 // whole row sideways, so the new selection glides into the centre instead
 // of circling round. A frosted pill at the top shows the day, date and time.
 //
-// Speed: every wallpaper gets a light delegate (geometry only); the image,
-// rounded mask and reflection are built just for the seven cards nearest
-// the selection. Card and reflection share one decoded texture (same source and
+// Seven reusable cards cover the visible row and both off-screen neighbours.
+// Card and reflection share one decoded texture (same source and
 // sourceSize with caching on), and the backdrop blurs at quarter resolution.
 PanelWindow {
     id: main
@@ -33,7 +33,19 @@ PanelWindow {
     implicitWidth: Screen.width
     color: "transparent"
 
-    property int selectedIndex: 0
+    property int position: 0
+    readonly property var folderModel: Zn.shownModel
+    readonly property int fileCount: folderModel ? folderModel.count : 0
+    readonly property int selectedIndex: Carousel.wrap(position, fileCount)
+    readonly property var cards: Carousel.windowFor(position, fileCount)
+    // get() doesn't notify bindings when a rename leaves count unchanged.
+    property var names: []
+    function refreshNames(): void {
+        names = folderModel && cards
+            ? cards.map(card => folderModel.get(card.row, "fileName") || "") : []
+    }
+    onCardsChanged: refreshNames()
+    onFolderModelChanged: refreshNames()
     property bool contentRevealed: false
     property bool didInitialSync: false
 
@@ -72,30 +84,27 @@ PanelWindow {
     FileView {
         id: activeWallpaperFile
         path: Zn.currentWallpaperPath
+        printErrors: false // No selection until the first wallpaper is set.
         watchChanges: false
         preload: true
         blockLoading: true
     }
 
-    FolderListModel {
-        id: folderModel
-        folder: Zn.wallpaperFolder
-        showDirs: false
-        // Pictures or videos, never both (Zn.shownKind).
-        nameFilters: Zn.shownFilters
-        sortField: FolderListModel.Name
-        onCountChanged: {
-            if (count > 0 && main.selectedIndex >= count)
-                main.selectedIndex = 0
-            initTimer.restart()
-        }
+    onFileCountChanged: {
+        position = Carousel.wrap(position, fileCount)
+        initTimer.restart()
+    }
+    Connections {
+        target: main.folderModel
+        function onDataChanged(): void { main.refreshNames() }
+        function onModelReset(): void { main.refreshNames() }
     }
 
     // Switching between pictures and videos starts at the first item.
     Connections {
         target: Zn
         function onShownKindChanged(): void {
-            main.selectedIndex = 0
+            main.position = 0
         }
     }
 
@@ -125,18 +134,7 @@ PanelWindow {
             if (lastDot > 0)
                 thumbnailFileName = fileName.substring(0, lastDot) + ".jpg"
         }
-        return Zn.thumbBase + thumbnailFileName
-    }
-
-    // Shortest signed distance from the selection, wrapping around the ends.
-    function offsetOf(index) {
-        const count = folderModel.count
-        let d = index - main.selectedIndex
-        if (d > count / 2)
-            d -= count
-        if (d < -count / 2)
-            d += count
-        return d
+        return Zn.thumbBase + encodeURIComponent(thumbnailFileName)
     }
 
     // Every card stands on this line; reflections start here.
@@ -179,27 +177,28 @@ PanelWindow {
         id: initTimer
         interval: 50
         onTriggered: {
-            if (folderModel.count === 0 || main.didInitialSync)
+            if (main.fileCount === 0 || main.didInitialSync)
                 return
             main.didInitialSync = true
             const activePath = String(activeWallpaperFile.text() || "").trim()
-            for (let i = 0; activePath && i < folderModel.count; i++) {
-                if (folderModel.get(i, "filePath") === activePath) {
-                    main.selectedIndex = i
-                    break
-                }
+            if (activePath) {
+                const url = "file://" + activePath.split("/").map(encodeURIComponent).join("/")
+                const row = main.folderModel.indexOf(url)
+                if (row >= 0)
+                    main.position = row
             }
         }
     }
 
     function step(delta) {
-        const count = folderModel.count
-        if (count > 0)
-            main.selectedIndex = ((main.selectedIndex + delta) % count + count) % count
+        if (fileCount > 0) {
+            didInitialSync = true
+            position += delta % fileCount
+        }
     }
 
     function activateCurrent() {
-        if (folderModel.count === 0)
+        if (main.fileCount === 0)
             return
         if (Zn.apply(folderModel.get(main.selectedIndex, "filePath")))
             Zn.close()
@@ -214,8 +213,7 @@ PanelWindow {
         Backdrop {
             id: backdrop
             anchors.fill: parent
-            source: folderModel.count > 0
-                ? main.getThumbnailSource(folderModel.get(main.selectedIndex, "fileName")) : ""
+            source: main.getThumbnailSource(main.names[Carousel.wrap(main.position, main.names.length)])
             onReadyChanged: if (ready) main.reveal()
         }
 
@@ -238,17 +236,15 @@ PanelWindow {
             focus: true
 
             Repeater {
-                model: folderModel
+                model: main.cards.length
 
                 delegate: Item {
                     id: card
 
                     required property int index
-                    required property string fileName
-
-                    readonly property int offset: main.offsetOf(index)
+                    readonly property string fileName: main.names[index] || ""
+                    readonly property int offset: main.cards[index]?.offset ?? 0
                     readonly property int distance: Math.abs(offset)
-                    readonly property bool near: distance <= 3
                     readonly property bool isVideo: main.isVideoFile(fileName)
                     readonly property string thumb: main.getThumbnailSource(fileName)
                     // Cards wrapping from one end to the other (small
@@ -265,7 +261,7 @@ PanelWindow {
                         spec = main.tier(offset)
                     }
 
-                    visible: near && opacity > 0.01
+                    visible: opacity > 0.01
                     width: spec.w * main.unit
                     height: width * 9 / 16
                     x: main.width / 2 + spec.x * main.unit - width / 2
@@ -279,7 +275,7 @@ PanelWindow {
 
                     Loader {
                         anchors.fill: parent
-                        active: card.near
+                        active: card.fileName.length > 0
                         asynchronous: true
                         sourceComponent: Item {
                             // Mirror reflection: the same texture flipped
@@ -341,7 +337,12 @@ PanelWindow {
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
-                                source: card.thumb
+                                property string requested: card.thumb
+                                onRequestedChanged: {
+                                    retryTimer.stop()
+                                    attempts = 0
+                                }
+                                source: retryTimer.running ? "" : requested
                                 sourceSize.width: main.cardSourceW
                                 sourceSize.height: main.cardSourceH
                                 layer.enabled: true
@@ -360,10 +361,6 @@ PanelWindow {
                                 Timer {
                                     id: retryTimer
                                     interval: 1000
-                                    onTriggered: {
-                                        cardImage.source = ""
-                                        cardImage.source = card.thumb
-                                    }
                                 }
                             }
 
@@ -409,7 +406,7 @@ PanelWindow {
                             if (card.offset === 0)
                                 main.activateCurrent()
                             else
-                                main.selectedIndex = card.index
+                                main.step(card.offset)
                         }
                     }
                 }
@@ -520,7 +517,7 @@ PanelWindow {
         Column {
             anchors.centerIn: parent
             spacing: Math.round(8 * main.uiScale)
-            visible: folderModel.status === FolderListModel.Ready && folderModel.count === 0
+            visible: main.folderModel?.status === FolderListModel.Ready && main.fileCount === 0
 
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter

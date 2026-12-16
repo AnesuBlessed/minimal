@@ -3,7 +3,7 @@
 #  MINIMAL — how much the shell and its managed desktop stack cost right now
 # =============================================================================
 # A few seconds of measuring, nothing changed:
-#   shell memory     resident memory of the running Quickshell (MB)
+#   shell memory     RSS, PSS, anonymous PSS and swap PSS of Quickshell (MiB)
 #   shell CPU        its average CPU use over the sample (% of one core)
 #   shell helpers    direct child processes at the end of the sample
 #   session memory   summed PSS for Quickshell + its helpers, compositor,
@@ -58,22 +58,41 @@ shell_pid() {
     return 1
 }
 
-cpu_ticks() { # utime + stime of a pid
-    local stat
-    stat=$(cat "$proc/$1/stat" 2>/dev/null) || return 1
-    # Fields after the ")" of the command name: 14 and 15 overall.
-    stat=${stat##*) }
-    awk '{ print $12 + $13 }' <<< "$stat"
+# Read counters in this shell. Forking cat and awk per process both slows
+# the snapshot and changes the task and CPU counts we're trying to measure.
+read_cpu_ticks() {
+    local line
+    local -a fields
+    ticks=""
+    IFS= read -r line < "$proc/$1/stat" || return 1
+    # After the command name, which may itself contain spaces or parentheses.
+    read -r -a fields <<< "${line##*) }"
+    [[ ${fields[11]:-} =~ ^[0-9]+$ && ${fields[12]:-} =~ ^[0-9]+$ ]] || return 1
+    ticks=$((fields[11] + fields[12]))
 }
 
-process_memory_kb() { # Prefer proportional set size; RSS is the fallback.
-    local pid=$1 value
-    value=$(awk '/^Pss:/ { total += $2 } END { if (total > 0) print int(total); else exit 1 }' \
-        "$proc/$pid/smaps_rollup" 2>/dev/null) || value=""
-    if [[ -z $value ]]; then
-        value=$(awk '/^VmRSS:/ { print $2; exit }' "$proc/$pid/status" 2>/dev/null || true)
+read_memory_kb() {
+    local key amount rest
+    pss="" anon_pss="" swap_pss="" rss=""
+    if [[ -r $proc/$1/smaps_rollup ]]; then
+        while read -r key amount rest; do
+            [[ $amount =~ ^[0-9]+$ ]] || continue
+            case $key in
+                Rss:) rss=$amount ;;
+                Pss:) pss=$amount ;;
+                Pss_Anon:) anon_pss=$amount ;;
+                SwapPss:) swap_pss=$amount ;;
+            esac
+        done < "$proc/$1/smaps_rollup"
     fi
-    [[ $value =~ ^[0-9]+$ ]] && printf '%s\n' "$value"
+    if [[ -z $rss && ( $1 == "$main_pid" || -z $pss ) ]]; then
+        while read -r key amount rest; do
+            if [[ $key == VmRSS: && $amount =~ ^[0-9]+$ ]]; then
+                rss=$amount
+                break
+            fi
+        done < "$proc/$1/status"
+    fi
 }
 
 add_tree() { # Add a process and descendants using the /proc parent snapshot.
@@ -93,7 +112,7 @@ add_tree() { # Add a process and descendants using the /proc parent snapshot.
 }
 
 collect_session_pids() {
-    local statfile pid raw parent cmdline comm matches shell_root
+    local statfile pid raw parent cmdline comm matches
     parent_of=(); selected_pids=(); expanded_pids=(); session_pids=()
     for statfile in "$proc"/[0-9]*/stat; do
         [[ -r $statfile ]] || continue
@@ -105,8 +124,7 @@ collect_session_pids() {
         [[ $parent =~ ^[0-9]+$ ]] && parent_of[$pid]=$parent
     done
 
-    shell_root=$(shell_pid || true)
-    [[ $shell_root =~ ^[0-9]+$ ]] && add_tree "$shell_root"
+    [[ $main_pid =~ ^[0-9]+$ ]] && add_tree "$main_pid"
 
     if [[ -n $profile_shell ]]; then
         if [[ $profile_compositor =~ ^[1-9][0-9]*$ && -r $proc/$profile_compositor/stat ]]; then
@@ -162,51 +180,62 @@ collect_session_pids() {
     for pid in "${!selected_pids[@]}"; do session_pids+=("$pid"); done
 }
 
-forks() { awk '/^processes / { print $2 }' "$proc/stat"; }
+read_forks() {
+    local key value rest
+    forks=0
+    while read -r key value rest; do
+        if [[ $key == processes ]]; then
+            forks=$value
+            return
+        fi
+    done < "$proc/stat"
+}
 
-pid=$(shell_pid || true)
+main_pid=$(shell_pid || true)
 ticks_per_second=$(getconf CLK_TCK 2>/dev/null || echo 100)
-ticks_before=""
-[[ -n $pid ]] && ticks_before=$(cpu_ticks "$pid" || true)
 collect_session_pids
 for session_pid in "${session_pids[@]}"; do
-    value=$(cpu_ticks "$session_pid" 2>/dev/null || true)
-    [[ $value =~ ^[0-9]+([.][0-9]+)?$ ]] && session_ticks_before[$session_pid]=$value
+    read_cpu_ticks "$session_pid" 2>/dev/null && session_ticks_before[$session_pid]=$ticks
 done
-# Do not charge this profiler's own /proc scan and per-PID CPU snapshots to
-# the idle process rate. Start the fork-count window only after setup is done.
-forks_before=$(forks)
+read_forks
+forks_before=$forks
 sleep "$seconds"
-forks_after=$(forks)
-ticks_after=""
-[[ -n $pid ]] && ticks_after=$(cpu_ticks "$pid" || true)
-
-new_per_minute=$(( (forks_after - forks_before) * 60 / seconds ))
+read_forks
+new_per_minute=$(( (forks - forks_before) * 60 / seconds ))
 load=$(cut -d' ' -f1 "$proc/loadavg" 2>/dev/null || echo "?")
-memory="" cpu="" helpers="" session_memory="" session_cpu="" session_count=0
-if [[ -n $pid ]]; then
-    memory=$(awk '/^VmRSS:/ { printf "%d", $2 / 1024 }' "$proc/$pid/status" 2>/dev/null)
-    if [[ -n $ticks_before && -n $ticks_after ]]; then
-        cpu=$(awk -v a="$ticks_before" -v b="$ticks_after" -v hz="$ticks_per_second" -v s="$seconds" \
-            'BEGIN { printf "%.1f", (b - a) * 100 / (hz * s) }')
-    fi
-    helpers=$(pgrep -P "$pid" 2>/dev/null | wc -l)
+memory="" shell_pss="" shell_anon="" shell_swap="" cpu="" helpers="" session_memory="" session_cpu=""
+if [[ -n $main_pid ]]; then
+    helpers=$(pgrep -P "$main_pid" 2>/dev/null | wc -l)
 fi
 
 collect_session_pids
 session_count=${#session_pids[@]}
 session_memory_kb=0
 session_cpu_ticks=0
+rss_fallbacks=0
 for session_pid in "${session_pids[@]}"; do
-    value=$(process_memory_kb "$session_pid" || true)
-    [[ $value =~ ^[0-9]+$ ]] && session_memory_kb=$((session_memory_kb + value))
-    if [[ -n ${session_ticks_before[$session_pid]:-} ]]; then
-        ticks_now=$(cpu_ticks "$session_pid" 2>/dev/null || true)
-        if [[ $ticks_now =~ ^[0-9]+([.][0-9]+)?$ ]]; then
-            delta=$(awk -v before="${session_ticks_before[$session_pid]}" -v now="$ticks_now" \
-                'BEGIN { d = now - before; if (d > 0) printf "%.0f", d }')
-            [[ $delta =~ ^[0-9]+$ ]] && session_cpu_ticks=$((session_cpu_ticks + delta))
+    if [[ -n ${session_ticks_before[$session_pid]:-} ]] && read_cpu_ticks "$session_pid" 2>/dev/null; then
+        delta=$((ticks - session_ticks_before[$session_pid]))
+        if (( delta >= 0 )); then
+            session_cpu_ticks=$((session_cpu_ticks + delta))
+            if [[ $session_pid == "$main_pid" ]]; then
+                cpu=$(awk -v d="$delta" -v hz="$ticks_per_second" -v s="$seconds" \
+                    'BEGIN { printf "%.1f", d * 100 / (hz * s) }')
+            fi
         fi
+    fi
+    read_memory_kb "$session_pid" 2>/dev/null
+    if [[ $session_pid == "$main_pid" ]]; then
+        [[ -n $rss ]] && memory=$((rss / 1024))
+        [[ -n $pss ]] && shell_pss=$((pss / 1024))
+        [[ -n $anon_pss ]] && shell_anon=$((anon_pss / 1024))
+        [[ -n $swap_pss ]] && shell_swap=$((swap_pss / 1024))
+    fi
+    if [[ -n $pss ]]; then
+        session_memory_kb=$((session_memory_kb + pss))
+    elif [[ -n $rss ]]; then
+        session_memory_kb=$((session_memory_kb + rss))
+        ((rss_fallbacks += 1))
     fi
 done
 if (( session_count > 0 )); then
@@ -216,8 +245,12 @@ if (( session_count > 0 )); then
 fi
 
 if $kv; then
-    printf 'shell_running=%s\n' "$([[ -n $pid ]] && echo yes || echo no)"
+    printf 'shell_running=%s\n' "$([[ -n $main_pid ]] && echo yes || echo no)"
     printf 'shell_memory_mb=%s\n' "${memory:-}"
+    printf 'shell_pss_mb=%s\n' "$shell_pss"
+    printf 'shell_anon_pss_mb=%s\n' "$shell_anon"
+    printf 'shell_swap_pss_mb=%s\n' "$shell_swap"
+    printf 'session_rss_fallbacks=%s\n' "$rss_fallbacks"
     printf 'shell_cpu_percent=%s\n' "${cpu:-}"
     printf 'shell_helpers=%s\n' "${helpers:-}"
     printf 'session_memory_mb=%s\n' "${session_memory:-}"
@@ -227,14 +260,16 @@ if $kv; then
     printf 'load=%s\n' "$load"
     exit 0
 fi
-if [[ -z $pid ]]; then
+if [[ -z $main_pid ]]; then
     printf 'shell           not running\n'
 else
-    printf 'shell memory    %s MB RSS\n' "${memory:-?}"
+    printf 'shell memory    %s MiB RSS\n' "${memory:-?}"
+    printf 'shell share     %s MiB PSS (%s MiB anonymous)\n' "${shell_pss:-?}" "${shell_anon:-?}"
+    printf 'shell swap      %s MiB swap PSS\n' "${shell_swap:-?}"
     printf 'shell CPU       %s%% of one core (over %ss)\n' "${cpu:-?}" "$seconds"
     printf 'shell helpers   %s direct children\n' "${helpers:-?}"
 fi
-printf 'session memory  %s MB PSS (%s managed processes)\n' "${session_memory:-?}" "$session_count"
+printf 'session memory  %s MiB (%s managed processes, PSS with %s RSS fallbacks)\n' "${session_memory:-?}" "$session_count" "$rss_fallbacks"
 printf 'session CPU     %s%% of one core (over %ss)\n' "${session_cpu:-?}" "$seconds"
 printf 'new tasks       %s per minute (processes and threads, whole host)\n' "$new_per_minute"
 printf 'load            %s\n' "$load"

@@ -252,13 +252,14 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         obj = make("panels/InsightCenter.qml", {"selectedPage": page, "width": 700, "height": 260})
         loader = obj.findChild(QObject, "page-" + page)
         assert loader is not None and loader.property("active") and loader.property("item") is not None, page
-        weather = obj.findChild(QObject, "page-weather")
-        system = obj.findChild(QObject, "page-system")
-        assert weather.property("active") and weather.property("item") is not None, page
-        assert system.property("active") and system.property("item") is not None, page
+        for other in ("weather", "calendar", "media-center", "system", "battery"):
+            if other != page:
+                assert obj.findChild(QObject, "page-" + other).property("item") is None, other
         obj.setProperty("selectedPage", "calendar")
         app.processEvents()
         assert obj.findChild(QObject, "page-calendar").property("item") is not None
+        if page != "calendar":
+            assert loader.property("item") is None, page
         obj.setProperty("visible", False)
 
     # Without a battery (a desktop PC) the Battery tab is the Power page.

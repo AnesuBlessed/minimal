@@ -101,6 +101,29 @@ Back up the configuration first. Avoid changing personal/system files or invokin
 
 ## Measuring desktop performance
 
+Use `./scripts/perf-snapshot.sh 20` to inspect the running shell and managed
+session. RSS includes shared pages at full size. PSS divides shared pages
+among their users. The snapshot reports anonymous PSS and swap PSS separately
+and counts processes where it had to use RSS for the session total. Watch
+swap PSS alongside resident PSS on long sessions. A drop in resident memory
+can mean that pages moved into swap.
+
+For a retention check, take a baseline after startup. Open Home, Weather,
+System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
+them, then wait 20 seconds before each sample. Repeat three times with the
+same display resolution and library. The Island keeps Home ready, releases
+secondary views 15 seconds after closing, and loads only the selected detail
+tab. Compare at-rest samples separately from peaks while the picker is open.
+
+The supervisor sets a jemalloc policy for Quickshell and its child processes.
+It limits arena count, avoids transparent huge pages for allocator mappings
+and uses one background worker to return freed memory during idle periods.
+Builds using other allocators may see no benefit. An existing `MALLOC_CONF`
+takes precedence, including an empty value for allocator defaults.
+
+The picker shares its picture and video indexes across monitors. Each
+monitor reuses at most seven card delegates, including the two neighbours
+just outside the viewport.
 The hosted picker delays thumbnail maintenance until after opening and skips
 repeat scans for a minute after a successful run with a populated index.
 The library watcher still handles new files. Standalone picker sessions

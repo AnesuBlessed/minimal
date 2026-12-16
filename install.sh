@@ -94,7 +94,11 @@ reboot_now=true
 # Options, their validation and --help: minimal_parse_install_args() in
 # scripts/installer-packages.sh. It sets the flags above and
 # MINIMAL_REBOOT_DELAY, and exits before anything changes on a bad option.
+install_profile=
 minimal_parse_install_args "$@"
+profile_file="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/install-profile"
+minimal_select_profile "$profile_file"
+printf 'Package profile: %s\n' "$install_profile"
 # From here on a cancelled or failed run really did stop an installation, so
 # the exit notice must say the login screen was not updated.
 INSTALL_ATTEMPTED=1
@@ -150,7 +154,7 @@ done
 PACKAGES+=("${power_packages[@]}")
 packages_ready=false
 if $skip_upgrade && minimal_packages_installed \
-        && { ! minimal_repo_has mpvpaper || pacman -T -- mpvpaper >/dev/null 2>&1; } \
+        && { [[ $install_profile == lean ]] || ! minimal_repo_has mpvpaper || pacman -T -- mpvpaper >/dev/null 2>&1; } \
         && { [[ -z $intel_video_driver ]] || ! minimal_repo_has "$intel_video_driver" \
             || pacman -T -- "$intel_video_driver" >/dev/null 2>&1; }; then
     packages_ready=true
@@ -344,19 +348,21 @@ else
     log_info "Installing AUR packages..."
     "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "${AUR_PACKAGES[@]}" "${aur_fallback[@]}"
 
-    log_info "Installing optional desktop extras..."
-    for pkg in "${AUR_OPTIONAL[@]}"; do
-        "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
-            || log_warn "$pkg unavailable; its integration stays optional."
-    done
+    if [[ $install_profile == complete ]]; then
+        log_info "Installing optional desktop extras..."
+        for pkg in "${AUR_OPTIONAL[@]}"; do
+            "$AUR_HELPER" -S "${AUR_FLAGS[@]}" "$pkg" \
+                || log_warn "$pkg unavailable; its integration stays optional."
+        done
 
-    log_info "Installing optional video-wallpaper backend (mpvpaper)..."
-    # mpvpaper ships in the CachyOS repos; elsewhere it is optional.
-    if minimal_repo_has mpvpaper; then
-        sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
-            || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
-    else
-        log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
+        log_info "Installing optional video-wallpaper backend (mpvpaper)..."
+        # mpvpaper ships in the CachyOS repos; elsewhere it is optional.
+        if minimal_repo_has mpvpaper; then
+            sudo pacman -S --needed --noconfirm "${PACMAN_CONFLICT_ARGS[@]}" mpvpaper \
+                || log_warn "mpvpaper could not be installed; animated video wallpapers stay disabled."
+        else
+            log_warn "mpvpaper unavailable; animated video wallpapers stay disabled."
+        fi
     fi
 
     # The login screen plays a video through Qt Multimedia, which decodes on the
@@ -492,7 +498,16 @@ mkdir -p "$ROOT_DIR/build"
 build_native_say() { log_info "$*"; }
 # shellcheck source=scripts/build-native.sh
 source "$ROOT_DIR/scripts/build-native.sh"
-build_native "$ROOT_DIR" "$ROOT_DIR/build" || die "Building the native components failed (see above)."
+if [[ $install_profile == lean ]]; then
+    # Discard only this build's intermediate files, never a developer's target.
+    (
+        target=$(mktemp -d "$ROOT_DIR/build/.lean-target.XXXXXXXX") || exit 1
+        trap 'rm -rf -- "$target"' EXIT
+        build_native "$ROOT_DIR" "$ROOT_DIR/build" "$target"
+    ) || die "Building the native components failed (see above)."
+else
+    build_native "$ROOT_DIR" "$ROOT_DIR/build" || die "Building the native components failed (see above)."
+fi
 log_ok "Native components ready."
 
 # -----------------------------------------------------------------------------
@@ -1026,6 +1041,11 @@ if [[ -z ${other_dm:-} ]] && systemctl list-unit-files sddm.service >/dev/null 2
     fi
 fi
 bash "$ROOT_DIR/scripts/check.sh" || die "Verification failed; see the errors above and rerun ./scripts/check.sh after fixing them."
+
+# Remember the profile only after successful deployment and verification.
+profile_tmp=$(mktemp "$STATE_HOME/minimal/.install-profile.XXXXXXXX")
+printf '%s\n' "$install_profile" > "$profile_tmp"
+mv -fT -- "$profile_tmp" "$profile_file"
 
 # In full-screen mode stdout points at the installer log. Close the view here
 # and restore the terminal, so the reboot notice below is visible instead of

@@ -34,6 +34,7 @@ for spec in '123 5120 20480' '124 2048 8192' '200 8192 32768' '201 1024 4096'; d
     printf 'Pss: %s kB\n' "$pss" > "$proc/$pid/smaps_rollup"
     printf 'VmRSS: %s kB\n' "$rss" > "$proc/$pid/status"
 done
+printf 'Pss_Anon: 3072 kB\nSwapPss: 2048 kB\n' >> "$proc/123/smaps_rollup"
 printf 'processes 100\n' > "$proc/stat"
 printf '0.00 0.00 0.00 1/1 1\n' > "$proc/loadavg"
 
@@ -64,6 +65,10 @@ output=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
     bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
 grep -qx 'shell_running=yes' <<< "$output"
 grep -qx 'shell_memory_mb=20' <<< "$output"
+grep -qx 'shell_pss_mb=5' <<< "$output"
+grep -qx 'shell_anon_pss_mb=3' <<< "$output"
+grep -qx 'shell_swap_pss_mb=2' <<< "$output"
+grep -qx 'session_rss_fallbacks=0' <<< "$output"
 grep -qx 'session_memory_mb=16' <<< "$output"
 grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
@@ -80,4 +85,14 @@ scoped=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" MINIMAL_PERF_SHELL_PID=123 \
     MINIMAL_PERF_COMPOSITOR_PID=200 bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
 grep -qx "session_memory_mb=17" <<< "$scoped"
 grep -qx "session_processes=4" <<< "$scoped"
+# A kernel without smaps must not label a fallback RSS as Quickshell PSS.
+: > "$proc/123/smaps_rollup"
+fallback=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
+    bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -qx 'shell_memory_mb=20' <<< "$fallback"
+grep -qx 'shell_pss_mb=' <<< "$fallback"
+grep -qx 'shell_anon_pss_mb=' <<< "$fallback"
+grep -qx 'shell_swap_pss_mb=' <<< "$fallback"
+grep -qx 'session_rss_fallbacks=1' <<< "$fallback"
+grep -qx 'session_memory_mb=31' <<< "$fallback"
 printf 'Performance snapshot aggregation tests passed.\n'

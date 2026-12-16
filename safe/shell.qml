@@ -48,6 +48,7 @@ ShellRoot {
 
     FileView {
         path: root.stateDir + "/palette.json"
+        printErrors: false // No palette on a fresh or failed installation.
         preload: true
         onLoaded: {
             try {
@@ -58,8 +59,11 @@ ShellRoot {
         }
     }
 
-    FontLoader { id: soft; source: Qt.resolvedUrl("../assets/fonts/display/Jost-Regular.ttf") }
-    FontLoader { id: softMedium; source: Qt.resolvedUrl("../assets/fonts/display/Jost-Medium.ttf") }
+    // Safe mode has its own QML root. Relative URLs cannot climb out of it.
+    readonly property string fontDir: "file://" + minimalRoot.split("/").map(encodeURIComponent).join("/")
+        + "/assets/fonts/display/"
+    FontLoader { id: soft; source: root.fontDir + "Jost-Regular.ttf" }
+    FontLoader { id: softMedium; source: root.fontDir + "Jost-Medium.ttf" }
     readonly property string fontSoft: soft.status === FontLoader.Ready ? soft.font.family : "Jost"
     readonly property string fontMedium: softMedium.status === FontLoader.Ready ? softMedium.font.family : fontSoft
 
