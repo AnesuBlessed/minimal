@@ -18,20 +18,24 @@ and colours drawn from your wallpaper.
 Notifications, media and controls live in the Island. A wallpaper picker,
 launcher, clipboard history and lock screen complete the experience.
 
-| App launcher | Wallpaper picker |
+| Resting Island | SDDM login screen |
 | :---: | :---: |
+| ![The Island at rest showing only the clock and weather](docs/screenshots/resting.webp) | ![SDDM login preview with the date and password field](docs/screenshots/login.webp) |
+| **App launcher** | **Wallpaper picker** |
 | ![App search with a wallpaper preview](docs/screenshots/launcher.webp) | ![Wallpaper carousel with the active image selected](docs/screenshots/picker.webp) |
 | **Hourly weather** | **Clipboard history** |
 | ![Hourly forecast in the Island](docs/screenshots/weather.webp) | ![Clipboard dropdown with sample entries](docs/screenshots/clipboard.webp) |
 
 <details>
-<summary>More screenshots · Calendar, notifications, capture and settings</summary>
+<summary>More screenshots · Controls, screen recording, calendar, notifications and settings</summary>
 
 | Calendar | Notification history |
 | :---: | :---: |
 | ![Monthly calendar with the date and daylight hours](docs/screenshots/calendar.webp) | ![Notification center with sample alerts](docs/screenshots/alerts.webp) |
-| **Screen capture** | **Keyboard shortcuts** |
-| ![Screenshot and recording controls](docs/screenshots/capture.webp) | ![Settings for managing Hyprland shortcuts](docs/screenshots/shortcuts.webp) |
+| **Screenshots** | **Screen recording** |
+| ![Screenshot targets, save options and delay](docs/screenshots/capture.webp) | ![Active recording with elapsed time and Stop button](docs/screenshots/recording.webp) |
+| **Control Center** | **Keyboard shortcuts** |
+| ![Connectivity, volume, brightness and power profiles](docs/screenshots/controls.webp) | ![Settings for managing Hyprland shortcuts](docs/screenshots/shortcuts.webp) |
 | **Appearance** | **Island and motion** |
 | ![Theme colours and surface opacity](docs/screenshots/appearance.webp) | ![Island size, placement and animation settings](docs/screenshots/island.webp) |
 
