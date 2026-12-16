@@ -24,6 +24,19 @@ launcher, clipboard history and lock screen complete the experience.
 | **Hourly weather** | **Clipboard history** |
 | ![Hourly forecast in the Island](docs/screenshots/weather.webp) | ![Clipboard dropdown with sample entries](docs/screenshots/clipboard.webp) |
 
+<details>
+<summary>More screenshots · Calendar, notifications, capture and settings</summary>
+
+| Calendar | Notification history |
+| :---: | :---: |
+| ![Monthly calendar with the date and daylight hours](docs/screenshots/calendar.webp) | ![Notification center with sample alerts](docs/screenshots/alerts.webp) |
+| **Screen capture** | **Keyboard shortcuts** |
+| ![Screenshot and recording controls](docs/screenshots/capture.webp) | ![Settings for managing Hyprland shortcuts](docs/screenshots/shortcuts.webp) |
+| **Appearance** | **Island and motion** |
+| ![Theme colours and surface opacity](docs/screenshots/appearance.webp) | ![Island size, placement and animation settings](docs/screenshots/island.webp) |
+
+</details>
+
 ### Before you begin
 
 - Arch Linux or an Arch-based system with `pacman` and systemd.
