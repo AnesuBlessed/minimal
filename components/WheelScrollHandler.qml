@@ -19,10 +19,11 @@ WheelHandler {
             ? pixels : Number.isFinite(angle) ? angle / 120 * stepSize : 0
         if (!Number.isFinite(delta) || delta === 0) return false
 
-        const maxY = Math.max(0, Number(scrollArea.contentHeight)
+        const minY = Number(scrollArea.originY) || 0
+        const maxY = minY + Math.max(0, Number(scrollArea.contentHeight)
             - Number(scrollArea.height))
         const previous = Number(scrollArea.contentY) || 0
-        const next = Math.max(0, Math.min(maxY, previous - delta))
+        const next = Math.max(minY, Math.min(maxY, previous - delta))
         if (Math.abs(next - previous) < 0.01) return false
         scrollArea.contentY = next
         return true

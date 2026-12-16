@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Layouts
 import "../core"
+import "../services"
 
 Item {
     id: root
@@ -13,7 +14,7 @@ Item {
         { id: "Clock", icon: Icons.clock, label: "Clock" },
         { id: "Media", icon: Icons.music, label: "Media" },
         { id: "Audio", icon: Icons.volume, label: "Audio" },
-        { id: "Network", icon: Icons.wifi, label: "Network" },
+        { id: "Network", icon: NetworkService.icon, label: "Network" },
         { id: "Bluetooth", icon: Icons.bluetooth, label: "Bluetooth" },
         { id: "KeepAwake", icon: Icons.coffee, label: "Awake" },
         { id: "Battery", icon: Icons.battery, label: "Battery" }

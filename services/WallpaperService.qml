@@ -168,7 +168,7 @@ QtObject {
             ? Math.max(0.3, Math.min(2.5, seconds)) : 0.9
         const args = [helperPath, "wallpaper", "set", path,
             "--transition", transition,
-            "--duration", safeDuration.toFixed(1)]
+            "--duration", safeDuration.toFixed(1), "--preview-palette"]
         if (targetAll)
             args.push("--monitor", "all")
         if (reducedMotion)
@@ -287,6 +287,11 @@ QtObject {
         if (kind === "apply") {
             applying = false
             const committed = exitCode === 0 && output.includes("COMMITTED=true")
+            // A file watch can arrive just after the process exits. Keep the
+            // committed colours visible across that handoff.
+            if (committed && Theme.wallpaperPreview)
+                Theme.loadPalette(JSON.stringify(Theme.wallpaperPreview))
+            Theme.wallpaperPreview = null
             if (committed) {
                 const applied = pendingWallpaper
                 currentWallpaper = applied
@@ -359,6 +364,22 @@ QtObject {
         }
     }
 
+    function operationLine(line: string): void {
+        if (!line.startsWith("PREVIEW=")) {
+            operationOutput += line + "\n"
+            return
+        }
+        if (operationKind !== "apply" || !applying)
+            return
+        try {
+            const palette = JSON.parse(line.substring(8))
+            if (palette.dark && palette.light && palette.dark.primary && palette.light.primary)
+                Theme.wallpaperPreview = palette
+        } catch (error) {
+            console.warn("Minimal: invalid wallpaper preview", error)
+        }
+    }
+
     property Process discoveryProcess: Process {
         stdout: StdioCollector {
             onStreamFinished: {
@@ -400,8 +421,8 @@ QtObject {
     }
 
     property Process operationProcess: Process {
-        stdout: StdioCollector {
-            onStreamFinished: root.operationOutput = text
+        stdout: SplitParser {
+            onRead: line => root.operationLine(line)
         }
         stderr: StdioCollector {
             onStreamFinished: root.operationError = text

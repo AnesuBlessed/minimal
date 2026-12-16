@@ -149,6 +149,14 @@ out=$(env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
 [[ $(jq -r '.windows' <<< "$out") == false ]]
 kill -0 "$demo3" 2>/dev/null || fail 'app was closed without a window list'
 
+echo '[{}]' > "$HYPR_MOCK_FILE"
+out=$(reaper terminate exe:demoapp)
+jq -e '.closed[0].closed == false or .windows == false' <<< "$out" >/dev/null
+kill -0 "$demo3" || fail "app was closed with an unknown window PID"
+status=0
+timeout 2 bash "$ROOT/scripts/resident-apps.sh" list --grace 2>/dev/null || status=$?
+[[ $status == 2 ]] || fail "missing grace argument did not return a usage error"
+
 section 'Steam and LM Studio helpers share a stable identity'
 # Steam's helper tree and LM Studio's relocated `node` helper are app-like by
 # path, not by name; neither may be mistaken for a protected tray process.

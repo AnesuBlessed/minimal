@@ -51,7 +51,6 @@ Item {
             evictionTimer.restart()
             prewarmTimer.restart()
         }
-        updateMetricsConsumer()
     }
     Timer {
         id: prewarmTimer
@@ -107,21 +106,19 @@ Item {
     signal pageSelected(string selectedPage)
     signal dismissRequested(bool forceDormant)
 
-    // More than one monitor can host an Island. Register each instance instead
-    // of letting the last-created one overwrite a singleton binding.
-    function updateMetricsConsumer(): void {
-        SystemService.setConsumerVisible(root,
-            root.active && (root.overviewOpen || root.insightOpen))
-    }
-    onOverviewOpenChanged: updateMetricsConsumer()
-    onInsightOpenChanged: updateMetricsConsumer()
+    // Track each Island independently so hidden pages do not keep the
+    // memory, disk and temperature timers running on a second monitor.
+    readonly property bool metricsVisible: active && (
+        (overviewOpen && Config.dashboard.showSystem)
+        || page === "system" || (page === "battery" && !BatteryService.available))
+    onMetricsVisibleChanged: SystemService.setConsumerVisible(root, metricsVisible)
     Component.onCompleted: {
         // The current/default page and Settings begin warming immediately;
         // the remaining common destinations follow after the dormant frame.
         root.markWarm(root.warmSlot(root.page))
         root.markWarm("settings")
         prewarmTimer.start()
-        updateMetricsConsumer()
+        SystemService.setConsumerVisible(root, metricsVisible)
     }
     Component.onDestruction: SystemService.setConsumerVisible(root, false)
 
@@ -183,9 +180,8 @@ Item {
                     color: Theme.surfaceVariantText
                     font.features: { "tnum": 1 }
                     font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(16, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 0.8
+                    font.pixelSize: Config.island.expandedPixelSize(18, false)
+                    font.letterSpacing: 0.5
                 }
                 NavAction {
                     objectName: "nav-capture"
@@ -422,12 +418,9 @@ Item {
             x: Theme.space3
             text: tab.label
             color: tab.selected ? Theme.surfaceText : Theme.surfaceVariantText
-            // Poster navigation: tracked Montserrat capitals.
             font.family: Typefaces.headingSemiBold
-            font.pixelSize: Config.island.expandedPixelSize(9, false)
+            font.pixelSize: Config.island.expandedPixelSize(12, false)
             font.weight: Font.DemiBold
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 1.3
         }
         Rectangle {
             visible: tab.badge

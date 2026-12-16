@@ -161,17 +161,12 @@ Item {
         spacing: Theme.space2
 
         Rectangle {
-            Layout.preferredWidth: 168
+            Layout.preferredWidth: Math.max(154, Math.min(188, root.width * 0.25))
             Layout.fillHeight: true
-            color: "transparent"
-
-            Rectangle {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: 1
-                color: Theme.hairline
-            }
+            radius: Theme.radiusMedium
+            color: Theme.fillSubtle
+            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
+            border.color: Theme.hairline
 
             ColumnLayout {
                 anchors.fill: parent
@@ -181,7 +176,7 @@ Item {
                 Rectangle {
                     id: searchBox
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 26
+                    Layout.preferredHeight: Math.max(32, searchInput.font.pixelSize + 14)
                     radius: Theme.radiusSmall
                     color: Theme.fillSubtle
                     border.width: 1
@@ -209,7 +204,7 @@ Item {
                         selectedTextColor: Theme.primaryText
                         selectByMouse: true
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(12, false)
                         onTextChanged: root.sectionQuery = text
                         Keys.onEscapePressed: {
                             text = ""
@@ -222,10 +217,10 @@ Item {
                         anchors.leftMargin: Theme.space2 + 18
                         anchors.verticalCenter: parent.verticalCenter
                         visible: searchInput.text.length === 0 && !searchInput.activeFocus
-                        text: "Search"
-                        color: Qt.alpha(Theme.surfaceVariantText, 0.62)
+                        text: "Search settings"
+                        color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
-                        font.pixelSize: Config.island.expandedPixelSize(10, false)
+                        font.pixelSize: Config.island.expandedPixelSize(12, false)
                     }
                     TapHandler {
                         onTapped: searchInput.forceActiveFocus()
@@ -276,7 +271,7 @@ Item {
                                         id: sectionButton
                                         required property var modelData
                                         Layout.fillWidth: true
-                                        Layout.preferredHeight: 27
+                                        Layout.preferredHeight: Math.max(32, sectionLabel.implicitHeight + 10)
                                         activeFocusOnTab: true
                                         Accessible.role: Accessible.Button
                                         Accessible.name: modelData.label + " settings"
@@ -303,13 +298,6 @@ Item {
                                             anchors.leftMargin: Theme.space2
                                             anchors.rightMargin: Theme.space2
                                             spacing: Theme.space2
-                                            Rectangle {
-                                                Layout.preferredWidth: 2
-                                                Layout.preferredHeight: 14
-                                                radius: 1
-                                                visible: root.section === modelData.id
-                                                color: Theme.primary
-                                            }
                                             Text {
                                                 text: modelData.icon
                                                 color: root.section === modelData.id
@@ -319,13 +307,14 @@ Item {
                                                 font.pixelSize: Config.island.expandedPixelSize(14, true)
                                             }
                                             Text {
+                                                id: sectionLabel
                                                 Layout.fillWidth: true
                                                 text: modelData.label
                                                 color: root.section === modelData.id
                                                     ? Theme.surfaceText : Theme.surfaceVariantText
-                                                font.family: Typefaces.softMedium
-                                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
-                                                font.weight: Font.Medium
+                                                font.family: Config.appearance.fontFamily
+                                                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                                                font.weight: root.section === modelData.id ? Font.DemiBold : Font.Normal
                                                 elide: Text.ElideRight
                                             }
                                         }
@@ -380,7 +369,8 @@ Item {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 40
+                    Layout.preferredHeight: Math.max(46, implicitHeight)
+                    Layout.leftMargin: Theme.space2
                     spacing: Theme.space2
                     Rectangle {
                         Layout.preferredWidth: 34
@@ -405,15 +395,17 @@ Item {
                                 : root.islandEditor === "content" ? "Island content"
                                 : "Island placement"
                             color: Theme.surfaceText
-                            font.family: Typefaces.heading
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textTitle, false)
-                            font.weight: Font.Bold
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(20, false)
+                            font.weight: Font.DemiBold
                         }
                         Text {
+                            Layout.fillWidth: true
                             text: root.currentSection.subtitle
                             color: Theme.surfaceVariantText
-                            font.family: Typefaces.soft
-                            font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(12, false)
+                            elide: Text.ElideRight
                         }
                     }
                 }
@@ -927,11 +919,19 @@ Item {
                         // Kept while a scale preview is pending, so the banner above can
                         // confirm or revert it from any section.
                         Loader {
-                            active: root.section === "displays"
-                                || (root.displayController !== null
-                                    && (root.displayController.previewing || root.displayController.inFlight))
+                            id: displaysLoader
+                            active: false
                             visible: root.section === "displays"
                             Layout.fillWidth: true
+
+                            Binding {
+                                target: displaysLoader
+                                property: "active"
+                                // Its controller registers and unregisters as the loader changes.
+                                delayed: true
+                                value: root.section === "displays"
+                                    || !!(root.displayController?.previewing || root.displayController?.inFlight)
+                            }
                             sourceComponent: Component {
                                 ColumnLayout {
                                     spacing: Theme.space2
@@ -2030,10 +2030,14 @@ Item {
         }
     }
 
-    component GroupLabel: Kicker {
+    component GroupLabel: Text {
         Layout.fillWidth: true
-        Layout.topMargin: Theme.space1
+        Layout.topMargin: Theme.space2
         Layout.leftMargin: Theme.space1
+        color: Theme.surfaceText
+        font.family: Config.appearance.fontFamily
+        font.pixelSize: Config.island.expandedPixelSize(13, false)
+        font.weight: Font.DemiBold
     }
 
     // One setting: label and optional detail on the left, control on the
@@ -2050,7 +2054,7 @@ Item {
         Layout.fillWidth: true
         implicitHeight: row.stacked
             ? rowText.implicitHeight + rowTrailing.implicitHeight + Theme.space2 * 3
-            : Math.max(44, rowText.implicitHeight + Theme.space2 * 2,
+            : Math.max(48, rowText.implicitHeight + Theme.space2 * 2,
                 rowTrailing.implicitHeight + Theme.space2 * 2)
         opacity: available ? 1 : 0.42
         enabled: available
@@ -2084,7 +2088,7 @@ Item {
                     Layout.fillWidth: true
                     text: row.title
                     color: Theme.surfaceText
-                    font.family: Typefaces.softMedium
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
                     elide: Text.ElideRight
@@ -2094,11 +2098,9 @@ Item {
                     visible: row.detail.length > 0
                     text: row.detail
                     color: row.detailColor
-                    font.family: Typefaces.soft
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                     wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
                 }
             }
             RowLayout {

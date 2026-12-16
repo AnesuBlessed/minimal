@@ -22,6 +22,7 @@ Item {
     property real fillOpacity: 0.16
     property real lineWidth: 1.5
     property bool showHead: true
+    property bool secondDashed: false
 
     readonly property real scaleMax: {
         if (maxValue > 0)
@@ -44,6 +45,8 @@ Item {
     onFillOpacityChanged: canvas.requestPaint()
     onLineWidthChanged: canvas.requestPaint()
     onShowHeadChanged: canvas.requestPaint()
+    onSecondDashedChanged: canvas.requestPaint()
+    onCapacityChanged: canvas.requestPaint()
 
     Canvas {
         id: canvas
@@ -58,15 +61,15 @@ Item {
             const count = Math.min(list.length, root.capacity)
             if (count < 1)
                 return []
-            const inset = root.lineWidth
-            const usable = height - inset * 2
-            const step = width / Math.max(1, root.capacity - 1)
+            const inset = Math.max(3, root.lineWidth * 1.6)
+            const usable = Math.max(0, height - inset * 2)
+            const step = Math.max(0, width - inset * 2) / Math.max(1, root.capacity - 1)
             const result = []
             for (let index = 0; index < count; index++) {
                 const value = Number(list[list.length - count + index]) || 0
                 const level = Math.max(0, Math.min(1, value / root.scaleMax))
                 result.push({
-                    x: width - (count - 1 - index) * step,
+                    x: width - inset - (count - 1 - index) * step,
                     y: inset + usable * (1 - level)
                 })
             }
@@ -127,11 +130,13 @@ Item {
             if (second.length > 1) {
                 ctx.beginPath()
                 tracePath(ctx, second)
+                if (root.secondDashed) ctx.setLineDash([4, 3])
                 ctx.strokeStyle = root.secondColor
                 ctx.lineWidth = root.lineWidth
                 ctx.lineJoin = "round"
                 ctx.lineCap = "round"
                 ctx.stroke()
+                if (root.secondDashed) ctx.setLineDash([])
             }
 
             // A lone current reading is useful during the first sampling

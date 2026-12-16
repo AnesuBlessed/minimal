@@ -108,6 +108,7 @@ fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     let f = Fixture::new();
     let success = f.set("old.png");
     assert_success(&success);
+    assert!(!String::from_utf8_lossy(&success.stdout).contains("PREVIEW="));
     assert!(String::from_utf8_lossy(&success.stdout).contains("COMMITTED=true"));
     assert!(
         !f.root.join("renderer.log.notify").exists(),
@@ -196,4 +197,26 @@ fn dark_apps_do_not_change_the_shells_light_palette() {
     assert_success(&f.run(&["theme", "color", "#8844cc"]));
     let foot = String::from_utf8(f.read("config/foot/colors.ini")).unwrap();
     assert!(foot.contains(&format!("background={light_bg}")));
+}
+
+#[test]
+fn opt_in_preview_matches_the_published_document() {
+    let f = Fixture::new();
+    let path = f.wallpaper("new.png");
+    let output = f.run(&[
+        "wallpaper",
+        "set",
+        path.to_str().unwrap(),
+        "--reduced-motion",
+        "--preview-palette",
+    ]);
+    assert_success(&output);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let mut lines = stdout.lines();
+    let preview = lines.next().unwrap().strip_prefix("PREVIEW=").unwrap();
+    assert!(lines.any(|line| line == "COMMITTED=true"));
+    let preview: serde_json::Value = serde_json::from_str(preview).unwrap();
+    let published: serde_json::Value =
+        serde_json::from_slice(&f.read("state/minimal/palette.json")).unwrap();
+    assert_eq!(preview, published);
 }

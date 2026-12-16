@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <errno.h>
 #include <sys/socket.h>
+#include <sys/file.h>
 #include <sys/un.h>
 
 /* While Hyprland is not blurring (battery saver, weak GPU), the shell keeps
@@ -64,18 +65,66 @@ static int desktop_cache_stale(void) {
     return timespec_compare(&dirty.st_mtim, &cache.st_mtim) >= 0;
 }
 
-/* Starts rofi with `args` (NULL-terminated, at most 24 entries), adding the
- * opaque window theme while the blur is off. */
-static void exec_rofi(char **args) {
+/* Start fetching the banner while Rofi links and sets up Wayland. This is
+ * a bounded page-cache hint only. The theme opens the current file itself,
+ * including when a wallpaper transaction replaces it during startup. */
+static void prefetch_launcher_banner(void) {
+    const char *home = getenv("HOME");
+    if (!home || !*home) return;
+    char path[PATH_MAX];
+    int n = snprintf(path, sizeof(path), "%s/.cache/minimal/wall.launcher.png", home);
+    if (n < 0 || n >= (int)sizeof(path)) return;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) return;
+    struct stat st;
+    if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode))
+        (void)posix_fadvise(fd, 0, 1024 * 1024, POSIX_FADV_WILLNEED);
+    close(fd);
+}
+
+/* The wallpaper renderer can already be showing the new wallpaper while
+ * crops and the palette are still being built. Use the live backdrop during
+ * that interval without waiting for the writer or reading an old crop. */
+static int wallpaper_update_pending(void) {
+    const char *state_home = getenv("XDG_STATE_HOME");
+    const char *home = getenv("HOME");
+    char path[PATH_MAX];
+    int len = state_home && *state_home
+        ? snprintf(path, sizeof(path), "%s/minimal/mutation.lock", state_home)
+        : home && *home
+            ? snprintf(path, sizeof(path), "%s/.local/state/minimal/mutation.lock", home)
+            : -1;
+    if (len < 0 || (size_t)len >= sizeof(path)) return 0;
+
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW);
+    if (fd < 0) return 0;
+    int busy = flock(fd, LOCK_SH | LOCK_NB) < 0 && errno == EWOULDBLOCK;
+    close(fd);
+    return busy;
+}
+
+#define LIVE_LAUNCHER_THEME \
+    "window { background-color: transparent; } " \
+    "dummywall { background-color: transparent; background-image: none; } " \
+    "mode-switcher { background-color: @main-bg; border-radius: 7px 0px 0px 7px; } " \
+    "listbox { background-color: @main-bg; border-radius: 0px 7px 7px 0px; }"
+#define UNBLURRED_LIVE_LAUNCHER_THEME \
+    "listbox { background-color: @main-bg-unblurred; }"
+
+static void exec_rofi(char **args, int live_launcher) {
     char *argv[32];
     int n = 0;
-    while (args[n] && n < 24) {
+    while (n < 24 && args[n]) {
         argv[n] = args[n];
         n++;
     }
+    if (live_launcher) {
+        argv[n++] = "-theme-str";
+        argv[n++] = LIVE_LAUNCHER_THEME;
+    }
     if (blur_is_off()) {
         argv[n++] = "-theme-str";
-        argv[n++] = UNBLURRED_THEME;
+        argv[n++] = live_launcher ? UNBLURRED_LIVE_LAUNCHER_THEME : UNBLURRED_THEME;
     }
     argv[n] = NULL;
     execvp("rofi", argv);
@@ -434,6 +483,8 @@ int ctl_main(int argc, char **argv) {
         write_pid(pid_file, getpid());
 
         if (strcmp(target, "launcher") == 0) {
+            int updating = wallpaper_update_pending();
+            if (!updating) prefetch_launcher_banner();
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
             /* Only drun: rofi starts every listed mode before the first
@@ -449,7 +500,7 @@ int ctl_main(int argc, char **argv) {
             }
             if (desktop_cache_stale()) args[n++] = "-drun-reload-desktop-cache";
             args[n] = NULL;
-            exec_rofi(args);
+            exec_rofi(args, updating);
         } else if (strcmp(target, "clipboard") == 0) {
             char theme_path[PATH_MAX], mode_arg[PATH_MAX + 64];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/clipboard.rasi", root);
@@ -472,14 +523,14 @@ int ctl_main(int argc, char **argv) {
                 "-kb-custom-2", "Control+Shift+Delete",
                 NULL
             };
-            exec_rofi(args);
+            exec_rofi(args, 0);
         } else if (strcmp(target, "window") == 0) {
             char theme_path[PATH_MAX];
             snprintf(theme_path, sizeof(theme_path), "%s/rofi/launcher.rasi", root);
             /* The window list alone: no app scan behind it. */
             char *args[] = {"rofi", "-no-config", "-show", "window", "-modes", "window",
                 "-theme", theme_path, NULL};
-            exec_rofi(args);
+            exec_rofi(args, wallpaper_update_pending());
         } else if (strcmp(target, "picker") == 0) {
             /* Standalone wallpaper picker: the fallback when the desktop
              * shell is not running. Same layouts and native backend. */

@@ -199,12 +199,12 @@ Item {
 
     MinimalPoster {
         id: poster
-        u: loginScreen.u
+        // Match lock-layout.sh's 800 x 650 reference bounds.
+        u: Math.min(1, loginScreen.width / 800, loginScreen.height / 650)
         now: loginScreen.now
         anchors.left: parent.left
-        anchors.leftMargin: 120 * loginScreen.u
+        anchors.leftMargin: 64 * u
         anchors.verticalCenter: parent.verticalCenter
-        anchors.verticalCenterOffset: -24 * loginScreen.u
         Behavior on opacity {
             enabled: Config.enableAnimations
             NumberAnimation { duration: 260 }

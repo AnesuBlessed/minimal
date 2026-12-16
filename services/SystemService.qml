@@ -25,7 +25,8 @@ QtObject {
     property bool gpuAvailable: false
     property bool gpuTemperatureAvailable: false
     property bool gpuUsageAvailable: false
-    property string cpuTemperaturePath: Config.system.temperaturePath
+    // Wait for discovery. The first ACPI zone may measure the chassis.
+    property string cpuTemperaturePath: ""
     property string gpuTemperaturePath: ""
     property string gpuLoadPath: ""
     property string cpuModel: "Processor unavailable"
@@ -42,8 +43,6 @@ QtObject {
     property real networkUpRate: 0
     property bool networkAvailable: false
     property string networkInterface: ""
-    property real previousNetworkRx: -1
-    property real previousNetworkTx: -1
     property real previousNetworkTime: 0
     property var previousInterfaceBytes: ({})
     // Interfaces whose traffic is already counted on a physical link:
@@ -53,7 +52,7 @@ QtObject {
 
     // Short rolling histories for the System page graphs: one sample per
     // metrics tick, oldest first. Recorded in the background (see
-    // historyTimer) so the graphs are already populated when the page opens.
+    // metricsTimer) so the graphs are already populated when the page opens.
     readonly property int historyLength: 60
     readonly property int historyWindowSeconds: Math.round(
         historyLength * Config.system.metricsInterval / 1000)
@@ -133,14 +132,15 @@ QtObject {
             const fields = raw.substring(colon + 1).trim().split(/\s+/)
             if (fields.length < 9)
                 continue
-            const ifaceRx = Number(fields[0]) || 0
-            const ifaceTx = Number(fields[8]) || 0
-            rx += ifaceRx
-            tx += ifaceTx
-            perInterface[name] = ifaceRx + ifaceTx
+            const received = Number(fields[0])
+            const sent = Number(fields[8])
+            if (!Number.isFinite(received) || !Number.isFinite(sent) || received < 0 || sent < 0)
+                continue
+            perInterface[name] = {rx: received, tx: sent, total: received + sent}
             found = true
         }
         if (!found) {
+            networkInterface = ""
             networkAvailable = false
             networkDownRate = 0
             networkUpRate = 0
@@ -153,11 +153,20 @@ QtObject {
         let busiest = (networkInterface in perInterface) ? networkInterface : ""
         let busiestDelta = 0
         let largest = ""
+        let comparable = false
         for (const name in perInterface) {
-            if (!largest.length || perInterface[name] > perInterface[largest])
+            const current = perInterface[name]
+            if (!largest.length || current.total > perInterface[largest].total)
                 largest = name
+            // A newly attached link can already have a lifetime of traffic.
+            // Only add deltas for links with two comparable readings.
             const previous = previousInterfaceBytes[name]
-            const delta = previous === undefined ? 0 : perInterface[name] - previous
+            if (!previous || current.rx < previous.rx || current.tx < previous.tx)
+                continue
+            comparable = true
+            rx += current.rx - previous.rx
+            tx += current.tx - previous.tx
+            const delta = current.total - previous.total
             if (delta > busiestDelta) {
                 busiest = name
                 busiestDelta = delta
@@ -167,19 +176,9 @@ QtObject {
         previousInterfaceBytes = perInterface
 
         const elapsed = (now - previousNetworkTime) / 1000
-        if (previousNetworkRx >= 0 && elapsed > 0 && rx >= previousNetworkRx
-                && tx >= previousNetworkTx) {
-            networkDownRate = (rx - previousNetworkRx) / elapsed
-            networkUpRate = (tx - previousNetworkTx) / elapsed
-            networkAvailable = true
-        } else if (previousNetworkRx >= 0) {
-            // Counters went backwards (an interface was removed or reset):
-            // drop this sample rather than show the previous rate as current.
-            networkDownRate = 0
-            networkUpRate = 0
-        }
-        previousNetworkRx = rx
-        previousNetworkTx = tx
+        networkAvailable = comparable && elapsed > 0
+        networkDownRate = networkAvailable ? rx / elapsed : 0
+        networkUpRate = networkAvailable ? tx / elapsed : 0
         previousNetworkTime = now
     }
 
@@ -272,14 +271,14 @@ QtObject {
     }
 
     function parseTemperature(text): void {
-        const value = Number(text.trim()) / 1000
+        const value = Number(text.trim() || NaN) / 1000
         temperatureAvailable = Number.isFinite(value) && value > -50 && value < 200
         if (temperatureAvailable)
             temperature = value
     }
 
     function parseGpuTemperature(text): void {
-        const value = Number(text.trim()) / 1000
+        const value = Number(text.trim() || NaN) / 1000
         gpuTemperatureAvailable = Number.isFinite(value)
             && value > -50 && value < 200
         if (gpuTemperatureAvailable)
@@ -287,59 +286,48 @@ QtObject {
     }
 
     function parseGpuUsage(text): void {
-        const value = Number(text.trim())
+        const value = Number(text.trim() || NaN)
         gpuUsageAvailable = Number.isFinite(value) && value >= 0 && value <= 100
         if (gpuUsageAvailable)
             gpuUsage = value / 100
     }
 
-    function sensorField(output: string, field: string): string {
-        const prefix = field + "="
-        for (const line of output.split("\n")) {
-            if (line.startsWith(prefix))
-                return line.substring(prefix.length)
-        }
-        return ""
-    }
-
     function applySensorPaths(output: string): void {
-        const cpuPath = sensorField(output, "CPU_TEMP_PATH")
-        const gpuTempPath = sensorField(output, "GPU_TEMP_PATH")
-        const gpuBusyPath = sensorField(output, "GPU_LOAD_PATH")
-        if (cpuPath.length > 0)
-            cpuTemperaturePath = cpuPath
-        gpuTemperaturePath = gpuTempPath
-        gpuLoadPath = gpuBusyPath
-        temperatureStats.reload()
-        if (gpuTemperaturePath.length > 0)
-            gpuTemperatureStats.reload()
-        else
-            gpuTemperatureAvailable = false
-        if (gpuLoadPath.length > 0)
-            gpuLoadStats.reload()
-        else
-            gpuUsageAvailable = false
+        let paths
+        try {
+            paths = JSON.parse(output)
+        } catch (error) {
+            console.warn("Minimal: could not read sensor paths", error)
+            return
+        }
+        // FileView preloads when its path changes. Avoid a second read here.
+        cpuTemperaturePath = paths.thermal || ""
+        gpuTemperaturePath = paths.gpuThermal || ""
+        gpuLoadPath = paths.gpuLoad || ""
+        if (!cpuTemperaturePath) temperatureAvailable = false
+        if (!gpuTemperaturePath) gpuTemperatureAvailable = false
+        if (!gpuLoadPath) gpuUsageAvailable = false
     }
 
-    function parseDisk(text): void {
+    function parseDisk(text): bool {
         const lines = text.trim().split("\n")
         if (lines.length < 2)
-            return
+            return false
         const fields = lines[lines.length - 1].trim().split(/\s+/)
         if (fields.length < 5)
-            return
+            return false
 
         const total = Number(fields[0])
         const used = Number(fields[1])
         if (!Number.isFinite(total) || !Number.isFinite(used) || total <= 0)
-            return
+            return false
         diskTotalBytes = total
         diskUsedBytes = used
         const reportedPercent = Number(fields[3].replace("%", "")) / 100
         diskUsage = Number.isFinite(reportedPercent)
             ? Math.max(0, Math.min(1, reportedPercent))
             : Math.max(0, Math.min(1, used / total))
-        storageAvailable = true
+        return true
     }
 
     function formatBytes(bytes): string {
@@ -473,7 +461,7 @@ QtObject {
 
     // Set by IslandExpanded: true while the overview Dashboard or one of the
     // insight pages is on screen. While false the memory, temperature and
-    // disk timers below are fully dormant; only historyTimer keeps sampling.
+    // disk timers below are fully dormant; only metricsTimer keeps sampling.
     property var visibleConsumers: []
     readonly property bool consumerVisible: visibleConsumers.length > 0
     function setConsumerVisible(consumer, visible: bool): void {
@@ -510,7 +498,8 @@ QtObject {
         repeat: true
         triggeredOnStart: true
         onTriggered: {
-            temperatureStats.reload()
+            if (root.cpuTemperaturePath.length > 0)
+                temperatureStats.reload()
             if (root.gpuTemperaturePath.length > 0)
                 gpuTemperatureStats.reload()
             if (root.gpuLoadPath.length > 0)
@@ -518,29 +507,37 @@ QtObject {
         }
     }
 
-    property Timer storageTimer: Timer {
-        interval: Config.system.storageInterval
-        running: root.consumerVisible
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (!diskQuery.running)
-                diskQuery.running = true
+    // Reopening the Island should not launch df again for a fresh reading.
+    // Keep the original deadline across close/open cycles and monitor changes.
+    property real lastStorageRead: 0
+    function scheduleStorage(): void {
+        storageTimer.stop()
+        if (!consumerVisible || diskQuery.running)
+            return
+        const age = Date.now() - lastStorageRead
+        if (lastStorageRead === 0 || age < 0 || age >= Config.system.storageInterval) {
+            diskQuery.running = true
+            return
         }
+        storageTimer.interval = Config.system.storageInterval - age
+        storageTimer.start()
+    }
+
+    property Timer storageTimer: Timer {
+        id: storageTimer
+        repeat: false
+        onTriggered: root.scheduleStorage()
     }
 
     property Process diskQuery: Process {
         id: diskQuery
         command: ["df", "-B1", "--output=size,used,avail,pcent,target", Config.system.storagePath]
         running: false
-
-        stdout: StdioCollector {
-            onStreamFinished: root.parseDisk(text)
-        }
-
+        stdout: StdioCollector { id: diskOutput }
         onExited: (exitCode, exitStatus) => {
-            if (exitCode !== 0)
-                root.storageAvailable = false
+            root.storageAvailable = exitCode === 0 && root.parseDisk(diskOutput.text)
+            root.lastStorageRead = Date.now()
+            root.scheduleStorage()
         }
     }
 
@@ -548,6 +545,7 @@ QtObject {
     // they run the first time one appears instead of at every login.
     property bool hardwareProbed: false
     onConsumerVisibleChanged: {
+        scheduleStorage()
         if (consumerVisible && !hardwareProbed) {
             hardwareProbed = true
             gpuQuery.running = true

@@ -280,22 +280,22 @@ Item {
                     // App name as a quiet poster kicker.
                     Text {
                         Layout.fillWidth: true
-                        text: root.cardApp.toUpperCase()
+                        text: root.cardApp
                         textFormat: Text.PlainText
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Typefaces.headingSemiBold
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.3
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: 11
+                        font.letterSpacing: 0.3
                     }
 
                     Text {
                         visible: root.cardCritical
                         text: "CRITICAL"
                         color: Theme.error
-                        font.family: Typefaces.heading
-                        font.pixelSize: 9
-                        font.letterSpacing: 1.3
+                        font.family: Config.appearance.fontFamily
+                        font.pixelSize: 11
+                        font.letterSpacing: 0.3
                     }
                 }
 

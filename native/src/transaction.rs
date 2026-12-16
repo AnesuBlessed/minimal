@@ -56,7 +56,12 @@ fn write_journal(dir: &Path, value: &Value) -> Result {
 
 /// Install a staged file through a sibling temporary file so rename works
 /// even when the state directory and destination are on different filesystems.
-fn prepare_sibling(source: &Path, target: &Path, mode: u32, serial: usize) -> Result<PathBuf> {
+fn prepare_sibling(
+    source: &Path,
+    target: &Path,
+    mode: u32,
+    serial: usize,
+) -> Result<(PathBuf, File)> {
     let parent = target
         .parent()
         .ok_or_else(|| error("Target has no parent"))?;
@@ -71,9 +76,7 @@ fn prepare_sibling(source: &Path, target: &Path, mode: u32, serial: usize) -> Re
             .open(&temp)?;
         io::copy(&mut input, &mut output)?;
         output.set_permissions(fs::Permissions::from_mode(mode & 0o7777))?;
-        output.sync_all()?;
-        sync_dir(parent)?;
-        Ok(temp.clone())
+        Ok((temp.clone(), output))
     })();
     if result.is_err() {
         let _ = fs::remove_file(&temp);
@@ -81,8 +84,9 @@ fn prepare_sibling(source: &Path, target: &Path, mode: u32, serial: usize) -> Re
     result
 }
 fn replace_file(source: &Path, target: &Path, mode: u32, serial: usize) -> Result {
-    let temp = prepare_sibling(source, target, mode, serial)?;
+    let (temp, output) = prepare_sibling(source, target, mode, serial)?;
     let result = (|| {
+        output.sync_all()?;
         fs::rename(&temp, target)?;
         sync_dir(
             target
@@ -94,6 +98,29 @@ fn replace_file(source: &Path, target: &Path, mode: u32, serial: usize) -> Resul
         let _ = fs::remove_file(temp);
     }
     result
+}
+
+// Group independent flushes so the filesystem can satisfy several fsyncs
+// with one disk barrier. Always join before advancing the undo journal.
+fn flush_batch(files: &[File]) -> io::Result<()> {
+    if files.len() < 4 {
+        return files.iter().try_for_each(File::sync_all);
+    }
+    std::thread::scope(|scope| {
+        let mut workers = Vec::new();
+        for chunk in files.chunks(files.len().div_ceil(4)) {
+            workers.push(
+                std::thread::Builder::new()
+                    .spawn_scoped(scope, move || chunk.iter().try_for_each(File::sync_all))?,
+            );
+        }
+        for worker in workers {
+            worker
+                .join()
+                .map_err(|_| io::Error::other("transaction flush stopped"))??;
+        }
+        Ok(())
+    })
 }
 
 pub struct FileTransaction {
@@ -135,7 +162,9 @@ impl FileTransaction {
     }
     pub fn stage(&mut self, target: &Path, data: impl AsRef<[u8]>) -> Result {
         let path = self.stage_path(target)?;
-        write_durable(&path, data.as_ref())
+        // prepare() flushes all staged files before the journal is published.
+        fs::write(path, data)?;
+        Ok(())
     }
     pub fn scratch(&self, name: &str) -> PathBuf {
         self.dir.join(name)
@@ -145,9 +174,10 @@ impl FileTransaction {
     /// `renderer` records the previous desktop selection for crash recovery.
     pub fn prepare(&mut self, renderer: Option<(&str, &str)>) -> Result {
         let mut entries = Vec::with_capacity(self.targets.len());
+        let mut files = Vec::new();
         for (i, target) in self.targets.iter().enumerate() {
             let staged = self.dir.join(format!("new-{i}"));
-            File::open(&staged)?.sync_all()?;
+            files.push(File::open(&staged)?);
             let old = match fs::symlink_metadata(target) {
                 Ok(meta) if meta.file_type().is_symlink() => {
                     json!({"kind":"symlink", "link":encode_path(&fs::read_link(target)?)})
@@ -155,7 +185,7 @@ impl FileTransaction {
                 Ok(meta) if meta.is_file() => {
                     let backup = self.dir.join(format!("old-{i}"));
                     fs::copy(target, &backup)?;
-                    File::open(backup)?.sync_all()?;
+                    files.push(File::open(backup)?);
                     json!({"kind":"file", "mode":meta.permissions().mode() & 0o7777})
                 }
                 Ok(_) => {
@@ -169,12 +199,15 @@ impl FileTransaction {
             };
             let mode = old["mode"].as_u64().unwrap_or(0o644) as u32;
             // Validate destination permissions and space before touching the renderer.
-            let sibling = prepare_sibling(&staged, target, mode, i)?;
+            let (sibling, output) = prepare_sibling(&staged, target, mode, i)?;
+            files.push(output);
             self.sibling_temps.push(sibling.clone());
             entries.push(
                 json!({"target":encode_path(target), "staged":encode_path(&sibling), "old":old}),
             );
         }
+        flush_batch(&files)?;
+        self.flush_parents()?;
         let renderer =
             renderer.map(|(previous, monitor)| json!({"previous":previous,"monitor":monitor}));
         let journal =
@@ -184,18 +217,25 @@ impl FileTransaction {
         Ok(())
     }
 
+    fn flush_parents(&self) -> Result {
+        let parents: std::collections::BTreeSet<_> =
+            self.targets.iter().filter_map(|p| p.parent()).collect();
+        let dirs = parents
+            .into_iter()
+            .map(File::open)
+            .collect::<io::Result<Vec<_>>>()?;
+        flush_batch(&dirs)?;
+        Ok(())
+    }
+
     pub fn commit(&mut self) -> Result {
         if !self.prepared {
             return Err(error("Transaction was not prepared"));
         }
         for (i, target) in self.targets.iter().enumerate() {
             fs::rename(&self.sibling_temps[i], target)?;
-            sync_dir(
-                target
-                    .parent()
-                    .ok_or_else(|| error("Target has no parent"))?,
-            )?;
         }
+        self.flush_parents()?;
         let path = self.dir.join("journal.json");
         let mut journal: Value = serde_json::from_slice(&fs::read(path)?)?;
         journal["status"] = json!("committed");

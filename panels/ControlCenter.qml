@@ -487,7 +487,7 @@ Item {
                     : NetworkService.statusLabel
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Typefaces.softMedium
+                font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                 font.weight: Font.Medium
             }
@@ -513,64 +513,26 @@ Item {
             }
         }
 
-        Item {
-            id: controlsBody
+        ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            spacing: Theme.space2
 
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: Math.floor((parent.width - Theme.space2) * 0.52)
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
                 spacing: Theme.space2
-
-                LevelControl {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    title: AudioService.muted ? "Audio muted" : "Output volume"
-                    detail: AudioService.outputName
-                    icon: AudioService.muted ? Icons.volumeMute : Icons.volume
-                    level: AudioService.volume
-                    available: AudioService.available
-                    actionActive: AudioService.muted
-                    expandable: AudioService.outputDevices.length > 0
-                    expanded: root.expandedSection === "output"
-                    onLevelRequested: level =>
-                        AudioService.setVolume(Math.round(level * 100))
-                    onActionRequested: AudioService.toggleMute()
-                    onDetailsRequested: root.toggleSection("output")
-                }
-
-                LevelControl {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    title: "Display brightness"
-                    detail: BrightnessService.deviceName
-                    icon: Icons.sunMedium
-                    level: BrightnessService.level
-                    available: BrightnessService.available
-                    onLevelRequested: level =>
-                        BrightnessService.setBrightness(Math.round(level * 100))
-                }
-            }
-
-            GridLayout {
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: Math.floor((parent.width - Theme.space2) * 0.48)
-                columns: 2
-                rowSpacing: Theme.space2
-                columnSpacing: Theme.space2
 
                 ControlTile {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
                     title: "Wi-Fi"
                     detail: NetworkService.wifiConnected
                         ? NetworkService.ssid : NetworkService.wifiEnabled ? "On" : "Off"
-                    icon: NetworkService.icon
+                    icon: NetworkService.wifiIcon
                     checked: NetworkService.wifiEnabled
                     available: NetworkService.wifiAvailable
                     // Keep the icon action available while the radio is off:
@@ -584,6 +546,8 @@ Item {
 
                 ControlTile {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
                     title: "Bluetooth"
                     detail: BluetoothService.detailLabel
@@ -601,6 +565,8 @@ Item {
 
                 ControlTile {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
                     title: "Microphone"
                     detail: AudioService.microphoneMuted ? "Muted"
@@ -619,12 +585,54 @@ Item {
 
                 ControlTile {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
                     Layout.fillHeight: true
-                    title: "Do Not Disturb"
+                    title: "Do not disturb"
                     detail: NotificationService.doNotDisturb ? "Active" : "Off"
                     icon: NotificationService.doNotDisturb ? Icons.moon : Icons.bell
                     checked: NotificationService.doNotDisturb
                     onActivated: NotificationService.toggleDoNotDisturb()
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.preferredHeight: 1
+                spacing: Theme.space2
+
+                LevelControl {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    Layout.fillHeight: true
+                    title: AudioService.muted ? "Audio muted" : "Output volume"
+                    detail: AudioService.outputName
+                    icon: AudioService.muted ? Icons.volumeMute : Icons.volume
+                    level: AudioService.volume
+                    available: AudioService.available
+                    actionActive: AudioService.muted
+                    expandable: AudioService.outputDevices.length > 0
+                    expanded: root.expandedSection === "output"
+                    onLevelRequested: level =>
+                        AudioService.setVolume(Math.round(level * 100))
+                    onActionRequested: AudioService.toggleMute()
+                    onDetailsRequested: root.toggleSection("output")
+                }
+
+                LevelControl {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    Layout.minimumWidth: 0
+                    Layout.fillHeight: true
+                    title: "Display brightness"
+                    detail: BrightnessService.deviceName
+                    icon: Icons.sunMedium
+                    level: BrightnessService.level
+                    available: BrightnessService.available
+                    onLevelRequested: level =>
+                        BrightnessService.setBrightness(Math.round(level * 100))
                 }
             }
         }
@@ -732,7 +740,7 @@ Item {
                                 id: scanIcon
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: root.displayedSection === "wifi"
-                                    ? (NetworkService.scanning ? Icons.rotateCw : Icons.wifi)
+                                    ? (NetworkService.scanning ? Icons.rotateCw : NetworkService.wifiIcon)
                                     : (BluetoothService.discovering ? Icons.rotateCw : Icons.bluetooth)
                                 color: Theme.surfaceText
                                 font.family: Icons.family
@@ -851,7 +859,8 @@ Item {
                             height: 46
                             title: root.optionTitle(modelData)
                             detail: root.optionDetail(modelData)
-                            icon: root.displayedSection === "wifi" ? Icons.wifi
+                            icon: root.displayedSection === "wifi"
+                                ? NetworkService.signalIcon((modelData?.signalStrength || 0) * 100)
                                 : root.displayedSection === "bluetooth"
                                     ? BluetoothService.deviceIcon(modelData)
                                 : AudioService.deviceIcon(modelData,

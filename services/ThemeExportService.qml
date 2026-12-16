@@ -33,7 +33,7 @@ QtObject {
     signal exported(string directory, string mode)
 
     function refresh(): void {
-        if (!Config.externalThemes.exportEnabled)
+        if (!Config.externalThemes.exportEnabled || Theme.wallpaperPreview)
             return
         if (exportProcess.running) {
             refreshPending = true
@@ -55,7 +55,12 @@ QtObject {
 
     property Connections themeConnections: Connections {
         target: Theme
-        function onColorsChanged(): void { root.refreshTimer.restart() }
+        function onColorsChanged(): void {
+            if (!Theme.wallpaperPreview) root.refreshTimer.restart()
+        }
+        function onWallpaperPreviewChanged(): void {
+            if (!Theme.wallpaperPreview) root.refreshTimer.restart()
+        }
     }
 
     property Connections settingsConnections: Connections {

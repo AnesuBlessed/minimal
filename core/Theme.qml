@@ -26,16 +26,21 @@ QtObject {
         error: "#ba1a1a", warning: "#805600", success: "#216e45"
     })
 
+    // The active file stays authoritative while a wallpaper is being built.
+    // Only the shell paints this preview. Exports wait for the commit.
+    property var wallpaperPreview: null
     property var generated: ({})
     property bool generatedAvailable: false
     property string generatedMode: "dark"
 
     readonly property string effectiveMode: Config.appearance.mode
     readonly property bool dark: effectiveMode !== "light"
-    readonly property var colors: generatedAvailable
-            && Config.appearance.wallpaperPaletteEnabled
-        ? (generated[effectiveMode] || generated.dark || generated.light)
-        : (dark ? fallbackDark : fallbackLight)
+    readonly property var colors: {
+        const document = wallpaperPreview || (generatedAvailable ? generated : null)
+        if (document && Config.appearance.wallpaperPaletteEnabled)
+            return document[effectiveMode] || document.dark || document.light
+        return dark ? fallbackDark : fallbackLight
+    }
 
     readonly property color primary: colorValue("primary")
     // `onPrimary`/`onSurface` collide with QML's handler-style property lookup

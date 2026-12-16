@@ -251,10 +251,11 @@ pub fn daemon_name() -> &'static str {
 /// blocked in read() forever. Every wallpaper operation and the crash watcher
 /// call this, so bound it with the existing helper in config.rs.
 const DAEMON_QUERY_TIMEOUT: Duration = Duration::from_secs(2);
+const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Asks the daemon over its socket whether it is up. `cli` is the client
 /// binary: a name looked up on `PATH`, or a path (the tests use stubs).
-fn query_daemon(cli: &str) -> bool {
+fn query_daemon(cli: &str, timeout: Duration) -> bool {
     let Ok(child) = Command::new(cli)
         .arg("query")
         .stdin(Stdio::null())
@@ -264,17 +265,10 @@ fn query_daemon(cli: &str) -> bool {
     else {
         return false;
     };
-    wait_with_timeout(child, DAEMON_QUERY_TIMEOUT)
-}
-
-fn daemon_running() -> bool {
-    query_daemon(wallpaper_daemon().0)
+    wait_with_timeout(child, timeout)
 }
 
 pub fn ensure_daemon() -> Result {
-    if daemon_running() {
-        return Ok(());
-    }
     let (cli, daemon) = wallpaper_daemon();
     if !exists(cli) {
         return Err(error(format!(
@@ -306,7 +300,7 @@ pub fn ensure_daemon() -> Result {
 fn start_daemon(cli: &str, daemon: &str, lock: &Path, stderr: fn() -> Stdio) -> Result {
     // Best effort: without the lock this is no worse than before.
     let _start = crate::daemon_watch::lock_exclusive(lock).ok();
-    if query_daemon(cli) {
+    if query_daemon(cli, DAEMON_QUERY_TIMEOUT) {
         return Ok(());
     }
     let name = Path::new(daemon)
@@ -319,18 +313,28 @@ fn start_daemon(cli: &str, daemon: &str, lock: &Path, stderr: fn() -> Stdio) -> 
         child = spawn_daemon(daemon, true, stderr);
     }
     let mut quiet = child.is_some();
-    for _ in 0..30 {
-        thread::sleep(Duration::from_millis(100));
-        if query_daemon(cli) {
+    let deadline = std::time::Instant::now() + DAEMON_START_TIMEOUT;
+    let mut retry = Duration::from_millis(100);
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        thread::sleep(retry.min(remaining));
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            break;
+        }
+        if query_daemon(cli, remaining.min(DAEMON_QUERY_TIMEOUT)) {
             return Ok(());
         }
-        if !quiet {
-            continue;
-        }
+        retry = (retry * 2).min(Duration::from_millis(800));
         if let Some(Ok(Some(status))) = child.as_mut().map(|child| child.try_wait()) {
-            if !status.success() {
+            if quiet && !status.success() {
                 quiet = false;
                 child = spawn_daemon(daemon, false, stderr);
+            } else {
+                break;
             }
         }
     }
@@ -695,10 +699,17 @@ pub fn publish_files(tx: &mut FileTransaction) -> Result {
 /// Now the daemon's transition starts at once and the rest runs at a lower CPU
 /// priority while it plays. If building or publishing fails, the previous
 /// wallpaper is put back on screen and its files stay (or are restored).
-pub fn set(path: &Path, transition: &str, duration: &str, monitor: &str, reduced: bool) -> Result {
+pub fn set(
+    path: &Path,
+    transition: &str,
+    duration: &str,
+    monitor: &str,
+    reduced: bool,
+    preview: bool,
+) -> Result {
     let _lock = MutationLock::acquire()?;
     recover_pending()?;
-    set_locked(path, transition, duration, monitor, reduced)
+    set_locked(path, transition, duration, monitor, reduced, preview)
 }
 
 /// Performs a selection while the caller holds MutationLock and has recovered
@@ -711,6 +722,7 @@ fn set_locked(
     duration: &str,
     monitor: &str,
     reduced: bool,
+    preview: bool,
 ) -> Result {
     let wall = url_to_path(path).canonicalize()?;
     if !wall.is_file() {
@@ -740,7 +752,7 @@ fn set_locked(
     // only happens when the colours actually change.
     let palette_path = state().join("palette.json");
     let palette_before = std::fs::read(&palette_path).ok();
-    let result = stage_derivatives(&wall, &wall_str, &previous, monitor);
+    let result = stage_derivatives(&wall, &wall_str, &previous, monitor, preview);
     if let Err(err) = result {
         // Not published: the journal (if prepared) restores files and screen.
         return match recover_pending() {
@@ -773,7 +785,13 @@ fn set_locked(
 /// Builds and publishes everything derived from `wall`. The undo journal
 /// records `previous`, so an interrupted commit is rolled back (files and
 /// screen) by `recover_pending`.
-fn stage_derivatives(wall: &Path, wall_str: &str, previous: &str, monitor: &str) -> Result {
+fn stage_derivatives(
+    wall: &Path,
+    wall_str: &str,
+    previous: &str,
+    monitor: &str,
+    preview: bool,
+) -> Result {
     let mut tx = FileTransaction::new(&state())?;
     let scratch_still = tx.scratch("video-still.png");
     let visual = still_for(wall, &scratch_still)
@@ -789,18 +807,30 @@ fn stage_derivatives(wall: &Path, wall_str: &str, previous: &str, monitor: &str)
     // Decode once for the derived images and the palette seed. For a video,
     // `visual` is the same ffmpeg frame the seed used to be taken from.
     let decoded = image::open(&visual)?;
+    let palette = palette::from_seed(palette::seed_from_image(&decoded))?;
+    if preview {
+        // Only the requesting shell sees this provisional palette. A closed
+        // reader must not abort the update after the renderer has changed.
+        use std::io::Write;
+        let _ = writeln!(std::io::stdout().lock(), "PREVIEW={palette}");
+    }
     wallpaper_align::generate_alignment_crops_from(&mut tx, &decoded)?;
-    let seed = palette::seed_from_image(&decoded);
     // Free the full-size pixels before the rest of the transaction.
     drop(decoded);
     tx.stage(
         &state().join("current_wallpaper_image"),
         format!("{}\n", published_visual.display()),
     )?;
-    let palette = palette::regenerate_from_seed(&mut tx, wall, seed)?;
+    palette::stage_palette(&mut tx, &palette)?;
     tx.stage(&state().join("current_wallpaper"), format!("{wall_str}\n"))?;
-    let _ = thumbs::refresh_index();
-    let picker_current = thumbs::link_for(wall).unwrap_or_else(|| wall.to_path_buf());
+    let picker_current = thumbs::link_for(wall)
+        .or_else(|| {
+            // The library watcher maintains the normal index. Reconcile here
+            // only when the selection has no indexed entry yet.
+            let _ = thumbs::refresh_index();
+            thumbs::link_for(wall)
+        })
+        .unwrap_or_else(|| wall.to_path_buf());
     tx.stage(
         &cache().join("picker/.current"),
         format!("{}\n", picker_current.display()),
@@ -861,7 +891,7 @@ fn random_wallpaper_path() -> Result<PathBuf> {
 
 fn apply_random_locked() -> Result {
     let path = random_wallpaper_path()?;
-    set_locked(&path, "random", "1.0", "", false)
+    set_locked(&path, "random", "1.0", "", false, false)
 }
 
 pub fn apply_random() -> Result {
@@ -877,11 +907,7 @@ pub fn probe() -> Result {
         println!("STATE=missing");
         return Ok(());
     }
-    if !daemon_running() {
-        println!("STATE=starting");
-        let _ = ensure_daemon();
-    }
-    if daemon_running() {
+    if ensure_daemon().is_ok() {
         println!("STATE=ready");
     } else {
         println!("STATE=starting");
@@ -900,7 +926,7 @@ pub fn ensure() -> Result {
     recover_pending()?;
     let current = current();
     let applied = if !current.is_empty() && Path::new(&current).is_file() {
-        set_locked(Path::new(&current), "fade", "1.0", "", false)
+        set_locked(Path::new(&current), "fade", "1.0", "", false, false)
     } else {
         apply_random_locked()
     };
@@ -1133,7 +1159,7 @@ fi
         let cli = stubs.script("awww", "exec sleep 60\n");
 
         let started = std::time::Instant::now();
-        let running = query_daemon(&cli);
+        let running = query_daemon(&cli, DAEMON_QUERY_TIMEOUT);
         let elapsed = started.elapsed();
 
         assert!(

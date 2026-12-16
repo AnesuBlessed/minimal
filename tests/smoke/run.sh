@@ -221,7 +221,8 @@ fi
 # --- 3. idle cost -----------------------------------------------------------
 if alive; then
     sleep 10
-    bash "$ROOT/scripts/perf-snapshot.sh" --kv 20 > "$OUT/perf.txt"
+    MINIMAL_PERF_SHELL_PID="$shell_pid" MINIMAL_PERF_COMPOSITOR_PID="$sway_pid" \
+        bash "$ROOT/scripts/perf-snapshot.sh" --kv 20 > "$OUT/perf.txt"
     # shellcheck disable=SC1090
     source <(grep -E '^[a-z_]+=[0-9.a-z]*$' "$OUT/perf.txt")
     budget() { # label value max unit
@@ -235,7 +236,7 @@ if alive; then
     budget "shell RSS" "${shell_memory_mb:-}" "$SHELL_MEMORY_MAX_MB" " MB"
     budget "managed session CPU" "${session_cpu_percent:-}" "$SESSION_CPU_MAX" "%"
     budget "managed session PSS" "${session_memory_mb:-}" "$SESSION_MEMORY_MAX_MB" " MB"
-    budget "idle new processes" "${new_processes_per_minute:-}" "$NEW_PROCESSES_MAX" "/min"
+    budget "whole-host idle task starts" "${new_processes_per_minute:-}" "$NEW_PROCESSES_MAX" "/min"
     budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
 fi
 

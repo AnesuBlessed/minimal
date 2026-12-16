@@ -15,7 +15,9 @@ QtObject {
     property bool eventsEnabled: false
 
     readonly property bool available: activePlayer !== null
-    readonly property int playerCount: players.length
+    readonly property var selectablePlayers: players.filter(player =>
+        player && player.canControl && !isIdle(player))
+    readonly property int playerCount: selectablePlayers.length
     readonly property string identity: activePlayer?.identity || "Media"
     readonly property string title: activePlayer?.trackTitle || "Unknown track"
     readonly property string artist: activePlayer?.trackArtist || identity
@@ -47,14 +49,12 @@ QtObject {
     }
 
     function resolveActivePlayer(): void {
-        const candidates = players.filter(player => player && player.canControl
-            && !isIdle(player))
+        const candidates = selectablePlayers
         const detailed = candidates.filter(player => player.trackArtist
             || player.trackAlbum)
         // Keep the selected track through pause. A browser tab can report
         // Playing at the same time and must not silently take over the controls.
-        if (activePlayer && players.indexOf(activePlayer) >= 0
-                && !isIdle(activePlayer)) {
+        if (activePlayer && candidates.includes(activePlayer)) {
             // MPRIS metadata often arrives after the player list. Promote a
             // richer track unless the user explicitly selected this player.
             if (!selectionPinned && !activePlayer.trackArtist
@@ -74,17 +74,11 @@ QtObject {
     }
 
     function selectNextPlayer(): void {
-        if (players.length < 2)
+        if (playerCount < 2)
             return
-        const currentIndex = Math.max(0, players.indexOf(activePlayer))
-        for (let offset = 1; offset <= players.length; ++offset) {
-            const candidate = players[(currentIndex + offset) % players.length]
-            if (candidate && !isIdle(candidate)) {
-                selectionPinned = true
-                activePlayer = candidate
-                return
-            }
-        }
+        const index = selectablePlayers.indexOf(activePlayer)
+        selectionPinned = true
+        activePlayer = selectablePlayers[(index + 1) % playerCount]
     }
 
     function setPresentationsEnabled(enabled: bool): void {
@@ -169,7 +163,7 @@ QtObject {
             presentationDebounce.restart()
     }
 
-    onPlayersChanged: resolveActivePlayer()
+    onSelectablePlayersChanged: resolveActivePlayer()
     onActivePlayerChanged: {
         position = 0
         refreshPosition()
@@ -183,8 +177,14 @@ QtObject {
             required property MprisPlayer modelData
             target: modelData
 
+            // Metadata can arrive after a browser has published its title.
+            // Resolve once after the player's burst of property changes.
+            function onMetadataChanged(): void {
+                Qt.callLater(root.resolveActivePlayer)
+            }
+
             function onIsPlayingChanged(): void {
-                root.resolveActivePlayer()
+                Qt.callLater(root.resolveActivePlayer)
             }
 
             function onTrackChanged(): void {
@@ -192,8 +192,9 @@ QtObject {
                     root.position = 0
                     root.refreshPosition()
                 }
-                root.resolveActivePlayer()
-                root.queuePresentation()
+                Qt.callLater(root.resolveActivePlayer)
+                if (modelData === root.activePlayer)
+                    root.queuePresentation()
             }
         }
     }
@@ -202,7 +203,6 @@ QtObject {
         target: root.activePlayer
 
         function onPlaybackStateChanged(): void {
-            root.resolveActivePlayer()
             root.refreshPosition()
             root.queuePresentation()
         }
@@ -220,7 +220,7 @@ QtObject {
         id: positionTimer
         interval: Config.media.positionInterval
         repeat: true
-        running: root.playing
+        running: root.playing && !!root.activePlayer?.positionSupported
         onTriggered: root.refreshPosition()
     }
 
@@ -230,17 +230,12 @@ QtObject {
         onTriggered: root.presentationRequested()
     }
 
-    // Safety-net poll: onPlayersChanged and the per-player Instantiator
-    // already catch list and metadata changes. After one startup check, poll
-    // only while a player exists; an idle player is checked every five seconds
-    // and active playback every second, while a player-free desktop sleeps.
-    property Timer availabilityPoll: Timer {
-        interval: root.playing ? 1000 : 5000
-        repeat: true
-        // The player list and per-player signals are authoritative. Poll only
-        // once at startup to enable presentations, then while a player exists;
-        // do not wake every few seconds for an idle desktop.
-        running: root.available || !root.eventsEnabled
+    // Suppress presentations for tracks already playing at shell startup.
+    // List, control capability, playback and metadata changes drive selection.
+    property Timer startupCheck: Timer {
+        interval: 1000
+        running: true
+        repeat: false
         onTriggered: {
             root.resolveActivePlayer()
             root.eventsEnabled = true

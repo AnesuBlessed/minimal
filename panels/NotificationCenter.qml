@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import "../components"
 import "../core"
 import "../services"
@@ -26,39 +27,25 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        spacing: Theme.space1
+        spacing: Theme.space2
 
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.space1
 
-            ColumnLayout {
-                spacing: 0
-
-                // Poster masthead: Bebas title over a tracked count.
-                Text {
-                    text: "Notifications"
-                    color: Theme.surfaceText
-                    font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(24, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 0.8
-                    lineHeightMode: Text.ProportionalHeight
-                    lineHeight: 0.9
-                }
-
-                Text {
-                    text: NotificationService.count === 0 ? "Nothing new"
-                        : NotificationService.count === 1
-                            ? "1 recent item" : NotificationService.count + " recent items"
-                    color: Theme.surfaceVariantText
-                    font.family: Typefaces.headingSemiBold
-                    font.weight: Font.DemiBold
-                    font.pixelSize: Config.island.expandedPixelSize(7, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 1.1
-                    font.features: { "tnum": 1 }
-                }
+            Text {
+                text: "Notifications"
+                color: Theme.surfaceText
+                font.family: Typefaces.heading
+                font.pixelSize: Config.island.expandedPixelSize(18, false)
+                font.weight: Font.Bold
+            }
+            Text {
+                visible: NotificationService.count > 0
+                text: NotificationService.count
+                color: Theme.primary
+                font.family: Typefaces.numeral
+                font.pixelSize: Config.island.expandedPixelSize(20, false)
             }
 
             Item { Layout.fillWidth: true }
@@ -77,7 +64,7 @@ Item {
                     anchors.centerIn: parent
                     text: "Clear all"
                     color: clearHover.hovered ? Theme.error : Theme.surfaceText
-                    font.family: Typefaces.softMedium
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(11, false)
                     font.weight: Font.Medium
                 }
@@ -112,7 +99,7 @@ Item {
                     Text {
                         text: NotificationService.doNotDisturb ? "Do Not Disturb on" : "Do Not Disturb off"
                         color: NotificationService.doNotDisturb ? Theme.surface : Theme.surfaceText
-                        font.family: Typefaces.softMedium
+                        font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(11, false)
                         font.weight: Font.Medium
                     }
@@ -129,7 +116,19 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: Theme.space1
+            spacing: Theme.space2
+            boundsBehavior: Flickable.StopAtBounds
+            Controls.ScrollBar.vertical: Controls.ScrollBar {
+                policy: historyList.contentHeight > historyList.height
+                    ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+                width: 6
+                padding: 1
+                background: null
+                contentItem: Rectangle {
+                    radius: 2
+                    color: Qt.alpha(Theme.surfaceVariantText, 0.35)
+                }
+            }
             model: NotificationService.history
 
             WheelScrollHandler { scrollArea: historyList }
@@ -142,7 +141,7 @@ Item {
                 readonly property string group: root.dayGroup(modelData?.timestamp || 0, ShellState.now)
                 readonly property bool startsGroup: !previous
                     || root.dayGroup(previous.timestamp || 0, ShellState.now) !== group
-                width: historyList.width
+                width: historyList.width - Theme.space2
                 spacing: Theme.space1
 
                 Text {
@@ -151,11 +150,10 @@ Item {
                     leftPadding: 2
                     text: historyRow.group
                     color: Theme.surfaceVariantText
-                    font.family: Typefaces.headingSemiBold
+                    font.family: Config.appearance.fontFamily
                     font.weight: Font.DemiBold
-                    font.pixelSize: Config.island.expandedPixelSize(8, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 1.2
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.letterSpacing: 0.4
                 }
                 NotificationCard {
                     width: historyRow.width
@@ -181,9 +179,8 @@ Item {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: NotificationService.doNotDisturb ? "Quiet mode" : "All quiet"
                     color: Theme.surfaceText
-                    font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(26, false)
-                    font.capitalization: Font.AllUppercase
+                    font.family: Config.appearance.fontFamily
+                    font.pixelSize: Config.island.expandedPixelSize(20, false)
                     font.letterSpacing: 1
                 }
                 Text {

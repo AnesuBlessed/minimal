@@ -58,8 +58,8 @@ ColumnLayout {
                 color: root.tone
                 font.family: Typefaces.numeral
                 font.pixelSize: Config.island.expandedPixelSize(
-                    Math.min(root.figureSize, Math.max(12, ring.diameter * 0.32)), false)
-                font.letterSpacing: 0.5
+                    Math.min(root.figureSize, Math.max(12, ring.diameter * 0.33)), false)
+                font.letterSpacing: 0.4
                 font.features: { "tnum": 1 }
             }
             Text {

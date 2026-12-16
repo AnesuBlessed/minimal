@@ -1,10 +1,10 @@
 use crate::config::*;
-use image::imageops::FilterType;
 use std::collections::HashSet;
 use std::env;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 // Square canvas the thumbnail is centred in. Rofi scales the icon down to the
 // element-icon size, so a 2x-ish source keeps it crisp on a normal row.
@@ -124,7 +124,7 @@ fn notify_copied(row: &[u8]) {
         "boolean:suppress-sound:true",
     ]);
     if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
-        if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir)) {
+        if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir, Instant::now())) {
             command.arg("-i").arg(icon);
         }
     }
@@ -151,10 +151,15 @@ fn thumb_dir() -> Option<PathBuf> {
 /// Decode a cliphist image entry once and cache a square, aspect-fitted PNG.
 /// Rofi re-runs the mode on every keystroke, so the cache is what makes image
 /// rows affordable.
-fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
+fn ensure_thumbnail(id: &str, dir: &Path, started: Instant) -> Option<PathBuf> {
     let path = dir.join(format!("{id}.png"));
     if path.is_file() {
         return Some(path);
+    }
+    // Keep cache hits available throughout the list. A slow decode may
+    // finish past the budget, but defer further misses until the next open.
+    if started.elapsed() >= Duration::from_millis(45) {
+        return None;
     }
     let decoded = Command::new("cliphist")
         .args(["decode", id])
@@ -164,9 +169,7 @@ fn ensure_thumbnail(id: &str, dir: &Path) -> Option<PathBuf> {
         return None;
     }
     let image = image::load_from_memory(&decoded.stdout).ok()?;
-    let fitted = image
-        .resize(THUMB_EDGE, THUMB_EDGE, FilterType::Triangle)
-        .to_rgba8();
+    let fitted = image.thumbnail(THUMB_EDGE, THUMB_EDGE).to_rgba8();
     let mut canvas = image::RgbaImage::new(THUMB_EDGE, THUMB_EDGE);
     let x = (THUMB_EDGE - fitted.width()) / 2;
     let y = (THUMB_EDGE - fitted.height()) / 2;
@@ -268,6 +271,7 @@ pub fn clipboard_mode() -> Result {
         if o.stdout.is_empty() {
             entry("Clipboard is empty", "", None, true);
         } else {
+            let started = Instant::now();
             for row in o.stdout.split(|c| *c == b'\n').filter(|r| !r.is_empty()) {
                 if let Some(tab) = row.iter().position(|c| *c == b'\t') {
                     let id = String::from_utf8_lossy(&row[..tab]).trim().to_string();
@@ -282,7 +286,7 @@ pub fn clipboard_mode() -> Result {
                             keep.insert(id.clone());
                             icon = thumb_dir
                                 .as_deref()
-                                .and_then(|dir| ensure_thumbnail(&id, dir));
+                                .and_then(|dir| ensure_thumbnail(&id, dir, started));
                         }
                     }
                     entry(&label, &raw_hex, icon.as_deref(), false);
@@ -371,6 +375,18 @@ mod tests {
     fn row_text_replaces_control_characters() {
         assert_eq!(sanitize("a\0b\x1fc\nd"), "a b c d");
         assert_eq!(sanitize("plain é"), "plain é");
+    }
+
+    #[test]
+    fn expired_budget_still_returns_cached_icons() {
+        let dir = std::env::temp_dir().join(format!("minimal-budget-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let cached = dir.join("1.png");
+        std::fs::write(&cached, []).unwrap();
+        let started = Instant::now() - Duration::from_secs(1);
+        assert_eq!(ensure_thumbnail("2", &dir, started), None);
+        assert_eq!(ensure_thumbnail("1", &dir, started), Some(cached));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

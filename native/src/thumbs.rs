@@ -155,16 +155,20 @@ pub fn refresh_index() -> Result {
 /// The flat symlink that currently points at `path`, if the picker index has one.
 pub fn link_for(path: &Path) -> Option<PathBuf> {
     let canonical = path.canonicalize().ok()?;
-    let entries = std::fs::read_dir(picker_dir()).ok()?;
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+    let picker = picker_dir();
+    if let Some(name) = canonical.file_name() {
+        let direct = picker.join(name);
+        if std::fs::read_link(&direct).is_ok_and(|target| target == canonical) {
+            return Some(direct);
+        }
+    }
+    // A duplicate basename may have a suffix assigned by the index.
+    for entry in std::fs::read_dir(picker).ok()?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with('.') {
             continue;
         }
-        if let Ok(target) = entry.path().canonicalize() {
-            if target == canonical {
-                return Some(entry.path());
-            }
+        if std::fs::read_link(entry.path()).is_ok_and(|target| target == canonical) {
+            return Some(entry.path());
         }
     }
     None

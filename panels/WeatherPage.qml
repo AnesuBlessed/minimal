@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Controls as Controls
 import "../components"
 import "../core"
 import "../services"
@@ -13,6 +14,7 @@ import "../services"
 Item {
     id: root
 
+    readonly property bool compact: height < 380
     readonly property var hours: WeatherService.hourlyForecast.slice(0,
         Config.insights.hourlyPreviewCount)
     readonly property var days: WeatherService.forecast.slice(0,
@@ -92,12 +94,23 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
+        Controls.ScrollBar.vertical: Controls.ScrollBar {
+            policy: weatherScroll.contentHeight > weatherScroll.height
+                ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
+            width: 6
+            padding: 1
+            background: null
+            contentItem: Rectangle {
+                radius: 2
+                color: Qt.alpha(Theme.surfaceVariantText, 0.35)
+            }
+        }
         WheelScrollHandler { scrollArea: weatherScroll }
 
         ColumnLayout {
             id: weatherContent
             width: weatherScroll.width - Theme.space3
-            spacing: Theme.space3
+            spacing: root.compact ? Theme.space2 : Theme.space3
 
             // Now: the poster
             RowLayout {
@@ -114,7 +127,7 @@ Item {
                         text: Config.weather.locationName
                         color: Theme.surfaceText
                         size: Theme.textCaption
-                        tracking: 0.2
+                        tracking: 0.08
                         font.family: Typefaces.heading
                         font.weight: Font.Bold
                     }
@@ -123,7 +136,7 @@ Item {
                         PosterNumber {
                             id: heroNumber
                             text: WeatherService.temperatureInt.toString()
-                            pixelSize: root.px(118)
+                            pixelSize: root.px(root.compact ? 84 : 118)
                             color: Theme.primary
                             fadeFrom: 0.42
                             fadeTo: 1
@@ -155,7 +168,7 @@ Item {
                         elide: Text.ElideRight
                         font.family: Typefaces.softMedium
                         font.weight: Font.Medium
-                        font.pixelSize: root.px(28)
+                        font.pixelSize: root.px(root.compact ? 24 : 28)
                     }
                     Text {
                         Layout.fillWidth: true
@@ -232,7 +245,7 @@ Item {
                         text: WeatherService.icon
                         color: Theme.surfaceText
                         font.family: Icons.family
-                        font.pixelSize: Config.island.expandedPixelSize(58, true)
+                        font.pixelSize: Config.island.expandedPixelSize(root.compact ? 44 : 58, true)
                     }
                 }
             }
@@ -240,7 +253,7 @@ Item {
             // Next hours
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: hourly.implicitHeight + Theme.space3 * 2 + 2
+                Layout.preferredHeight: hourly.implicitHeight + (root.compact ? 16 : Theme.space3 * 2 + 2)
                 visible: root.hours.length > 0
                 radius: Theme.radiusLarge
                 color: Theme.fillSubtle
@@ -469,15 +482,6 @@ Item {
             }
         }
 
-        Rectangle {
-            visible: weatherScroll.contentHeight > weatherScroll.height
-            anchors.right: parent.right
-            width: 2
-            height: Math.max(24, parent.height * weatherScroll.visibleArea.heightRatio)
-            y: parent.height * weatherScroll.visibleArea.yPosition
-            radius: 1
-            color: Qt.alpha(Theme.surfaceVariantText, 0.4)
-        }
     }
 
     ColumnLayout {

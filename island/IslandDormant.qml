@@ -215,7 +215,7 @@ Item {
             color: Theme.surfaceText
             // Bebas runs narrow; a few pixels more keeps the same optical size.
             font.family: Typefaces.numeral
-            font.pixelSize: Math.round(root.textSize * 1.3)
+            font.pixelSize: Math.round(root.textSize * 1.4)
             font.letterSpacing: 0.4
             font.features: { "tnum": 1 }
         }
@@ -427,7 +427,7 @@ Item {
                 text: CaptureService.countdownRemaining
                 color: Theme.surfaceText
                 font.family: Typefaces.numeral
-                font.pixelSize: Math.round(root.textSize * 1.3)
+                font.pixelSize: Math.round(root.textSize * 1.4)
                 font.features: { "tnum": 1 }
             }
         }

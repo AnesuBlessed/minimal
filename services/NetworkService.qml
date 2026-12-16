@@ -73,14 +73,14 @@ QtObject {
             return ethernetDevice.name || "Wired connection"
         return available ? "No active connection" : "No network backend"
     }
-    readonly property string icon: {
-        if (ethernetConnected)
-            return Icons.ethernet
-        if (!wifiConnected)
-            return Icons.wifiOff
-        if (signalPercent >= 67)
+    readonly property string wifiIcon: wifiEnabled && wifiConnected
+        ? signalIcon(signalPercent) : Icons.wifiOff
+    readonly property string icon: ethernetConnected ? Icons.ethernet : wifiIcon
+
+    function signalIcon(percent: real): string {
+        if (percent >= 67)
             return Icons.wifi
-        if (signalPercent >= 34)
+        if (percent >= 34)
             return Icons.wifiHigh
         return Icons.wifiLow
     }

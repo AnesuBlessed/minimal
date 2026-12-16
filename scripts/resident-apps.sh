@@ -49,14 +49,6 @@ read_file_into() { # varname path
     return 0
 }
 
-HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
-PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
-# A .service cgroup that differs from the reaper's own belongs to a separate
-# supervised unit. The shell (and a test runner) may itself run under a
-# service, in which case apps inherit that same cgroup and are not services.
-SELF_CGROUP=""
-read_file_into SELF_CGROUP "/proc/$$/cgroup" || SELF_CGROUP=""
-
 # Never even consider these as an app root. Descendants of a real app are
 # still closed with it; this list keeps a session service or a tray utility
 # from being mistaken for a closed app.
@@ -167,7 +159,12 @@ load_desktop_index() {
 }
 
 scan_processes() {
-    local dir pid line rest rss_pages cgroup fields=() args=()
+    local dir pid line rest rss_pages cgroup cmd fields=() args=()
+    HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
+    PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
+    # Apps may inherit the shell's service cgroup. Only a separate service is protected.
+    SELF_CGROUP=""
+    read_file_into SELF_CGROUP "/proc/$$/cgroup" || SELF_CGROUP=""
     PROC_PPID=(); PROC_START=(); PROC_COMM=(); PROC_EXE=()
     PROC_CMD=(); PROC_RSS=(); PROC_CGROUP=()
     # /proc/uptime is read once here so process ages need no `date` fork.
@@ -181,8 +178,9 @@ scan_processes() {
         line=$(<"$dir/stat") || continue
         rest=${line##*) }
         read -r -a fields <<< "$rest"
+        [[ ${fields[0]:-} != Z && ${fields[0]:-} != X && -n ${fields[19]:-} ]] || continue
         PROC_PPID[$pid]=${fields[1]:-0}
-        PROC_START[$pid]=${fields[19]:-0}
+        PROC_START[$pid]=${fields[19]}
         local comm=""
         read -r comm 2>/dev/null < "$dir/comm" || comm=""
         PROC_COMM[$pid]=$comm
@@ -190,7 +188,8 @@ scan_processes() {
         PROC_EXE[$pid]=$PROC_EXE_PATH
         args=()
         mapfile -d '' -t args 2>/dev/null < "$dir/cmdline" || true
-        PROC_CMD[$pid]=${args[*]:0:2048}
+        cmd=${args[*]}
+        PROC_CMD[$pid]=${cmd:0:2048}
         rss_pages=0
         read -r _ rss_pages _ 2>/dev/null < "$dir/statm" || true
         PROC_RSS[$pid]=$(( ${rss_pages:-0} * PAGE_KB ))
@@ -199,20 +198,27 @@ scan_processes() {
     done
 }
 
+# Normalize any window with an unavailable or invalid PID to 0. Both
+# snapshots use the same conservative definition of an unknown window.
+window_pids() {
+    local raw
+    [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && have hyprctl || return 1
+    raw=$(hyprctl clients -j 2>/dev/null) || return 1
+    jq -sr '
+        if length == 1 and (.[0] | type) == "array" then
+            .[0][] | (if type == "object" then .pid else null end)
+            | if type == "number" and . > 0 and . <= 2147483647 and floor == .
+                then . else 0 end
+        else error("invalid window list") end' <<<"$raw" 2>/dev/null
+}
+
 fetch_windows() {
-    local raw pids pid
+    local pids pid
     WINDOW_PIDS=(); WINDOW_SET=(); WINDOWS_AVAILABLE=0; WINDOWS_UNMAPPED=0
-    have hyprctl || return 0
-    # Outside a Hyprland session there is nothing to compare against.
-    [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
-    raw=$(hyprctl clients -j 2>/dev/null) || return 0
-    # One jq pass: a non-array errors out (non-zero) and means the compositor
-    # did not answer with a window list.
-    pids=$(jq -r 'if type != "array" then error("not an array")
-        else (.[].pid // empty) end' <<<"$raw" 2>/dev/null) || return 0
+    pids=$(window_pids) || return 0
     while IFS= read -r pid; do
         [[ -n $pid ]] || continue
-        if ! valid_uint "$pid" || (( pid <= 0 )); then
+        if [[ $pid == 0 ]]; then
             WINDOWS_UNMAPPED=1
             continue
         fi
@@ -248,27 +254,27 @@ group_key() {
     # ~/.lmstudio; name the package the way its window does.
     case "$exe $cmd $comm" in
         *bionic*|*lmstudio*|*"LM Studio"*)
-            printf 'lmstudio\n'; return ;;
+            REPLY=lmstudio; return ;;
         */.steam/*|*/Steam/*|*steamapps*|*steamwebhelper*|*'/steam'*)
-            printf 'steam\n'; return ;;
+            REPLY=steam; return ;;
     esac
     if [[ $exe == /tmp/.mount_* ]]; then
         rest=${exe#/tmp/}
-        printf 'appimage:%s\n' "${rest%%/*}"
+        REPLY="appimage:${rest%%/*}"
         return
     fi
     if [[ $exe =~ /flatpak/([^/]+)/ ]]; then
-        printf 'flatpak:%s\n' "${BASH_REMATCH[1]}"
+        REPLY="flatpak:${BASH_REMATCH[1]}"
         return
     fi
     for token in "$comm" $cmd; do
         base=${token##*/}
         if [[ -n $base && -n ${DESKTOP_EXE[$base]:-} ]]; then
-            printf 'desktop:%s\n' "$base"
+            REPLY="desktop:$base"
             return
         fi
     done
-    printf 'exe:%s\n' "${exe##*/}"
+    REPLY="exe:${exe##*/}"
 }
 
 display_name() {
@@ -287,11 +293,7 @@ display_name() {
         flatpak:*) name=${group#flatpak:} ;;
     esac
     name=${name//[-_.]/ }
-    if [[ -n $name ]]; then
-        printf '%s%s\n' "${name:0:1}" "${name:1}"
-    else
-        printf '%s\n' "$group"
-    fi
+    REPLY=${name:-$group}
 }
 
 protected_name() {
@@ -323,7 +325,8 @@ build_groups() {
     # than become a separate candidate.
     for pid in "${!PROC_PPID[@]}"; do
         if app_like "$pid" && ! app_like "${PROC_PPID[$pid]:-0}"; then
-            EFFECTIVE[$pid]=$(group_key "$pid")
+            group_key "$pid"
+            EFFECTIVE[$pid]=$REPLY
         fi
     done
     # Everything else inherits the identity of the nearest app ancestor.
@@ -394,6 +397,7 @@ load_state() {
 
 save_state() { # groups passed as arguments
     local group tmp content="" existing=""
+    (( $# == 0 )) && [[ ! -f $STATE_FILE ]] && return 0
     for group in "$@"; do
         printf -v content '%s%s\t%s\n' "$content" "$group" "${SINCE[$group]:-0}"
     done
@@ -418,17 +422,13 @@ process_alive() { # pid, starttime
 }
 
 group_has_window_now() {
-    local group=$1 raw pids pid parent guard members
+    local group=$1 pids pid parent guard members
     members=" ${GROUP_PIDS[$group]:-} "
     [[ -n ${members// /} ]] || return 0
-    have hyprctl || return 0
-    raw=$(hyprctl clients -j 2>/dev/null) || return 0
-    pids=$(jq -r 'if type != "array" then error("not an array")
-        else (.[].pid // empty) end' <<<"$raw" 2>/dev/null) || return 0
+    pids=$(window_pids) || return 0
     while IFS= read -r pid; do
         [[ -n $pid ]] || continue
-        ! valid_uint "$pid" && return 0
-        (( pid <= 0 )) && return 0
+        [[ $pid == 0 ]] && return 0
         [[ $members == *" $pid "* ]] && return 0
         parent=${PROC_PPID[$pid]:-0}
         guard=0
@@ -469,6 +469,10 @@ terminate_group() {
 
 command=${1:-list}
 shift || true
+case $command in
+    list|reap|terminate) ;;
+    *) usage ;;
+esac
 grace=$DEFAULT_GRACE
 group_arg=""
 if [[ $command == terminate ]]; then
@@ -478,35 +482,37 @@ if [[ $command == terminate ]]; then
 fi
 while (( $# )); do
     case $1 in
-        --grace) grace=${2:-}; shift 2 ;;
+        --grace) (( $# >= 2 )) || usage; grace=$2; shift 2 ;;
         --grace=*) grace=${1#--grace=}; shift ;;
         *) usage ;;
     esac
 done
 valid_uint "$grace" || usage
+# JSON and Bash arithmetic both need decimal input, including values like 08.
+grace=${grace#"${grace%%[!0]*}"}
+grace=${grace:-0}
 have jq || { echo "resident-apps: jq is required" >&2; exit 1; }
+
+fetch_windows
+# No useful scan is possible without the compositor's window list.
+if (( WINDOWS_AVAILABLE != 1 )); then
+    exec jq -n '{ok:true, windows:false, reason:"window list unavailable",
+        graceMinutes:0, apps:[], closed:[]}'
+fi
 
 if [[ ! -d $STATE_DIR ]]; then
     mkdir -p -- "$STATE_DIR" || exit 1
     chmod 700 "$STATE_DIR" 2>/dev/null || true
 fi
 if have flock; then
-    exec 9>"$LOCK_FILE" || exit 0
-    flock -n 9 || exit 0
+    exec 9>"$LOCK_FILE" || exit 1
+    flock -n 9 || { printf 'Resident app scan is already running\n' >&2; exit 1; }
 fi
 
 load_desktop_index
 scan_processes
-fetch_windows
 build_groups
 
-# Without window data there is no safe way to tell "closed" from "not opened
-# yet", so only report and never close.
-if (( WINDOWS_AVAILABLE != 1 )); then
-    jq -n '{ok:true, windows:false, reason:"window list unavailable",
-        graceMinutes:0, apps:[], closed:[]}'
-    exit 0
-fi
 reap_enabled=1
 if [[ ${MINIMAL_APP_REAPER:-} == off || -f $PAUSE_FILE ]]; then
     reap_enabled=0
@@ -528,7 +534,8 @@ for group in "${!GROUP_PIDS[@]}"; do
         parent=${PROC_PPID[$pid]:-1}
         if ! app_like "$parent"; then root=$pid; break; fi
     done
-    name=$(display_name "$group" "${root:-0}")
+    display_name "$group" "${root:-0}"
+    name=$REPLY
 
     # An explicit terminate gets an answer even when the app is refused:
     # protected, or still holding a window. Automatic reaping simply skips it.
@@ -586,7 +593,7 @@ app_text=""
 closed_text=""
 (( ${#app_lines[@]} )) && printf -v app_text '%s\n' "${app_lines[@]}"
 (( ${#closed_lines[@]} )) && printf -v closed_text '%s\n' "${closed_lines[@]}"
-jq -n --arg apps "$app_text" --arg closed "$closed_text" \
+exec jq -n --arg apps "$app_text" --arg closed "$closed_text" \
     --argjson grace "$grace" --argjson reap "$reap_enabled" '
     def rows($s): $s | split("\n") | map(select(length > 0) | split("\t"));
     {ok:true, windows:true, reason:(if $reap == 0 then "reaping paused" else "" end),

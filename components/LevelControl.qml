@@ -94,11 +94,9 @@ Rectangle {
                         text: root.title
                         color: Theme.surfaceVariantText
                         elide: Text.ElideRight
-                        font.family: Typefaces.headingSemiBold
+                        font.family: Config.appearance.fontFamily
                         font.weight: Font.DemiBold
-                        font.pixelSize: Config.island.expandedPixelSize(9, false)
-                        font.capitalization: Font.AllUppercase
-                        font.letterSpacing: 1.1
+                        font.pixelSize: Config.island.expandedPixelSize(11, false)
                     }
                     // The device name doubles as the device picker: a
                     // chevron right after it says "tap to choose".
@@ -112,7 +110,7 @@ Rectangle {
                             text: root.detail
                             color: Theme.surfaceText
                             elide: Text.ElideRight
-                            font.family: Typefaces.soft
+                            font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                             font.underline: root.expandable && headerHover.hovered
                         }
@@ -138,12 +136,10 @@ Rectangle {
                 }
 
                 Text {
-                    // Poster figure: the level is the reading, so it is the big type.
                     text: Math.round(root.displayedLevel * 100) + "%"
                     color: Theme.surfaceText
                     font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(20, false)
-                    font.letterSpacing: 0.4
+                    font.pixelSize: Config.island.expandedPixelSize(21, false)
                     font.features: { "tnum": 1 }
                 }
                 HoverHandler {

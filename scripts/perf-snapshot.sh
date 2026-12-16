@@ -9,7 +9,7 @@
 #   session memory   summed PSS for Quickshell + its helpers, compositor,
 #                    wallpaper daemon, hypridle and Minimal's session helpers
 #   session CPU      average CPU use of those same managed processes
-#   new processes    started per minute, whole system (from /proc/stat)
+#   new tasks        processes and threads started per minute, whole host (/proc/stat)
 #   load             1-minute load average
 #
 # User applications are deliberately excluded from session memory/CPU. PSS
@@ -29,6 +29,10 @@ if [[ ${1:-} == --kv ]]; then kv=true; shift; fi
 seconds=${1:-5}
 [[ $seconds =~ ^[0-9]+$ ]] && (( seconds >= 1 && seconds <= 60 )) || seconds=5
 proc=${MINIMAL_PROC:-/proc}
+# Headless smoke knows its exact PIDs. Without them this remains a diagnostic
+# of the current desktop and its separately supervised services.
+profile_shell=${MINIMAL_PERF_SHELL_PID:-}
+profile_compositor=${MINIMAL_PERF_COMPOSITOR_PID:-}
 uid=$(id -u)
 
 declare -A parent_of=() selected_pids=() expanded_pids=() session_ticks_before=()
@@ -38,6 +42,11 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 shell_pid() {
     local pid cmdline
+    if [[ -n $profile_shell ]]; then
+        [[ $profile_shell =~ ^[1-9][0-9]*$ && -r $proc/$profile_shell/stat ]] || return 1
+        printf '%s\n' "$profile_shell"
+        return 0
+    fi
     for pid in $(pgrep -u "$uid" -x quickshell 2>/dev/null; pgrep -u "$uid" -x qs 2>/dev/null); do
         # The real shell, not safe mode or the standalone picker.
         cmdline=$(tr '\0' ' ' < "$proc/$pid/cmdline" 2>/dev/null || true)
@@ -98,6 +107,24 @@ collect_session_pids() {
 
     shell_root=$(shell_pid || true)
     [[ $shell_root =~ ^[0-9]+$ ]] && add_tree "$shell_root"
+
+    if [[ -n $profile_shell ]]; then
+        if [[ $profile_compositor =~ ^[1-9][0-9]*$ && -r $proc/$profile_compositor/stat ]]; then
+            selected_pids[$profile_compositor]=1
+        fi
+        # Wallpaper daemons detach from the shell tree after startup.
+        if [[ -n ${XDG_RUNTIME_DIR:-} && -n ${WAYLAND_DISPLAY:-} ]] && have pgrep; then
+            matches=$(pgrep -u "$uid" -x 'awww-daemon|swww-daemon' 2>/dev/null || true)
+            while IFS= read -r pid; do
+                [[ $pid =~ ^[0-9]+$ ]] || continue
+                grep -zFxq "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" "$proc/$pid/environ" 2>/dev/null || continue
+                grep -zFxq "WAYLAND_DISPLAY=$WAYLAND_DISPLAY" "$proc/$pid/environ" 2>/dev/null || continue
+                add_tree "$pid"
+            done <<< "$matches"
+        fi
+        session_pids=("${!selected_pids[@]}")
+        return
+    fi
 
     # Keep this list to Minimal-owned session infrastructure. Hyprland/Sway
     # are counted as roots only: including their descendants would count every
@@ -209,5 +236,5 @@ else
 fi
 printf 'session memory  %s MB PSS (%s managed processes)\n' "${session_memory:-?}" "$session_count"
 printf 'session CPU     %s%% of one core (over %ss)\n' "${session_cpu:-?}" "$seconds"
-printf 'new processes   %s per minute (whole system)\n' "$new_per_minute"
+printf 'new tasks       %s per minute (processes and threads, whole host)\n' "$new_per_minute"
 printf 'load            %s\n' "$load"

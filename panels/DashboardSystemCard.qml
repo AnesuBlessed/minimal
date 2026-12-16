@@ -25,15 +25,19 @@ DashboardCard {
         RowLayout {
             Layout.fillWidth: true
 
-            Kicker {
+            Text {
                 Layout.fillWidth: true
                 text: "System"
+                color: Theme.surfaceText
+                font.family: Typefaces.headingSemiBold
+                font.pixelSize: Config.island.expandedPixelSize(14, false)
+                font.weight: Font.DemiBold
             }
             Text {
                 text: "Details  ›"
                 color: root.systemAccent
                 font.family: Config.appearance.fontFamily
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
         }
 
@@ -52,7 +56,7 @@ DashboardCard {
                 icon: Icons.cpu
                 available: SystemService.cpuAvailable
                 level: SystemService.cpuUsage
-                figureSize: 18
+                figureSize: 21
                 minimumRingSize: 40
                 maximumRingSize: 70
             }
@@ -65,7 +69,7 @@ DashboardCard {
                 icon: Icons.memory
                 available: SystemService.memoryAvailable
                 level: SystemService.memoryUsage
-                figureSize: 18
+                figureSize: 21
                 minimumRingSize: 40
                 maximumRingSize: 70
             }
@@ -78,7 +82,7 @@ DashboardCard {
                 icon: Icons.hardDrive
                 available: SystemService.storageAvailable
                 level: SystemService.diskUsage
-                figureSize: 18
+                figureSize: 21
                 minimumRingSize: 40
                 maximumRingSize: 70
             }
@@ -90,69 +94,46 @@ DashboardCard {
             color: Theme.hairline
         }
 
-        ColumnLayout {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 42
             spacing: Theme.space1
 
-            RowLayout {
+            Text {
                 Layout.fillWidth: true
-                Kicker {
-                    Layout.fillWidth: true
-                    text: "CPU load"
-                    size: 8
-                }
-                Text {
-                    text: "0–100% · last " + SystemService.historyWindowLabel
-                    color: Theme.surfaceVariantText
-                    font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(7, false)
-                    font.features: { "tnum": 1 }
-                }
+                text: "CPU load"
+                color: Theme.surfaceText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                font.weight: Font.DemiBold
             }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                Layout.minimumHeight: 30
-                spacing: Theme.space2
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.minimumHeight: 30
-                    radius: Theme.radiusSmall
-                    color: Theme.fillSubtle
-                    border.width: 1
-                    border.color: Theme.hairline
-                    HistoryGraph {
-                        objectName: "dashboard-system-history"
-                        anchors.fill: parent
-                        anchors.margins: Theme.space1
-                        values: SystemService.cpuHistory.length > 0
-                            ? SystemService.cpuHistory
-                            : SystemService.cpuAvailable ? [SystemService.cpuUsage] : []
-                        capacity: SystemService.historyLength
-                        maxValue: 1
-                        lineColor: SystemService.cpuPercent >= 90 ? Theme.error
-                            : SystemService.cpuPercent >= 75 ? Theme.warning
-                            : root.systemAccent
-                        fillOpacity: 0.16
-                        lineWidth: 1.5
-                        showHead: true
-                    }
-                }
-                Text {
-                    Layout.alignment: Qt.AlignVCenter
-                    text: "Up " + SystemService.uptimeLabel
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
-                    font.family: Typefaces.numeral
-                    font.pixelSize: Config.island.expandedPixelSize(8, false)
-                    font.features: { "tnum": 1 }
-                }
+            Text {
+                text: "Last " + SystemService.historyWindowLabel
+                color: Theme.surfaceVariantText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
+        }
+
+        HistoryGraph {
+            objectName: "dashboard-system-history"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 44
+            values: SystemService.cpuHistory.length > 0
+                ? SystemService.cpuHistory
+                : SystemService.cpuAvailable ? [SystemService.cpuUsage] : []
+            capacity: SystemService.historyLength
+            lineColor: root.systemAccent
+            lineWidth: 2
+        }
+
+        Text {
+            Layout.fillWidth: true
+            text: "Up " + SystemService.uptimeLabel
+            color: Theme.surfaceVariantText
+            elide: Text.ElideRight
+            font.family: Config.appearance.fontFamily
+            font.pixelSize: Config.island.expandedPixelSize(11, false)
         }
     }
 }

@@ -114,7 +114,15 @@ Three terminal commands come with it:
 | `minimal-fetch` | The terminal greeting with live readings; any key stops it |
 | `minimal-doctor` | Writes one report (versions, self-check, helper and shell errors) to `~/minimal-report-*.txt` to share when something breaks |
 
-Add your own wallpapers to `~/Pictures/Wallpapers` and reopen the picker. For
+Add images or videos to `~/Pictures/Wallpapers`. The desktop watches this
+folder and prepares thumbnails automatically. Use **Super + W** to choose
+a wallpaper and see its colours applied across the desktop.
+
+In clipboard history, **Shift + Delete** removes the selected entry and
+**Ctrl + Shift + Delete** clears history. Image previews load from cache
+where available, so you can search while some rows still have no preview.
+
+For
 updates, backups, troubleshooting and more shortcuts, see the
 [installation guide](INSTALL.md).
 

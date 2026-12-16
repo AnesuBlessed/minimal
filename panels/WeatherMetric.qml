@@ -20,7 +20,7 @@ Rectangle {
     // Kept for callers that still pass one; Quiet metrics are monochrome.
     property color accent: Theme.surfaceVariantText
 
-    implicitHeight: column.implicitHeight + Theme.space3 * 2
+    implicitHeight: column.implicitHeight + Theme.space2 * 2
     radius: Theme.radiusLarge
     color: Theme.fillSubtle
     border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
@@ -34,7 +34,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: Theme.space3
+        anchors.margins: Theme.space2
         spacing: 2
 
         RowLayout {
@@ -61,8 +61,8 @@ Rectangle {
                 text: root.value
                 color: Theme.surfaceText
                 font.family: Typefaces.numeral
-                font.pixelSize: Config.island.expandedPixelSize(32, false)
-                font.letterSpacing: 0.5
+                font.pixelSize: Config.island.expandedPixelSize(27, false)
+                font.features: { "tnum": 1 }
             }
             Text {
                 Layout.alignment: Qt.AlignBaseline

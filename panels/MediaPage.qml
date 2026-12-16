@@ -482,32 +482,17 @@ Item {
 
         ColumnLayout {
             anchors.centerIn: parent
-            width: Math.min(parent.width - Theme.space5 * 2, 360)
             visible: !MediaService.available
-            spacing: Theme.space3
-            MediaEmptyArtwork {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 120
-                Layout.preferredHeight: 120
-                accent: Theme.surfaceText
-            }
+            spacing: Theme.space2
+
+            MediaEmptyArtwork { Layout.alignment: Qt.AlignHCenter }
             Text {
                 Layout.alignment: Qt.AlignHCenter
                 text: "Nothing playing"
                 color: Theme.surfaceText
-                font.family: Typefaces.numeral
-                font.pixelSize: root.px(28)
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: 0.8
-            }
-            Text {
-                Layout.fillWidth: true
-                text: "Play a song or video in any app. Artwork, details and controls will appear here."
-                color: Theme.surfaceVariantText
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
-                font.family: Typefaces.soft
-                font.pixelSize: root.px(11)
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: root.px(19)
+                font.weight: Font.DemiBold
             }
         }
     }

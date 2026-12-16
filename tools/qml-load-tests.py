@@ -264,6 +264,13 @@ def _prop(kind, name, default):
     return Property(kind, get, put)
 
 
+@QmlElement
+class IdleMonitor(QObject):
+    timeout = _prop(float, "timeout", 0.0)
+    isIdleChanged = Signal()
+    isIdle = Property(bool, lambda self: False, notify=isIdleChanged)
+
+
 class LayershellAttached(QObject):
     layer = _prop(int, "layer", 2)
     keyboardFocus = _prop(int, "keyboardFocus", 0)

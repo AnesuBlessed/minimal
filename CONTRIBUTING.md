@@ -19,7 +19,7 @@ live-hardware test checklist are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 | `sddm/silent/` | The vendored SDDM greeter theme |
 | `tests/` | Shell test suites; `tests/lib.sh` holds the shared helpers |
 | `tools/` | Developer-only Python tests (installer UI, QML, terminal prompt) and `requirements-dev.txt` |
-| `docs/` | Implementation notes (`DEVELOPMENT.md`), proposals, and past measurements (`docs/performance/`) |
+| `docs/` | Implementation notes, benchmarking instructions and screenshots |
 | `install.sh` | The installer |
 
 ## Tools

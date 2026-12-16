@@ -63,11 +63,9 @@ Rectangle {
                 text: root.title
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
-                font.family: Typefaces.headingSemiBold
+                font.family: Config.appearance.fontFamily
                 font.weight: Font.DemiBold
-                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                font.capitalization: Font.AllUppercase
-                font.letterSpacing: 1.1
+                font.pixelSize: Config.island.expandedPixelSize(11, false)
             }
 
             Text {
@@ -75,7 +73,7 @@ Rectangle {
                 text: root.detail
                 color: Theme.surfaceText
                 elide: Text.ElideRight
-                font.family: Typefaces.softMedium
+                font.family: Config.appearance.fontFamily
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                 font.weight: Font.Medium
             }

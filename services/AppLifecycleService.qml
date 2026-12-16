@@ -19,6 +19,7 @@ QtObject {
     property string reason: ""
     property bool busy: false
     property bool enabled: Config.apps.closeUnused
+    readonly property bool canAutoScan: enabled && !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
     property string errorMessage: ""
     property string actionMessage: ""
     property string stderrText: ""
@@ -41,7 +42,8 @@ QtObject {
         if (started)
             return
         started = true
-        scan(true)
+        if (canAutoScan)
+            scan(true)
     }
 
     function refresh(): void {
@@ -106,7 +108,7 @@ QtObject {
     property Timer autoTimer: Timer {
         interval: Config.apps.scanInterval
         repeat: true
-        running: root.started && root.enabled
+        running: root.started && root.canAutoScan
         onTriggered: root.scan(true)
     }
 

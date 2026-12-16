@@ -162,6 +162,7 @@ fn dispatch(args: &[String]) -> Result {
                         &duration,
                         &monitor,
                         reduced,
+                        rest.iter().any(|a| a == "--preview-palette"),
                     )
                 }
                 "random" => wallpaper::apply_random(),

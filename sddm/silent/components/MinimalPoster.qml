@@ -1,20 +1,7 @@
 import QtQuick
 
-// The lock screen's date poster, rebuilt for the greeter: a quiet greeting,
-// today's number in tall Bebas Neue in the wallpaper accent fading into the
-// background, the weekday stacked down its first digit, the month in wide
-// Montserrat capitals over it, then the time, a hairline and the weather in
-// Jost when the shell left a recent reading behind.
-//
-//      Good evening
-//    █S██ ███
-//    █A █ █   DECEMBER
-//    █T █ ███ 20:41
-//    █U █   █ ────
-//    █R██ ███ ☁ 24°
-//     D       Partly cloudy
-//     A       High 26° · Low 14°
-//     Y
+// Match hyprlock.conf. Offsets are relative to the vertical centre of
+// the screen, with the number starting 64 logical pixels from the left.
 Item {
     id: poster
 
@@ -22,14 +9,14 @@ Item {
     property date now: new Date()
 
     readonly property string day: Qt.formatDate(now, "dd")
-    readonly property real numberSize: 400 * u
-    readonly property real stretch: 1.22
+    readonly property real numberSize: Math.round(640 * 267 / 489 * u)
+    readonly property real stretch: 1.5
     readonly property real digitHeight: numberSize * 0.7
     readonly property real overshoot: Math.ceil(numberSize * 0.04)
-    readonly property real tracking: numberSize * 0.012
+    readonly property real tracking: numberSize * 6 / 640
 
     implicitWidth: textColumn.x + textColumn.width
-    implicitHeight: greetingText.height + 22 * u + digitHeight * stretch
+    implicitHeight: 460 * u
 
     Accessible.role: Accessible.StaticText
     Accessible.name: Qt.formatDate(now, "dddd d MMMM") + ", " + Qt.formatTime(now, "HH:mm")
@@ -41,27 +28,21 @@ Item {
         font.family: Minimal.numeral
         font.pixelSize: poster.numberSize
     }
-    TextMetrics {
-        id: firstDigit
-        text: poster.day.charAt(0)
-        font.family: Minimal.numeral
-        font.pixelSize: poster.numberSize
-    }
-
     Text {
         id: greetingText
-        x: 4 * u
+        x: 6 * poster.u
+        y: poster.height / 2 - 209 * poster.u - height / 2
         text: Minimal.greeting(poster.now)
         color: Minimal.text
         font.family: Minimal.soft
-        font.pixelSize: 24 * u
+        font.pixelSize: 18 * poster.u
     }
 
     // The day number, drawn on a Canvas so the fill can fade like hyprlock's.
     Canvas {
         id: dayCanvas
-        x: -poster.overshoot
-        y: greetingText.height + 22 * poster.u - poster.overshoot * poster.stretch
+        x: -poster.overshoot - dayMetrics.tightBoundingRect.x
+        y: poster.height / 2 + 13 * poster.u - height / 2
         width: dayMetrics.advanceWidth + poster.tracking + poster.overshoot * 2
         height: (poster.digitHeight + poster.overshoot * 2) * poster.stretch
         antialiasing: true
@@ -99,40 +80,35 @@ Item {
         }
     }
 
-    // Weekday, one letter per line, down the middle of the first digit.
-    Column {
+    // All names read upwards from the same foot, including Wednesday.
+    // The lock mask is 50 x 793, displayed 11 pixels wide at (79, -51).
+    Text {
         id: weekday
-        readonly property string name: Qt.formatDate(poster.now, "dddd").toUpperCase()
-        x: firstDigit.advanceWidth / 2 - width / 2
-        y: dayCanvas.y + poster.overshoot * poster.stretch
-            + (poster.digitHeight * poster.stretch - height) * 0.42
-        spacing: 2 * poster.u
-        Repeater {
-            model: weekday.name.split("")
-            delegate: Text {
-                required property string modelData
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: modelData
-                color: Minimal.text
-                font.family: Minimal.heading
-                font.weight: Font.Bold
-                font.pixelSize: 15 * poster.u
-            }
-        }
+        x: 15 * poster.u
+        y: poster.height / 2 + (51 + 793 * 11 / 100 - 1) * poster.u
+        transformOrigin: Item.TopLeft
+        rotation: -90
+        text: Qt.formatDate(poster.now, "dddd").toUpperCase()
+        color: Minimal.text
+        font.family: Minimal.headingSemiBold
+        font.weight: Font.DemiBold
+        font.pixelSize: 12.5 * poster.u
+        font.letterSpacing: 10.6 * poster.u
     }
 
     Column {
         id: textColumn
-        x: dayMetrics.advanceWidth * 0.52
-        y: dayCanvas.y + poster.overshoot * poster.stretch + poster.digitHeight * poster.stretch * 0.2
+        x: 57 * poster.u
+        y: poster.height / 2 - 40 * poster.u - month.height / 2
         spacing: 0
 
         Text {
+            id: month
             text: Qt.formatDate(poster.now, "MMMM").toUpperCase()
             color: Minimal.text
             font.family: Minimal.heading
             font.weight: Font.Bold
-            font.pixelSize: 84 * poster.u
+            font.pixelSize: 63 * poster.u
             font.letterSpacing: 1 * poster.u
         }
         Text {
@@ -142,23 +118,23 @@ Item {
             color: Minimal.text
             font.family: Minimal.headingSemiBold
             font.weight: Font.DemiBold
-            font.pixelSize: 28 * poster.u
+            font.pixelSize: 20 * poster.u
             font.letterSpacing: 3 * poster.u
         }
         Item {
             width: 1
-            height: 18 * poster.u
+            height: 10 * poster.u
         }
         Rectangle {
             x: 8 * poster.u
-            width: 110 * poster.u
+            width: 68 * poster.u
             height: Math.max(1, 2 * poster.u)
             radius: height / 2
             color: Qt.rgba(1, 1, 1, 0.55)
         }
         Item {
             width: 1
-            height: 22 * poster.u
+            height: 16 * poster.u
         }
         Row {
             visible: Minimal.weatherFresh
@@ -170,7 +146,7 @@ Item {
                 text: Minimal.weatherIcon
                 color: Minimal.text
                 font.family: Minimal.icons
-                font.pixelSize: 34 * poster.u
+                font.pixelSize: 30 * poster.u
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
@@ -178,7 +154,7 @@ Item {
                 color: Minimal.text
                 font.family: Minimal.heading
                 font.weight: Font.Bold
-                font.pixelSize: 38 * poster.u
+                font.pixelSize: 27 * poster.u
             }
         }
         Text {
@@ -188,7 +164,7 @@ Item {
             text: Minimal.weatherCondition
             color: Minimal.text
             font.family: Minimal.soft
-            font.pixelSize: 22 * poster.u
+            font.pixelSize: 16 * poster.u
         }
         Text {
             visible: Minimal.weatherFresh && text.length > 0
@@ -197,7 +173,7 @@ Item {
             text: Minimal.weatherDetail
             color: Minimal.muted
             font.family: Minimal.soft
-            font.pixelSize: 17 * poster.u
+            font.pixelSize: 14 * poster.u
         }
     }
 }

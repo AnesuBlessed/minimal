@@ -342,7 +342,7 @@ fn png_encoder<W: std::io::Write>(writer: W) -> image::codecs::png::PngEncoder<W
     )
 }
 
-/// The clipboard tile, the launcher slices and the avatar.
+/// The clipboard tile, the launcher banner and the avatar.
 fn stage_small_images(
     tx: &mut FileTransaction,
     img: &DynamicImage,
@@ -389,30 +389,24 @@ fn stage_small_images(
     // -------------------------------------------------------------------------
     let launcher = launcher_slice_rect(mon, screen.width(), screen.height(), delta_x, delta_y);
 
-    // A. Exact crisp wallpaper slice for the left banner.
-    let launcher_slice = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
-    let launcher_slice_path = cache_dir.join("wall.launcher.png");
-    stage_image(tx, &launcher_slice, &launcher_slice_path)?;
-
-    // B. Frosted Glass Vertical Rail (56px wide, aligned to the same crop).
-    let rail_w = mon.physical(56).min(screen.width()).max(1);
-    let rail_slice = blur_sharpness_respecting_size(
-        &screen.crop_imm(launcher.x, launcher.y, rail_w, launcher.height),
-        10.0 * mon.scale as f32,
-    );
-
-    // Subtle dark tint for glass depth
-    let mut rail_tinted = rail_slice.to_rgba8();
-    for p in rail_tinted.pixels_mut() {
-        p[0] = ((p[0] as f32 * 0.75) + 12.0) as u8;
-        p[1] = ((p[1] as f32 * 0.75) + 16.0) as u8;
-        p[2] = ((p[2] as f32 * 0.75) + 24.0) as u8;
+    // Bake the frosted rail into the banner at the same physical scale.
+    // Rofi can decode and paint one image with no separate rail texture.
+    let mut banner = screen
+        .crop_imm(launcher.x, launcher.y, launcher.width, launcher.height)
+        .into_rgb8();
+    let rail_width = mon.physical(56).min(launcher.width);
+    let rail = screen.crop_imm(launcher.x, launcher.y, rail_width, launcher.height);
+    let mut rail = blur_sharpness_respecting_size(&rail, 10.0 * mon.scale as f32).into_rgb8();
+    for pixel in rail.pixels_mut() {
+        pixel[0] = ((pixel[0] as f32 * 0.75) + 12.0) as u8;
+        pixel[1] = ((pixel[1] as f32 * 0.75) + 16.0) as u8;
+        pixel[2] = ((pixel[2] as f32 * 0.75) + 24.0) as u8;
     }
-    let launcher_blur_path = cache_dir.join("wall.launcher.blur.png");
+    image::imageops::replace(&mut banner, &rail, 0, 0);
     stage_image(
         tx,
-        &DynamicImage::ImageRgba8(rail_tinted),
-        &launcher_blur_path,
+        &DynamicImage::ImageRgb8(banner),
+        &cache_dir.join("wall.launcher.png"),
     )?;
 
     // A user avatar override at ~/.config/minimal/avatar.png wins over the

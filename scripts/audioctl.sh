@@ -12,7 +12,7 @@
 #         card<TAB>address<TAB>headset available(0|1)<TAB>headset active(0|1)
 #         One line per sink and per Bluetooth card, then a final "end"
 #         line. Without pactl/jq only "end" (nothing to report). A failed
-#         query exits 1 without "end", so the caller keeps its last state.
+#         query exits nonzero without "end", so the caller keeps its last state.
 #    profile <address> headset|hifi
 #      -> switches a Bluetooth card to its best call (microphone) profile or
 #         its best music profile. Exit 3: the device has no such profile;
@@ -20,38 +20,44 @@
 # =============================================================================
 set -euo pipefail
 
-# shellcheck source=scripts/lib-common.sh
-[[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]] \
-    && source "${BASH_SOURCE[0]%/*}/lib-common.sh" \
-    || source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+if [[ -f "${BASH_SOURCE[0]%/*}/lib-common.sh" ]]; then
+    # shellcheck source=scripts/lib-common.sh
+    source "${BASH_SOURCE[0]%/*}/lib-common.sh"
+else
+    # shellcheck source=scripts/lib-common.sh
+    source "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib-common.sh"
+fi
 
 
 # Card profiles are an object keyed by name in pactl's JSON; accept arrays too.
 # "available" is a boolean in current pactl and "yes"/"no" in older ones.
+# shellcheck disable=SC2016 # jq variables are evaluated by jq.
 profiles_jq='(.profiles // {}) | if type == "object"
     then to_entries | map(.value + {name: .key}) else . end
-    | map(select((.available // true) as $a | $a != false and $a != "no" and $a != "false"))'
+    | map(select(.available as $a | $a != false and $a != "no" and $a != "false"))'
 
 case "${1:-}" in
     state)
-        have pactl && have jq || { echo end; exit 0; }
+        if ! have pactl || ! have jq; then echo end; exit 0; fi
         sinks=$(pactl -f json list sinks 2>/dev/null) || exit 1
         cards=$(pactl -f json list cards 2>/dev/null) || exit 1
-        jq -r '
-            .[]? | . as $s
-            | ([.ports[]? | select(.name == $s.active_port)][0] // {}) as $p
-            | ((($p.name // "") + " " + ($p.type // "")) | test("head(phone|set)"; "i")
-                and ($p.availability // "") != "not available") as $hp
-            | ["sink", $s.name, ($p.description // ""), (if $hp then 1 else 0 end)]
-            | @tsv' <<<"$sinks" 2>/dev/null || exit 1
-        jq -r "
-            .[]? | select(.name | startswith(\"bluez_card.\"))
-            | (.name | ltrimstr(\"bluez_card.\") | gsub(\"_\"; \":\")) as \$addr
-            | [$profiles_jq | .[] | select(.name | startswith(\"headset-head-unit\"))] as \$hs
-            | [\"card\", \$addr, (if (\$hs | length) > 0 then 1 else 0 end),
-                (if (.active_profile // \"\" | startswith(\"headset-head-unit\")) then 1 else 0 end)]
-            | @tsv" <<<"$cards" 2>/dev/null || exit 1
-        echo end
+        exec jq -rs "
+            if length != 2 or any(.[]; type != \"array\") then error(\"invalid routing data\")
+            else .[0] as \$sinks | .[1] as \$cards
+                | (\$sinks[] | . as \$s
+                    | ([.ports[]? | select(.name == \$s.active_port)][0] // {}) as \$p
+                    | (((\$p.name // \"\") + \" \" + (\$p.type // \"\")) | test(\"head(phone|set)\"; \"i\")
+                        and (\$p.availability // \"\") != \"not available\") as \$hp
+                    | [\"sink\", \$s.name, (\$p.description // \"\"), (if \$hp then 1 else 0 end)]
+                    | @tsv),
+                  (\$cards[] | select(.name | startswith(\"bluez_card.\"))
+                    | (.name | ltrimstr(\"bluez_card.\") | gsub(\"_\"; \":\")) as \$addr
+                    | [$profiles_jq | .[] | select(.name | startswith(\"headset-head-unit\"))] as \$hs
+                    | [\"card\", \$addr, (if (\$hs | length) > 0 then 1 else 0 end),
+                        (if (.active_profile // \"\" | startswith(\"headset-head-unit\")) then 1 else 0 end)]
+                    | @tsv),
+                  \"end\"
+            end" <<<"$sinks"$'\n'"$cards" 2>/dev/null
         ;;
     profile)
         address="${2:-}" mode="${3:-}"

@@ -1285,16 +1285,27 @@ wheel.scrollArea.contentY = 0;
 assert.equal(wheel.applyScroll(0, 120), false, 'wheel events propagate at the top edge');
 wheel.scrollArea.contentY = 600;
 assert.equal(wheel.applyScroll(0, -120), false, 'wheel events propagate at the bottom edge');
+wheel.scrollArea.originY = -80;
+wheel.scrollArea.contentY = -60;
+assert.equal(wheel.applyScroll(0, 120), true);
+assert.equal(wheel.scrollArea.contentY, -80, 'a shifted list can reach its actual first row');
+wheel.scrollArea.contentY = 510;
+wheel.applyScroll(0, -120);
+assert.equal(wheel.scrollArea.contentY, 520, 'a shifted list stops at its actual last row');
 let saved = '';
 const now = Date.now();
 const ctx = { history: [], unread: 0, current: null, historyLoaded: false,
   Config: {notifications: {historyLimit: 50}},
   historyFile: {text: () => JSON.stringify({version: 1, unread: 1, history: [
-    {id: 9, timestamp: now, active: true}, {id: 8, timestamp: now - 1, active: false}
+    {id: 9, timestamp: now, active: true, image:'image://qsimage/6/1'},
+    {id: 8, timestamp: now - 1, active: false, image:'file:///tmp/preview.png'}
   ]}), setText: text => { saved = text; }}, console };
 vm.createContext(ctx);
 vm.runInContext(methods('/services/NotificationService.qml', 'function markAllRead()', 'function queueExactFocus('), ctx);
 ctx.loadHistory();
+assert.equal(ctx.history[0].image, '', 'restored images must not refer to expired handles');
+assert.equal(ctx.history[1].image, 'file:///tmp/preview.png');
+assert.equal(ctx.serializeEntry({image:'image://qsimage/1/1'}).image, '');
 assert.equal(ctx.unread, 1);
 assert.equal(ctx.history[0].active, false);
 assert.equal(ctx.history[0].popupEligible, false);
@@ -1483,24 +1494,41 @@ assert(insightSource.includes('markVisited("weather")')
   && insightSource.includes('markVisited("system")'),
   'common Home detail pages should be ready with the prewarmed Insight surface');
 const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
-const pollMatch = mediaSource.match(/property Timer availabilityPoll: Timer \{([\s\S]*?)\n    \}/);
-assert(pollMatch && pollMatch[1].includes('repeat: true'), 'media availability poll repeats');
-const pollCtx = {root:{playing:false,available:false,eventsEnabled:true}};
-vm.createContext(pollCtx);
-const pollInterval = pollMatch[1].match(/interval: (.+)/)[1];
-const pollRunning = pollMatch[1].match(/running: (.+)/)[1];
-assert.equal(vm.runInContext(pollInterval, pollCtx), 5000);
-assert.equal(vm.runInContext(pollRunning, pollCtx), false,
-  'media safety poll sleeps when there is no player after startup');
-pollCtx.root.eventsEnabled = false;
-assert.equal(vm.runInContext(pollRunning, pollCtx), true,
-  'media safety poll performs one startup check');
-pollCtx.root.eventsEnabled = true; pollCtx.root.available = true;
-assert.equal(vm.runInContext(pollRunning, pollCtx), true,
-  'media safety poll stays active while a player exists');
-assert.equal(vm.runInContext(pollInterval, pollCtx), 5000);
-pollCtx.root.playing = true;
-assert.equal(vm.runInContext(pollInterval, pollCtx), 1000);
+assert(!mediaSource.includes('availabilityPoll'), 'player selection should sleep between events');
+assert(mediaSource.includes('onSelectablePlayersChanged: resolveActivePlayer()'));
+assert(mediaSource.includes('function onMetadataChanged()'));
+const mediaCtx = {activePlayer:null, selectionPinned:false, Config:{media:{preferPlaying:true}},
+  MprisPlaybackState:{Stopped:0}, players:[]};
+vm.createContext(mediaCtx);
+vm.runInContext(methods('/services/MediaService.qml', 'function isIdle(', 'function setPresentationsEnabled(')
+  .replace(/: MprisPlayer/g, ''), mediaCtx);
+const selection = mediaSource.match(/readonly property var selectablePlayers: ([\s\S]*?)\n    readonly property int playerCount/)[1];
+function resolveMedia() {
+  mediaCtx.selectablePlayers = vm.runInContext(selection, mediaCtx);
+  mediaCtx.playerCount = mediaCtx.selectablePlayers.length;
+  mediaCtx.resolveActivePlayer();
+}
+const browser = {canControl:true, playbackState:0};
+const song = {canControl:true, playbackState:1, trackArtist:'Artist', isPlaying:true};
+mediaCtx.players = [browser, {canControl:false, playbackState:1}];
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, null);
+browser.trackTitle = 'Video';
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, browser);
+mediaCtx.players.push(song);
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, song);
+mediaCtx.selectNextPlayer();
+assert.equal(mediaCtx.activePlayer, browser);
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, browser, 'manual selection survives metadata changes');
+browser.canControl = false;
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, song);
+mediaCtx.players = [];
+resolveMedia();
+assert.equal(mediaCtx.activePlayer, null);
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
@@ -2054,6 +2082,7 @@ assert(wallpaperSource.includes('watchChanges: true')
   && wallpaperSource.includes('onFileChanged: reload()'),
   'the shell must observe wallpaper selections made by the standalone picker');
 const wallpaper = {
+  Theme: {wallpaperPreview:null, loadPalette(text) { this.saved = JSON.parse(text); }},
   root: null, busy: false, applying: false, currentWallpaper: '/wall/old.jpg',
   pendingWallpaper: '', previousWallpaper: '', operationState: 'idle',
   operationKind: '', operationOutput: '', operationError: '', errorMessage: '',
@@ -2081,15 +2110,29 @@ assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg', 'overlay source pr
 assert(wallpaper.operationProcess.command.includes('/wall/new one.jpg'));
 wallpaper.syncCommittedWallpaper('/wall/old.jpg');
 assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg', 'old state cannot overwrite a pending preview');
+assert(wallpaper.operationProcess.command.includes('--preview-palette'));
+const preview = {dark:{primary:'#123456'}, light:{primary:'#654321'}};
+wallpaper.operationLine('PREVIEW=' + JSON.stringify(preview));
+assert.equal(wallpaper.Theme.wallpaperPreview.dark.primary, '#123456');
+assert.equal(wallpaper.Theme.saved, undefined);
+wallpaper.operationLine('COMMITTED=true');
+assert(wallpaper.operationOutput.includes('COMMITTED=true'));
 wallpaper.operationOutput = 'STATE=ready\\nCOMMITTED=true\\nPALETTE=updated\\n';
 wallpaper.operationProcess.running = false; wallpaper.finishOperation(0);
 assert.equal(wallpaper.currentWallpaper, '/wall/new one.jpg');
 assert.equal(wallpaper.pendingWallpaper, '');
 assert.deepStrictEqual(wallpaper.applied, ['/wall/new one.jpg', true]);
+assert.equal(wallpaper.Theme.saved.dark.primary, '#123456');
+assert.equal(wallpaper.Theme.wallpaperPreview, null);
 wallpaper.currentWallpaper = '/wall/old.jpg';
 assert.equal(wallpaper.applyWallpaper('/wall/bad.jpg', 'fade', 0.9, false, false), true);
+preview.dark.primary = '#abcdef';
+wallpaper.operationLine('PREVIEW=' + JSON.stringify(preview));
+assert.equal(wallpaper.Theme.wallpaperPreview.dark.primary, '#abcdef');
 wallpaper.operationError = 'native failed'; wallpaper.operationProcess.running = false;
 wallpaper.finishOperation(1);
+assert.equal(wallpaper.Theme.wallpaperPreview, null);
+assert.equal(wallpaper.Theme.saved.dark.primary, '#123456');
 assert.equal(wallpaper.currentWallpaper, '/wall/old.jpg', 'failed wallpaper changes restore the previous source');
 assert.equal(wallpaper.pendingWallpaper, '');
 wallpaper.syncCommittedWallpaper('/wall/standalone.jpg');
@@ -2132,20 +2175,21 @@ for (const token of ['dashboard-system-cpu', 'dashboard-system-memory',
   'dashboard-system-storage', 'UsageRing {', 'SystemService.cpuUsage',
   'SystemService.memoryUsage', 'SystemService.diskUsage', 'HistoryGraph {',
   'SystemService.cpuHistory', 'SystemService.historyWindowLabel',
-  'text: "CPU load"', 'text: "0–100% · last "',
-  'Layout.fillHeight: true', 'Layout.minimumHeight: 30', 'Theme.hairline'])
+  'text: "CPU load"', 'text: "Last "',
+  'Layout.fillHeight: true', 'Layout.minimumHeight: 44', 'Theme.hairline'])
   assert(sysCard.includes(token), 'Dashboard system view missing ' + token);
 assert(!/Item\s*\{\s*Layout\.fillHeight:\s*true\s*\}/.test(sysCard),
   'the CPU graph must not be pushed down by a fill-height spacer');
 assert(!sysCard.includes('Measuring system load'), 'home graph uses its labeled empty plot, not a loading message');
 const sysPage = fs.readFileSync(process.env.ROOT + '/panels/SystemPage.qml', 'utf8');
+assert.equal((sysPage.match(/UsageRing {/g) || []).length, 3);
 for (const token of ['system-processor-panel', 'system-usage-panel',
   'system-network-panel', 'system-device-panel', 'SystemService.cpuHistory',
   'SystemService.downHistory', 'SystemService.upHistory',
-  'SystemService.historyWindowLabel', 'NetworkService.captivePortal',
+  'SystemService.historyWindowLabel', 'NetworkService.statusLabel',
   'NetworkService.signalPercent', 'HyprlandService.primaryMonitor',
   'SystemService.gpuModel', 'SystemService.osName', 'SystemService.kernelRelease',
-  'BatteryService.healthPercentageInt', '100%', '50%', '0%'])
+  'BatteryService.healthPercentageInt', '0–100%', 'SystemService.memoryUsage', 'SystemService.diskUsage'])
   assert(sysPage.includes(token), 'System details view missing ' + token);
 assert(!sysPage.includes('Waiting for network samples')
   && !sysPage.includes('Measuring network traffic'), 'network panel should render its labeled plot without a first-open loading label');
@@ -2157,7 +2201,7 @@ vm.runInContext(methods('/components/HistoryGraph.qml',
   'function points(series: var): var {', '// Midpoint quadratic smoothing'), graphProbe);
 const firstGraphPoint = graphProbe.points([0.42]);
 assert.equal(firstGraphPoint.length, 1);
-assert.equal(firstGraphPoint[0].x, 150);
+assert(firstGraphPoint[0].x >= 145 && firstGraphPoint[0].x < graphProbe.width);
 assert(firstGraphPoint[0].y > 0 && firstGraphPoint[0].y < graphProbe.height);
 // CPU/RAM gauges should not claim zero before data is available.
 const metrics = {cpuUsage:0, cpuAvailable:false, previousCpuTotal:0, previousCpuIdle:0,
@@ -2175,7 +2219,7 @@ metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
 // Network rates: per-second deltas, virtual interfaces ignored, and a
 // counter reset clears the rate instead of repeating the last one.
 Object.assign(metrics, {networkDownRate:0, networkUpRate:0, networkAvailable:false,
-  networkInterface:'', previousNetworkRx:-1, previousNetworkTx:-1, previousNetworkTime:0,
+  networkInterface:'', previousNetworkTime:0,
   previousInterfaceBytes:{}, historyLength:3, cpuHistory:[], downHistory:[], upHistory:[],
   virtualInterfacePattern:/^(lo|br|veth|docker|virbr|vnet|tap|tun|wg|tailscale|zt|vmnet|vboxnet|podman|cni|flannel)/});
 const iface = (name, rx, tx) => ' ' + name + ': ' + rx + ' 1 0 0 0 0 0 0 ' + tx + ' 1 0 0 0 0 0 0\n';
@@ -2194,6 +2238,11 @@ metrics.parseNetwork(netdev([5096, 2548], 900000, 9999999), 14000);
 assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkInterface, 'wlan0');
 metrics.parseNetwork(netdev([10, 10], 10, 0), 16000);
 assert.equal(metrics.networkDownRate, 0); assert.equal(metrics.networkUpRate, 0);
+metrics.parseNetwork(iface('wlan0', 110, 60), 16500);
+assert.equal(metrics.networkDownRate, 200); assert.equal(metrics.networkUpRate, 100);
+metrics.parseNetwork(netdev([210, 110], 900000, 0), 17000);
+assert.equal(metrics.networkDownRate, 200); assert.equal(metrics.networkUpRate, 100);
+assert.equal(metrics.networkInterface, 'wlan0');
 metrics.parseNetwork('garbage', 18000); assert.equal(metrics.networkAvailable, false);
 assert.equal(metrics.formatRate(0), '0 KB/s'); assert.equal(metrics.formatRate(512), '512 B/s');
 assert.equal(metrics.formatRate(5427), '5.3 KB/s'); assert.equal(metrics.formatRate(3 * 1048576), '3.0 MB/s');
@@ -2216,6 +2265,42 @@ metrics.cpuUsage = 0.5; metrics.recordHistory(50);
 assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.5]);
 metrics.cpuUsage = 0.7; metrics.recordHistory(0);
 assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.7]);
+const hardware = {console, storageAvailable:false, temperatureAvailable:false,
+  cpuTemperaturePath:'', gpuTemperaturePath:'', gpuLoadPath:'', gpuUsageAvailable:false,
+  gpuTemperatureAvailable:false, lastStorageRead:0, consumerVisible:true,
+  Config:{system:{storageInterval:30000}}, Date:{now:()=>100000},
+  storageTimer:{stop(){},start(){this.scheduled=true;}}, diskQuery:{running:false}};
+vm.createContext(hardware);
+vm.runInContext(methods('/services/SystemService.qml', 'function parseTemperature(', 'function formatBytes('), hardware);
+hardware.applySensorPaths(JSON.stringify({thermal:'/sys/cpu',gpuLoad:'/sys/load'}));
+assert.equal(hardware.cpuTemperaturePath, '/sys/cpu');
+assert.equal(hardware.gpuLoadPath, '/sys/load');
+hardware.parseTemperature('65000');
+assert.equal(hardware.temperature,65);
+hardware.parseTemperature(' ');
+assert.equal(hardware.temperatureAvailable,false);
+hardware.parseGpuUsage('0');
+assert.equal(hardware.gpuUsageAvailable,true);
+hardware.parseGpuUsage('');
+assert.equal(hardware.gpuUsageAvailable,false);
+assert.equal(hardware.parseDisk('header\n100 40 60 40% /'),true);
+assert.equal(hardware.diskUsage,0.4);
+assert.equal(hardware.parseDisk('bad'),false);
+vm.runInContext(methods('/services/SystemService.qml', 'function scheduleStorage(', 'property Timer storageTimer:'), hardware);
+hardware.scheduleStorage();
+assert(hardware.diskQuery.running);
+hardware.diskQuery.running=false;
+hardware.lastStorageRead=95000;
+hardware.scheduleStorage();
+assert(!hardware.diskQuery.running && hardware.storageTimer.scheduled);
+assert.equal(hardware.storageTimer.interval,25000);
+hardware.lastStorageRead=70000;
+hardware.consumerVisible=false;
+hardware.scheduleStorage();
+assert(!hardware.diskQuery.running);
+hardware.consumerVisible=true;
+hardware.scheduleStorage();
+assert(hardware.diskQuery.running);
 // The standalone wallpaper picker follows the same persisted corner choice.
 const picker = {validTransitions:['fade','slide'], settingsCornerStyle:'balanced',
   settingsTransition:'fade', settingsDuration:0.9, settingsReducedMotion:false,
@@ -2789,8 +2874,8 @@ mkdir -p "$tmp/audio/nopactl"
 [[ "$(PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" state)" == end ]]
 code=0; PATH="$tmp/audio/nopactl" "$(command -v bash)" "$ROOT/scripts/audioctl.sh" profile AA:BB:CC:DD:EE:FF hifi 2>/dev/null || code=$?
 [[ $code == 5 ]]
-# Profiles reported as "no" (older pactl) are not offered or selected.
-sed -i 's/"headset-head-unit":{"priority":30,"available":true}/"headset-head-unit":{"priority":30,"available":"no"}/;
+# Profiles reported as false or "no" are not offered or selected.
+sed -i 's/"headset-head-unit":{"priority":30,"available":true}/"headset-head-unit":{"priority":30,"available":false}/;
     s/"headset-head-unit-cvsd":{"priority":20,"available":true}/"headset-head-unit-cvsd":{"priority":20,"available":"no"}/' \
     "$tmp/audio/bin/pactl"
 state=$(audioctl state)
@@ -3100,7 +3185,7 @@ if grep -q '^wipe\|zenity' "$cw/calls"; then fail "an empty history must not ask
 # No cliphist at all: nothing to do, exit 0.
 rm -f "$cw/bin/cliphist"
 cw_reset
-cw_run || fail "missing cliphist must be a no-op"
+PATH="$cw/bin" "$BASH" "$ROOT/scripts/clipboard-wipe.sh" || fail "missing cliphist must be a no-op"
 [[ ! -s $cw/calls ]] || fail "missing cliphist must not run anything: $(cat "$cw/calls")"
 
 # clipboard-mode.sh runs the native clipboard view from the checkout build, or

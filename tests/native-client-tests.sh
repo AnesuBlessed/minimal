@@ -123,6 +123,10 @@ launch_launcher() {
     "$ctl" toggle launcher
     wait_for "! kill -0 $launcher_pid 2>/dev/null" || fail "launcher did not close"
 }
+# A special file in place of the banner must never block Super+A.
+export HOME="$tmp/home"
+mkdir -p "$HOME/.cache/minimal"
+mkfifo "$HOME/.cache/minimal/wall.launcher.png"
 cache="$tmp/cache/rofi-drun-desktop.cache"
 dirty="$cache.dirty"
 launch_launcher
@@ -174,6 +178,19 @@ launch_launcher
 touch "$cache"
 launch_launcher
 [[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "cache rewrite must acknowledge the removal"
+
+section "launcher during wallpaper updates"
+export XDG_STATE_HOME="$tmp/state"
+mkdir -p "$XDG_STATE_HOME/minimal"
+exec {wallpaper_lock}>"$XDG_STATE_HOME/minimal/mutation.lock"
+flock -x "$wallpaper_lock"
+launch_launcher
+[[ $launcher_args == *'background-image: none;'* ]] || fail "a pending wallpaper should use the live backdrop"
+[[ $launcher_args != *-drun-reload-desktop-cache* ]] || fail "the live backdrop should keep the desktop cache"
+flock -u "$wallpaper_lock"
+exec {wallpaper_lock}>&-
+launch_launcher
+[[ $launcher_args != *'background-image: none;'* ]] || fail "an idle wallpaper should use the cached banner"
 
 section "minimal-native ctl stale pid"
 # A recycled PID that belongs to an unrelated process must never be signalled.

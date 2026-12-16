@@ -48,6 +48,7 @@ case "$*" in
     *'-x qs') exit 1 ;;
     *'-P 123') echo 124 ;;
     *'Hyprland|sway|quickshell|qs|hypridle'*) printf '123\n200\n201\n' ;;
+    *'-x awww-daemon|swww-daemon') printf '202\n203\n' ;;
     *) exit 1 ;;
 esac
 MOCK
@@ -67,4 +68,16 @@ grep -qx 'session_memory_mb=16' <<< "$output"
 grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
 grep -qx 'new_processes_per_minute=300' <<< "$output"
+# Only the detached wallpaper daemon on this display belongs in the sample.
+for pid in 202 203; do
+    mkdir "$proc/$pid"
+    printf '%s (awww-daemon) S 1 1 1 0 0 0 0 0 0 0 3 1 0\n' "$pid" > "$proc/$pid/stat"
+    printf 'Pss: 2048 kB\n' > "$proc/$pid/smaps_rollup"
+    printf 'XDG_RUNTIME_DIR=/test\0WAYLAND_DISPLAY=wayland-%s\0' "$pid" > "$proc/$pid/environ"
+done
+scoped=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" MINIMAL_PERF_SHELL_PID=123 \
+    XDG_RUNTIME_DIR=/test WAYLAND_DISPLAY=wayland-202 \
+    MINIMAL_PERF_COMPOSITOR_PID=200 bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -qx "session_memory_mb=17" <<< "$scoped"
+grep -qx "session_processes=4" <<< "$scoped"
 printf 'Performance snapshot aggregation tests passed.\n'

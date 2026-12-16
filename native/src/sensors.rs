@@ -11,38 +11,72 @@ const THERMAL_ROOT: &str = "/sys/class/thermal";
 const HWMON_ROOT: &str = "/sys/class/hwmon";
 const POWER_SUPPLY_ROOT: &str = "/sys/class/power_supply";
 
-/// Find the first readable thermal sensor path under the given roots.
-/// Checks thermal_zone*/temp, then hwmon*/temp1_input as a fallback.
+fn devices(root: &Path, prefix: &str) -> Vec<std::path::PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .strip_prefix(prefix)
+                .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(|entry| entry.path())
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// Zone numbers are assigned at boot. ACPI zones can describe the chassis
+/// and GPU hwmon devices can also have a temp1_input.
 fn thermal_in(thermal_root: &Path, hwmon_root: &Path) -> String {
-    if let Ok(entries) = fs::read_dir(thermal_root) {
-        let mut zones: Vec<_> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with("thermal_zone"))
-            .collect();
-        zones.sort();
-        for zone in zones {
-            let candidate = thermal_root.join(&zone).join("temp");
-            if candidate.is_file() {
-                return candidate.to_string_lossy().into_owned();
+    let mut unlabelled = None;
+    for (root, prefix, label, input) in [
+        (thermal_root, "thermal_zone", "type", "temp"),
+        (hwmon_root, "hwmon", "name", "temp1_input"),
+    ] {
+        for dir in devices(root, prefix) {
+            let path = dir.join(input);
+            if !path.is_file() {
+                continue;
+            }
+            let kind = fs::read_to_string(dir.join(label)).unwrap_or_default();
+            match kind.trim() {
+                "x86_pkg_temp" | "cpu-thermal" | "cpu_thermal" | "coretemp" | "k10temp"
+                | "zenpower" | "k8temp" => return path.display().to_string(),
+                "" if unlabelled.is_none() => unlabelled = Some(path),
+                _ => {}
             }
         }
     }
-    // hwmon fallback: hwmon0/temp1_input, hwmon1/temp1_input, ...
-    if let Ok(entries) = fs::read_dir(hwmon_root) {
-        let mut hwmons: Vec<_> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect();
-        hwmons.sort();
-        for hwmon in hwmons {
-            let candidate = hwmon_root.join(&hwmon).join("temp1_input");
-            if candidate.is_file() {
-                return candidate.to_string_lossy().into_owned();
-            }
+    unlabelled
+        .map(|path| path.display().to_string())
+        .unwrap_or_default()
+}
+
+/// Both readings must belong to the same graphics card.
+fn gpu_paths(drm: &Path) -> (String, String) {
+    for card in devices(drm, "card") {
+        let device = card.join("device");
+        let busy = device.join("gpu_busy_percent");
+        let temp = devices(&device.join("hwmon"), "hwmon")
+            .into_iter()
+            .map(|dir| dir.join("temp1_input"))
+            .find(|path| path.is_file());
+        if temp.is_some() || busy.is_file() {
+            return (
+                temp.map(|p| p.display().to_string()).unwrap_or_default(),
+                if busy.is_file() {
+                    busy.display().to_string()
+                } else {
+                    String::new()
+                },
+            );
         }
     }
-    String::new()
+    Default::default()
 }
 
 /// Find the first readable thermal sensor path.
@@ -76,16 +110,15 @@ fn battery_path() -> String {
     battery_in(Path::new(POWER_SUPPLY_ROOT))
 }
 
-/// Print sensor paths as JSON: {"thermal":"...","battery":"..."}
+/// Missing sensors are represented by empty paths.
 pub fn sensors() -> Result<(), String> {
-    let thermal = thermal_path();
-    let battery = battery_path();
-    // JSON is simple enough to hand-build; the values are path strings with
-    // no characters that need escaping.
+    let (gpu_thermal, gpu_load) = gpu_paths(Path::new("/sys/class/drm"));
     println!(
-        "{{\"thermal\":\"{}\",\"battery\":\"{}\"}}",
-        thermal.replace('\\', "\\\\"),
-        battery.replace('\\', "\\\\")
+        "{}",
+        serde_json::json!({
+            "thermal": thermal_path(), "battery": battery_path(),
+            "gpuThermal": gpu_thermal, "gpuLoad": gpu_load
+        })
     );
     Ok(())
 }
@@ -106,6 +139,42 @@ mod tests {
     fn touch(path: &Path) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"1\n").unwrap();
+    }
+
+    #[test]
+    fn cpu_package_wins_over_acpi_and_graphics_sensors() {
+        let dir = scratch("package");
+        let thermal = dir.join("thermal");
+        let hwmon = dir.join("hwmon");
+        touch(&thermal.join("thermal_zone0/temp"));
+        fs::write(thermal.join("thermal_zone0/type"), "acpitz\n").unwrap();
+        touch(&hwmon.join("hwmon0/temp1_input"));
+        fs::write(hwmon.join("hwmon0/name"), "amdgpu").unwrap();
+        assert_eq!(thermal_in(&thermal, &hwmon), "");
+        touch(&hwmon.join("hwmon1/temp1_input"));
+        fs::write(hwmon.join("hwmon1/name"), "coretemp").unwrap();
+        assert_eq!(
+            thermal_in(&thermal, &hwmon),
+            hwmon.join("hwmon1/temp1_input").display().to_string()
+        );
+        touch(&thermal.join("thermal_zone1/temp"));
+        fs::write(thermal.join("thermal_zone1/type"), "x86_pkg_temp\n").unwrap();
+        assert_eq!(
+            thermal_in(&thermal, &hwmon),
+            thermal.join("thermal_zone1/temp").display().to_string()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn gpu_paths_ignore_connectors_and_do_not_mix_cards() {
+        let dir = scratch("graphics");
+        touch(&dir.join("card0-HDMI-A-1/device/gpu_busy_percent"));
+        let temp = dir.join("card1/device/hwmon/hwmon3/temp1_input");
+        touch(&temp);
+        touch(&dir.join("card2/device/gpu_busy_percent"));
+        assert_eq!(gpu_paths(&dir), (temp.display().to_string(), String::new()));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

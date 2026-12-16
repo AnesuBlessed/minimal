@@ -71,8 +71,7 @@ mode-switcher {
     width:                       56px;
     padding:                     75px 8px;
     spacing:                     14px;
-    background-color:            @main-bg;
-    background-image:            url("~/.cache/minimal/wall.launcher.blur.png", height);
+    background-color:            transparent;
     border-radius:               7px 0px 0px 7px;
 }
 

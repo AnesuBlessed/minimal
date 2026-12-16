@@ -293,6 +293,9 @@ QtObject {
     // be on its way (the host's open handler and the layout loader are
     // independent bindings on the same property), so the request is kept
     // pending until `active` is true and dropped when the picker closes.
+    // The shell watcher handles new files. Coalesce fallback scans on
+    // quick reopens, but retry immediately after failure or an empty index.
+    property double lastThumbScan: 0
     property bool thumbsPending: false
     function generateThumbs(): void {
         if (thumbsRunning || thumbsDelay.running)
@@ -307,6 +310,10 @@ QtObject {
         onTriggered: {
             root.thumbsPending = false
             if (!root.active)
+                return
+            const elapsed = Date.now() - root.lastThumbScan
+            if (root.pictureCount + root.videoCount > 0 && elapsed >= 0 && elapsed < 60000
+                    && !String(Quickshell.shellDir).replace(/\/+$/, "").endsWith("/picker"))
                 return
             root.thumbsRunning = true
             root.thumbsProcess.command = [root.nativeBinary, "wallpaper", "thumbs"]
@@ -329,6 +336,10 @@ QtObject {
     }
 
     property Process thumbsProcess: Process {
-        onExited: root.thumbsRunning = false
+        onExited: code => {
+            root.thumbsRunning = false
+            if (code === 0)
+                root.lastThumbScan = Date.now()
+        }
     }
 }

@@ -18,7 +18,7 @@ Rectangle {
     readonly property string previewSource: {
         const image = String(root.entry?.image || "")
         return image.startsWith("/") || image.startsWith("file://")
-            || image.startsWith("image://") ? image : ""
+            || image.startsWith("image://qsimage/") ? image : ""
     }
     readonly property var iconCandidates: NotificationService.iconCandidates(
         root.previewSource !== "" ? "" : (entry?.image || ""), entry?.appIcon || "")
@@ -30,7 +30,8 @@ Rectangle {
     readonly property bool showsIcon: entry?.critical
         || (iconSource.length > 0 && cardIcon.status !== Image.Error)
 
-    implicitHeight: Math.max(60, contentRow.implicitHeight + Theme.space2 * 2)
+    readonly property int inset: Theme.space2 + 2
+    implicitHeight: Math.max(60, contentRow.implicitHeight + inset * 2)
     radius: Theme.radiusMedium
     color: cardHover.hovered && NotificationService.canActivate(entry)
         ? Theme.fillHover : Theme.fillSubtle
@@ -40,7 +41,7 @@ Rectangle {
     RowLayout {
         id: contentRow
         anchors.fill: parent
-        anchors.margins: Theme.space2
+        anchors.margins: root.inset
         spacing: Theme.space2
 
         Rectangle {
@@ -81,7 +82,7 @@ Rectangle {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.alignment: Qt.AlignTop
-            spacing: 0
+            spacing: 3
 
             RowLayout {
                 Layout.fillWidth: true
@@ -93,21 +94,19 @@ Rectangle {
                     textFormat: Text.PlainText
                     color: entry?.critical ? Theme.error : Theme.surfaceVariantText
                     elide: Text.ElideRight
-                    font.family: Typefaces.headingSemiBold
+                    font.family: Config.appearance.fontFamily
                     font.weight: Font.DemiBold
-                    font.pixelSize: Config.island.expandedPixelSize(7, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 1.1
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.letterSpacing: 0.2
                 }
 
                 Text {
                     text: Qt.formatTime(new Date(root.entry?.timestamp || 0), "HH:mm")
                     color: Theme.surfaceVariantText
-                    font.family: Typefaces.headingSemiBold
+                    font.family: Config.appearance.fontFamily
                     font.weight: Font.DemiBold
-                    font.pixelSize: Config.island.expandedPixelSize(7, false)
-                    font.capitalization: Font.AllUppercase
-                    font.letterSpacing: 1.1
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.letterSpacing: 0.2
                     font.features: { "tnum": 1 }
                 }
             }
@@ -119,9 +118,9 @@ Rectangle {
                 color: Theme.surfaceText
                 elide: Text.ElideRight
                 maximumLineCount: 1
-                font.family: Typefaces.softMedium
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
-                font.weight: Font.Medium
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
+                font.weight: Font.DemiBold
             }
 
             Text {
@@ -132,31 +131,9 @@ Rectangle {
                 color: Theme.surfaceVariantText
                 elide: Text.ElideRight
                 wrapMode: Text.Wrap
-                maximumLineCount: 2
-                font.family: Typefaces.soft
-                font.pixelSize: Config.island.expandedPixelSize(11, false)
-            }
-
-            // Media and image-rich notifications (album art, a screenshot,
-            // a received photo) get a real preview instead of a 34 px tile.
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.topMargin: Theme.space1 + 2
-                Layout.preferredHeight: 120
-                visible: root.previewSource !== ""
-                radius: Theme.radiusMedium
-                color: Theme.fillHover
-                clip: true
-
-                Image {
-                    anchors.fill: parent
-                    source: root.previewSource
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    smooth: true
-                    sourceSize.width: 480
-                    sourceSize.height: 240
-                }
+                maximumLineCount: 3
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
             }
 
             // Chat and mail senders that support inline replies get a field
@@ -183,7 +160,7 @@ Rectangle {
                     text: root.entry?.inlineReplyPlaceholder || "Reply…"
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
-                    font.family: Typefaces.soft
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(11, false)
                 }
 
@@ -196,7 +173,7 @@ Rectangle {
                     color: Theme.surfaceText
                     selectionColor: Theme.fillSelected
                     selectedTextColor: Theme.surfaceText
-                    font.family: Typefaces.soft
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(11, false)
                     clip: true
                     Accessible.role: Accessible.EditableText
@@ -220,7 +197,7 @@ Rectangle {
                     text: "Send"
                     color: replyField.text.trim().length > 0
                         ? Theme.surfaceText : Theme.surfaceVariantText
-                    font.family: Typefaces.softMedium
+                    font.family: Config.appearance.fontFamily
                     font.pixelSize: Config.island.expandedPixelSize(11, false)
                     font.weight: Font.Medium
 
@@ -267,7 +244,7 @@ Rectangle {
                             text: NotificationService.plainText(parent.modelData.text)
                             textFormat: Text.PlainText
                             color: Theme.surfaceText
-                            font.family: Typefaces.softMedium
+                            font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(11, false)
                             font.weight: Font.Medium
                         }
@@ -276,6 +253,19 @@ Rectangle {
                     }
                 }
             }
+        }
+
+        // Reserve space only after a preview has decoded successfully.
+        Image {
+            Layout.preferredWidth: 84
+            Layout.preferredHeight: 54
+            Layout.alignment: Qt.AlignVCenter
+            visible: status === Image.Ready
+            source: root.previewSource
+            sourceSize: Qt.size(168, 108)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            clip: true
         }
 
         Text {

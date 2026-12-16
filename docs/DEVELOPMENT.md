@@ -99,12 +99,17 @@ Back up the configuration first. Avoid changing personal/system files or invokin
 5. **Backup and restore:** test preview and a one-item restore with expendable data, `--replace` recovery, symlinks, copied installer config backups, interrupted operations and app restart. Snapshot creation is not atomic with a running compositor/shell; packages, services, SDDM and full-home recovery are outside its scope.
 6. **Wallpaper, picker and styling:** verify multi-output wallpaper/palette consistency, first selection and failure recovery, video/static transitions, thumbnail caching, picker scrolling/rounded masks, launcher app freshness, cursor consistency, transparency and compositor blur. Cross-process and cross-output wallpaper publication is not globally atomic.
 
-## Performance starting point
+## Measuring desktop performance
 
-[docs/performance/2026-12-desktop-audit.md](performance/2026-12-desktop-audit.md)
-is a December 2026 measurement pass on one 2-core Celeron laptop. It records
-what was measured and what still missed its budget; it is history, not a
-current guarantee. Re-measure on the machine in question.
+The hosted picker delays thumbnail maintenance until after opening and skips
+repeat scans for a minute after a successful run with a populated index.
+The library watcher still handles new files. Standalone picker sessions
+and empty indexes bypass this cooldown.
+
+Clipboard history checks the newest 24 image entries for cached previews.
+After 45 ms of list processing it stops starting new decodes. A decode in
+progress can take longer. Missing previews can fill in on later opens.
+Test both cold and warm caches with disposable clipboard content.
 
 Run on the target desktop only, with anyone using the machine aware that the latency test opens and closes matching surfaces:
 
@@ -116,7 +121,6 @@ IDLE=30 ./scripts/bench.sh idle
 
 The latency helper measures **dispatcher execution to Hyprland's layer-map event**, not physical keypress, first rendered frame or input readiness. Rofi's generic namespace can match another Rofi surface. Idle output samples only the first matching process per name, reports PSS where accessible, CPU as a percentage of one core, and `vol_cs` as a count of voluntary context switches during the sample—not actual wakeups. Measure actual elapsed time, frame latency/jank, GPU use, power and wakeups with suitable external tools if those are required. Close animated terminals/TUIs before idle measurements.
 
-Earlier notes reported roughly 145 ms Rofi launcher, 125 ms clipboard and 450 ms picker layer mapping on a Celeron N4000/UHD 600 system, and about 70 MB shell PSS shortly after reload. These are **historical, unverified here and not current guarantees**. Repeat cold/warm measurements and compare like-for-like before optimizing. Profile launcher scanning/icon loading, picker effects and thumbnail decode, Island page construction, notification snapshot activity, display hotplug, idle CPU/PSS and GPU/frame times. Preserve the project's decision against a resident launcher. Some notification/picker overlay and event-driven daemon ideas remain possible future work, not implemented performance results.
 
 ## Useful commands
 

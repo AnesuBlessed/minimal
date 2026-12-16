@@ -31,10 +31,7 @@ Item {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            radius: Theme.radiusMedium
-            color: Theme.fillSubtle
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Theme.hairline
+            color: "transparent"
 
             RowLayout {
                 anchors.fill: parent
@@ -49,7 +46,7 @@ Item {
                             modelData.id === root.selectedPage
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        radius: height / 2
+                        radius: Theme.radiusSmall
                         color: selected ? Theme.fillSelected
                             : tabHover.hovered ? Theme.fillHover : "transparent"
 
@@ -70,11 +67,9 @@ Item {
                                 text: modelData.label
                                 color: selected ? Theme.surfaceText
                                     : Theme.surfaceVariantText
-                                font.family: Typefaces.headingSemiBold
-                                font.pixelSize: Config.island.expandedPixelSize(9, false)
-                                font.weight: Font.DemiBold
-                                font.capitalization: Font.AllUppercase
-                                font.letterSpacing: 1.2
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(12, false)
+                                font.weight: selected ? Font.DemiBold : Font.Normal
                             }
                         }
 

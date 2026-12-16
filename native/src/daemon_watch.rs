@@ -20,7 +20,10 @@ use std::{
     os::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         raw::{c_int, c_long, c_ulong},
-        unix::fs::{MetadataExt, OpenOptionsExt},
+        unix::{
+            ffi::OsStrExt,
+            fs::{MetadataExt, OpenOptionsExt},
+        },
     },
     path::{Path, PathBuf},
     process::Stdio,
@@ -118,12 +121,29 @@ fn process_state(stat: &str) -> Option<char> {
     after.trim_start().chars().next()
 }
 
+fn same_wayland_session(environment: &[u8], runtime: &[u8], display: &[u8]) -> bool {
+    let mut runtime_matches = false;
+    let mut display_matches = false;
+    for field in environment.split(|&byte| byte == 0) {
+        if let Some(value) = field.strip_prefix(b"XDG_RUNTIME_DIR=") {
+            runtime_matches = value == runtime;
+        }
+        if let Some(value) = field.strip_prefix(b"WAYLAND_DISPLAY=") {
+            display_matches = value == display;
+        }
+    }
+    runtime_matches && display_matches
+}
+
 /// The newest running process of ours with this command name. Zombies are
 /// skipped: a daemon this watcher restarted is its child, and stays listed
 /// under the same name after it dies until it is reaped.
 pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
     // SAFETY: geteuid has no preconditions and cannot fail.
     let uid = unsafe { geteuid() };
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty());
+    let display = std::env::var_os("WAYLAND_DISPLAY").filter(|value| !value.is_empty());
+    let session = runtime.as_deref().zip(display.as_deref());
     let mut found: Option<i32> = None;
     for entry in fs::read_dir("/proc").ok()?.flatten() {
         let file_name = entry.file_name();
@@ -143,6 +163,15 @@ pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
         let stat = fs::read_to_string(stat_path).unwrap_or_default();
         if matches!(process_state(&stat), None | Some('Z' | 'X')) {
             continue;
+        }
+        // Another session for this UID can have a healthy daemon on its own
+        // socket. It cannot serve us and must not block a local start.
+        if let Some((runtime, display)) = session {
+            if !fs::read(entry.path().join("environ"))
+                .is_ok_and(|env| same_wayland_session(&env, runtime.as_bytes(), display.as_bytes()))
+            {
+                continue;
+            }
         }
         found = Some(found.map_or(pid, |other| other.max(pid)));
     }
@@ -338,6 +367,18 @@ mod tests {
         let pid = daemon_pid(comm.trim_end()).unwrap();
         assert!(pid >= std::process::id() as i32);
         assert_eq!(daemon_pid("no-such-command-x"), None);
+    }
+
+    #[test]
+    fn daemon_environment_must_match_runtime_and_display() {
+        let env = b"OTHER=wayland-1\0WAYLAND_DISPLAY=wayland-2\0XDG_RUNTIME_DIR=/run/user/1000\0";
+        assert!(same_wayland_session(env, b"/run/user/1000", b"wayland-2"));
+        assert!(!same_wayland_session(env, b"/run/user/1000", b"wayland-1"));
+        assert!(!same_wayland_session(
+            env,
+            b"/tmp/other-session",
+            b"wayland-2"
+        ));
     }
 
     #[test]

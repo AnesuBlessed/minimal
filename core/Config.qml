@@ -265,7 +265,6 @@ QtObject {
         // Keep sampling CPU and network while the island is closed so the
         // System page graphs open full instead of empty.
         readonly property bool backgroundHistory: true
-        readonly property string temperaturePath: "/sys/class/thermal/thermal_zone0/temp"
         readonly property string storagePath: "/"
     }
 

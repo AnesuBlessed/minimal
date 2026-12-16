@@ -13,7 +13,7 @@ Rectangle {
     property bool active: false
     signal activated()
 
-    implicitHeight: 28
+    implicitHeight: Math.max(28, content.implicitHeight + 10)
     implicitWidth: content.implicitWidth + 24
     radius: height / 2
     color: active ? Theme.surfaceText
@@ -40,11 +40,9 @@ Rectangle {
         Text {
             text: chip.label
             color: chip.active ? Theme.surface : Theme.surfaceText
-            font.family: Typefaces.headingSemiBold
+            font.family: Config.appearance.fontFamily
             font.weight: Font.DemiBold
-            font.pixelSize: Config.island.expandedPixelSize(8, false)
-            font.capitalization: Font.AllUppercase
-            font.letterSpacing: 1.1
+            font.pixelSize: Config.island.expandedPixelSize(11, false)
         }
     }
 

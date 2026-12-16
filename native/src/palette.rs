@@ -331,6 +331,12 @@ pub fn write_palette(
     scheme: &str,
     mode: &str,
 ) -> Result<Value> {
+    let document = palette_document(seed_hex, scheme, mode)?;
+    stage_palette(tx, &document)?;
+    Ok(document)
+}
+
+fn palette_document(seed_hex: &str, scheme: &str, mode: &str) -> Result<Value> {
     let seed =
         parse_hex(seed_hex).ok_or_else(|| error(format!("Invalid seed colour: {seed_hex}")))?;
     let document = json!({
@@ -340,18 +346,22 @@ pub fn write_palette(
         "dark": palette_for(seed, scheme, false),
         "light": palette_for(seed, scheme, true),
     });
+    Ok(document)
+}
+
+pub fn stage_palette(tx: &mut FileTransaction, document: &Value) -> Result {
     tx.stage(
         &state().join("palette.json"),
-        serde_json::to_vec_pretty(&document)?,
+        serde_json::to_vec_pretty(document)?,
     )?;
 
     // Mirror for the greeter before consumer writes; a bad rofi/foot/hyprlock
     // target must never leave SDDM with stale colors.
-    write_sddm_palette(tx, &document)?;
-    write_consumers(tx, &document)?;
+    write_sddm_palette(tx, document)?;
+    write_consumers(tx, document)?;
     // The lock screen's date in the new accent, published with the palette.
-    crate::lock_date::stage(tx, &document)?;
-    Ok(document)
+    crate::lock_date::stage(tx, document)?;
+    Ok(())
 }
 
 fn token<'a>(palette: &'a Value, group: &str, key: &str) -> &'a str {
@@ -592,24 +602,20 @@ fn hex_to_rgb_str(hex: &str) -> String {
 /// settings when the user picked "custom colour". `seed` is the wallpaper's
 /// own seed, computed from the image the caller already decoded, so the
 /// wallpaper is not decoded a second time.
-pub fn regenerate_from_seed(tx: &mut FileTransaction, path: &Path, seed: String) -> Result<Value> {
-    regenerate(tx, path, true, Some(seed))
+pub fn from_seed(seed: String) -> Result<Value> {
+    configured_palette(seed, true)
 }
 
 /// Regenerates from the wallpaper itself, ignoring a stored custom colour. Used
 /// when the user explicitly switches the theme source back to the wallpaper.
 pub fn regenerate_wallpaper(tx: &mut FileTransaction, path: &Path) -> Result<Value> {
-    regenerate(tx, path, false, None)
+    let document = configured_palette(extract_seed(path), false)?;
+    stage_palette(tx, &document)?;
+    Ok(document)
 }
 
-fn regenerate(
-    tx: &mut FileTransaction,
-    path: &Path,
-    honor_color: bool,
-    seed: Option<String>,
-) -> Result<Value> {
+fn configured_palette(mut seed: String, honor_color: bool) -> Result<Value> {
     let settings = xdg("XDG_CONFIG_HOME", ".config").join("minimal/settings.json");
-    let mut seed = seed.unwrap_or_else(|| extract_seed(path));
     let mut scheme = "scheme-content".to_string();
     if let Ok(raw) = fs::read_to_string(settings) {
         if let Ok(value) = serde_json::from_str::<Value>(&raw) {
@@ -627,7 +633,7 @@ fn regenerate(
         }
     }
     let mode = preferred_mode();
-    write_palette(tx, &seed, &scheme, &mode)
+    palette_document(&seed, &scheme, &mode)
 }
 #[cfg(test)]
 mod parse_hex_tests {

@@ -1,14 +1,18 @@
 import Quickshell
 import Quickshell.Io
+import Quickshell.Wayland
 import QtQuick
 import "core"
 import "services"
 
 ShellRoot {
     id: shellRoot
+    readonly property bool hyprlandSession: !!Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE")
     property bool hotplugPending: false
     property int hotplugAttempts: 0
     function queueHotplugRestore(): void {
+        if (!hyprlandSession)
+            return
         hotplugAttempts = 0
         hotplugPending = true
         displayHotplugTimer.restart()
@@ -41,7 +45,7 @@ ShellRoot {
         ShellState.start()
         WallpaperService.refresh()
         WallpaperService.bootstrap(false)
-        displayAutostart.running = true
+        displayAutostart.running = shellRoot.hyprlandSession
         blurSaver.request(shellRoot.blurSaverActive)
         syncBlurMarker()
         AlertService.start()
@@ -86,6 +90,30 @@ ShellRoot {
         id: libraryWatchRetry
         interval: 60000
         onTriggered: libraryWatch.running = true
+    }
+
+    // Parse the theme without a window or keyboard grab. This brings the
+    // Rofi libraries and GIO backend into cache ahead of the next Super+A.
+    // No periodic wakeups, and no environment overrides inherited by apps.
+    Process {
+        id: launcherWarmup
+        command: ["rofi", "-no-config", "-theme",
+            Quickshell.shellDir + "/rofi/launcher.rasi", "-dump-theme"]
+        stdout: StdioCollector {}
+    }
+    Timer {
+        id: launcherStartup
+        interval: 3000
+        running: true
+        repeat: false
+        onTriggered: launcherWarmup.running = true
+    }
+    IdleMonitor {
+        timeout: 300
+        onIsIdleChanged: {
+            if (!isIdle && !launcherStartup.running && !launcherWarmup.running)
+                launcherWarmup.running = true
+        }
     }
 
     // Cache freshness is maintained away from Super+A's hot path. The watcher

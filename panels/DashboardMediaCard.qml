@@ -15,9 +15,8 @@ DashboardCard {
     readonly property string trackKey: MediaService.available
         ? MediaService.identity + "\n" + MediaService.title + "\n"
             + MediaService.artist + "\n" + MediaService.album : ""
-    property string shownTitle: MediaService.available ? MediaService.title : "Nothing playing"
-    property string shownArtist: MediaService.available ? MediaService.artist
-        : "Play a song or video to see it here"
+    property string shownTitle: MediaService.available ? MediaService.title : ""
+    property string shownArtist: MediaService.available ? MediaService.artist : ""
     property string shownAlbum: MediaService.available
         ? (MediaService.album || MediaService.identity) : ""
     property real metadataOpacity: 1
@@ -37,9 +36,8 @@ DashboardCard {
             to: 0; duration: Animations.fast / 2
         }
         ScriptAction { script: {
-            root.shownTitle = MediaService.available ? MediaService.title : "Nothing playing"
-            root.shownArtist = MediaService.available ? MediaService.artist
-                : "Play a song or video to see it here"
+            root.shownTitle = MediaService.available ? MediaService.title : ""
+            root.shownArtist = MediaService.available ? MediaService.artist : ""
             root.shownAlbum = MediaService.available
                 ? (MediaService.album || MediaService.identity) : ""
         } }
@@ -85,8 +83,34 @@ DashboardCard {
             onClicked: root.pageRequested()
         }
 
+        DashboardLabel {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: Theme.space3
+            visible: !MediaService.available
+            text: "Media"
+        }
+
+        ColumnLayout {
+            anchors.centerIn: parent
+            visible: !MediaService.available
+            spacing: Theme.space2
+
+            MediaEmptyArtwork { Layout.alignment: Qt.AlignHCenter }
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Nothing playing"
+                color: Theme.surfaceText
+                font.family: Config.appearance.fontFamily
+                font.pixelSize: Config.island.expandedPixelSize(16, false)
+                font.weight: Font.DemiBold
+            }
+        }
+
         RowLayout {
             id: mediaRow
+            visible: MediaService.available
             anchors.fill: parent
             anchors.margins: Theme.space3
             spacing: Theme.space3
@@ -125,12 +149,6 @@ DashboardCard {
                     active: root.visible && root.hasArt
                     fallbackIcon: Icons.music
                 }
-
-                MediaEmptyArtwork {
-                    anchors.fill: parent
-                    visible: !MediaService.available && coverFrame.round
-                    accent: root.mediaAccent
-                }
             }
 
             ColumnLayout {
@@ -141,8 +159,7 @@ DashboardCard {
 
                 DashboardLabel {
                     Layout.fillWidth: true
-                    text: !MediaService.available ? "Media"
-                        : MediaService.playing ? (artPalette.video ? "Now watching" : "Now playing")
+                    text: MediaService.playing ? (artPalette.video ? "Now watching" : "Now playing")
                         : "Paused"
                     trailing: MediaService.available ? MediaService.identity : ""
                 }

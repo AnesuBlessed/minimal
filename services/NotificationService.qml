@@ -271,6 +271,13 @@ QtObject {
         }
     }
 
+    // Quickshell's image handles expire with their D-Bus notification.
+    // Retain filesystem images and theme icons across shell restarts.
+    function persistentImage(value): string {
+        const source = String(value || "")
+        return source.startsWith("image://qsimage/") ? "" : source
+    }
+
     function serializeEntry(entry): var {
         // Live D-Bus objects cannot cross a reload; keep plain data only.
         return {
@@ -278,7 +285,7 @@ QtObject {
             appName: entry.appName,
             appIcon: entry.appIcon,
             desktopEntry: entry.desktopEntry || "",
-            image: entry.image || "",
+            image: persistentImage(entry.image),
             title: entry.title,
             body: entry.body,
             urgency: entry.urgency ?? 1,
@@ -318,6 +325,7 @@ QtObject {
                 .slice(0, Config.notifications.historyLimit)
                 .map((entry, index) => Object.assign({}, entry, {
                     source: null, actions: [], active: false, popupEligible: false,
+                    image: persistentImage(entry.image),
                     hasInlineReply: false, inlineReplyPlaceholder: "",
                     unread: entry.unread === undefined ? index < legacyUnread : !!entry.unread
                 }))
@@ -331,6 +339,7 @@ QtObject {
             if (entry.id !== id || entry.timestamp !== timestamp)
                 return entry
             return Object.assign({}, entry, { active: false, source: null, actions: [],
+                image: persistentImage(entry.image),
                 hasInlineReply: false, inlineReplyPlaceholder: "" })
         })
         persistHistory()
