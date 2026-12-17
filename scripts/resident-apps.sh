@@ -137,6 +137,8 @@ load_desktop_index() {
                     Exec=*) [[ -n $exec_line ]] || exec_line=${line#Exec=} ;;
                     Name=*) [[ -n $name ]] || name=${line#Name=} ;;
                 esac
+                # Later translations and desktop actions cannot change either value.
+                [[ -n $name && -n $exec_line ]] && break
             done < "$file"
             line=$exec_line
             [[ -n $line ]] || continue

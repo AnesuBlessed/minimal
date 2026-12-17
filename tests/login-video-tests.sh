@@ -114,5 +114,10 @@ else
 fi
 
 grep -Fq 'background = "/var/lib/minimal/login-background.mp4"' "$root/sddm/silent/configs/minimal.conf"
+# Config.qml reads these integers even when the lock message is hidden.
+message=$(sed -n '/^\[LockScreen.Message\]$/,/^$/p' "$root/sddm/silent/configs/minimal.conf")
+for key in font-size font-weight icon-size spacing; do
+    grep -Eq "^$key *= *[0-9]+$" <<< "$message" || fail "missing lock message integer $key"
+done
 grep -Fq 'file://' "$root/sddm/silent/Main.qml"
 printf 'Login video library and conversion tests passed.\n'

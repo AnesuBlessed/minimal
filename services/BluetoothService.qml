@@ -150,7 +150,13 @@ QtObject {
 
     function restoreDiscovery(): void {
         if (discoveryRequested)
-            Qt.callLater(() => root.setDiscovering(true))
+            Qt.callLater(root.resumeDiscovery)
+    }
+
+    function resumeDiscovery(): void {
+        // Controls may have closed or another pairing may have started.
+        if (discoveryRequested && !operationDevice)
+            setDiscovering(true)
     }
 
     function deviceBusy(device): bool {

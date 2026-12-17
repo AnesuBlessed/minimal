@@ -36,7 +36,7 @@ PACKAGES=(
     # USB sticks and SD cards mount on plug-in, with a notification
     # (build/minimal-native usbd talks to UDisks2; polkit asks through the
     # shell's dialog, build/minimal-native polkit).
-    udisks2
+    udisks2 gnome-disk-utility dosfstools exfatprogs
     # Secret Service keyring and libsecret client (Electron/VSCodium tokens);
     # SDDM's PAM unlocks it at login.
     gnome-keyring libsecret

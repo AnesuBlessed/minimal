@@ -94,12 +94,23 @@ QtObject {
         setWifiEnabled(!wifiEnabled)
     }
 
+    property bool scanRequested: false
+    property var scanDevice: null
+    onWifiDeviceChanged: if (scanRequested) syncScanner()
+    onWifiEnabledChanged: if (scanRequested) syncScanner()
+
     function setScanning(value: bool): void {
-        if (!wifiAvailable)
-            return
-        const requested = value && wifiEnabled
-        if (wifiDevice.scannerEnabled !== requested)
-            wifiDevice.scannerEnabled = requested
+        scanRequested = value
+        syncScanner()
+    }
+
+    function syncScanner(): void {
+        const next = scanRequested && wifiEnabled && wifiAvailable ? wifiDevice : null
+        if (scanDevice && scanDevice !== next && scanDevice.scannerEnabled)
+            scanDevice.scannerEnabled = false
+        scanDevice = next
+        if (next && !next.scannerEnabled)
+            next.scannerEnabled = true
     }
 
     function securityLabel(network): string {

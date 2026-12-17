@@ -275,6 +275,37 @@ grep -q '<command>gimp %f</command>' "$uca" || fail "the user's own actions must
 grep -q TerminalEmulator "$uca" && fail "the broken exo-open action must be gone"
 true
 
+section "Thunar custom actions are safe to reapply"
+printf '\n[Added Associations]\ntext/x-shellscript=foot.desktop;\n' >> "$list"
+before=$(cat "$uca")
+bash "$ROOT/scripts/default-apps.sh" thunar
+grep -qxF 'text/x-shellscript=minimal-run.desktop;foot.desktop;' "$list" || fail "bare foot listed before Run"
+[[ $(cat "$uca") == "$before" ]] || fail "duplicate Thunar actions"
+grep -Fq '/run-file.sh" %f</command>' "$uca" || fail "missing script action"
+grep -Fq '/drive-manager.sh" %f</command>' "$uca" || fail "missing drive action"
+grep -qx 'application/x-shellscript=org.xfce.mousepad.desktop;' "$list" || fail "lost custom opener"
+python3 - "$uca" <<'PYXML'
+import sys
+import xml.etree.ElementTree as ET
+
+actions = {a.findtext('name'): a for a in ET.parse(sys.argv[1]).getroot()}
+run = actions['Run in Terminal']
+assert run.findtext('range') == '1' and '*.sh' in run.findtext('patterns').split(';')
+assert run.find('directories') is None
+assert actions['Manage & Format Drives…'].find('directories') is not None
+PYXML
+
+section "drive manager only opens the chooser on ordinary folders"
+printf '#!/bin/sh\nprintf "%%s\\n" "$#" "$@" > "$MOCK_DIR/disks"\n' > "$tmp/bin/gnome-disks"
+printf '#!/bin/sh\necho "/ /dev/sda2"\n' > "$tmp/bin/findmnt"
+chmod +x "$tmp/bin/gnome-disks" "$tmp/bin/findmnt"
+bash "$ROOT/scripts/drive-manager.sh" "$HOME"
+[[ $(cat "$tmp/disks") == 0 ]] || fail "must never preselect a system disk"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/findmnt"
+bash "$ROOT/scripts/drive-manager.sh" "$HOME"
+[[ $(cat "$tmp/disks") == 0 ]] || fail "findmnt failure must open the chooser"
+rm "$tmp/bin/gnome-disks" "$tmp/bin/findmnt"
+
 section "run-file: scripts run in a terminal that stays open, AppImages start"
 script_dir="$tmp/run dir"
 mkdir -p "$script_dir"
@@ -283,6 +314,14 @@ status=0
 out=$(printf '\n' | bash "$ROOT/scripts/run-file.sh" --inside "$script_dir/no exec.sh" 2>&1) || status=$?
 [[ $status == 4 && $out == *"ran in $script_dir"* && $out == *'Exited with status 4'* ]] \
     || fail "run-file --inside: status $status, $out"
+win_script="$script_dir/Windows & spaces.sh"
+printf '\357\273\277#!/usr/bin/env bash\r\nread -r name\r\necho "hello $name from $0"\r\nexit 7\r\n' > "$win_script"
+chmod +x "$win_script"
+cp "$win_script" "$tmp/original-script"
+status=0
+out=$(printf 'test\n\n' | bash "$ROOT/scripts/run-file.sh" --inside "$win_script" 2>&1) || status=$?
+[[ $status == 7 && $out == *"hello test from $win_script"* ]] || fail "Windows script failed: $out"
+cmp "$win_script" "$tmp/original-script" || fail "launcher changed the script"
 printf '#!/bin/sh\necho "$@" > "%s/foot-args"\n' "$tmp" > "$tmp/bin/foot"
 chmod +x "$tmp/bin/foot"
 bash "$ROOT/scripts/run-file.sh" "file://${script_dir// /%20}/no%20exec.sh" \
@@ -315,6 +354,7 @@ section "shell supervisor: restarts after a crash, not after a stop"
 cat > "$tmp/bin/fakeshell" <<'MOCK'
 #!/usr/bin/env bash
 echo "start $*" >> "$MOCK_LOG"
+echo "${HYPRLAND_INSTANCE_SIGNATURE:-}" >> "$MOCK_DIR/signatures"
 printf '%s\n' "${MALLOC_CONF-unset}" > "$MOCK_DIR/allocator"
 [[ -n ${MINIMAL_SAFE_REASON:-} ]] && echo "reason $MINIMAL_SAFE_REASON (root $MINIMAL_SAFE_ROOT)" >> "$MOCK_LOG"
 code=$(head -n 1 "$MOCK_DIR/codes"); sed -i 1d "$MOCK_DIR/codes"
@@ -324,6 +364,7 @@ printf '#!/usr/bin/env bash\necho "notify $*" >> "$MOCK_LOG"\n' > "$tmp/bin/noti
 chmod +x "$tmp/bin/fakeshell" "$tmp/bin/notify-send"
 python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])" "$tmp/run/hypr/sig/.socket.sock"
 export MINIMAL_QUICKSHELL=$tmp/bin/fakeshell MINIMAL_SHELL_RESTART_DELAY=0 HYPRLAND_INSTANCE_SIGNATURE=sig
+unset WAYLAND_DISPLAY
 run_shell() { timeout 20 bash "$ROOT/scripts/shell-run.sh"; }
 
 : > "$MOCK_LOG"; printf '1\n134\n0\n' > "$tmp/codes"
@@ -380,6 +421,25 @@ grep -q 'notify .*The shell keeps stopping' "$MOCK_LOG" || fail "giving up must 
 : > "$MOCK_LOG"; printf '1\n1\n' > "$tmp/codes"
 HYPRLAND_INSTANCE_SIGNATURE=gone run_shell || fail "no Hyprland means a quiet exit"
 [[ $(grep -c '^start' "$MOCK_LOG") == 1 ]] || fail "no restart without Hyprland"
+
+# A crash can leave the old socket on disk while start-hyprland replaces it.
+(
+    export WAYLAND_DISPLAY=wayland-1
+    mkdir "$tmp/run/hypr/new"
+    python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])" "$tmp/run/hypr/new/.socket.sock"
+    cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ $* == '-j instances' ]] || exit 1
+echo '[{"instance":"sig","wl_socket":"wayland-2"},{"instance":"new","wl_socket":"wayland-1"}]'
+MOCK
+    chmod +x "$tmp/bin/hyprctl"
+    : > "$tmp/signatures"; printf '255\n1\n1\n1\n0\n' > "$tmp/codes"
+    : > "$MOCK_LOG"
+    run_shell || fail "failed to recover after a compositor replacement"
+    [[ $(cat "$tmp/signatures") == $'sig\nnew\nnew\nnew\nnew' ]] || fail "wrong compositor after restart"
+    if grep -q "$ROOT/safe" "$MOCK_LOG"; then fail "compositor exit counted as shell failure"; fi
+    rm "$tmp/bin/hyprctl"
+)
 
 # --- notify-open.sh ---------------------------------------------------------------
 section "Open notification: opens only on the button"

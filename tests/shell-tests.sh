@@ -1687,6 +1687,25 @@ assert.equal(dashboard.timeAgo(60000, new Date(60000)), 'Now');
 assert.equal(dashboard.timeAgo(60000, new Date(181000)), '2m');
 assert.equal(dashboard.timeAgo(60000, new Date(7260000)), '2h');
 console.log('Notification history and queue JavaScript tests passed.');
+// Deferred discovery must respect later cancellation and adapter changes.
+const callbacks = [];
+const btScan = {available:true, enabled:true, discoveryRequested:true, operationDevice:null,
+    adapter:{discovering:false}, Qt:{callLater:fn=>callbacks.push(fn)}};
+btScan.root=btScan;
+vm.createContext(btScan);
+vm.runInContext(methods('/services/BluetoothService.qml', 'function setDiscovering(', 'function deviceBusy('), btScan);
+btScan.restoreDiscovery(); btScan.setDiscovering(false); callbacks.shift()();
+assert.equal(btScan.adapter.discovering,false);
+btScan.discoveryRequested=true; btScan.restoreDiscovery(); callbacks.shift()();
+assert.equal(btScan.adapter.discovering,true);
+const firstWifi={scannerEnabled:false}, secondWifi={scannerEnabled:false};
+const wifiScan={wifiAvailable:true,wifiEnabled:true,wifiDevice:firstWifi,scanDevice:null,scanRequested:false};
+vm.createContext(wifiScan);
+vm.runInContext(methods('/services/NetworkService.qml', 'function setScanning(', 'function securityLabel('), wifiScan);
+wifiScan.setScanning(true); assert(firstWifi.scannerEnabled);
+wifiScan.wifiDevice=secondWifi; wifiScan.syncScanner();
+assert(!firstWifi.scannerEnabled && secondWifi.scannerEnabled);
+wifiScan.wifiAvailable=false; wifiScan.setScanning(false); assert(!secondWifi.scannerEnabled);
 // Exercise the real selection and fallback logic without touching NetworkManager.
 const security = {Open:0, Owe:1, Unknown:2, WpaPsk:3, Wpa2Psk:4, Sae:5, WpaEap:6, Wpa2Eap:7};
 const reasons = {NoSecrets:1, WifiClientFailed:3, WifiAuthTimeout:4, WifiNetworkLost:5};
@@ -3564,7 +3583,21 @@ MOCK
 out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
     XDG_RUNTIME_DIR="$sc/run" HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
     bash "$ROOT/scripts/self-check.sh" 2>&1) && fail "self-check must report a crash after the update"
-[[ $out == *'crashed since the last update'*'(last 2026-12-08 16:02:11 awww-daemon)'* ]] || fail "crash report: $out"
+[[ $out == *'awww-daemon or hypridle crashed since '*'(last 2026-12-08 16:02:11 awww-daemon)'* ]] || fail "crash report: $out"
+
+# A crash from an older login is history, even on the same checkout.
+printf '#!/bin/sh\ndate -d tomorrow "+%%Y-%%m-%%d %%T"\n' > "$sc/bin/loginctl"
+chmod +x "$sc/bin/loginctl"
+cat > "$sc/bin/coredumpctl" <<'MOCK'
+#!/usr/bin/env bash
+[[ "$*" == *--until=@* ]] && echo 'Tue 2026-12-08 16:02:11 CAT 1084 1000 1000 SIGABRT present /usr/bin/hypridle 38.5K'
+exit 0
+MOCK
+out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    MINIMAL_UPOWER_HISTORY_DIR="$sc/upower" MINIMAL_SDDM_PAM="$sc/sddm.pam" MINIMAL_CAPTURE_TEST_SECONDS=0.3 \
+    XDG_RUNTIME_DIR="$sc/run" XDG_SESSION_ID=mock HYPRLAND_INSTANCE_SIGNATURE=x QUICK=1 \
+    bash "$ROOT/scripts/self-check.sh" 2>&1) || fail "older crash failed self-check: $out"
+[[ $out == *'earlier logins since checkout changed: 1 (last 2026-12-08 16:02:11 hypridle)'* ]] || fail "missing crash history: $out"
 
 # self-check names the Intel VA-API driver for this GPU with the installer's
 # own rule (scripts/installer-packages.sh). The rule used to be extracted from

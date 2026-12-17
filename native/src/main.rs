@@ -15,6 +15,7 @@ mod wallpaper;
 mod wallpaper_align;
 
 use config::*;
+use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
@@ -61,7 +62,9 @@ fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Err(e) = dispatch(&args) {
-        eprintln!("Minimal-Native Error: {e}");
+        // A disappearing panel can close both pipes before the helper exits.
+        // Do not turn a failed status write into a second panic on stderr.
+        let _ = writeln!(io::stderr().lock(), "Minimal-Native Error: {e}");
         std::process::exit(1);
     }
 }
@@ -123,20 +126,30 @@ fn dispatch(args: &[String]) -> Result {
                     // with the wrong thumbnail name.
                     let items = wallpaper::discover();
                     let names = thumbs::unique_names_for(&items);
+                    let mut out = io::BufWriter::new(io::stdout().lock());
                     for (item, name) in items.iter().zip(names.iter()) {
                         let thumb = thumbs::card_name(name);
-                        println!("{}\t{}", item.path.display(), thumb);
+                        writeln!(out, "{}\t{}", item.path.display(), thumb)?;
                     }
+                    out.flush()?;
                     Ok(())
                 }
                 "list-long" => {
+                    let mut out = io::BufWriter::new(io::stdout().lock());
                     for item in wallpaper::discover() {
-                        println!("{}\t{}\t{}", item.category, item.stem, item.path.display());
+                        writeln!(
+                            out,
+                            "{}\t{}\t{}",
+                            item.category,
+                            item.stem,
+                            item.path.display()
+                        )?;
                     }
+                    out.flush()?;
                     Ok(())
                 }
                 "current" => {
-                    println!("{}", wallpaper::current());
+                    writeln!(io::stdout().lock(), "{}", wallpaper::current())?;
                     Ok(())
                 }
                 "set" | "apply" => {
@@ -162,7 +175,7 @@ fn dispatch(args: &[String]) -> Result {
                 "recover" => {
                     let _lock = MutationLock::acquire()?;
                     wallpaper::recover_pending()?;
-                    println!("RECOVERY=complete");
+                    writeln!(io::stdout().lock(), "RECOVERY=complete")?;
                     Ok(())
                 }
                 "ensure" => wallpaper::ensure(),

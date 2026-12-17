@@ -185,6 +185,14 @@ git -C "$repo" reset -q --hard "$B"
 echo A-bin > "$repo/build/minimal-native"
 rb record "$A" >/dev/null
 echo B-bin > "$repo/build/minimal-native"
+# Use a private display and compositor inventory even inside a live login.
+export WAYLAND_DISPLAY=wayland-test
+cat > "$tmp/bin/hyprctl" <<'MOCK'
+#!/bin/sh
+[ "$*" = "-j instances" ] || exit 1
+echo '[{"instance":"sig","wl_socket":"wayland-test"}]'
+MOCK
+chmod +x "$tmp/bin/hyprctl"
 mkdir -p "$tmp/run/hypr/sig"
 python3 -c "import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])" "$tmp/run/hypr/sig/.socket.sock"
 cat > "$tmp/bin/fakeshell" <<MOCK

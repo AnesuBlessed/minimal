@@ -165,8 +165,19 @@ section 'restart keeps one supervised hypridle'
 unit="$XDG_CONFIG_HOME/systemd/user/minimal-hypridle.service"
 mkdir -p "${unit%/*}"
 : > "$unit"
-printf '#!/bin/sh\nprintf "systemctl %%s\\n" "$*" >> "$IDLE_TRACE"\n' > "$tmp/bin/systemctl"
+export WAYLAND_DISPLAY=wayland-idle-test
+ln -s "$(command -v sleep)" "$tmp/bin/hypridle"
+"$tmp/bin/hypridle" 60 & own=$!
+WAYLAND_DISPLAY=wayland-other "$tmp/bin/hypridle" 60 & other=$!
+trap 'kill "$own" "$other" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
+export TEST_MANAGER_PID=$own
+cat > "$tmp/bin/systemctl" <<'MOCK'
+#!/bin/sh
+printf "systemctl %s\n" "$*" >> "$IDLE_TRACE"
+if [ "$2" = show ]; then echo "$TEST_MANAGER_PID"; fi
+MOCK
 chmod +x "$tmp/bin/systemctl"
+sleep .05
 : > "$IDLE_TRACE"
 bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
 grep -Fxq 'systemctl --user stop minimal-hypridle.service' "$IDLE_TRACE"
@@ -174,6 +185,19 @@ grep -Fxq 'systemctl --user start minimal-hypridle.service' "$IDLE_TRACE"
 if grep -q '^setsid hypridle' "$IDLE_TRACE"; then
     fail 'a supervised hypridle must not be joined by a detached copy'
 fi
+section 'other displays keep their service and detached daemon'
+printf '#!/bin/sh\necho %s\necho %s\n' "$other" "$own" > "$tmp/bin/pgrep"
+: > "$IDLE_TRACE"
+TEST_MANAGER_PID=$other bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
+if grep -q 'systemctl --user stop' "$IDLE_TRACE"; then fail 'stopped another display'; fi
+kill -0 "$other" || fail 'killed another display'
+if kill -0 "$own" 2>/dev/null; then fail 'did not stop the old local daemon'; fi
+kill "$other"
+wait "$other" 2>/dev/null || true
+wait "$own" 2>/dev/null || true
+trap 'rm -rf -- "$tmp"' EXIT
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/pgrep"
+
 # Without the unit (an older install or no user manager) the direct fallback
 # still restarts the daemon.
 rm -f "$unit" "$tmp/bin/systemctl"

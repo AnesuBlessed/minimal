@@ -41,6 +41,8 @@ chmod +x "$tmp/bin/fastfetch"
 cat > "$tmp/state/minimal/palette.json" <<'JSON'
 {"mode":"dark","dark":{"primary":"#123456","outline":"#345678","warning":"#abcdef","error":"#ff1122"}}
 JSON
+# The first check needs color even when CI exports NO_COLOR.
+unset NO_COLOR
 export PATH="$tmp/bin:$PATH" XDG_STATE_HOME="$tmp/state" TERM=xterm-256color LC_ALL=C.UTF-8
 COLUMNS=100 bash "$root/scripts/minimal-fastfetch.sh" > "$tmp/output"
 grep -q 'Arch Linux' "$tmp/output"

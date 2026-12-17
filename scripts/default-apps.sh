@@ -22,6 +22,7 @@
 # weakly protected storage.
 #
 #   default-apps.sh apply   fill in the missing defaults
+#   default-apps.sh thunar  configure only file actions and the script launcher
 #   default-apps.sh check   OK|FAIL|NOTE lines, like system-care.sh
 set -uo pipefail
 
@@ -129,10 +130,17 @@ write_defaults() {
 # The "Run" app for scripts and AppImages: a hidden desktop entry (it shows
 # under Open With, not in the launcher) calling scripts/run-file.sh through
 # the ~/.config/minimal/scripts link, so it follows the checkout.
+script_dir() {
+    if [[ -f $config_home/minimal/scripts/run-file.sh ]]; then
+        printf '%s\n' "$config_home/minimal/scripts"
+    else
+        (CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+    fi
+}
+
 write_run_app() {
     local runner entry tmp mimes
-    runner=$config_home/minimal/scripts/run-file.sh
-    [[ -f $runner ]] || runner=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/run-file.sh
+    runner=$(script_dir)/run-file.sh
     # Quoted for the Exec key (spaces are fine); the few characters that
     # would need escaping inside the quotes are not worth it.
     case "$runner" in *[\"\`\$\\]*) return 1 ;; esac
@@ -193,49 +201,97 @@ apply_mime() {
     if app=$(installed_app thunar.desktop org.gnome.Nautilus.desktop); then
         add_defaults "$app" $FOLDER_TYPES
     fi
-    if write_run_app; then
-        claim_defaults "$RUN_APP" $RUN_TYPES
-    fi
+    apply_runner
 }
 
-# Thunar's stock "Open Terminal Here" runs `exo-open --launch
-# TerminalEmulator`, which needs xfce4-mime-helper from xfce4-settings (not
-# part of Minimal), so it failed with "Failed to launch preferred
-# application". The action opens foot instead: a missing actions file gets
-# Minimal's, and an existing one only has that stock command replaced.
+apply_runner() {
+    local tmp
+    # shellcheck disable=SC2086
+    write_run_app && claim_defaults "$RUN_APP" $RUN_TYPES || return 1
+    # Foot's desktop entry has no file argument. If it is the only explicit
+    # suggestion, put Run first, but only while Run is still the default.
+    grep -qxF 'text/x-shellscript=foot.desktop;' "$mimeapps" || return 0
+    awk '/^\[/ { section = $0 }
+        section == "[Default Applications]" && /^text\/x-shellscript=minimal-run\.desktop;?$/ { found = 1 }
+        END { exit !found }' "$mimeapps" || return 0
+    tmp=$(mktemp "$mimeapps.XXXXXXXX") || return 1
+    sed '/^\[Added Associations\]$/,/^\[/s|^text/x-shellscript=foot\.desktop;$|text/x-shellscript=minimal-run.desktop;foot.desktop;|' \
+        "$mimeapps" > "$tmp" && mv -f -- "$tmp" "$mimeapps"
+}
+
+# Keep hand-written actions intact. Only repair the stock terminal command
+# when its Xfce helper is missing. Thunar quotes %f as one argument.
 apply_thunar_actions() {
-    local uca=$config_home/Thunar/uca.xml tmp
+    local uca=$config_home/Thunar/uca.xml tmp xml dir actions=""
     command -v thunar >/dev/null 2>&1 || return 0
-    command -v foot >/dev/null 2>&1 || return 0
-    command -v xfce4-mime-helper >/dev/null 2>&1 && return 0
-    if [[ ! -f $uca ]]; then
-        mkdir -p -- "${uca%/*}" || return 0
-        tmp=$(mktemp "$uca.XXXXXXXX") || return 0
-        cat > "$tmp" <<'UCA'
-<?xml version="1.0" encoding="UTF-8"?>
+    dir=$(script_dir) || return 1
+    case "$dir" in *[\"\`\$\\]*) return 1 ;; esac
+    dir=${dir//%/%%}
+    dir=${dir//&/\&amp;}
+    dir=${dir//</\&lt;}
+    dir=${dir//>/\&gt;}
+    if [[ -f $uca ]]; then
+        xml=$(<"$uca")
+        [[ $xml == *'</actions>'* ]] || return 1
+        if command -v foot >/dev/null && ! command -v xfce4-mime-helper >/dev/null; then
+            xml=$(sed -E 's#<command>(exo|xfce)-open --working-directory %f --launch TerminalEmulator</command>#<command>foot --working-directory=%f</command>#' <<< "$xml")
+        fi
+    else
+        mkdir -p -- "${uca%/*}" || return 1
+        xml='<?xml version="1.0" encoding="UTF-8"?>
 <actions>
-<action>
-	<icon>utilities-terminal</icon>
-	<name>Open Terminal Here</name>
-	<submenu></submenu>
-	<unique-id>1733400000000000-1</unique-id>
-	<command>foot --working-directory=%f</command>
-	<description>Opens a terminal in this folder</description>
-	<range></range>
-	<patterns>*</patterns>
-	<startup-notify/>
-	<directories/>
+</actions>'
+        if command -v foot >/dev/null; then
+            actions='<action>
+    <icon>utilities-terminal</icon>
+    <name>Open Terminal Here</name>
+    <unique-id>1733400000000000-1</unique-id>
+    <command>foot --working-directory=%f</command>
+    <description>Opens a terminal in this folder</description>
+    <patterns>*</patterns>
+    <directories/>
 </action>
-</actions>
-UCA
-        mv -f -- "$tmp" "$uca"
-        return 0
+'
+        fi
     fi
-    grep -Eq '<command>(exo|xfce)-open --working-directory %f --launch TerminalEmulator</command>' "$uca" \
-        || return 0
-    tmp=$(mktemp "$uca.XXXXXXXX") || return 0
-    sed -E 's#<command>(exo|xfce)-open --working-directory %f --launch TerminalEmulator</command>#<command>foot --working-directory=%f</command>#' \
-        "$uca" > "$tmp" && mv -f -- "$tmp" "$uca"
+    if [[ $xml != *'<unique-id>1733400000000000-2</unique-id>'* ]]; then
+        actions+='<action>
+    <icon>utilities-terminal</icon>
+    <name>Run in Terminal</name>
+    <unique-id>1733400000000000-2</unique-id>
+    <command>bash "'"$dir"'/run-file.sh" %f</command>
+    <description>Run this trusted script and show the result</description>
+    <range>1</range>
+    <patterns>*.sh;*.SH;*.bash;*.zsh</patterns>
+    <text-files/>
+    <other-files/>
+</action>
+'
+    fi
+    if [[ $xml != *'<unique-id>1733400000000000-3</unique-id>'* ]]; then
+        actions+='<action>
+    <icon>drive-harddisk</icon>
+    <name>Manage &amp; Format Drives…</name>
+    <unique-id>1733400000000000-3</unique-id>
+    <command>bash "'"$dir"'/drive-manager.sh" %f</command>
+    <description>Open Disks to inspect a drive or format a volume</description>
+    <range>1</range>
+    <patterns>*</patterns>
+    <directories/>
+</action>
+'
+    fi
+    tmp=$(mktemp "$uca.XXXXXXXX") || return 1
+    if ! printf '%s%s</actions>%s\n' "${xml%</actions>*}" "$actions" "${xml##*</actions>}" > "$tmp" ||
+       { command -v xmllint >/dev/null && ! xmllint --nonet --noout "$tmp"; }; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if cmp -s -- "$tmp" "$uca"; then
+        rm -f -- "$tmp"
+    else
+        mv -f -- "$tmp" "$uca"
+    fi
 }
 
 # VSCodium reads ~/.vscode-oss/argv.json (JSON with comments). A missing
@@ -277,6 +333,9 @@ case "${1:-}" in
         apply_thunar_actions
         apply_vscodium
         ;;
+    thunar)
+        apply_runner && apply_thunar_actions
+        ;;
     check)
         if command -v xdg-open >/dev/null 2>&1; then
             echo "OK xdg-open is installed"
@@ -293,7 +352,7 @@ case "${1:-}" in
         check_type "shell scripts" application/x-shellscript
         ;;
     *)
-        echo "usage: default-apps.sh apply|check" >&2
+        echo "usage: default-apps.sh apply|thunar|check" >&2
         exit 2
         ;;
 esac

@@ -3,7 +3,7 @@ use image::ImageEncoder;
 use std::os::unix::fs::MetadataExt;
 use std::{
     fs::File,
-    io::BufWriter,
+    io::{self, BufWriter, Write},
     path::{Path, PathBuf},
 };
 
@@ -277,14 +277,19 @@ fn generate_reporting(force: bool, report: bool) -> Result {
             Ok(()) => {
                 generated += 1;
                 if report {
-                    println!("THUMB {name}");
+                    writeln!(io::stdout().lock(), "THUMB {name}")?;
                 }
             }
-            Err(err) => eprintln!("Minimal: thumbnail failed for {name}: {err}"),
+            Err(err) => {
+                let _ = writeln!(
+                    io::stderr().lock(),
+                    "Minimal: thumbnail failed for {name}: {err}"
+                );
+            }
         }
     }
     if report {
-        println!("THUMBS={generated}");
+        writeln!(io::stdout().lock(), "THUMBS={generated}")?;
     }
     Ok(())
 }

@@ -31,18 +31,41 @@ if [[ -z ${MINIMAL_SMOKE_INNER:-} ]]; then
         fi
     done
     rm -rf -- "$OUT"; mkdir -p -- "$OUT"
-    MINIMAL_SMOKE_INNER=1 exec dbus-run-session -- bash "${BASH_SOURCE[0]}" "$@"
+    # D-Bus activations inherit the bus environment. Starting the bus before
+    # isolation lets a test document portal replace the real login's FUSE mount.
+    # Keep the private Unix socket paths below the Linux 108-byte limit
+    # even when the caller has a long TMPDIR.
+    work=$(mktemp -d /tmp/minimal-smoke.XXXXXXXX) || exit 1
+    export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
+    export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
+    export XDG_STATE_HOME=$HOME/.local/state XDG_DATA_HOME=$HOME/.local/share
+    mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
+    mkdir -m 700 "$XDG_RUNTIME_DIR" || exit 1
+    cleanup_bus() {
+        # Portal and GVfs release their mounts asynchronously after bus exit.
+        for _ in {1..40}; do
+            grep -Fq " $work/runtime/" /proc/self/mountinfo || break
+            sleep 0.05
+        done
+        rm -rf --one-file-system -- "$work"
+    }
+    trap cleanup_bus EXIT
+    unset DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE SWAYSOCK
+    MINIMAL_SMOKE_INNER=1 dbus-run-session -- bash "${BASH_SOURCE[0]}" "$@"
+    exit $?
 fi
 
 # shellcheck source=tests/smoke/budget.sh
 source "$ROOT/tests/smoke/budget.sh"
 
-work=$(mktemp -d)
-export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
-export XDG_CONFIG_HOME=$HOME/.config XDG_CACHE_HOME=$HOME/.cache
-export XDG_STATE_HOME=$HOME/.local/state XDG_DATA_HOME=$HOME/.local/share
-mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_STATE_HOME" "$XDG_DATA_HOME"
-mkdir -m 700 "$XDG_RUNTIME_DIR"
+work=${XDG_RUNTIME_DIR%/runtime}
+# The shell generates its idle policy at first launch. A private Wayland
+# socket and session bus do not isolate process names from the real login.
+mkdir "$work/bin"
+for command in pkill killall hypridle; do
+    ln -s /usr/bin/true "$work/bin/$command"
+done
+export PATH="$work/bin:$PATH"
 export LANG=${LANG:-C.UTF-8} XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
 # A headless output, CPU rendering: what a GPU-less CI runner can do.
 export WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
@@ -64,6 +87,11 @@ annotate() { # level title text...
 cleanup() {
     local status=$?
     [[ -n $shell_pid ]] && kill "$shell_pid" 2>/dev/null
+    # Close the temporary wallpaper daemon before its Wayland connection
+    # disappears. The real session has a different runtime directory.
+    if [[ -n ${WAYLAND_DISPLAY:-} && -S $work/runtime/$WAYLAND_DISPLAY-awww-daemon.sock ]]; then
+        timeout 4 awww kill >/dev/null 2>&1 || true
+    fi
     [[ -n $sway_pid ]] && kill "$sway_pid" 2>/dev/null
     wait 2>/dev/null
     if [[ -n ${GITHUB_ACTIONS:-} ]] && (( status != 0 || ${#failures[@]} )); then
@@ -81,7 +109,6 @@ cleanup() {
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
     fi
-    rm -rf -- "$work"
 }
 trap cleanup EXIT
 

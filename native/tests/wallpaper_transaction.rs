@@ -297,3 +297,26 @@ fn opt_in_preview_matches_the_published_document() {
         serde_json::from_slice(&f.read("state/minimal/palette.json")).unwrap();
     assert_eq!(preview, published);
 }
+
+#[test]
+fn probe_reports_failed_writes_without_aborting() {
+    let probe = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_minimal-native"));
+        cmd.env_clear()
+            .env("PATH", "/nonexistent")
+            .args(["wallpaper", "probe"]);
+        cmd
+    };
+    let output = probe().output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(output.stdout, b"STATE=missing\n");
+
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let full = fs::File::options().write(true).open("/dev/full").unwrap();
+    for sink in [std::process::Stdio::from(writer), full.into()] {
+        let output = probe().stdout(sink).output().unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Minimal-Native Error"));
+    }
+}

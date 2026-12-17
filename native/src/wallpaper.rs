@@ -6,6 +6,7 @@ use crate::{
 };
 use std::{
     collections::HashSet,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
@@ -666,7 +667,7 @@ pub fn recover_pending() -> Result {
                 apply_renderer(previous_path, "fade", "0", &monitor, true)
                     .map_err(|err| error(format!("Could not restore the previous wallpaper: {err}. Retry when the compositor is available.")))?;
             } else {
-                eprintln!("minimal-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
+                let _ = writeln!(io::stderr().lock(), "minimal-native: recovered files; no previous wallpaper was recorded, so the display could not be restored automatically");
             }
         }
         transaction::finish_recovery(&state())?;
@@ -775,10 +776,12 @@ fn set_locked(
         crate::theme::report_reload(crate::theme::reload_hyprland());
     }
 
-    println!("STATE=ready");
-    println!("COMMITTED=true");
-    println!("PALETTE=updated");
-    println!("WALLPAPER={wall_str}");
+    // The change is already committed. A closed status pipe must not
+    // report a failed transaction or trigger a retry.
+    let _ = writeln!(
+        io::stdout().lock(),
+        "STATE=ready\nCOMMITTED=true\nPALETTE=updated\nWALLPAPER={wall_str}"
+    );
     Ok(())
 }
 
@@ -811,7 +814,6 @@ fn stage_derivatives(
     if preview {
         // Only the requesting shell sees this provisional palette. A closed
         // reader must not abort the update after the renderer has changed.
-        use std::io::Write;
         let _ = writeln!(std::io::stdout().lock(), "PREVIEW={palette}");
     }
     wallpaper_align::generate_alignment_crops_from(&mut tx, &decoded)?;
@@ -849,7 +851,10 @@ fn restore_previous_screen(previous: &str, monitor: &str) {
         return;
     }
     if let Err(err) = apply_renderer(previous, "fade", "0", monitor, true) {
-        eprintln!("minimal-native: could not put the previous wallpaper back: {err}");
+        let _ = writeln!(
+            io::stderr().lock(),
+            "minimal-native: could not put the previous wallpaper back: {err}"
+        );
     }
 }
 
@@ -903,18 +908,20 @@ pub fn apply_random() -> Result {
 /// Health probe used by the shell at boot and by the retry button.
 pub fn probe() -> Result {
     let (cli, _) = wallpaper_daemon();
+    let mut out = io::stdout().lock();
     if !exists(cli) {
-        println!("STATE=missing");
+        writeln!(out, "STATE=missing")?;
         return Ok(());
     }
-    if ensure_daemon().is_ok() {
-        println!("STATE=ready");
+    let status = if ensure_daemon().is_ok() {
+        "ready"
     } else {
-        println!("STATE=starting");
-    }
+        "starting"
+    };
+    writeln!(out, "STATE={status}")?;
     let current = current();
     if !current.is_empty() {
-        println!("CURRENT={current}");
+        writeln!(out, "CURRENT={current}")?;
     }
     Ok(())
 }

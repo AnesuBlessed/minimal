@@ -53,18 +53,36 @@ else
     note "no daemon log yet ($log)"
 fi
 if have coredumpctl; then
-    # Only crashes after the last update count: older ones predate the fix
-    # that stops the daemon before logout. .git/logs/HEAD is touched by
-    # every update (reset to origin/main).
-    since=$(stat -c %Y "$ROOT_DIR/.git/logs/HEAD" 2>/dev/null || date -d "$(uptime -s)" +%s)
+    # A past login's failures are useful history, but cannot tell us whether
+    # a newly started session has crashed. Fall back to boot outside logind.
+    started=""
+    if [[ -n ${XDG_SESSION_ID:-} ]] && have loginctl; then
+        started=$(loginctl show-session "$XDG_SESSION_ID" -p Timestamp --value 2>/dev/null) || started=""
+    fi
+    boot=$(date -d "$(uptime -s)" +%s)
+    login=$boot
+    if [[ -n $started ]]; then
+        login=$(date -d "$started" +%s 2>/dev/null) || login=$boot
+    fi
+    updated=$(stat -c %Y "$ROOT_DIR/.git/logs/HEAD" 2>/dev/null || echo "$boot")
+    since=$((login > updated ? login : updated))
     since_text=$(date -d "@$since" '+%H:%M %d %b')
-    recent=$(coredumpctl list awww-daemon hypridle --since="@$since" --no-pager --no-legend 2>/dev/null \
-        | awk 'NF { n++; k = split($(NF - 1), exe, "/"); last = $2 " " $3 " " exe[k] }
-               END { if (n) print n " (last " last ")" }')
+    daemon_crashes() {
+        coredumpctl list awww-daemon hypridle "COREDUMP_UID=$UID" "$@" --no-pager --no-legend 2>/dev/null \
+            | awk 'NF { n++; k = split($(NF - 1), exe, "/"); last = $2 " " $3 " " exe[k] }
+                   END { if (n) print n " (last " last ")" }'
+    }
+    recent=$(daemon_crashes --since="@$since")
     if [[ -n $recent ]]; then
-        fail "a session daemon crashed since the last update ($since_text): $recent"
+        fail "awww-daemon or hypridle crashed since $since_text: $recent"
     else
-        pass "no awww-daemon or hypridle crash since the last update ($since_text)"
+        pass "no awww-daemon or hypridle crash since $since_text"
+    fi
+    if (( updated < since )); then
+        earlier=$(daemon_crashes --since="@$updated" --until="@$((since - 1))")
+        if [[ -n $earlier ]]; then
+            note "earlier logins since checkout changed: $earlier"
+        fi
     fi
 fi
 

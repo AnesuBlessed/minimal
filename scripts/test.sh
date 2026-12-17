@@ -165,7 +165,7 @@ suite_terminal() {
     bash tests/terminal-tests.sh && python3 tools/terminal-prompt-tests.py && python3 tools/fish-prompt-tests.py
 }
 suite_theme-integration() {
-    local native_bin="$ROOT/native/target/debug/minimal-native"
+    local native_bin="${CARGO_TARGET_DIR:-$ROOT/native/target}/debug/minimal-native"
     if command -v cargo >/dev/null 2>&1; then
         cargo build --locked --manifest-path "$ROOT/native/Cargo.toml" --bin minimal-native || return 1
     fi
@@ -185,7 +185,7 @@ suite_session() { bash tests/session-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.
-    local binary="$ROOT/native/target/debug/minimal-native"
+    local binary="${CARGO_TARGET_DIR:-$ROOT/native/target}/debug/minimal-native"
     if [[ -z ${MINIMAL_NOTIFY_TEST_BIN:-} && -x $binary ]]; then
         export MINIMAL_NOTIFY_TEST_BIN=$binary
     fi

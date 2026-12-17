@@ -19,36 +19,49 @@ CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 CONFIG="$CONFIG_HOME/hypr/hypridle.conf"
 MARKER="# MINIMAL-MANAGED-IDLE"
 
+# A second Wayland login or a headless preview can share our uid.
+# Match both parts of the Wayland socket path before signalling a process.
+idle_in_session() {
+    local pid=$1 entry runtime="" display="" name
+    [[ -n ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} ]] || return 1
+    IFS= read -r name < "/proc/$pid/comm" || return 1
+    [[ $name == hypridle ]] || return 1
+    while IFS= read -r -d '' entry; do
+        case $entry in
+            XDG_RUNTIME_DIR=*) runtime=${entry#*=} ;;
+            WAYLAND_DISPLAY=*) display=${entry#*=} ;;
+        esac
+    done < "/proc/$pid/environ"
+    [[ $runtime == "$XDG_RUNTIME_DIR" && $display == "$WAYLAND_DISPLAY" ]]
+}
+
 restart_idle() {
     local unit="$CONFIG_HOME/systemd/user/minimal-hypridle.service"
+    local supervised=false pid manager_pid
     # A sleep waiting for music to stop belongs to the old policy.
     "$(dirname -- "${BASH_SOURCE[0]}")/awayctl.sh" cancel-sleep >/dev/null 2>&1 || true
-    # The idle daemon is supervised by minimal-hypridle.service. Killing it
-    # and starting a detached copy made systemd restart its own, leaving two
-    # daemons that both locked and suspended. Stop the unit, clear any stray
-    # copy from an older helper, then start the unit again.
-    if [[ -f $unit ]] \
-        && systemctl --user is-active --quiet minimal-hypridle.service 2>/dev/null; then
-        systemctl --user stop minimal-hypridle.service >/dev/null 2>&1 || true
-        pkill -x hypridle >/dev/null 2>&1 || true
+    if [[ -f $unit ]] && systemctl --user is-active --quiet minimal-hypridle.service 2>/dev/null; then
+        manager_pid=$(systemctl --user show -p MainPID --value minimal-hypridle.service 2>/dev/null) || return 1
+        [[ $manager_pid =~ ^[1-9][0-9]*$ ]] || return 1
+        if idle_in_session "$manager_pid" 2>/dev/null; then
+            systemctl --user stop minimal-hypridle.service >/dev/null || return 1
+            supervised=true
+        fi
+    fi
+    # Only wait for processes we actually stopped. Other displays may stay up.
+    while read -r pid; do
+        [[ $pid =~ ^[1-9][0-9]*$ ]] || continue
+        idle_in_session "$pid" 2>/dev/null || continue
+        kill -TERM "$pid" 2>/dev/null || continue
         for _ in {1..20}; do
-            pgrep -x hypridle >/dev/null 2>&1 || break
+            idle_in_session "$pid" 2>/dev/null || break
             sleep 0.05
         done
-        if systemctl --user start minimal-hypridle.service >/dev/null 2>&1; then
-            return 0
-        fi
-    else
-        pkill -x hypridle >/dev/null 2>&1 || true
+    done < <(pgrep -u "$UID" -x hypridle 2>/dev/null)
+    if $supervised; then
+        systemctl --user start minimal-hypridle.service
+        return
     fi
-    # Wait for the old daemon to exit before starting a new one: `setsid`
-    # right after `pkill` can race it and leave two hypridle instances (both
-    # listening for lock/suspend). The systemd branch above waits for the same
-    # reason; the fallback needs the same bound.
-    for _ in {1..20}; do
-        pgrep -x hypridle >/dev/null 2>&1 || break
-        sleep 0.05
-    done
     setsid hypridle >/dev/null 2>&1 &
 }
 

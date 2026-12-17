@@ -48,8 +48,28 @@ confirm_after=${MINIMAL_SHELL_CONFIRM_AFTER:-60}
 
 hyprland_alive() {
     [[ -z ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && return 0
-    local dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr/$HYPRLAND_INSTANCE_SIGNATURE
-    [[ -S $dir/.socket.sock ]]
+    local base=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr signature attempt
+    if [[ -z ${WAYLAND_DISPLAY:-} ]] || ! have hyprctl || ! have jq; then
+        [[ -S $base/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock ]]
+        return
+    fi
+    # A compositor abort leaves its sockets behind. Give start-hyprland a
+    # moment to replace it, without attaching to a different login.
+    for attempt in 1 2 3 4 5; do
+        (( attempt == 1 )) || sleep 1
+        signature=$(timeout 2 hyprctl -j instances 2>/dev/null |
+            jq -r --arg display "${WAYLAND_DISPLAY##*/}" '
+                [.[] | select(.wl_socket == $display) | .instance] |
+                if length == 1 then .[0] else empty end' 2>/dev/null) || continue
+        [[ $signature =~ ^[[:alnum:]_-]+$ && -S $base/$signature/.socket.sock ]] || continue
+        if [[ $signature != "$HYPRLAND_INSTANCE_SIGNATURE" ]]; then
+            export HYPRLAND_INSTANCE_SIGNATURE=$signature
+            failures=()
+            note "reconnected to a replacement Hyprland on $WAYLAND_DISPLAY"
+        fi
+        return 0
+    done
+    return 1
 }
 
 note() {
@@ -129,7 +149,9 @@ while :; do
         0|129|130|143) exit 0 ;;   # clean, SIGHUP, SIGINT, SIGTERM: on purpose
     esac
     sleep "$delay"
+    previous_signature=${HYPRLAND_INSTANCE_SIGNATURE:-}
     hyprland_alive || exit 0
+    [[ $previous_signature == "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || continue
     if ! too_many; then
         note "restarted after exit $status"
         continue

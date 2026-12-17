@@ -239,9 +239,21 @@ Double clicks open the right app: pictures in Ristretto, videos and music in
 mpv (which shows up in the Island's media controls), text and code in
 Mousepad, PDFs and links in Firefox, archives in Xarchiver (so Thunar's
 **Extract here** works). These fill in only file types you have not chosen
-an app for. Shell scripts **run** in a terminal window that stays open with
-the result, and AppImages start directly (`scripts/run-file.sh`); to edit a
-script, right click → **Open With** → Mousepad. `gnome-keyring` and `libsecret`
+an app for.
+
+**Scripts in Thunar.** Double-click a trusted shell script or right-click
+it and choose **Run in Terminal**. The script runs from its own folder
+and the terminal shows its exit status until you press Enter. The action
+also works without execute permission. To edit a script, use **Open With**
+and choose your editor. AppImages start directly through `scripts/run-file.sh`.
+
+**Drives in Thunar.** Right-click inside a folder and choose **Manage & Format
+Drives…**. GNOME Disks opens on demand. Select the correct drive by its model
+and size, select the volume, then use the gear menu → **Format Partition…**.
+Formatting erases the selected volume. Back up its files first. Both install
+profiles include GNOME Disks and the FAT and exFAT tools.
+
+`gnome-keyring` and `libsecret`
 provide app login storage; SDDM is configured to unlock the keyring at login.
 The XDG Desktop Portal, Hyprland backend and GTK fallback are installed for
 app file pickers, screen capture and other desktop integration; they start on
