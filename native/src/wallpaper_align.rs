@@ -1,7 +1,7 @@
 use crate::{config::*, transaction::FileTransaction};
 use image::{imageops::FilterType, DynamicImage, GenericImageView};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::{borrow::Cow, fs, path::Path};
 
 /// A monitor as it appears on screen: physical pixels plus the compositor
 /// scale. Rofi lays its windows out in logical pixels (physical / scale).
@@ -100,32 +100,22 @@ pub fn active_monitor() -> MonitorGeometry {
         .map_or(FALLBACK, |monitors| monitor_geometry(&monitors))
 }
 
-/// Rofi declares a 960x420 logical window with a 1px border. Generate the
-/// left-pane image from the corresponding physical-pixel rectangle, including
-/// the aspect-fill offset used by the wallpaper renderer.
-fn launcher_slice_rect(
-    mon: MonitorGeometry,
-    screen_width: u32,
-    screen_height: u32,
-    delta_x: u32,
-    delta_y: u32,
-) -> CropRect {
+/// The source has already been centred and cropped to the monitor.
+fn launcher_slice_rect(mon: MonitorGeometry) -> CropRect {
     let win_x = (mon.logical_width().saturating_sub(LAUNCHER_WINDOW_WIDTH)) / 2;
     let win_y = (mon.logical_height().saturating_sub(LAUNCHER_WINDOW_HEIGHT)) / 2;
-    let width = mon.physical(LAUNCHER_PANE_WIDTH).min(screen_width).max(1);
+    let width = mon.physical(LAUNCHER_PANE_WIDTH).min(mon.width).max(1);
     let height = mon
         .physical(LAUNCHER_WINDOW_HEIGHT.saturating_sub(2 * LAUNCHER_WINDOW_BORDER))
-        .min(screen_height)
+        .min(mon.height)
         .max(1);
     CropRect {
         x: mon
             .physical(win_x + LAUNCHER_WINDOW_BORDER)
-            .saturating_add(delta_x)
-            .min(screen_width.saturating_sub(width)),
+            .min(mon.width.saturating_sub(width)),
         y: mon
             .physical(win_y + LAUNCHER_WINDOW_BORDER)
-            .saturating_add(delta_y)
-            .min(screen_height.saturating_sub(height)),
+            .min(mon.height.saturating_sub(height)),
         width,
         height,
     }
@@ -189,7 +179,7 @@ fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
 /// wallpaper. Dark wallpapers are left as they are. Baking this in costs
 /// nothing at lock time, unlike Hyprlock label shadows (each one is a
 /// full-screen framebuffer drawn on every frame).
-fn tint_lock_background(image: &mut image::RgbaImage) {
+fn tint_lock_background(image: &mut image::RgbImage) {
     const TEXT_SHADE: f32 = 0.42;
     const VIBRANCY: f32 = 0.18;
     // Full contrast: lowering it lifts the blacks towards grey, which read
@@ -253,27 +243,14 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
         return Err(error("Invalid wallpaper dimensions"));
     }
 
-    // 1. Calculate aspect-fill scaling factor identical to swww/hyprpaper
-    let scale_x = mon.width as f64 / img_w as f64;
-    let scale_y = mon.height as f64 / img_h as f64;
-    let s = scale_x.max(scale_y);
-
-    let scaled_w = (img_w as f64 * s).round() as u32;
-    let scaled_h = (img_h as f64 * s).round() as u32;
-
-    // Rescale source image to fill monitor viewport
-    let screen = fill_screen(img, scaled_w, scaled_h);
-
-    // Center offset inside the aspect-filled canvas
-    let delta_x = (scaled_w.saturating_sub(mon.width)) / 2;
-    let delta_y = (scaled_h.saturating_sub(mon.height)) / 2;
+    let screen = fill_screen(img, mon.width, mon.height);
 
     // The lock background is the largest image (tinted and encoded at full
     // monitor size), so it is built on a second core while this one makes
     // the launcher, clipboard and avatar images.
     std::thread::scope(|scope| -> Result {
-        let lock_job = scope.spawn(|| lock_background_png(&screen, mon));
-        let staged = stage_small_images(tx, img, &screen, mon, delta_x, delta_y);
+        let lock_job = scope.spawn(|| lock_background_png(&screen));
+        let staged = stage_small_images(tx, img, &screen, mon);
         let lock_png = lock_job
             .join()
             .map_err(|_| error("The lock background worker stopped"))?
@@ -289,18 +266,29 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
     })
 }
 
-/// The wallpaper scaled to cover the monitor. Lanczos over a full 4K image
-/// costs most of a change on the N4000; a large picture is first shrunk to
-/// twice the target with a cheap area filter, then Lanczos does the last
-/// halving, which looks the same.
-fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
-    let (img_w, img_h) = img.dimensions();
-    if img_w > width * 2 && img_h > height * 2 {
-        img.thumbnail_exact(width * 2, height * 2)
-            .resize_exact(width, height, FilterType::Lanczos3)
+/// Crop in source coordinates before resizing. Scaling a panorama to the
+/// monitor height first can allocate a surface many screens wide. All three
+/// consumers need the same centred viewport, including the lock screen.
+fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> Cow<'_, DynamicImage> {
+    let (w, h) = img.dimensions();
+    let scale = (f64::from(w) / f64::from(width)).min(f64::from(h) / f64::from(height));
+    let crop_w = ((f64::from(width) * scale).round() as u32).clamp(1, w);
+    let crop_h = ((f64::from(height) * scale).round() as u32).clamp(1, h);
+    let source = if (crop_w, crop_h) == (w, h) {
+        Cow::Borrowed(img)
     } else {
-        img.resize_to_fill(width, height, FilterType::Lanczos3)
+        Cow::Owned(img.crop_imm((w - crop_w) / 2, (h - crop_h) / 2, crop_w, crop_h))
+    };
+    if (crop_w, crop_h) == (width, height) {
+        return source;
     }
+    // Keep Lanczos work bounded for high-resolution photos.
+    let source = if crop_w > width * 2 && crop_h > height * 2 {
+        Cow::Owned(source.thumbnail_exact(width * 2, height * 2))
+    } else {
+        source
+    };
+    Cow::Owned(source.resize_exact(width, height, FilterType::Lanczos3))
 }
 
 /// Lock screen background: the full monitor, sharp, tinted like the
@@ -309,21 +297,11 @@ fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> DynamicImage {
 /// whole treatment is baked in here so the lock screen and the SDDM greeter
 /// (which reads the same bytes) cannot drift apart, and so hyprlock only has
 /// to draw one texture: blur_passes = 0 in hyprlock.conf.
-fn lock_background_png(
-    screen: &DynamicImage,
-    mon: MonitorGeometry,
-) -> std::result::Result<Vec<u8>, String> {
-    let lock_bg = screen.crop_imm(
-        0,
-        0,
-        mon.width.min(screen.width()),
-        mon.height.min(screen.height()),
-    );
-    let mut lock_tinted = lock_bg.to_rgba8();
-    tint_lock_background(&mut lock_tinted);
-    // Stored without the (always opaque) alpha channel: hyprlock decodes this
-    // file on the lock's critical path, and RGB is a quarter fewer bytes.
-    let lock_image = DynamicImage::ImageRgba8(lock_tinted).into_rgb8();
+fn lock_background_png(screen: &DynamicImage) -> std::result::Result<Vec<u8>, String> {
+    // The final PNG is opaque. Tint RGB directly to avoid a second
+    // full-screen crop and an intermediate RGBA buffer.
+    let mut lock_image = screen.to_rgb8();
+    tint_lock_background(&mut lock_image);
     let mut png = Vec::new();
     lock_image
         .write_with_encoder(png_encoder(&mut png))
@@ -348,8 +326,6 @@ fn stage_small_images(
     img: &DynamicImage,
     screen: &DynamicImage,
     mon: MonitorGeometry,
-    delta_x: u32,
-    delta_y: u32,
 ) -> Result {
     let cache_dir = cache();
     let (img_w, img_h) = img.dimensions();
@@ -387,7 +363,7 @@ fn stage_small_images(
     //    only the banner's interior so `background-image: ..., height` does
     //    not rescale the slice and shift its seam against the desktop.
     // -------------------------------------------------------------------------
-    let launcher = launcher_slice_rect(mon, screen.width(), screen.height(), delta_x, delta_y);
+    let launcher = launcher_slice_rect(mon);
 
     // Bake the frosted rail into the banner at the same physical scale.
     // Rofi can decode and paint one image with no separate rail texture.
@@ -460,8 +436,29 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn screen_uses_the_centre_of_both_portraits_and_panoramas() {
+        for (w, h) in [(60, 4), (4, 60), (4, 4)] {
+            let img = DynamicImage::ImageRgb8(image::RgbImage::from_fn(w, h, |x, y| {
+                image::Rgb([x as u8, y as u8, 50])
+            }));
+            let screen = fill_screen(&img, 4, 4);
+            assert_eq!(screen.dimensions(), (4, 4));
+            assert_eq!(
+                screen.get_pixel(0, 0),
+                img.get_pixel((w - 4) / 2, (h - 4) / 2)
+            );
+            assert_eq!(matches!(screen, Cow::Borrowed(_)), w == 4 && h == 4);
+            let lock = image::load_from_memory(&lock_background_png(&screen).unwrap()).unwrap();
+            assert_eq!(lock.color(), image::ColorType::Rgb8);
+            assert_eq!(lock.dimensions(), (4, 4));
+        }
+        let thin = DynamicImage::new_rgb8(1, 500);
+        assert_eq!(fill_screen(&thin, 16, 9).dimensions(), (16, 9));
+    }
+
+    #[test]
     fn lock_background_keeps_detail_at_the_edges() {
-        let mut pixels = image::RgbaImage::from_pixel(100, 100, image::Rgba([200, 200, 200, 255]));
+        let mut pixels = image::RgbImage::from_pixel(100, 100, image::Rgb([200, 200, 200]));
         tint_lock_background(&mut pixels);
         let centre = pixels.get_pixel(50, 50);
         let corner = pixels.get_pixel(0, 0);
@@ -470,12 +467,11 @@ mod tests {
         assert!((84..=93).contains(&centre[0]), "centre {}", centre[0]);
         assert!((69..=79).contains(&corner[0]), "corner {}", corner[0]);
         assert!(corner[0] < centre[0]);
-        assert_eq!(corner[3], 255);
     }
 
     #[test]
     fn light_wallpapers_are_shaded_behind_the_text_column() {
-        let mut light = image::RgbaImage::from_pixel(200, 100, image::Rgba([255, 255, 255, 255]));
+        let mut light = image::RgbImage::from_pixel(200, 100, image::Rgb([255, 255, 255]));
         tint_lock_background(&mut light);
         let behind_text = u16::from(light.get_pixel(30, 50)[0]);
         let right = u16::from(light.get_pixel(170, 50)[0]);
@@ -484,7 +480,7 @@ mod tests {
             "text {behind_text}, right {right}"
         );
 
-        let mut dark = image::RgbaImage::from_pixel(200, 100, image::Rgba([40, 40, 50, 255]));
+        let mut dark = image::RgbImage::from_pixel(200, 100, image::Rgb([40, 40, 50]));
         tint_lock_background(&mut dark);
         let behind_text = i16::from(dark.get_pixel(30, 50)[0]);
         let right = i16::from(dark.get_pixel(170, 50)[0]);
@@ -546,7 +542,7 @@ mod tests {
             scale: 1.0,
         };
         assert_eq!(
-            launcher_slice_rect(mon, 1920, 1080, 0, 0),
+            launcher_slice_rect(mon),
             CropRect {
                 x: 481,
                 y: 331,
@@ -557,17 +553,17 @@ mod tests {
     }
 
     #[test]
-    fn launcher_crop_uses_physical_scale_and_aspect_fill_offset() {
+    fn launcher_crop_uses_physical_scale_in_the_centred_viewport() {
         let mon = MonitorGeometry {
             width: 3840,
             height: 2160,
             scale: 2.0,
         };
         assert_eq!(
-            launcher_slice_rect(mon, 3840, 2260, 0, 50),
+            launcher_slice_rect(mon),
             CropRect {
                 x: 962,
-                y: 712,
+                y: 662,
                 width: 960,
                 height: 836,
             }

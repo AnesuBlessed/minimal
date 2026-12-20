@@ -145,6 +145,11 @@ changed() {
 }
 
 # --- 1. startup -------------------------------------------------------------
+# A video wallpaper publishes a still for the power menu. The overlay
+# should be able to draw it without trying to decode the movie as an Image.
+mkdir -p "$XDG_STATE_HOME/minimal"
+magick -size 320x180 xc:skyblue "$work/still.png" || exit 1
+printf '%s\n' "$work/still.png" > "$XDG_STATE_HOME/minimal/current_wallpaper_image"
 [[ -x $ROOT/build/minimal-native ]] || echo "note: build/minimal-native missing; run scripts/build-native.sh first"
 start=$(date +%s.%N)
 # shellcheck source=scripts/lib-common.sh
@@ -196,12 +201,12 @@ fi
 # name | open call | close call. Each must change the screen and leave the
 # shell running.
 pages=(
-    "dashboard|insights dashboard|control-center close"
-    "weather|insights weather|control-center close"
-    "calendar|insights calendar|control-center close"
-    "media|insights media|control-center close"
-    "system|insights system|control-center close"
-    "battery|insights battery|control-center close"
+    "dashboard|insights dashboard|insights close"
+    "weather|insights weather|insights close"
+    "calendar|insights calendar|insights close"
+    "media|insights media|insights close"
+    "system|insights system|insights close"
+    "battery|insights battery|insights close"
     "control-center|control-center open|control-center close"
     "notifications|notifications open|notifications close"
     "settings|settings open|settings close"
@@ -224,7 +229,12 @@ for entry in "${pages[@]}"; do
     pixels=$(changed "$file")
     # 1000 px is far above the noise floor of a resting screen (a few px)
     # and below even a dark overlay sitting on a dark background.
-    if (( ${pixels:-0} < 1000 )); then
+    # The sky-blue fixture must show through the tint across the desktop.
+    # A popup alone can also differ from the resting screenshot.
+    if [[ $name == session ]] && ! magick "$OUT/$file.png" -scale '1x1!' \
+            -format '%[fx:b-r]' info: | awk '{blue = $1} END {exit !(blue > 0.08)}'; then
+        fail "power menu did not draw the published still"
+    elif (( ${pixels:-0} < 1000 )); then
         fail "$name: opening it did not change the screen (${pixels:-0} px)"
     else
         pass "$name opens (${pixels} px changed)"
@@ -232,6 +242,12 @@ for entry in "${pages[@]}"; do
     # shellcheck disable=SC2086
     ipc $close || fail "$name: IPC call '$close' failed"
     sleep 1.5
+    if [[ $name == dashboard ]]; then
+        shot dashboard-closed || fail "dashboard: screenshot after close failed"
+        if (( $(changed dashboard-closed) > 10000 )); then
+            fail "dashboard stayed on screen after insights close"
+        fi
+    fi
 done
 
 # Back at rest: the screen matches the first resting screenshot again (the

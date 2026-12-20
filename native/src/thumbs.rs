@@ -101,41 +101,38 @@ pub fn unique_names_for(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String
 }
 
 fn unique_names(items: &[crate::wallpaper::WallpaperItem]) -> Vec<String> {
-    let mut used = std::collections::HashSet::new();
-    // Thumbnail files are named after the stem, so two different extensions
-    // with the same stem would overwrite each other (foo.jpg vs foo.mp4).
-    let mut stems = std::collections::HashSet::new();
+    // Stems must also be unique across extensions (foo.jpg and foo.mp4
+    // both use foo.jpg). Remember the next suffix per stem: restarting
+    // from 2 on each collision made repeated filenames quadratic to index.
+    let mut suffixes = std::collections::HashMap::with_capacity(items.len());
     let mut names = Vec::with_capacity(items.len());
     for item in items {
         let base = item
             .path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "wallpaper".into());
-        let stem = Path::new(&base)
+            .unwrap_or_else(|| std::ffi::OsStr::new("wallpaper"))
+            .to_string_lossy();
+        let path = Path::new(base.as_ref());
+        let stem = path
             .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "wallpaper".into());
-        let ext = Path::new(&base)
-            .extension()
-            .map(|e| format!(".{}", e.to_string_lossy()))
-            .unwrap_or_default();
-        let mut candidate = base.clone();
-        let mut suffix = 2usize;
+            .and_then(|s| s.to_str())
+            .unwrap_or("wallpaper");
+        let Some(mut suffix) = suffixes.get(stem).copied() else {
+            suffixes.insert(stem.to_owned(), 2usize);
+            names.push(base.into_owned());
+            continue;
+        };
         loop {
-            let candidate_stem = Path::new(&candidate)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if !used.contains(&candidate) && !stems.contains(&candidate_stem) {
-                used.insert(candidate.clone());
-                stems.insert(candidate_stem);
+            let candidate = format!("{stem}-{suffix}");
+            suffix += 1;
+            if !suffixes.contains_key(&candidate) {
+                suffixes.insert(stem.to_owned(), suffix);
+                let ext = base.strip_prefix(stem).unwrap_or_default();
+                names.push(format!("{candidate}{ext}"));
+                suffixes.insert(candidate, 2);
                 break;
             }
-            candidate = format!("{stem}-{suffix}{ext}");
-            suffix += 1;
         }
-        names.push(candidate);
     }
     names
 }
@@ -318,6 +315,27 @@ mod tests {
         assert_eq!(
             unique_names(&items),
             vec!["sky.png", "sky-2.png", "sky-3.mp4", "lake.jpg"]
+        );
+    }
+
+    #[test]
+    fn suffixes_skip_existing_names_and_work_for_nested_collisions() {
+        let items = [
+            item("/a/a.b.png"),
+            item("/a/a.b-2.jpg"),
+            item("/b/a.b.mp4"),
+            item("/b/a.b-2.jpg"),
+            item("/c/a.b.png"),
+        ];
+        assert_eq!(
+            unique_names(&items),
+            [
+                "a.b.png",
+                "a.b-2.jpg",
+                "a.b-3.mp4",
+                "a.b-2-2.jpg",
+                "a.b-4.png"
+            ]
         );
     }
 

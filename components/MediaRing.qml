@@ -54,7 +54,8 @@ Item {
     }
 
     Repeater {
-        model: root.count
+        // A dashboard with no player needs no bar or rotation objects.
+        model: MediaService.available ? root.count : 0
 
         Rectangle {
             id: bar
@@ -78,7 +79,7 @@ Item {
             // Levels already arrive smoothed; only settling into the dotted
             // ring (and waking from it) is animated.
             Behavior on height {
-                enabled: !root.live
+                enabled: root.visible && !root.live
                 NumberAnimation { duration: Animations.normal; easing.type: Easing.OutCubic }
             }
         }

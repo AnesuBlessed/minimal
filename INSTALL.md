@@ -362,9 +362,12 @@ installed.
 - **Check the installation:** `./scripts/check.sh` lists missing commands,
   native binaries, theme files and differences in deployed configuration.
   `./scripts/check-deployment.sh` runs the read-only deployment comparison alone.
-  `./scripts/self-check.sh` inspects a live session (wallpaper daemon, crash
-  reports, the notification service) and can time the launcher, clipboard and
-  picker (`QUICK=1` skips the timings).
+  `./scripts/self-check.sh --passive` inspects the running session without
+  opening panels or capturing the desktop. `minimal-doctor` uses this mode.
+  Running `./scripts/self-check.sh` without the flag sends a notification,
+  tests a temporary wallpaper, takes screenshots, records short clips including
+  system audio and times the launcher, clipboard and picker. The capture files
+  are deleted after the test. `QUICK=1` skips only the timings.
   A warning can indicate an intentionally customized file; none of these checks
   replaces it, and only a missing *required* command fails `check.sh` — a
   program you removed on purpose (Firefox, Thunar) is reported as optional.

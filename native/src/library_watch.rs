@@ -151,16 +151,35 @@ fn folders(roots: &[PathBuf], limit: usize) -> Vec<PathBuf> {
     found
 }
 
-fn add_watches(fd: c_int, dirs: &[PathBuf]) {
-    for dir in dirs {
-        let path = match CString::new(dir.as_os_str().as_bytes()) {
-            Ok(v) => v,
-            _ => continue,
-        };
-        // SAFETY: a valid inotify descriptor and a NUL-terminated path.
-        // Watching a folder twice returns the same watch.
-        unsafe { inotify_add_watch(fd, path.as_ptr(), WATCH_MASK) };
+/// A watch follows the inode even if the folder leaves the library. Build
+/// a fresh set on directory changes so moved folders stop consuming watches.
+fn watch_folders(roots: &[PathBuf]) -> Result<OwnedFd> {
+    // The shell's seeding job starts later. Polling an empty watch set
+    // would miss the very first additions until the next login.
+    for root in roots {
+        fs::create_dir_all(root)?;
     }
+    // SAFETY: inotify_init1 returns a new descriptor or -1.
+    let raw = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
+    if raw < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    // SAFETY: the descriptor just created is owned only here.
+    let inotify = unsafe { OwnedFd::from_raw_fd(raw) };
+    let mut watching = false;
+    for dir in folders(roots, MAX_WATCHES) {
+        let path = CString::new(dir.as_os_str().as_bytes())?;
+        // SAFETY: a valid inotify descriptor and a NUL-terminated path.
+        if unsafe { inotify_add_watch(raw, path.as_ptr(), WATCH_MASK) } >= 0 {
+            watching = true;
+        } else if roots.contains(&dir) {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    if !watching {
+        return Err(error("No wallpaper directory to watch"));
+    }
+    Ok(inotify)
 }
 
 /// Waits up to `timeout` ms (-1: forever) for events and reports whether any
@@ -202,17 +221,10 @@ fn refresh() {
 pub fn watch() -> Result {
     // SAFETY: prctl(PR_SET_PDEATHSIG, SIGTERM): end with the shell.
     unsafe { prctl(PR_SET_PDEATHSIG, SIGTERM) };
-    // SAFETY: inotify_init1 returns a new descriptor or -1.
-    let raw = unsafe { inotify_init1(IN_NONBLOCK | IN_CLOEXEC) };
-    if raw < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    // SAFETY: `raw` is a fresh descriptor owned only here.
-    let inotify = unsafe { OwnedFd::from_raw_fd(raw) };
-    let fd = inotify.as_raw_fd();
     let roots = wallpaper::roots();
-    add_watches(fd, &folders(&roots, MAX_WATCHES));
+    let mut inotify = watch_folders(&roots)?;
     loop {
+        let fd = inotify.as_raw_fd();
         let mut batch = wait_for_events(fd, -1);
         if batch == Change::None {
             continue;
@@ -225,7 +237,8 @@ pub fn watch() -> Result {
             batch = batch.max(next);
         }
         if batch == Change::Folders {
-            add_watches(fd, &folders(&roots, MAX_WATCHES));
+            drop(inotify);
+            inotify = watch_folders(&roots)?;
         }
         refresh();
     }
@@ -267,6 +280,15 @@ mod tests {
         buffer.extend(event(IN_MOVED_TO | IN_ISDIR, b"new"));
         assert_eq!(changes(&buffer), Change::Folders);
         assert_eq!(changes(&event(IN_IGNORED, b"")), Change::None);
+    }
+
+    #[test]
+    fn an_absent_library_gets_a_live_watch_before_seeding() {
+        let root = std::env::temp_dir().join(format!("minimal-new-library-{}", std::process::id()));
+        let watch = watch_folders(std::slice::from_ref(&root)).unwrap();
+        fs::write(root.join("first.jpg"), b"finished").unwrap();
+        assert_eq!(wait_for_events(watch.as_raw_fd(), 1000), Change::Files);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

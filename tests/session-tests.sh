@@ -126,9 +126,11 @@ if [[ ! -x /usr/lib/hyprpolkitagent/hyprpolkitagent && ! -x /usr/lib/polkit-kde-
 fi
 
 section "doctor"
+printf '#!/bin/sh\necho "self-check args $*"\n' > "$tmp/root/scripts/self-check.sh"
 printf '#!/bin/sh\necho "quickshell 0.3.2"\n' > "$tmp/bin/quickshell"
 chmod +x "$tmp/bin/quickshell"
 report=$(bash "$tmp/root/scripts/doctor.sh" --stdout 2>&1) || fail "doctor --stdout failed"
+[[ $report == *"self-check args --passive"* ]] || fail "doctor must not perform captures"
 for heading in Versions Self-check "Session helpers" "Shell errors" "Shell restarts"; do
     [[ $report == *"===== $heading"* ]] || fail "doctor report lacks $heading"
 done

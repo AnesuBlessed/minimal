@@ -81,15 +81,18 @@ has the checklist.
 
 ## Checking an installed desktop
 
-Four read-only scripts answer different questions; none of them changes
-anything, and a warning can mean a deliberately customized file:
+These checks leave the desktop configuration alone. A warning can mean
+that the user customized a file.
 
 | Script | Answers |
 | --- | --- |
 | `./scripts/check.sh` | Is the installed desktop complete? Required and optional commands, build artefacts, the SDDM theme, and differences in deployed configuration. Only a missing *required* command or artefact fails it. |
 | `./scripts/check-deployment.sh` | What differs between this checkout and what is deployed? A single comparison with no verdict. |
-| `./scripts/self-check.sh` | Is the running session healthy? Wallpaper daemon, crash reports, the notification service, and (unless `QUICK=1`) launcher/picker timings. |
+| `./scripts/self-check.sh --passive` | Is the running session healthy? Checks the wallpaper daemon, crash reports, notification service and other session helpers. |
 | `./scripts/check.sh --source` | Is the checkout structurally intact? No runtime commands; CI runs this. |
+
+The [full self-check](INSTALL.md#troubleshooting) also captures the screen
+and system audio, sends a notification and opens desktop surfaces.
 
 ## Rules for changes
 

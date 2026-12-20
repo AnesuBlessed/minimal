@@ -96,14 +96,16 @@ QtObject {
     }
 
     function parseCpu(text): void {
-        const line = text.split("\n")[0].trim().split(/\s+/)
+        const line = text.split("\n", 1)[0].trim().split(/\s+/)
         if (line.length < 6 || line[0] !== "cpu") {
             cpuAvailable = false
             return
         }
 
         let total = 0
-        for (let index = 1; index < line.length; index++)
+        // Linux already includes guest and guest_nice in user and nice.
+        // Stop at steal so time running a VM isn't counted twice.
+        for (let index = 1; index < Math.min(9, line.length); index++)
             total += Number(line[index]) || 0
         const idle = (Number(line[4]) || 0) + (Number(line[5]) || 0)
 

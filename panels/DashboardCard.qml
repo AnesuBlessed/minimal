@@ -14,7 +14,9 @@ FrostedCard {
 
     hoverable: root.interactive
 
-    activeFocusOnTab: keyboardInteractive && visible
+    // Qt already skips hidden cards. Avoid changing the tab policy while
+    // the tapped card still holds focus during a page change.
+    activeFocusOnTab: keyboardInteractive
     Accessible.role: Accessible.Button
     Accessible.name: accessibleName
     Accessible.ignored: !keyboardInteractive

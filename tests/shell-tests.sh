@@ -2220,9 +2220,11 @@ wallpaper.syncCommittedWallpaper('/wall/standalone.jpg');
 assert.equal(wallpaper.currentWallpaper, '/wall/standalone.jpg',
   'an external picker commit refreshes the shell without a restart');
 const powerOverlaySource = fs.readFileSync(process.env.ROOT + '/panels/PowerOverlay.qml', 'utf8');
-assert(powerOverlaySource.includes('WallpaperService.imageSource(WallpaperService.currentWallpaper)')
-  && powerOverlaySource.includes('asynchronous: true'),
-  'the power menu must decode the service current source asynchronously');
+assert(powerOverlaySource.includes('current_wallpaper_image')
+  && powerOverlaySource.includes('source: overlay.visible')
+  && powerOverlaySource.includes('WallpaperService.imageSource(stillPath.text().trim())')
+  && powerOverlaySource.includes('cache: false') && powerOverlaySource.includes('asynchronous: true'),
+  'the power menu should decode the published still only while visible');
 assert(fs.readFileSync(process.env.ROOT + '/hypr/hyprlock.conf', 'utf8')
   .includes('$HOME/.cache/minimal/wall.lock.png'),
   'the lock screen must use the wallpaper transaction derivative');
@@ -2294,6 +2296,8 @@ assert.equal(metrics.cpuAvailable, false);
 metrics.parseCpu('cpu 20 0 20 160 0');
 assert.equal(metrics.cpuAvailable, true);
 assert(Math.abs(metrics.cpuUsage - 0.2) < 0.001);
+metrics.parseCpu('cpu 30 0 30 240 0 0 0 0 10 0\ncpu0 500 0 500 500 0');
+assert(Math.abs(metrics.cpuUsage - 0.2) < 0.001, 'guest time is already included in user time');
 metrics.parseMemory('MemTotal: 100 kB\nMemAvailable: 25 kB');
 assert.equal(metrics.memoryAvailable, true); assert.equal(metrics.memoryUsage, 0.75);
 metrics.parseMemory('invalid'); assert.equal(metrics.memoryAvailable, false);
@@ -3209,7 +3213,12 @@ cw_run() { PATH="$cw/bin:$PATH" bash "$ROOT/scripts/clipboard-wipe.sh" 2>&1; }
 cw_reset() { : > "$cw/calls"; rm -f "$cw/notify-mode" "$cw/zenity-mode" "$cw/state/empty"; }
 # The card's Clear all button wipes the history.
 cw_reset
+previews=$XDG_CACHE_HOME/minimal/clipboard-thumbs
+mkdir -p "$previews"
+touch "$previews"/{1.png,2.tmp,12-not-mine.png}
 out=$(cw_run) || fail "notify card wipe failed: $out"
+[[ ! -e $previews/1.png && ! -e $previews/2.tmp && -e $previews/12-not-mine.png ]] \
+    || fail "wipe must remove only clipboard previews"
 grep -qx 'wipe' "$cw/calls" || fail "Clear all must wipe the history: $(cat "$cw/calls")"
 grep -q 'notify-send -a Minimal -t 10000 -A clear=Clear all -w' "$cw/calls" \
     || fail "the card must offer a Clear all action: $(cat "$cw/calls")"
@@ -3218,7 +3227,9 @@ grep -q 'Clipboard history cleared (2 saved items)' "$cw/calls" \
 # An ignored card (no answer) keeps the history.
 cw_reset
 echo ignored > "$cw/notify-mode"
+touch "$previews/1.png"
 out=$(cw_run) || fail "ignored card failed: $out"
+[[ -f $previews/1.png ]] || fail "ignored wipe deleted a preview"
 if grep -q '^wipe' "$cw/calls"; then fail "an ignored card must not wipe"; fi
 # A server without button support falls back to zenity: yes wipes, Cancel keeps.
 cat > "$cw/bin/notify-send" <<MOCK
@@ -3249,7 +3260,9 @@ for a in "\$@"; do [[ \$a == --help ]] && { printf 'Use --action SPEC\n'; exit 0
 printf 'clear\n'
 MOCK
 chmod +x "$cw/bin/notify-send"
+touch "$previews/1.png"
 rc=0; out=$(CW_WIPE_FAIL=1 cw_run) || rc=$?
+[[ -f $previews/1.png ]] || fail "failed wipe deleted a preview"
 [[ $rc == 1 ]] || fail "a failed wipe must exit 1, got $rc"
 grep -q 'Could not clear the clipboard history' "$cw/calls" || fail "failed wipe not reported"
 # An empty history says so and never asks.
@@ -3541,6 +3554,13 @@ out=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_
     || fail "self-check everyday care: $out"
 grep -q -- '--audio=speakers.monitor' "$sc/wf-args" || fail "system audio must record the default sink's monitor"
 [[ $out == *'0 failed'* && $out == *'daemon runs in quiet mode'* ]] || fail "self-check output: $out"
+passive=$(PATH="$sc/bin:$PATH" HOME="$sc/home" XDG_STATE_HOME="$sc/state" XDG_CACHE_HOME="$sc/home" \
+    XDG_RUNTIME_DIR="$sc/run" XDG_DATA_HOME="$sc/home/.local/share" HYPRLAND_INSTANCE_SIGNATURE=x \
+    MINIMAL_SDDM_PAM="$sc/sddm.pam" MINIMAL_UPOWER_HISTORY_DIR="$sc/upower" WF_ARGS="$sc/passive-args" \
+    bash "$ROOT/scripts/self-check.sh" --passive 2>&1) || fail "passive self-check failed: $passive"
+[[ ! -e $sc/passive-args && $passive != *'Screen capture'* && $passive != *'Launch timings'* \
+    && $passive != *'sent a test notification'* && $passive == *'library watcher is running'* ]] \
+    || fail "passive diagnostics must leave the session alone"
 # Right after a restart the shell takes a moment to own the notification
 # service: self-check waits for it instead of failing.
 cp "$sc/bin/busctl" "$sc/busctl.real"
