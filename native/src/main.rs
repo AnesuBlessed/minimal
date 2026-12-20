@@ -4,6 +4,7 @@ mod config;
 mod daemon_watch;
 mod library_watch;
 mod lock_date;
+mod lock_hover;
 mod notify;
 mod palette;
 mod rofi_cache_watch;
@@ -114,6 +115,7 @@ fn dispatch(args: &[String]) -> Result {
 
     match cmd {
         "clipboard-mode" => clipboard::clipboard_mode(),
+        "lock-hover" => lock_hover::watch(),
         "wallpaper" => {
             let sub = rest.first().map(String::as_str).unwrap_or("list");
             match sub {
@@ -276,6 +278,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  theme [refresh|color <#hex>]    Regenerate or override the palette");
             println!("  align                           Regenerate launcher/clipboard crops");
             println!("  lock-date                       Paint the lock screen date in the palette colours");
+            println!("  lock-hover                      Track the lock screen power caption");
             println!("  notify daemon                   Run the notification presentation engine");
             println!("  notify snapshot                 Print the current notification snapshot");
             println!("  rofi cache-watch                Keep the desktop-entry cache fresh");

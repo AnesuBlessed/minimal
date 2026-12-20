@@ -1,10 +1,7 @@
 #!/bin/sh
 # lock-hover.sh — publish which power button the pointer is over.
 #
-# hyprlock changes the cursor to a pointer on hover, but has no hover colour
-# (upstream v0.9.7 only exposes `onclick`). The four power labels poll this
-# state through `lock-status.sh power <n>` and recolour the glyph, which gives
-# the tab a real hover response without patching the compositor.
+# The caption reads the cell index through lock-status.sh powerhint.
 #
 # The pointer must be visible for this to feel right, so hyprlock.conf sets
 # `hide_cursor = false`.
@@ -12,9 +9,18 @@
 # Usage: lock-hover.sh state   print 0..4 for the current pointer
 #        lock-hover.sh watch   update the state file until hyprlock exits
 
+# In a live session a single process reads Hyprland's socket. Keep the shell
+# path for standalone layouts, test fixtures and installs without the helper.
+native="${0%/*}/../build/minimal-native"
+if [ "$1" = watch ] && [ -x "$native" ] && [ -z "${MINIMAL_HOVER_POS:-}" ] \
+        && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] \
+        && [ -S "$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.socket.sock" ]; then
+    exec "$native" lock-hover
+fi
+
 STATE="${XDG_RUNTIME_DIR:-/tmp}/minimal-lock-hover"
 MONITORS=
-# Matches the caption's update:250 in hypr/hyprlock.conf.
+# Fallback sample interval while moving.
 TICK=0.25
 # Same layout scale as the temporary Hyprlock config. Convert once rather
 # than spawning arithmetic helpers for each pointer sample.

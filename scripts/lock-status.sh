@@ -9,6 +9,37 @@
 # Output is plain text (or Pango markup for the two-tone clock/chips) so every
 # label can use Noto Sans with JetBrainsMono Nerd Font glyphs.
 
+# Caps Lock state from the keyboard LEDs, using builtins only.
+# MINIMAL_LEDS_DIR is a test hook.
+caps_on() {
+    for f in "${MINIMAL_LEDS_DIR:-/sys/class/leds}"/*::capslock/brightness; do
+        [ -r "$f" ] || continue
+        v=0
+        read -r v < "$f" 2>/dev/null
+        [ "${v:-0}" != 0 ] && return 0
+    done
+    return 1
+}
+
+# Most caption ticks have no hover, confirmation or Caps Lock. Finish them
+# before sourcing the palette helpers or parsing the weather and greeting code.
+case "$1" in
+  powerhint)
+    RUN="${XDG_RUNTIME_DIR:-/tmp}"
+    CUR=
+    [ -r "$RUN/minimal-lock-hover" ] && read -r CUR < "$RUN/minimal-lock-hover" 2>/dev/null
+    if [ -n "${MINIMAL_LOCK_ARM:-}" ] && [ ! -e "$MINIMAL_LOCK_ARM" ]; then
+      case "$CUR" in 1|2|3|4) ;; *) exit 0 ;; esac
+    fi
+    ;;
+  unlockhint)
+    if ! caps_on; then
+      printf '<span alpha="55%%" weight="semibold" letter_spacing="1638">PRESS ENTER TO UNLOCK</span>'
+      exit 0
+    fi
+    ;;
+esac
+
 # shellcheck source=scripts/lib-common.sh
 if [ -f "${0%/*}/lib-common.sh" ]; then
     . "${0%/*}/lib-common.sh"
@@ -132,18 +163,6 @@ lucide_installed() {
         false) return 1 ;;
     esac
     [ -f "$(data_home)/fonts/minimal/lucide.ttf" ]
-}
-
-# Caps Lock state from the keyboard LEDs, using builtins only.
-# MINIMAL_LEDS_DIR is a test hook.
-caps_on() {
-    for f in "${MINIMAL_LEDS_DIR:-/sys/class/leds}"/*::capslock/brightness; do
-        [ -r "$f" ] || continue
-        v=0
-        read -r v < "$f" 2>/dev/null
-        [ "${v:-0}" != 0 ] && return 0
-    done
-    return 1
 }
 
 # Every weather label from ONE jq pass. hyprlock runs its label commands one
@@ -382,11 +401,8 @@ case "$1" in
     # hitboxes in hypr/hyprlock.conf and lock-hover.sh's indices.
     # lock-hover.sh publishes the cell under the pointer (hyprlock has no
     # onhover colour) and lock-confirm.sh arms Restart/Shut down on a first
-    # click; this label polls both files four times a second, so the resting
+    # click; this label polls both files every 400 ms, so the resting
     # path is builtins only, with no forks.
-    RUN="${XDG_RUNTIME_DIR:-/tmp}"
-    CUR=
-    [ -r "$RUN/minimal-lock-hover" ] && read -r CUR < "$RUN/minimal-lock-hover" 2>/dev/null
     # Same private arm path as lock-confirm.sh; lock.sh exports it so the
     # polling path does not fork. Only fork for the state when it exists.
     ARM=${MINIMAL_LOCK_ARM:-$("$(dirname -- "$0")/lock-confirm.sh" path)}
@@ -462,12 +478,8 @@ case "$1" in
     ;;
   unlockhint)
     # The caption under the field, in the poster's wide capitals.
-    if caps_on; then
-      accent
-      printf '<span foreground="%s" weight="semibold" letter_spacing="1638">CAPS LOCK IS ON</span>' "$ACCENT"
-    else
-      printf '<span alpha="55%%" weight="semibold" letter_spacing="1638">PRESS ENTER TO UNLOCK</span>'
-    fi
+    accent
+    printf '<span foreground="%s" weight="semibold" letter_spacing="1638">CAPS LOCK IS ON</span>' "$ACCENT"
     ;;
   greeting)
     # Legacy V1 layout: the same lines as hello, with the login name.
