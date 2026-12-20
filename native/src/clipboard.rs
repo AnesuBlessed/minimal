@@ -1,7 +1,8 @@
 use crate::config::*;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::env;
-use std::io::Write;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -19,41 +20,34 @@ const MAX_THUMBS: usize = 24;
 /// Rofi's script protocol uses NUL and 0x1f as separators; newlines end a
 /// row. Replace every control character so clipboard text cannot inject
 /// rows or row options.
-fn sanitize(value: &str) -> String {
-    value
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+fn sanitize(value: &str) -> Cow<'_, str> {
+    if value.chars().any(char::is_control) {
+        Cow::Owned(value.replace(char::is_control, " "))
+    } else {
+        Cow::Borrowed(value)
+    }
 }
 
-fn entry(value: &str, info: &str, icon: Option<&Path>, disabled: bool) {
-    let safe = sanitize(value);
-    let mut meta = String::new();
+fn entry(
+    out: &mut impl Write,
+    value: &str,
+    info: &str,
+    icon: Option<&Path>,
+    disabled: bool,
+) -> io::Result<()> {
+    out.write_all(sanitize(value).as_bytes())?;
     if let Some(path) = icon {
-        meta.push_str(&format!("\0icon\x1f{}", path.display()));
+        write!(out, "\0icon\x1f{}", path.display())?;
     }
-    meta.push_str(&format!("\0info\x1f{info}"));
+    write!(out, "\0info\x1f{info}")?;
     if disabled {
-        meta.push_str("\0nonselectable\x1ftrue\0permanent\x1ftrue");
+        out.write_all(b"\0nonselectable\x1ftrue\0permanent\x1ftrue")?;
     }
-    out(&format!("{safe}{meta}\n"));
+    out.write_all(b"\n")
 }
 
-fn header(key: &str, value: &str) {
-    out(&format!("\0{key}\x1f{value}\n"));
-}
-
-/// Rofi owns our stdout pipe and closes it the moment the user picks an entry
-/// or hits Escape. A plain `println!` turns that normal hangup into
-/// `failed printing to stdout: Broken pipe` plus a panic backtrace on stderr,
-/// so writes are routed through here and a closed pipe just ends the process.
-fn out(line: &str) {
-    use std::io::Write;
-    match std::io::stdout().write_all(line.as_bytes()) {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
-        Err(_) => std::process::exit(0),
-    }
+fn header(key: &str, value: &str) -> io::Result<()> {
+    writeln!(io::stdout().lock(), "\0{key}\x1f{value}")
 }
 
 /// `[[ binary data 449 KiB png 1280x720 ]]` -> the parts worth showing.
@@ -144,7 +138,15 @@ fn thumb_dir() -> Option<PathBuf> {
     // The ids are pruned to the live cliphist history on every run, so the
     // directory stays bounded.
     let dir = crate::config::cache().join("clipboard-thumbs");
-    std::fs::create_dir_all(&dir).ok()?;
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)
+        .ok()?;
+    if dir.is_symlink() {
+        return None;
+    }
     Some(dir)
 }
 
@@ -168,18 +170,25 @@ fn ensure_thumbnail(id: &str, dir: &Path, started: Instant) -> Option<PathBuf> {
     if !decoded.status.success() || decoded.stdout.is_empty() {
         return None;
     }
-    let image = image::load_from_memory(&decoded.stdout).ok()?;
+    // An optional preview should not expand a compressed image into a
+    // desktop-sized allocation. Copying the original still works unchanged.
+    let mut reader = image::ImageReader::new(io::Cursor::new(&decoded.stdout))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let image = reader.decode().ok()?;
+    drop(decoded);
     let fitted = image.thumbnail(THUMB_EDGE, THUMB_EDGE).to_rgba8();
     let mut canvas = image::RgbaImage::new(THUMB_EDGE, THUMB_EDGE);
     let x = (THUMB_EDGE - fitted.width()) / 2;
     let y = (THUMB_EDGE - fitted.height()) / 2;
     image::imageops::overlay(&mut canvas, &fitted, x as i64, y as i64);
-    // Write then rename so a concurrent render never reads a partial PNG.
-    let tmp = path.with_extension("tmp");
-    canvas
-        .save_with_format(&tmp, image::ImageFormat::Png)
-        .ok()?;
-    std::fs::rename(&tmp, &path).ok()?;
+    // Unique temporary files let simultaneous Rofi views finish independently.
+    let mut png = io::Cursor::new(Vec::new());
+    canvas.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    atomic_runtime(&path, png.into_inner()).ok()?;
     Some(path)
 }
 
@@ -192,9 +201,10 @@ fn prune_thumbnails(dir: &Path, keep: &HashSet<String>) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
+        let numeric = |id: &str| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit());
         let stale = match name.strip_suffix(".png") {
-            Some(id) => !keep.contains(id),
-            None => name.ends_with(".tmp"),
+            Some(id) => numeric(id) && !keep.contains(id),
+            None => name.strip_suffix(".tmp").is_some_and(numeric),
         };
         if stale {
             let _ = std::fs::remove_file(entry.path());
@@ -203,23 +213,38 @@ fn prune_thumbnails(dir: &Path, keep: &HashSet<String>) {
 }
 
 pub fn clipboard_mode() -> Result {
+    // Escape closes Rofi's pipe before the helper can finish its reply.
+    match run_mode() {
+        Err(e)
+            if e.downcast_ref::<io::Error>()
+                .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
+}
+
+fn run_mode() -> Result {
     let get = |name| env::var(name).unwrap_or_default();
     let action = get("ROFI_RETV");
     let info = get("ROFI_INFO");
 
-    header("no-custom", "true");
-    header("use-hot-keys", "true");
-    header("keep-selection", "true");
+    header("no-custom", "true")?;
+    header("use-hot-keys", "true")?;
+    header("keep-selection", "true")?;
 
     // Action 11: Ctrl+Shift+Delete (or the broom button) -> wipe immediately.
     // cliphist may reuse entry ids after a wipe, so drop every cached
     // thumbnail too; otherwise a new image could show an old picture.
     if action == "11" {
-        let _ = Command::new("cliphist").arg("wipe").status();
+        if !Command::new("cliphist").arg("wipe").status()?.success() {
+            return Err(error("Could not clear clipboard history"));
+        }
         if let Some(dir) = thumb_dir() {
             prune_thumbnails(&dir, &HashSet::new());
         }
-        std::process::exit(0);
+        return Ok(());
     }
 
     // Action 1: user selected an item -> decode and copy to the clipboard
@@ -233,17 +258,20 @@ pub fn clipboard_mode() -> Result {
             if let Some(mut stdin) = child.stdin.take() {
                 stdin.write_all(&raw)?;
             }
-            if let Ok(output) = child.wait_with_output() {
-                let mut wl = Command::new("wl-copy").stdin(Stdio::piped()).spawn()?;
-                if let Some(mut stdin) = wl.stdin.take() {
-                    stdin.write_all(&output.stdout)?;
-                }
-                if wl.wait().is_ok_and(|status| status.success()) {
-                    notify_copied(&raw);
-                }
+            let output = child.wait_with_output()?;
+            if !output.status.success() || output.stdout.is_empty() {
+                return Err(error("Clipboard entry is no longer available"));
             }
+            let mut wl = Command::new("wl-copy").stdin(Stdio::piped()).spawn()?;
+            if let Some(mut stdin) = wl.stdin.take() {
+                stdin.write_all(&output.stdout)?;
+            }
+            if !wl.wait()?.success() {
+                return Err(error("Could not copy clipboard entry"));
+            }
+            notify_copied(&raw);
         }
-        std::process::exit(0);
+        return Ok(());
     }
 
     // Action 10: Shift+Delete -> delete a single entry
@@ -256,46 +284,59 @@ pub fn clipboard_mode() -> Result {
             if let Some(mut stdin) = child.stdin.take() {
                 stdin.write_all(&raw)?;
             }
-            let _ = child.wait();
-        }
-    }
-
-    // Render clipboard history
-    header("prompt", "Clipboard");
-    header("data", "history");
-
-    let thumb_dir = thumb_dir();
-    let mut keep: HashSet<String> = HashSet::new();
-
-    if let Ok(o) = Command::new("cliphist").arg("list").output() {
-        if o.stdout.is_empty() {
-            entry("Clipboard is empty", "", None, true);
-        } else {
-            let started = Instant::now();
-            for row in o.stdout.split(|c| *c == b'\n').filter(|r| !r.is_empty()) {
-                if let Some(tab) = row.iter().position(|c| *c == b'\t') {
-                    let id = String::from_utf8_lossy(&row[..tab]).trim().to_string();
-                    let display_text = String::from_utf8_lossy(&row[tab + 1..]).trim().to_string();
-                    let raw_hex = hex::encode(row);
-
-                    let mut label = display_text.clone();
-                    let mut icon = None;
-                    if let Some(summary) = ImageSummary::parse(&display_text) {
-                        label = summary.label();
-                        if id.chars().all(|c| c.is_ascii_digit()) && keep.len() < MAX_THUMBS {
-                            keep.insert(id.clone());
-                            icon = thumb_dir
-                                .as_deref()
-                                .and_then(|dir| ensure_thumbnail(&id, dir, started));
-                        }
-                    }
-                    entry(&label, &raw_hex, icon.as_deref(), false);
-                }
+            if !child.wait()?.success() {
+                return Err(error("Could not delete clipboard entry"));
             }
         }
     }
 
-    if let Some(dir) = thumb_dir.as_deref() {
+    header("prompt", "Clipboard")?;
+    header("data", "history")?;
+    let mut out = BufWriter::new(io::stdout().lock());
+    let output = match Command::new("cliphist").arg("list").output() {
+        Ok(output) if output.status.success() => output,
+        _ => {
+            // A failed or partial list cannot tell us which icons are stale.
+            entry(&mut out, "Clipboard history unavailable", "", None, true)?;
+            out.flush()?;
+            return Ok(());
+        }
+    };
+    let dir = thumb_dir();
+    let mut keep = HashSet::new();
+    let started = Instant::now();
+    let mut info = String::new();
+    let mut empty = true;
+    for row in output.stdout.split(|&c| c == b'\n') {
+        let Some(tab) = row.iter().position(|&c| c == b'\t') else {
+            continue;
+        };
+        let preview = String::from_utf8_lossy(&row[tab + 1..]);
+        let text = preview.trim();
+        // Keep the raw bytes in Rofi's info field, even for invalid UTF-8.
+        hex::encode_into(row, &mut info);
+        if let Some(summary) = ImageSummary::parse(text) {
+            let id = row[..tab].trim_ascii();
+            let icon =
+                if keep.len() < MAX_THUMBS && !id.is_empty() && id.iter().all(u8::is_ascii_digit) {
+                    let id = std::str::from_utf8(id)?;
+                    keep.insert(id.to_string());
+                    dir.as_deref()
+                        .and_then(|dir| ensure_thumbnail(id, dir, started))
+                } else {
+                    None
+                };
+            entry(&mut out, &summary.label(), &info, icon.as_deref(), false)?;
+        } else {
+            entry(&mut out, text, &info, None, false)?;
+        }
+        empty = false;
+    }
+    if empty {
+        entry(&mut out, "Clipboard is empty", "", None, true)?;
+    }
+    out.flush()?;
+    if let Some(dir) = dir.as_deref() {
         prune_thumbnails(dir, &keep);
     }
 
@@ -304,8 +345,15 @@ pub fn clipboard_mode() -> Result {
 
 // Simple hex encoder/decoder avoiding heavy base64 dependency
 mod hex {
-    pub fn encode(data: &[u8]) -> String {
-        data.iter().map(|b| format!("{b:02x}")).collect()
+    // Reuse one allocation per list instead of formatting a String per byte.
+    pub fn encode_into(data: &[u8], out: &mut String) {
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        out.clear();
+        out.reserve(data.len() * 2);
+        for &byte in data {
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 15) as usize] as char);
+        }
     }
 
     /// Decode lowercase or uppercase hex. Works on bytes, so non-ASCII input
@@ -338,7 +386,11 @@ mod tests {
     #[test]
     fn hex_round_trips_and_rejects_bad_input() {
         let data = b"12\tHello \xc3\xa9 \x00\xff";
-        assert_eq!(hex::decode(&hex::encode(data)).unwrap(), data.to_vec());
+        let mut encoded = String::new();
+        hex::encode_into(data, &mut encoded);
+        assert_eq!(hex::decode(&encoded).unwrap(), data.to_vec());
+        hex::encode_into(&[0, 0xab, 0xff], &mut encoded);
+        assert_eq!(encoded, "00abff");
         assert_eq!(hex::decode("ABcd").unwrap(), vec![0xab, 0xcd]);
         assert!(hex::decode("abc").is_err());
         assert!(hex::decode("zz").is_err());
@@ -394,7 +446,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("minimal-clip-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        for name in ["1.png", "2.png", "3.tmp", "notes.txt"] {
+        for name in ["1.png", "2.png", "3.tmp", "notes.txt", "other.png"] {
             std::fs::write(dir.join(name), b"x").unwrap();
         }
         let keep: HashSet<String> = ["2".to_string()].into_iter().collect();
@@ -405,7 +457,7 @@ mod tests {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, vec!["2.png", "notes.txt"]);
+        assert_eq!(left, vec!["2.png", "notes.txt", "other.png"]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
