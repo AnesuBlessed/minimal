@@ -8,7 +8,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/root/scripts" "$tmp/root/build" "$tmp/bin"
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/bench.sh" "$tmp/root/scripts/"
-printf '#!/bin/sh\nexit 0\n' > "$tmp/root/build/minimal-native"
+printf '#!/bin/sh\necho "$*" >> "$TEST_DIR/native-calls"\n' > "$tmp/root/build/minimal-native"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/hyprctl"
 printf '#!/bin/sh\nprintf "250\\n"\n' > "$tmp/bin/getconf"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/sleep"
@@ -34,6 +34,8 @@ esac
 MOCK
 chmod +x "$tmp/root/build/minimal-native" "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" TEST_PID=$$ TEST_DIR="$tmp"
+RUNS=2 bash "$tmp/root/scripts/bench.sh" latency >/dev/null
+diff -u <(printf 'bench %s 2\n' launcher clipboard picker) "$tmp/native-calls"
 output=$(IDLE=10 bash "$tmp/root/scripts/bench.sh" idle)
 grep -F 'vol_cs' <<< "$output" >/dev/null
 grep -E '[[:space:]]2\.00[[:space:]]+10[[:space:]]+42\.0' <<< "$output" >/dev/null

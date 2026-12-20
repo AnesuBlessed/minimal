@@ -166,9 +166,14 @@ unit="$XDG_CONFIG_HOME/systemd/user/minimal-hypridle.service"
 mkdir -p "${unit%/*}"
 : > "$unit"
 export WAYLAND_DISPLAY=wayland-idle-test
-ln -s "$(command -v sleep)" "$tmp/bin/hypridle"
-"$tmp/bin/hypridle" 60 & own=$!
-WAYLAND_DISPLAY=wayland-other "$tmp/bin/hypridle" 60 & other=$!
+# The helper checks /proc/PID/comm and the actual Wayland environment.
+# Multi-call coreutils can reject a sleep symlink named hypridle.
+cc -x c -o "$tmp/bin/hypridle" - <<'MOCK'
+#include <unistd.h>
+int main(void) { sleep(60); return 0; }
+MOCK
+"$tmp/bin/hypridle" & own=$!
+WAYLAND_DISPLAY=wayland-other "$tmp/bin/hypridle" & other=$!
 trap 'kill "$own" "$other" 2>/dev/null || true; rm -rf -- "$tmp"' EXIT
 export TEST_MANAGER_PID=$own
 cat > "$tmp/bin/systemctl" <<'MOCK'
@@ -177,7 +182,13 @@ printf "systemctl %s\n" "$*" >> "$IDLE_TRACE"
 if [ "$2" = show ]; then echo "$TEST_MANAGER_PID"; fi
 MOCK
 chmod +x "$tmp/bin/systemctl"
-sleep .05
+for pid in "$own" "$other"; do
+    for _ in {1..50}; do
+        grep -qx hypridle "/proc/$pid/comm" && break
+        sleep 0.02
+    done
+    grep -qx hypridle "/proc/$pid/comm" || fail 'mock hypridle did not start'
+done
 : > "$IDLE_TRACE"
 bash "$ROOT/scripts/idlectl.sh" apply 30 60 90 120 180 10 >/dev/null
 grep -Fxq 'systemctl --user stop minimal-hypridle.service' "$IDLE_TRACE"

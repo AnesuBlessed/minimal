@@ -27,7 +27,7 @@ IDLE="${IDLE:-10}"
 MODE="${1:-all}"
 
 if [[ ! -x "$CTL" ]]; then
-    echo "bench: $CTL is missing; run ./install.sh (or at least build the C helpers)" >&2
+    echo "bench: $CTL is missing; run ./install.sh" >&2
     exit 1
 fi
 if ! command -v hyprctl >/dev/null 2>&1; then
@@ -50,30 +50,7 @@ close_if_open() {
 # The C helper times exec -> openlayer straight off the compositor's event
 # socket. Polling `hyprctl layers` is not an option: one call costs ~18 ms and
 # steals CPU from the process being measured.
-ensure_bench_helper() {
-    local src="$ROOT_DIR/native/minimal-bench.c"
-    local bin="$ROOT_DIR/build/minimal-native-bench"
-    local wrapper="$ROOT_DIR/build/.bench-wrapper.c"
-
-    if [[ ! -x "$bin" || "$src" -nt "$bin" ]]; then
-        # The C main() was renamed to bench_main() so it can be linked into
-        # the Rust binary. This wrapper restores a main() for the standalone
-        # developer benchmark build.
-        cat > "$wrapper" <<'CW'
-#include <stdlib.h>
-extern int bench_main(int argc, char **argv);
-int main(int argc, char **argv) { return bench_main(argc, argv); }
-CW
-        if ! gcc -O2 -Wall -Wextra -o "$bin" "$src" "$wrapper"; then
-            echo "bench: could not build the latency helper (gcc missing?)" >&2
-            return 1
-        fi
-    fi
-    return 0
-}
-
 run_latency() {
-    ensure_bench_helper || return 1
     printf '\nLatency: dispatch client -> layer mapped (compositor event socket)\n'
     printf 'Dispatch timing does not include the physical keypress or first frame.\n'
     local target namespace failed=0
@@ -83,7 +60,7 @@ run_latency() {
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"
-        MINIMAL_CTL="$CTL" "$ROOT_DIR/build/minimal-native" bench "$target" "$RUNS" || failed=1
+        MINIMAL_CTL="$CTL" "$CTL" bench "$target" "$RUNS" || failed=1
     done
     printf '\nThe picker is hosted by the running desktop shell (no Quickshell\n'
     printf 'cold start). Without the shell it falls back to a standalone\n'

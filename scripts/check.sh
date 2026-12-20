@@ -73,6 +73,7 @@ fi
 log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-ctl.c" ]] || log_fail "Missing native/minimal-ctl.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-notifyctl.c" ]] || log_fail "Missing native/minimal-notifyctl.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-bench.c" ]] || log_fail "Missing native/minimal-bench.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
 [[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
@@ -241,14 +242,9 @@ fi
 
 # 7. Build Artefacts
 log_info "Checking compiled artefacts..."
-if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
+# All five C helpers are linked into the one native executable.
+if [[ -f "$MINIMAL_ROOT/build/minimal-native" && -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
 else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
-else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-for agent in minimal-usbd minimal-polkit; do
-    if [[ -x "$MINIMAL_ROOT/build/$agent" ]]; then log_ok "build/$agent present"
-    else log_warn "build/$agent missing; run minimal-update"; required_failures=$((required_failures + 1)); fi
-done
 
 # A source/build check alone cannot prove which files the desktop uses. This
 # audit is informational: customized configs are valid and never overwritten.
