@@ -382,6 +382,8 @@ grep -qx 'custom fastfetch' "$config/fastfetch/config.jsonc" || fail 'audit must
 # safety net (scripts/tty-session.sh hooked into the login shell).
 grep -qE '^    sddm xorg-server ' "$ROOT/scripts/installer-packages.sh" || fail "the X11 greeter needs xorg-server"
 grep -qx 'DisplayServer=x11' "$ROOT/install.sh" || fail "SDDM must run its greeter on X11"
+grep -q '"reservedSpace": 23,' "$ROOT/install.sh" \
+    || fail "fresh settings must match the resting Island clearance default"
 grep -q 'log_ok "Login screen ready' "$ROOT/install.sh" || fail "the installer must verify the login path"
 [[ -f "$ROOT/scripts/installer-tty.sh" ]] || fail "installer-tty.sh missing"
 run_tty_block() {
