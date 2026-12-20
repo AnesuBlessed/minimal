@@ -1769,7 +1769,7 @@ Item {
                                                 Layout.fillWidth: true
                                                 label: "Workspace clearance"
                                                 value: Config.island.reservedSpace
-                                                from: 26; to: 52
+                                                from: 20; to: 52
                                                 onAdjusted: value => AppearanceService
                                                     .setIslandMetric("reservedSpace", value)
                                             }

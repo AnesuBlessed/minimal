@@ -194,7 +194,7 @@ QtObject {
 
     function setIslandMetric(metric: string, nextValue: real): bool {
         const bounds = ({
-            topMargin: [0, 16], reservedSpace: [26, 52],
+            topMargin: [0, 16], reservedSpace: [20, 52],
             dormantWidth: [150, 320], hoverWidth: [470, 760],
             expandedWidth: [620, 900], expandedScale: [80, 120],
             restHeightIncrease: [0, 32], hoverHeightIncrease: [0, 32],

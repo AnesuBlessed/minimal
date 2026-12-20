@@ -1604,24 +1604,28 @@ const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
 const zoneExpr = islandSource.slice(zoneStart + '    exclusiveZone: '.length, zoneEnd);
-const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:30,
+const configSource = fs.readFileSync(process.env.ROOT + '/core/Config.qml', 'utf8');
+assert.match(configSource,
+  /readonly property int reservedSpace: SettingsStore\.numberValue\(\s*"island", "reservedSpace", 23, 20, 52\)/,
+  'resting clearance leaves a four-pixel gap below Hyprland gaps_out and border');
+const zone = {monitorEnabled:true, Config:{island:{autoHide:false,reservedSpace:23,
   restHeightIncrease:0,dormantHeight:28,hoverHeight:54,hoverHeightIncrease:0}},
   islandController:{revealOnly:false,overlayWithoutReservation:false,visualState:'dormant'}};
 vm.createContext(zone);
 zone.islandController.dormant='dormant'; zone.islandController.hover='hover';
-assert.equal(vm.runInContext(zoneExpr, zone), 30);
+assert.equal(vm.runInContext(zoneExpr, zone), 23);
 for (const state of ['hover','expanded','notification','brightness']) {
   zone.islandController.visualState=state;
-  assert.equal(vm.runInContext(zoneExpr, zone), 30);
+  assert.equal(vm.runInContext(zoneExpr, zone), 23);
 }
 zone.Config.island.hoverHeightIncrease=10;
 zone.islandController.visualState='hover';
-assert.equal(vm.runInContext(zoneExpr, zone), 40);
+assert.equal(vm.runInContext(zoneExpr, zone), 33);
 zone.Config.island.restHeightIncrease=20;
 zone.islandController.visualState='dormant';
-assert.equal(vm.runInContext(zoneExpr, zone), 50);
+assert.equal(vm.runInContext(zoneExpr, zone), 43);
 zone.islandController.visualState='expanded';
-assert.equal(vm.runInContext(zoneExpr, zone), 30);
+assert.equal(vm.runInContext(zoneExpr, zone), 23);
 zone.islandController.revealOnly=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
 zone.islandController.revealOnly=false; zone.Config.island.autoHide=true;
 zone.islandController.overlayWithoutReservation=true; assert.equal(vm.runInContext(zoneExpr, zone), 0);
