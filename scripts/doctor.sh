@@ -9,7 +9,7 @@
 # =============================================================================
 # Collects, into one text file you can share:
 #   - versions: Minimal (commit), Quickshell, Hyprland, kernel, distribution;
-#   - self-check (every check Minimal knows);
+#   - passive session checks without launching panels or recording the screen;
 #   - the session helpers' state and their journal warnings since boot;
 #   - the shell's own errors (quickshell log) and its restart log;
 #   - Hyprland's config errors.
@@ -49,7 +49,8 @@ report() {
     printf 'memory      %s\n' "$(free -h 2>/dev/null | awk '/^Mem:/ { print $2 " total, " $7 " available" }')"
 
     section "Self-check"
-    run bash "$ROOT/scripts/self-check.sh" | sed 's/\x1b\[[0-9;]*m//g'
+    run bash "$ROOT/scripts/self-check.sh" --passive | sed 's/\x1b\[[0-9;]*m//g' \
+        || printf 'FAIL Self-check failed or timed out. Review the output above.\n'
 
     section "Session helpers"
     run bash "$ROOT/scripts/session-services.sh" status

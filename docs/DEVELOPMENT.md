@@ -139,8 +139,23 @@ and empty indexes bypass this cooldown.
 
 Clipboard history checks the newest 24 image entries for cached previews.
 After 45 ms of list processing it stops starting new decodes. A decode in
-progress can take longer. Missing previews can fill in on later opens.
+progress can take longer. The image decoder has a 64 MiB allocation budget
+for previews. Large entries can still be copied at their original size.
 Test both cold and warm caches with disposable clipboard content.
+
+For a playback check, start a track, open Home with
+`scripts/qs-ipc.sh call insights dashboard`, then close it with
+`scripts/qs-ipc.sh call insights close`. The resting title and bars should
+remain visible. The dashboard ring and hidden graphs should stop animating
+once the page finishes fading out. Sample the same track with the dashboard
+open and closed, using the same motion settings.
+
+To check wallpaper memory use, run `build/minimal-native align` in an
+isolated home with a private `MINIMAL_SHARED_DIR`, a mock `hyprctl` reporting
+the target monitor and a test image named by the `current_wallpaper` state
+file. Compare peak RSS for portrait, panorama and monitor-sized images.
+The lock screen and launcher use the centred visible region. The clipboard
+tile includes the entire original image.
 
 Run on the target desktop only, with anyone using the machine aware that the latency test opens and closes matching surfaces:
 

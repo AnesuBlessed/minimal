@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 # self-check.sh — check the recent fixes on this machine in one go.
 #
-#   bash ~/minimal/scripts/self-check.sh          # all checks + launch timings
-#   QUICK=1 bash ~/minimal/scripts/self-check.sh  # skip the timings
+#   bash ~/minimal/scripts/self-check.sh --passive  # health checks only
+#   bash ~/minimal/scripts/self-check.sh            # include live tests and timings
+#   QUICK=1 bash ~/minimal/scripts/self-check.sh    # skip only the timings
 #
-# Run it inside your Hyprland session after `minimal-update`. It changes
-# nothing permanently: the test picture it copies into your wallpaper folder
-# and its thumbnail are removed again, and the timing pass opens and closes
-# the launcher, clipboard and wallpaper picker a few times (some flicker).
+# Active tests send a notification, copy a temporary wallpaper, take
+# screenshots and record short clips including system audio. The timing pass
+# opens and closes the launcher, clipboard and wallpaper picker.
 set -uo pipefail
+passive=false
+case "${1:-}" in
+    --passive) passive=true ;;
+    -h|--help) sed -n '4,10p' "$0" | sed 's/^# *//'; exit 0 ;;
+    "") ;;
+    *) echo 'Usage: self-check.sh [--passive]' >&2; exit 2 ;;
+esac
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
@@ -119,7 +126,7 @@ elif pgrep -x quickshell >/dev/null 2>&1 || pgrep -x qs >/dev/null 2>&1; then
 fi
 if $notify_ok; then
     pass 'the shell owns the notification service'
-    if have notify-send; then
+    if ! $passive && have notify-send; then
         notify-send -a Minimal 'Self-check' 'This card should also be listed under Alerts' \
             >/dev/null 2>&1 && note 'sent a test notification: check that it is under Alerts'
     fi
@@ -246,31 +253,33 @@ fi
 printf '\nNew wallpapers\n'
 if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
     pass 'library watcher is running'
-    library=""
-    [[ -d $HOME/Pictures/Wallpapers && -w $HOME/Pictures/Wallpapers ]] && library=$HOME/Pictures/Wallpapers
-    sample=$(find "$library" "$ROOT_DIR/wallpapers" -maxdepth 2 -type f \
-        \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) 2>/dev/null | head -n 1)
-    if [[ -n $library && -n $sample ]]; then
-        ext=${sample##*.}
-        name="minimal-self-check-$$"
-        start=$(date +%s%N)
-        cp -- "$sample" "$library/.$name.$ext.part" && mv -- "$library/.$name.$ext.part" "$library/$name.$ext"
-        thumb=""
-        for _ in $(seq 1 60); do
-            thumb=$(find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" 2>/dev/null | head -n 1)
-            [[ -n $thumb ]] && break
-            sleep 0.1
-        done
-        if [[ -n $thumb ]]; then
-            pass "a new picture was ready for the picker in $(( ($(date +%s%N) - start) / 1000000 )) ms"
+    if ! $passive; then
+        library=""
+        [[ -d $HOME/Pictures/Wallpapers && -w $HOME/Pictures/Wallpapers ]] && library=$HOME/Pictures/Wallpapers
+        sample=$(find "$library" "$ROOT_DIR/wallpapers" -maxdepth 2 -type f \
+            \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) 2>/dev/null | head -n 1)
+        if [[ -n $library && -n $sample ]]; then
+            ext=${sample##*.}
+            name="minimal-self-check-$$"
+            start=$(date +%s%N)
+            cp -- "$sample" "$library/.$name.$ext.part" && mv -- "$library/.$name.$ext.part" "$library/$name.$ext"
+            thumb=""
+            for _ in $(seq 1 60); do
+                thumb=$(find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" 2>/dev/null | head -n 1)
+                [[ -n $thumb ]] && break
+                sleep 0.1
+            done
+            if [[ -n $thumb ]]; then
+                pass "a new picture was ready for the picker in $(( ($(date +%s%N) - start) / 1000000 )) ms"
+            else
+                fail 'a new picture got no picker thumbnail within 6 s'
+            fi
+            rm -f -- "$library/$name.$ext"
+            sleep 1.2   # let the watcher drop it from the index
+            find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" -delete 2>/dev/null
         else
-            fail 'a new picture got no picker thumbnail within 6 s'
+            note 'no writable wallpaper folder with a picture to copy; skipped the live test'
         fi
-        rm -f -- "$library/$name.$ext"
-        sleep 1.2   # let the watcher drop it from the index
-        find "$CACHE/minimal/thumbs" -maxdepth 1 -name "*$name*" -delete 2>/dev/null
-    else
-        note 'no writable wallpaper folder with a picture to copy; skipped the live test'
     fi
 else
     fail 'library watcher is not running (restart the shell or log out and in)'
@@ -343,15 +352,17 @@ else
     fail 'night light unavailable: hyprsunset is missing (run minimal-update)'
 fi
 
-printf '\nScreen capture (real screenshots and a 3 s recording, then deleted)\n'
-while IFS= read -r line; do
-    case $line in
-        OK\ *) pass "${line#OK }" ;;
-        FAIL\ *) fail "${line#FAIL }" ;;
-        INFO\ *installed) ;;
-        INFO\ *) note "${line#INFO }" ;;
-    esac
-done < <(bash "$ROOT_DIR/scripts/capturectl.sh" doctor 2>&1)
+if ! $passive; then
+    printf '\nScreen capture (temporary screenshots and three short recordings, including system audio)\n'
+    while IFS= read -r line; do
+        case $line in
+            OK\ *) pass "${line#OK }" ;;
+            FAIL\ *) fail "${line#FAIL }" ;;
+            INFO\ *installed) ;;
+            INFO\ *) note "${line#INFO }" ;;
+        esac
+    done < <(bash "$ROOT_DIR/scripts/capturectl.sh" doctor 2>&1)
+fi
 # The pickers list ~/Pictures/Wallpapers only.
 # (Listed paths are resolved, so compare against the resolved folder.)
 library_root=$(realpath -- "$HOME/Pictures/Wallpapers" 2>/dev/null || echo "$HOME/Pictures/Wallpapers")
@@ -360,7 +371,7 @@ outside=$("$ROOT_DIR/build/minimal-native" wallpaper list 2>/dev/null \
 if [[ -z $outside ]]; then pass 'the pickers list ~/Pictures/Wallpapers only'
 else fail "the picker lists a file outside ~/Pictures/Wallpapers: $outside"; fi
 
-if [[ -z ${QUICK:-} ]]; then
+if ! $passive && [[ -z ${QUICK:-} ]]; then
     printf '\nLaunch timings (opens and closes each surface)\n'
     RUNS=${RUNS:-3} bash "$ROOT_DIR/scripts/bench.sh" latency || fail 'timing pass failed'
 fi
