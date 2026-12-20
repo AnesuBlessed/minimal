@@ -410,11 +410,19 @@ reduced_hover=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_REDUCED_MOTION
 [[ $hover == *'rise="3072"'* && $reduced_hover == *'rise="0"'* ]]
 # Hover names the action in the caption; nothing is shown at rest.
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
+[[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_ARM="$tmp/hover-runtime/unarmed" sh "$ROOT/scripts/lock-status.sh" powerhint) == *'>LOG OUT<'* ]]
 # The icons render once per lock and stay at rest; hover lives in the caption.
 icon=$(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 2)
 [[ $icon == *'alpha="72%"'* && $icon != *rise=* && $icon != *foreground=* ]]
 rm -f "$tmp/hover-runtime/minimal-lock-hover"
 [[ -z $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powerhint) ]]
+# Resting captions skip the rest of the script, including the palette helpers.
+cp "$ROOT/scripts/lock-status.sh" "$tmp/hover-runtime/"
+printf 'exit 42\n' > "$tmp/hover-runtime/lib-common.sh"
+XDG_RUNTIME_DIR="$tmp/hover-runtime" MINIMAL_LOCK_ARM="$tmp/hover-runtime/unarmed" \
+    sh "$tmp/hover-runtime/lock-status.sh" powerhint || fail "idle power caption sourced helpers"
+idle_hint=$(MINIMAL_LEDS_DIR="$tmp/no-leds" sh "$tmp/hover-runtime/lock-status.sh" unlockhint) || fail "idle unlock caption sourced helpers"
+[[ $idle_hint == *'>PRESS ENTER TO UNLOCK<'* ]]
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" powericon 4) == *'alpha="72%"'* ]]
 # The legacy V1 layout keeps its own glyph order (cell 2 is Power off there).
 [[ $(XDG_RUNTIME_DIR="$tmp/hover-runtime" sh "$ROOT/scripts/lock-status.sh" power 2) == *$'\U000F0425'* ]]
@@ -443,15 +451,16 @@ printf '1\n' > "$tmp/leds/input3::capslock/brightness"
 grep -q '^  text = cmd\[update:0\] .*/lock-status.sh lockglyph rest$' "$ROOT/hypr/hyprlock.conf"
 grep -q '^  text = cmd\[update:[0-9]*\] .*/lock-status.sh unlockhint$' "$ROOT/hypr/hyprlock.conf"
 # Idle budget: every label tick restarts a shell and redraws the whole lock
-# frame. Only the two captions may poll faster than every 10 s, no faster
-# than four times a second, and the power icons render once.
+# frame. Only the two captions may poll faster than every 10 s. Keep them
+# under 4.1 combined updates per second with sub-second feedback.
 fast=$(grep -o 'cmd\[update:[0-9]*\].*' "$ROOT/hypr/hyprlock.conf" \
     | awk -F'[]:[]' '$3 > 0 && $3 < 10000' | sed 's/.*scripts\///' | sort | tr '\n' '|')
 [[ $fast == 'lock-status.sh powerhint|lock-status.sh unlockhint|' ]] \
     || fail "unexpected fast-polling lock labels: $fast"
-if grep -Eq 'cmd\[update:([1-9][0-9]?|1[0-9]{2}|2[0-4][0-9])\]' "$ROOT/hypr/hyprlock.conf"; then
-    fail 'a lock label polls faster than every 250 ms'
-fi
+awk -F'[]:[]' '/cmd\[update:[0-9]+\].*lock-status.sh (powerhint|unlockhint)$/ {
+    if ($3 < 250 || $3 >= 1000) exit 1
+    rate += 1000 / $3
+} END { if (rate > 4.1) exit 1 }' "$ROOT/hypr/hyprlock.conf" || fail 'lock caption refresh budget'
 [[ $(grep -c 'cmd\[update:0\] .*lock-status.sh powericon [1-4]$' "$ROOT/hypr/hyprlock.conf") == 4 ]]
 if grep -v '^ *#' "$ROOT/scripts/lock-status.sh" | grep 'fc-list' >/dev/null; then
     fail 'lock labels must not query fontconfig (it runs before the first frame)'
