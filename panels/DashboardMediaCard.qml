@@ -27,7 +27,20 @@ DashboardCard {
     keyboardInteractive: true
     accessibleName: "Open media center"
     onActivated: root.pageRequested()
-    onTrackKeyChanged: metadataTransition.restart()
+    function updateMetadata(): void {
+        shownTitle = MediaService.available ? MediaService.title : ""
+        shownArtist = MediaService.available ? MediaService.artist : ""
+        shownAlbum = MediaService.available ? (MediaService.album || MediaService.identity) : ""
+    }
+    onTrackKeyChanged: {
+        if (visible) {
+            metadataTransition.restart()
+        } else {
+            metadataTransition.stop()
+            metadataOpacity = 1
+            updateMetadata()
+        }
+    }
 
     SequentialAnimation {
         id: metadataTransition
@@ -35,12 +48,7 @@ DashboardCard {
             target: root; property: "metadataOpacity"
             to: 0; duration: Animations.fast / 2
         }
-        ScriptAction { script: {
-            root.shownTitle = MediaService.available ? MediaService.title : ""
-            root.shownArtist = MediaService.available ? MediaService.artist : ""
-            root.shownAlbum = MediaService.available
-                ? (MediaService.album || MediaService.identity) : ""
-        } }
+        ScriptAction { script: root.updateMetadata() }
         NumberAnimation {
             target: root; property: "metadataOpacity"
             to: 1; duration: Animations.normal

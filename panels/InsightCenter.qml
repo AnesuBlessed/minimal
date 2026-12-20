@@ -73,7 +73,7 @@ Item {
                             }
                         }
 
-                        activeFocusOnTab: visible
+                        activeFocusOnTab: true
                         Accessible.role: Accessible.PageTab
                         Accessible.name: modelData.label
                         border.width: activeFocus ? 1 : 0

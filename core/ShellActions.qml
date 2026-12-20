@@ -20,6 +20,7 @@ QtObject {
     signal settingsOpenRequested(string section)
     signal settingsCloseRequested()
     signal insightOpenRequested(string page)
+    signal insightCloseRequested()
     signal pickerToggleRequested()
     signal pickerOpenRequested()
     signal pickerCloseRequested()
@@ -177,6 +178,11 @@ QtObject {
         function dashboard(): string {
             root.insightOpenRequested("overview")
             return "DASHBOARD_OPEN_SUCCESS"
+        }
+
+        function close(): string {
+            root.insightCloseRequested()
+            return "INSIGHTS_CLOSE_SUCCESS"
         }
 
         function weather(): string {

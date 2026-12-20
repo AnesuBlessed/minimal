@@ -461,7 +461,7 @@ Item {
             Row {
                 id: bars
                 objectName: "rest-media-bars"
-                readonly property bool animate: !Config.appearance.reducedMotion
+                readonly property bool animate: root.enabled && !Config.appearance.reducedMotion
                 readonly property int tick: animate ? Math.floor(MediaService.position) : 0
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
@@ -481,7 +481,8 @@ Item {
                         radius: width / 2
                         color: Theme.surfaceText
                         Behavior on height {
-                            NumberAnimation { duration: 520; easing.type: Easing.InOutSine }
+                            enabled: bars.animate
+                            NumberAnimation { duration: Animations.fast; easing.type: Easing.InOutSine }
                         }
                     }
                 }

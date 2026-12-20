@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 import Quickshell
+import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "../core"
@@ -20,28 +21,26 @@ PanelWindow {
     readonly property bool presentationTarget: HyprlandService.shouldPresentOn(monitor, screen)
     property bool open: false
     property real reveal: open ? 1 : 0
-    // The wallpaper is decoded on the first opening and then kept (one
-    // screen-sized texture), so later openings show it at once.
-    property bool wallpaperWanted: false
     readonly property bool wallpaperShown: wallpaper.status === Image.Ready
     readonly property real pixelRatio: screen && screen.devicePixelRatio > 0 ? screen.devicePixelRatio : 1
 
     function show(): void {
-        if (presentationTarget) {
-            wallpaperWanted = true
-            open = true
-        }
+        if (!presentationTarget || open)
+            return
+        // SessionPage resets on visibility changes. A reopen during the
+        // exit fade is the one case where it never became hidden.
+        if (visible)
+            page.reset()
+        open = true
     }
 
     function hide(): void {
         open = false
     }
 
-    onOpenChanged: if (open) page.reset()
-
     Behavior on reveal {
         NumberAnimation {
-            duration: overlay.open ? 420 : 200
+            duration: Config.appearance.reducedMotion ? 0 : overlay.open ? 420 : 200
             easing.type: overlay.open ? Easing.OutCubic : Easing.InCubic
         }
     }
@@ -83,6 +82,17 @@ PanelWindow {
         }
     }
 
+    // Read the published still on demand. Video wallpapers have a PNG here,
+    // while currentWallpaper itself points at an unplayable movie for Image.
+    FileView {
+        id: stillPath
+        path: overlay.visible ? WallpaperService.stateHome + "/minimal/current_wallpaper_image" : ""
+        preload: true
+        watchChanges: overlay.visible
+        onFileChanged: reload()
+        printErrors: false
+    }
+
     // The wallpaper, as on the lock screen: cropped to fill the screen the
     // way awww shows it, decoded at screen size rather than the file's own
     // (a 4K image would be four times the memory). It covers the windows
@@ -91,7 +101,11 @@ PanelWindow {
         id: wallpaper
         objectName: "power-wallpaper"
         anchors.fill: parent
-        source: overlay.wallpaperWanted ? WallpaperService.imageSource(WallpaperService.currentWallpaper) : ""
+        // Release the screen-sized texture after the fade. Do not decode
+        // wallpaper changes behind a closed menu or retain them in Qt's cache.
+        source: overlay.visible && width > 0 && height > 0
+            ? WallpaperService.imageSource(stillPath.text().trim()) : ""
+        cache: false
         sourceSize: Qt.size(Math.ceil(overlay.width * overlay.pixelRatio),
             Math.ceil(overlay.height * overlay.pixelRatio))
         fillMode: Image.PreserveAspectCrop

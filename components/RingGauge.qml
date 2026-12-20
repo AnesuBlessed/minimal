@@ -42,6 +42,7 @@ Item {
     implicitHeight: 56
 
     Behavior on shownValue {
+        enabled: root.visible
         NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
     }
 

@@ -364,6 +364,9 @@ PanelWindow {
                 scale: islandController.effectiveExpandedScale
                 enabled: islandController.expandedPresentationActive
                 opacity: islandController.expandedActive ? 1 : 0
+                // Opacity alone leaves the pages visible to Qt. Let the
+                // exit fade finish, then stop artwork, rings and page timers.
+                visible: islandController.expandedActive || opacity > 0
                 IslandExpanded {
                     id: expandedContent
                     anchors.fill: parent
@@ -662,6 +665,10 @@ PanelWindow {
                 return
             // Without a battery the "battery" page is the Power page.
             islandController.openPage(page)
+        }
+        function onInsightCloseRequested(): void {
+            if (islandController.dashboardPage || islandController.insightPage)
+                islandController.dismiss()
         }
     }
 
