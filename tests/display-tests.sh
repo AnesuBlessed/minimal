@@ -21,7 +21,7 @@ case "$*" in
     [[ ! -f "$MOCK_DIR/ignore" ]] || { echo ok; exit 0; }
     name=$(sed -n 's/.*output = "\([^"]*\)".*/\1/p' <<< "$2")
     if [[ $2 == *'disabled = true'* ]]; then
-        jq --arg name "$name" 'map(if .name==$name then .disabled=true else . end)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
+        jq --arg name "$name" 'map(if .name==$name then .disabled=true elif $ENV.MOCK_AUTO_ORIGIN=="1" then .x=0 | .y=0 else . end)' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"
         mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"; echo ok; exit 0
     fi
     if [[ $2 == *'mirror = "'* && $2 != *'mirror = ""'* ]]; then
@@ -329,6 +329,18 @@ jq '.[1].name=.[0].name' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK
 if "$helper" preview-place eDP-1 DP-1 left >/dev/null 2>&1; then echo 'duplicated topology accepted' >&2; exit 1; fi
 jq -n '[range(0;17) | {name:("DP-"+tostring),width:1920,height:1080,x:(.*1920),y:0,scale:1,transform:0,refreshRate:60,availableModes:["1920x1080@60Hz"],mirrorOf:"none"}]' > "$MOCK_DIR/monitors.json"
 if "$helper" preview-place DP-16 DP-0 left >/dev/null 2>&1; then echo 'oversized topology accepted' >&2; exit 1; fi
+# Auto-placed HDMI moves to the origin when the laptop panel goes off.
+for decision in keep revert; do
+    set_displays "$(jq '.[0].id=1 | .[1].id=2 | .[1].name="HDMI-A-1"' <<< "$two")"
+    token=$(MOCK_AUTO_ORIGIN=1 "$helper" preview-disable eDP-1 | jq -er .token)
+    [[ $(jq -r '.[1].x' "$MOCK_DIR/monitors.json") == 0 ]]
+    "$helper" "$decision" "$token" >/dev/null
+    if [[ $decision == keep ]]; then
+        token=$("$helper" preview-special-restore eDP-1 | jq -er .token)
+        "$helper" keep "$token" >/dev/null
+    fi
+    jq -e '.[0].disabled==false and .[0].x == -1920 and .[1].x==0' "$MOCK_DIR/monitors.json" >/dev/null
+done
 # Mirror and disable are guarded, recoverable two-output transactions.
 set_displays "$two"
 jq '.[0].id=1 | .[1].id=2' "$MOCK_DIR/monitors.json" > "$MOCK_DIR/next"; mv "$MOCK_DIR/next" "$MOCK_DIR/monitors.json"
