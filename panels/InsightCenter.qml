@@ -97,10 +97,6 @@ Item {
             Layout.fillHeight: true
 
             // Only the selected tab owns a live page.
-            readonly property var currentLoader: root.selectedPage === "calendar" ? calendarLoader
-                : root.selectedPage === "media-center" ? mediaLoader
-                : root.selectedPage === "system" ? systemLoader
-                : root.selectedPage === "battery" ? batteryLoader : weatherLoader
             // Each page comes from its file, so a mistake in one shows
             // "Unable to load this page" in its place; the others still open.
             PageLoader {
@@ -143,19 +139,6 @@ Item {
                 source: Qt.resolvedUrl(BatteryService.available ? "BatteryPage.qml" : "PowerPage.qml")
             }
 
-            Text {
-                anchors.centerIn: parent
-                z: 10
-                visible: root.visible && (pageContent.currentLoader.status !== Loader.Ready
-                    || !pageContent.currentLoader.item || !pageContent.currentLoader.item.visible)
-                text: pageContent.currentLoader.status === Loader.Error
-                    ? "Unable to load this page"
-                    : pageContent.currentLoader.status === Loader.Null
-                        ? "Preparing this view…" : "Loading this view…"
-                color: Theme.surfaceVariantText
-                font.family: Typefaces.soft
-                font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
-            }
         }
     }
 

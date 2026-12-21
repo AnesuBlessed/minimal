@@ -192,10 +192,7 @@ Item {
                 : root.captureOpen ? captureLoader
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
-            readonly property bool pageMissing: !loadingState.currentLoader.item
-                || !loadingState.currentLoader.item.visible
-            visible: root.active && (loadingState.currentLoader.status !== Loader.Ready
-                || pageMissing)
+            visible: root.active && loadingState.currentLoader.status === Loader.Error
             Layout.fillWidth: true
             Layout.fillHeight: true
 
@@ -206,10 +203,7 @@ Item {
                 Text {
                     width: Math.min(parent.parent.width - Theme.space5 * 2, 420)
                     horizontalAlignment: Text.AlignHCenter
-                    text: loadingState.currentLoader.status === Loader.Error ? "Unable to load this page"
-                        : loadingState.currentLoader.status === Loader.Null ? "Preparing this page…"
-                        : loadingState.currentLoader.status === Loader.Ready ? "This page is not visible yet…"
-                        : "Loading…"
+                    text: "Unable to load this page"
                     color: Theme.surfaceVariantText
                     font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textBody, false)
