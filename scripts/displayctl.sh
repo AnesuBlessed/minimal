@@ -525,6 +525,26 @@ external_special_record() {
     jq -cn --argjson original "$original" --argjson special "$special" '{original:$original,special:$special}'
 }
 
+# With two outputs on auto placement Hyprland can move the surviving
+# display to (0,0) as it disables or mirrors the first. Translate the restore
+# position by that same offset. Only accept this on the initial observation,
+# with the same output, geometry and identity. Later edits remain protected.
+rebased_preview() {
+    local raw=$1 entry=$2 name=$3 current adjusted
+    current=$(special_others "$raw" "$name") || return 1
+    adjusted=$(jq -ce --argjson current "$current" '
+      select((.kind=="special-disable" or .kind=="special-mirror") and .special.observed==null) |
+      select((.others|length)==1 and .original.x==0 and .original.y==0) |
+      .others[0] as $old |
+      select($old.disabled!=true and ($old.x!=0 or $old.y!=0) and
+             $current==[($old | .x=0 | .y=0)]) |
+      .others=$current | .original.x = -$old.x | .original.y = -$old.y |
+      .proposed=.original' <<< "$entry") || return 1
+    special_matches "$raw" "$adjusted" || return 1
+    restored_layout_safe "$raw" "$(jq -c .original <<< "$adjusted")" || return 1
+    printf '%s\n' "$adjusted"
+}
+
 special_revert() {
     local entry raw original name others action base anchor check record temp observed expected_record
     entry=$(cat "$STATE") || return 1
@@ -535,7 +555,11 @@ special_revert() {
     base=$(jq -r .special.kind <<< "$entry")
     anchor=$(jq -r .special.anchor <<< "$entry")
     raw=$(snapshot_all) || return 1
-    if [[ $(special_others "$raw" "$name") != "$others" ]]; then rm -f -- "$STATE"; return 0; fi
+    if [[ $(special_others "$raw" "$name") != "$others" ]]; then
+        # Recovery can run before the verifier has published the new origin.
+        entry=$(rebased_preview "$raw" "$entry" "$name") || { rm -f -- "$STATE"; return 0; }
+        original=$(jq -ce .original <<< "$entry") || return 1
+    fi
     if [[ $action == special-restore ]]; then
         if same_snapshot "$raw" "$original"; then
             apply_special "$base" "$name" "$anchor" || return 1
@@ -694,7 +718,7 @@ status_locked() {
     if [[ -f $STATE && ! -L $STATE ]]; then
         jq -c --argjson now "$(date +%s)" '
           (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
-          {state:"preview", token:.token, name:.original.name, kind:(.kind // "scale"),
+          {state:"preview", token:.token, name:.original.name, kind:(.kind // "scale"), deadline:.deadline,
            scale:$p.scale, mode:$p.mode, transform:$p.transform, x:$p.x, y:$p.y, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
@@ -955,7 +979,13 @@ case "${1:-}" in
     verified=false
     for _ in 1 2 3 4 5; do
         raw=$(snapshot_all) || raw='[]'
-        if [[ $(special_others "$raw" "$name") == "$others" ]] && {
+        if [[ $(special_others "$raw" "$name") != "$others" ]]; then
+            if adjusted=$(rebased_preview "$raw" "$entry" "$name"); then
+                entry=$adjusted
+                verified=true
+                break
+            fi
+        elif {
             if [[ $kind == special-restore ]]; then same_snapshot "$raw" "$original"; else special_matches "$raw" "$entry"; fi
         }; then verified=true; break; fi
         (( $(date +%s) < deadline - 3 )) || break
@@ -965,7 +995,7 @@ case "${1:-}" in
     if [[ $kind != special-restore ]]; then
         observed=$(special_target "$raw" "$name") || fail 'Could not verify display; recovery remains armed.'
         temp=$(mktemp "$DIR/preview.XXXXXX")
-        jq -c --argjson observed "$observed" '.special.observed=$observed' "$STATE" > "$temp"
+        jq -c --argjson observed "$observed" '.special.observed=$observed' <<< "$entry" > "$temp"
         mv -f -- "$temp" "$STATE"
     fi
     status_locked

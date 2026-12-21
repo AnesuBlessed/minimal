@@ -48,6 +48,8 @@ hl.env("XCURSOR_SIZE", "24")
 hl.config({
     input = {
         kb_layout = "us",
+        repeat_delay = 300,
+        repeat_rate = 35,
         follow_mouse = 1,
         sensitivity = 0,
 

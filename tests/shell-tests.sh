@@ -1239,11 +1239,8 @@ grep -Fq 'MediaEmptyArtwork 1.0 MediaEmptyArtwork.qml' "$ROOT/components/qmldir"
 section "Island page load recovery"
 grep -Fq 'root.isWarm("overview") || (root.active && root.overviewOpen)' \
     "$ROOT/island/IslandExpanded.qml"
-grep -Fq 'loadingState.currentLoader.status !== Loader.Ready' \
-    "$ROOT/island/IslandExpanded.qml"
-grep -Fq 'This page is not visible yet…' "$ROOT/island/IslandExpanded.qml"
-grep -Fq 'pageContent.currentLoader.status !== Loader.Ready' \
-    "$ROOT/panels/InsightCenter.qml"
+grep -Fq 'loadingState.currentLoader.status === Loader.Error' "$ROOT/island/IslandExpanded.qml"
+grep -Fq 'pageLoader.status === Loader.Error' "$ROOT/panels/InsightCenter.qml"
 grep -Fq 'host.loadFailed = true' "$ROOT/island/IslandHost.qml"
 grep -Fq 'host.retrySurface()' "$ROOT/island/IslandHost.qml"
 grep -Fq 'implicitWidth: recoveryCard.width' "$ROOT/island/IslandHost.qml"
@@ -1561,7 +1558,8 @@ assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewa
 assert(pageLoadingSource.includes('root.warmPages = { "overview": true }'),
   'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
-assert(pageLoadingSource.includes('"Loading…"'), 'load failure fallback remains available before prewarm completes');
+assert(!/Loading…|Preparing this page|not visible yet/.test(pageLoadingSource));
+assert(!/Preparing this view|Loading this view/.test(fs.readFileSync(process.env.ROOT + '/panels/InsightCenter.qml', 'utf8')));
 const insightSource = fs.readFileSync(process.env.ROOT + '/panels/InsightCenter.qml', 'utf8');
 assert(!insightSource.includes('markVisited('), 'detail pages load only when selected');
 const mediaSource = fs.readFileSync(process.env.ROOT + '/services/MediaService.qml', 'utf8');
@@ -2541,6 +2539,22 @@ modeUi.startPlacement('left');
 assert.deepStrictEqual(placementCalls[0], ['preview-place', 'eDP-1', 'HDMI-A-1', 'left', 'end']);
 modeUi.startPlacement('diagonal'); assert.equal(placementCalls.length, 1);
 modeUi.previewing = true; modeUi.startPlacement('right'); assert.equal(placementCalls.length, 1);
+// A slow status response cannot swallow a confirmation or apply it to a newer preview.
+const decisions = [];
+const confirmUi = { previewing:true, deciding:false, preview:{token:'hdmi1', deadline:120},
+  process:{running:true}, inFlight:true, queuedDecision:'', queuedToken:'', secondsLeft:10,
+  Date:{now:()=>110000}, run(action, args){ decisions.push([action,args[0]]); } };
+vm.createContext(confirmUi);
+vm.runInContext(methods('/panels/DisplayScaleControl.qml', 'function decide(', 'property string stagedMode'), confirmUi);
+confirmUi.tick(); assert.equal(confirmUi.secondsLeft,10);
+confirmUi.decide('keep'); assert.equal(confirmUi.queuedDecision,'keep');
+confirmUi.process.running=false; confirmUi.inFlight=false; confirmUi.finishDecision();
+assert.deepStrictEqual(decisions,[['keep','hdmi1']]);
+confirmUi.inFlight=true; confirmUi.decide('revert'); confirmUi.preview.token='hdmi2';
+confirmUi.inFlight=false; confirmUi.finishDecision(); assert.equal(decisions.length,1);
+confirmUi.Date.now=()=>121000; confirmUi.tick(); confirmUi.decide('keep');
+assert.equal(decisions.length,1);
+confirmUi.decide('revert'); assert.deepStrictEqual(decisions[1],['revert','hdmi2']);
 const blockedDisplayEdit = {display: parsedDisplays[3], message: '',
   process:{running:false}, inFlight:false};
 blockedDisplayEdit.root = blockedDisplayEdit; vm.createContext(blockedDisplayEdit);

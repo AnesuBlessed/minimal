@@ -78,15 +78,15 @@ hl.window_rule({
 -- 2. Layer Shell Rules (0ms Pop-In & Frosted Glass Blur)
 -- =====================================================
 
--- Rofi: Disable animations for instantaneous VBlank pop-in (<5ms)
+-- Rofi repaints on each keystroke. Its near-opaque palette keeps text
+-- readable without asking the compositor to blur the whole launcher.
 hl.layer_rule({
     name  = "rofi_zero_anim",
     match = {
         namespace = "^(rofi)$",
     },
     no_anim      = true,
-    blur         = true,
-    ignore_alpha = 0.5,
+    blur         = false,
 })
 
 -- slurp (region selection for screenshots and recordings): appear at once,

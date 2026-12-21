@@ -33,6 +33,28 @@ Rectangle {
     property string operation: ""
     property bool inFlight: false
     property bool refreshAfter: false
+    property int secondsLeft: 0
+    property string queuedDecision: ""
+    property string queuedToken: ""
+    readonly property bool deciding: queuedDecision !== "" || (inFlight && operation !== "status")
+    function decide(action: string): void {
+        if (!previewing || deciding || !preview.token || (action === "keep" && secondsLeft <= 0)) return
+        if (process.running || inFlight) {
+            queuedDecision = action
+            queuedToken = preview.token
+            return
+        }
+        run(action, [preview.token])
+    }
+    function finishDecision(): void {
+        const action = queuedDecision
+        queuedDecision = ""
+        if (action && previewing && preview.token === queuedToken) decide(action)
+        queuedToken = ""
+    }
+    function tick(): void {
+        secondsLeft = previewing ? Math.max(0, Math.ceil(Number(preview.deadline) - Date.now() / 1000)) : 0
+    }
     property string stagedMode: ""
     property string stagedDisplayName: ""
     readonly property var modes: display?.availableModes || []
@@ -134,6 +156,7 @@ Rectangle {
                         throw new Error("unexpected state")
                     const wasPreviewing = root.previewing
                     root.preview = result
+                    root.tick()
                     if (result.message) root.message = result.message
                     if (finished === "status" && wasPreviewing && result.state === "idle") {
                         root.message = "Preview ended. Check the current display settings."
@@ -148,23 +171,33 @@ Rectangle {
                 if (finished !== "status") root.refreshAfter = true
             }
             if (finished !== "status") root.displayRefreshRequested()
-            if (root.refreshAfter) {
+            if (root.queuedDecision) {
+                root.refreshAfter = false
+                Qt.callLater(root.finishDecision)
+            } else if (root.refreshAfter) {
                 root.refreshAfter = false
                 Qt.callLater(root.refresh)
             }
         }
         onRunningChanged: {
-            if (!running && root.inFlight) {
+            if (!running && root.inFlight) Qt.callLater(() => {
+                if (process.running || !root.inFlight) return
                 root.inFlight = false
                 root.message = "Could not start the display control helper."
-            }
+                if (root.queuedDecision) root.finishDecision()
+            })
         }
     }
+    // The helper owns the deadline. Updating the text must never take the
+    // same process slot as Keep or Revert.
     Timer {
-        interval: 1000
+        interval: 250
         repeat: true
-        running: root.active && root.previewing
-        onTriggered: root.refresh()
+        running: root.active && root.previewing && root.secondsLeft > 0
+        onTriggered: {
+            root.tick()
+            if (!root.secondsLeft && !root.deciding) root.refresh()
+        }
     }
 
     implicitHeight: body.implicitHeight + Theme.space3 * 2
