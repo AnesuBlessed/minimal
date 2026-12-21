@@ -99,7 +99,8 @@ static int wait_event(int fd, const char *prefix, const char *needle,
             if (!nl) break;
             *nl = '\0';
             if (strncmp(line, prefix, strlen(prefix)) == 0
-                    && strstr(line, needle)) {
+                    && (strstr(line, needle) || (strcmp(needle, "rofi") == 0
+                        && strstr(line, "minimal:launcher")))) {
                 return 0;
             }
             line = nl + 1;

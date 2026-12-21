@@ -9,8 +9,14 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
-    // Keep Home ready. Cache other destinations only across short reopens.
-    property var warmPages: ({ "overview": true })
+    // Keep Home ready on the presentation screen. A second monitor should
+    // not keep another dashboard alive indefinitely after focus moves away.
+    property bool keepHome: true
+    property var warmPages: ({})
+    onKeepHomeChanged: {
+        if (keepHome) markWarm("overview")
+        else if (!active) evictionTimer.restart()
+    }
     function markWarm(id: string): void {
         if (warmPages[id]) return
         const next = Object.assign({}, warmPages)
@@ -43,9 +49,10 @@ Item {
         interval: 15000
         repeat: false
         onTriggered: {
-            if (root.active || Object.keys(root.warmPages).length <= 1)
-                return
-            root.warmPages = { "overview": true }
+            if (root.active) return
+            const count = Object.keys(root.warmPages).length
+            if (!count || (root.keepHome && count === 1 && root.isWarm("overview"))) return
+            root.warmPages = root.keepHome ? { "overview": true } : {}
             reclaimTimer.restart()
         }
     }
@@ -94,6 +101,7 @@ Item {
         || page === "system" || (page === "battery" && !BatteryService.available))
     onMetricsVisibleChanged: SystemService.setConsumerVisible(root, metricsVisible)
     Component.onCompleted: {
+        if (keepHome) markWarm("overview")
         if (active) markWarm(warmSlot(page))
         SystemService.setConsumerVisible(root, metricsVisible)
     }

@@ -56,7 +56,12 @@ run_latency() {
     local target namespace failed=0
     for target in launcher clipboard picker; do
         case "$target" in
-            launcher|clipboard) namespace=rofi ;;
+            launcher)
+                namespace=rofi
+                if [[ -S ${XDG_RUNTIME_DIR:-}/minimal-launcher.sock && -z ${MINIMAL_LAUNCHER_ROFI:-} ]]; then
+                    namespace=minimal:launcher
+                fi ;;
+            clipboard) namespace=rofi ;;
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"

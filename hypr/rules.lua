@@ -83,7 +83,7 @@ hl.window_rule({
 hl.layer_rule({
     name  = "rofi_zero_anim",
     match = {
-        namespace = "^(rofi)$",
+        namespace = "^(rofi|minimal:launcher)$",
     },
     no_anim      = true,
     blur         = false,

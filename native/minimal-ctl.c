@@ -355,14 +355,14 @@ static int pid_matches(pid_t pid, unsigned long long start, const char *target) 
  * one write replace a whole `quickshell ipc` process start. Returns 0 when
  * the shell took the command, -1 when it is not there (no socket, stale
  * socket, or no runtime directory) and the caller should fall back. */
-static int send_shell_command(const char *command) {
+static int send_control_command(const char *socket_name, const char *command) {
     const char *xdg = getenv("XDG_RUNTIME_DIR");
     if (!xdg || !*xdg) return -1;
 
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    int n = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/minimal-shell.sock", xdg);
+    int n = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s/%s", xdg, socket_name);
     if (n < 0 || (size_t)n >= sizeof(addr.sun_path)) return -1;
 
     /* Only talk to a socket we own: never hand a keypress to another user. */
@@ -380,6 +380,10 @@ static int send_shell_command(const char *command) {
     ssize_t written = send(fd, command, len, MSG_NOSIGNAL);
     close(fd);
     return written == (ssize_t)len ? 0 : -1;
+}
+
+static int send_shell_command(const char *command) {
+    return send_control_command("minimal-shell.sock", command);
 }
 
 /* `minimal-ctl capture <action> [output]`: hand a capture key to the shell,
@@ -461,6 +465,12 @@ int ctl_main(int argc, char **argv) {
         unlink(pid_file);
         return 0;
     }
+
+    /* Only a successfully loaded application launcher owns this socket.
+     * Older shells and standalone sessions retain the Rofi path below. */
+    if (strcmp(target, "launcher") == 0 && !getenv("MINIMAL_LAUNCHER_ROFI")
+            && send_control_command("minimal-launcher.sock", "toggle\n") == 0)
+        return 0;
 
     /* 2. The picker lives in the desktop shell; only start the standalone
      *    fallback when the shell is not answering on its socket. */

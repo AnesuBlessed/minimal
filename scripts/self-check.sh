@@ -157,7 +157,7 @@ marker=false
 case $blur in
     1|true)
         pass 'Hyprland blur is on (frosted glass)'
-        if [[ $marker == false ]]; then pass 'launcher and clipboard keep their glass'
+        if [[ $marker == false ]]; then pass 'blur marker matches the compositor'
         else fail 'blur is on but the "blur off" marker is still set'; fi
         ;;
     0|false)
@@ -170,11 +170,13 @@ esac
 
 printf '\nApp launcher\n'
 if grep -q 'drun-use-desktop-cache: *true' "$ROOT_DIR/rofi/launcher.rasi"; then
-    pass 'launcher opens from rofi'"'"'s desktop cache'
+    pass 'Rofi fallback has desktop caching enabled'
 else
     fail 'launcher desktop cache is off'
 fi
-if [[ -f $CACHE/rofi-drun-desktop.cache ]]; then
+if [[ -n $RUNTIME && -S $RUNTIME/minimal-launcher.sock ]]; then
+    pass 'app launcher is available in the shell'
+elif [[ -f $CACHE/rofi-drun-desktop.cache ]]; then
     pass "desktop cache exists ($(date -r "$CACHE/rofi-drun-desktop.cache" '+%H:%M %d %b'))"
 else
     note 'no desktop cache yet: open the launcher once (Super+A) to build it'
