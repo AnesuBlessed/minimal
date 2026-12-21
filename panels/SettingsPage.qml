@@ -416,6 +416,8 @@ Item {
                     Layout.fillWidth: true
                     visible: !!root.displayController && root.displayController.previewing
                     implicitHeight: previewBannerBody.implicitHeight + Theme.space2 * 2
+                    Layout.minimumHeight: implicitHeight
+                    z: 1
                     radius: Theme.radiusMedium
                     color: Qt.alpha(Theme.warning, 0.12)
                     border.width: 1
@@ -427,14 +429,42 @@ Item {
                         spacing: Theme.space1
                         Text {
                             Layout.fillWidth: true
-                            text: "Keep " + (root.displayController?.preview?.name || "display") + " at "
+                            text: (root.displayController?.preview?.name || "Display") + "  ·  "
                                 + (root.displayController?.previewDescription ?? "")
-                                + "? Reverts in " + root.displayController?.preview?.seconds + " s."
+                            font.weight: Font.DemiBold
+                            textFormat: Text.PlainText
+                            color: Theme.surfaceText
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(13, false)
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.displayController?.deciding
+                                ? ((root.displayController?.queuedDecision || root.displayController?.operation) === "keep"
+                                    ? "Saving display settings…" : "Restoring previous settings…")
+                                : (root.displayController?.secondsLeft ?? 0) > 0
+                                    ? "Previous settings return in " + root.displayController.secondsLeft
+                                        + (root.displayController.secondsLeft === 1 ? " second" : " seconds")
+                                        + " unless you keep this change."
+                                    : "Preview ended. Checking display settings…"
                             textFormat: Text.PlainText
                             color: Theme.surfaceText
                             font.family: Config.appearance.fontFamily
                             font.pixelSize: Config.island.expandedPixelSize(10, false)
                             wrapMode: Text.WordWrap
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 3
+                            radius: 2
+                            color: Theme.hairline
+                            Rectangle {
+                                height: parent.height
+                                radius: parent.radius
+                                width: parent.width * Math.min(1, (root.displayController?.secondsLeft ?? 0) / 20)
+                                color: Theme.warning
+                            }
                         }
                         Text {
                             visible: (root.displayController?.message ?? "").length > 0
@@ -448,20 +478,23 @@ Item {
                         }
                         RowLayout {
                             Layout.fillWidth: true
-                            Item { Layout.fillWidth: true }
                             SettingsChoice {
-                                compact: true
+                                objectName: "display-revert"
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: 34
                                 label: "Revert"
-                                available: !(root.displayController?.inFlight ?? true)
-                                onActivated: root.displayController?.run("revert", [root.displayController?.preview?.token || ""])
+                                available: !!root.displayController && !root.displayController.deciding
+                                onActivated: root.displayController?.decide("revert")
                             }
                             SettingsChoice {
-                                compact: true
-                                label: "Keep"
+                                objectName: "display-keep"
+                                Layout.fillWidth: true
+                                Layout.minimumHeight: 34
+                                label: "Keep changes"
                                 selected: true
-                                available: !(root.displayController?.inFlight ?? true)
-                                    && Number(root.displayController?.preview?.seconds) > 0
-                                onActivated: root.displayController?.run("keep", [root.displayController?.preview?.token || ""])
+                                available: !!root.displayController && !root.displayController.deciding
+                                    && root.displayController.secondsLeft > 0
+                                onActivated: root.displayController?.decide("keep")
                             }
                         }
                     }

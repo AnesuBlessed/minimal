@@ -13,7 +13,7 @@ Rectangle {
     property color accent: Theme.primary
     signal activated()
 
-    activeFocusOnTab: available
+    activeFocusOnTab: available || activeFocus
     Accessible.role: Accessible.Button
     Accessible.name: label
     Accessible.description: (selected ? "Selected. " : "") + detail

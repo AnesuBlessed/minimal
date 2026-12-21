@@ -694,7 +694,7 @@ status_locked() {
     if [[ -f $STATE && ! -L $STATE ]]; then
         jq -c --argjson now "$(date +%s)" '
           (.proposed // (.candidate as $s | .original | .scale = $s)) as $p |
-          {state:"preview", token:.token, name:.original.name, kind:(.kind // "scale"),
+          {state:"preview", token:.token, name:.original.name, kind:(.kind // "scale"), deadline:.deadline,
            scale:$p.scale, mode:$p.mode, transform:$p.transform, x:$p.x, y:$p.y, seconds:([0, (.deadline - $now)] | max)}' "$STATE"
     else printf '{"state":"idle"}\n'; fi
 }
