@@ -20,8 +20,6 @@ configuration {
     /* Keep Rofi's desktop cache enabled. The shell's inotify watcher marks
        actual .desktop changes off the launcher hot path; minimal-native only
        requests a reload when that dirty stamp is newer than this cache. */
-    /* The desktop list is small. Keep matching on one worker. */
-    threads:                     1;
     drun-use-desktop-cache:      true;
 }
 
