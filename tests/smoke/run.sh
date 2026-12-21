@@ -151,7 +151,8 @@ mkdir -p "$XDG_STATE_HOME/minimal"
 magick -size 320x180 xc:skyblue "$work/still.png" || exit 1
 printf '%s\n' "$work/still.png" > "$XDG_STATE_HOME/minimal/current_wallpaper_image"
 [[ -x $ROOT/build/minimal-native ]] || echo "note: build/minimal-native missing; run scripts/build-native.sh first"
-mkdir -p "$XDG_DATA_HOME/applications"
+mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CACHE_HOME/minimal"
+magick -size 480x418 gradient:navy-skyblue "$XDG_CACHE_HOME/minimal/wall.launcher.png" || exit 1
 printf '[Desktop Entry]\nType=Application\nName=Minimal test launcher\nExec=/usr/bin/true\n' > "$XDG_DATA_HOME/applications/minimal-test.desktop"
 start=$(date +%s.%N)
 # shellcheck source=scripts/lib-common.sh
@@ -190,7 +191,12 @@ if [[ -S $XDG_RUNTIME_DIR/minimal-launcher.sock ]]; then
     "$ROOT/build/minimal-native" ctl toggle launcher
     sleep 1
     shot launcher
-    if (( $(changed launcher) > 50000 )); then pass "launcher opens"; else fail "launcher did not appear"; fi
+    if (( $(changed launcher) > 50000 )) && magick "$OUT/launcher.png" -crop 360x100+540+355 \
+            -scale '1x1!' -format '%[fx:b-r]' info: | awk '{exit !($1 > 0.15)}'; then
+        pass "launcher opens with its wallpaper banner"
+    else
+        fail "launcher or its wallpaper banner did not appear"
+    fi
     "$ROOT/build/minimal-native" ctl toggle launcher
     sleep 0.5
     shot launcher-closed
