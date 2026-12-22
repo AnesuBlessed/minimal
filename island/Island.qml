@@ -329,6 +329,7 @@ PanelWindow {
                 opacity: enabled ? 1 : 0
                 IslandDormant {
                     id: dormantContent
+                    motionVisible: window.visible && !window.parked && !islandController.revealOnly
                     anchors.fill: parent
                     onCaptureRequested: islandController.openPage("capture")
                     onMediaRequested: islandController.openPage("media-center")
@@ -362,8 +363,14 @@ PanelWindow {
                 height: islandController.expandedContentHeight
                 transformOrigin: Item.TopLeft
                 scale: islandController.effectiveExpandedScale
-                enabled: islandController.expandedPresentationActive
-                opacity: islandController.expandedActive ? 1 : 0
+                // The surface clips its children while growing. Fade in only
+                // once that clip is inside the page's empty outer margins.
+                id: expandedFrame
+                readonly property bool fitsSurface:
+                    surface.bodyWidth >= (width - 2 * Theme.space3) * scale
+                    && surface.height >= (height - Theme.space3) * scale
+                enabled: islandController.expandedActive && fitsSurface
+                opacity: enabled ? 1 : 0
                 // Opacity alone leaves the pages visible to Qt. Let the
                 // exit fade finish, then stop artwork, rings and page timers.
                 visible: islandController.expandedActive || opacity > 0
@@ -380,9 +387,11 @@ PanelWindow {
                         islandController.dismiss(forceDormant)
                 }
                 Behavior on opacity {
+                    enabled: islandController.dismissing || expandedFrame.fitsSurface
                     NumberAnimation {
-                        duration: islandController.dismissing
-                            ? Animations.fast : Animations.normal
+                        duration: islandController.dismissing ? Animations.fast
+                            : Math.round(Animations.fast * 0.7)
+                        easing.type: Easing.OutCubic
                     }
                 }
             }

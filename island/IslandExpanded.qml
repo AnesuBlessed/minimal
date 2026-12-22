@@ -6,6 +6,7 @@ import "../services"
 Item {
     id: root
 
+    readonly property int navigationHeight: 32
     property var monitor
     property string page: "overview"
     property bool active: false
@@ -114,17 +115,19 @@ Item {
         return false
     }
 
-    ColumnLayout {
+    // Reserve a fixed navigation strip throughout asynchronous page creation.
+    // Hidden or incubating children cannot contribute transient layout hints.
+    Item {
+        readonly property int contentInset: root.navigationHeight + Theme.space3
         anchors.fill: parent
         anchors.margins: Theme.space3
-        spacing: Theme.space3
 
         // Three places to browse on the left; actions on the right. Insight
         // pages (weather, calendar, media, system, battery) open from Home
         // cards and keep Home selected.
         Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            width: parent.width
+            height: root.navigationHeight
 
             RowLayout {
                 anchors.left: parent.left
@@ -201,8 +204,8 @@ Item {
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
             visible: root.active && loadingState.currentLoader.status === Loader.Error
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
+            anchors.topMargin: parent.contentInset
 
             Column {
                 anchors.centerIn: parent
@@ -249,14 +252,11 @@ Item {
         // mistake in one page shows "Unable to load this page" there instead
         // of stopping the whole Island from loading.
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: notificationsLoader
             active: (root.isWarm("notifications") || (root.active && root.notificationsOpen))
                 && root.retryingPage !== "notifications"
             visible: root.notificationsOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -266,14 +266,11 @@ Item {
             source: Qt.resolvedUrl("../panels/NotificationCenter.qml")
         }
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: captureLoader
             active: (root.isWarm("capture") || (root.active && root.captureOpen))
                 && root.retryingPage !== "capture"
             visible: root.captureOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -287,14 +284,11 @@ Item {
             source: Qt.resolvedUrl("../panels/CapturePage.qml")
         }
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: settingsLoader
             active: (root.isWarm("settings") || (root.active && root.settingsOpen))
                 && root.retryingPage !== "settings"
             visible: root.settingsOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -310,14 +304,11 @@ Item {
             source: Qt.resolvedUrl("../panels/SettingsPage.qml")
         }
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: overviewLoader
             active: (root.isWarm("overview") || (root.active && root.overviewOpen))
                 && root.retryingPage !== "overview"
             visible: root.overviewOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -330,14 +321,11 @@ Item {
             source: Qt.resolvedUrl("../panels/Dashboard.qml")
         }
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: controlCenterLoader
             active: (root.isWarm("control-center") || (root.active && root.controlCenterOpen))
                 && root.retryingPage !== "control-center"
             visible: root.controlCenterOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -347,14 +335,11 @@ Item {
             source: Qt.resolvedUrl("../panels/ControlCenter.qml")
         }
 
-        Loader {
-            asynchronous: true
+        IslandPage {
             id: insightLoader
             active: (root.isWarm("insight") || (root.active && root.insightOpen))
                 && root.retryingPage !== "insight"
             visible: root.insightOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
             // The Loader owns visibility, but the loaded page also needs its
             // own visible property to change: several pages refresh, reset
             // confirmation state or mark notifications read in
@@ -368,6 +353,17 @@ Item {
             source: Qt.resolvedUrl("../panels/InsightCenter.qml")
         }
 
+    }
+
+    component IslandPage: Loader {
+        anchors.fill: parent
+        anchors.topMargin: parent.contentInset
+        asynchronous: true
+        opacity: status === Loader.Ready ? 1 : 0
+        Behavior on opacity {
+            enabled: !Config.appearance.reducedMotion
+            NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic }
+        }
     }
 
     component NavTab: Rectangle {

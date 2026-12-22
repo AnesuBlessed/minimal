@@ -117,6 +117,7 @@ PanelWindow {
             // Opacity preserves keyboard focus for type-to-filter without
             // painting a field or caret over the wallpaper.
             TextInput {
+                font.family: Typefaces.soft
                 id: query
                 width: 1
                 height: 1
@@ -149,6 +150,7 @@ PanelWindow {
             highlightMoveDuration: 0
             model: root.visible ? root.results : null
             Text {
+                font.family: Typefaces.soft
                 anchors.centerIn: parent
                 visible: !list.count
                 text: "No matching applications"
@@ -178,6 +180,7 @@ PanelWindow {
                     }
                 }
                 Text {
+                    font.family: Typefaces.soft
                     anchors.centerIn: iconImage
                     visible: iconImage.status === Image.Null || iconImage.status === Image.Error
                     text: title.text.slice(0, 1).toUpperCase()
@@ -185,6 +188,7 @@ PanelWindow {
                     font.bold: true
                 }
                 Text {
+                    font.family: Typefaces.softMedium
                     id: title
                     x: 54
                     width: parent.width - 66

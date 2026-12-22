@@ -72,47 +72,40 @@ QtObject {
         || transientActive || recordingActive || dismissing
         || Config.island.autoHide || fullscreen
 
-    readonly property int expandedContentWidth: visualState === expanded
-        ? (dashboardPage ? Config.dashboard.width
-            : expandedPage === "notifications" ? Config.notifications.width
-            : capturePage ? Config.capture.width
-            : settingsPage ? Config.settings.width
-            : insightPage ? Config.insights.width
-            : Config.island.expandedWidth)
-        : visualState === media ? Config.island.mediaWidth
-        : visualState === notification ? Config.island.mediaWidth
-        : transientActive ? Config.island.osdWidth
-        : visualState === hover ? hoverContentWidth
-        : Math.max(Config.island.dormantWidth,
-            Config.island.restMinimumWidth)
+    // Cached pages keep their final layout even while the surface is a pill,
+    // an OSD or a notification. Only the outer surface changes dimensions.
+    readonly property int expandedContentWidth: dashboardPage ? Config.dashboard.width
+        : expandedPage === "notifications" ? Config.notifications.width
+        : capturePage ? Config.capture.width
+        : settingsPage ? Config.settings.width
+        : insightPage ? Config.insights.width
+        : Config.island.expandedWidth
+    readonly property int expandedContentHeight: dashboardPage ? Config.dashboard.height
+        : expandedPage === "notifications" ? Config.notifications.height
+        : capturePage ? Config.capture.height
+        : settingsPage ? Config.settings.height
+        : insightPage ? Config.insights.height
+        : expandedPage === "control-center"
+            ? Math.round(Config.island.expandedHeight
+                + (Config.controlCenter.detailExpandedHeight
+                    - Config.island.expandedHeight) * expandedDetailProgress)
+            : Config.island.expandedHeight
     readonly property real effectiveExpandedScale: IslandGeometry.fitExpanded(
         Config.island.expandedScale, expandedContentWidth, expandedContentHeight,
         availableExpandedWidth, availableExpandedHeight)
     readonly property int targetWidth: visualState === expanded
         ? Math.max(1, Math.round(expandedContentWidth * effectiveExpandedScale))
-        : expandedContentWidth
-    readonly property int baseTargetHeight: visualState === expanded
-        ? (dashboardPage ? Config.dashboard.height
-            : expandedPage === "notifications" ? Config.notifications.height
-            : capturePage ? Config.capture.height
-            : settingsPage ? Config.settings.height
-            : insightPage ? Config.insights.height
-            : expandedPage === "control-center"
-                ? Math.round(Config.island.expandedHeight
-                    + (Config.controlCenter.detailExpandedHeight
-                        - Config.island.expandedHeight) * expandedDetailProgress)
-                : Config.island.expandedHeight)
+        : visualState === media || visualState === notification ? Config.island.mediaWidth
+        : transientActive ? Config.island.osdWidth
+        : visualState === hover ? hoverContentWidth
+        : Math.max(Config.island.dormantWidth, Config.island.restMinimumWidth)
+    readonly property int targetHeight: visualState === expanded
+        ? Math.max(1, Math.round(expandedContentHeight * effectiveExpandedScale))
         : visualState === media ? Config.island.mediaHeight
         : visualState === notification ? notificationContentHeight
         : transientActive ? Config.island.osdHeight
-        : visualState === hover ? Config.island.hoverHeight
-        : Config.island.dormantHeight
-    readonly property int expandedContentHeight: baseTargetHeight
-        + (visualState === dormant ? Config.island.restHeightIncrease
-            : visualState === hover ? Config.island.hoverHeightIncrease : 0)
-    readonly property int targetHeight: visualState === expanded
-        ? Math.max(1, Math.round(expandedContentHeight * effectiveExpandedScale))
-        : expandedContentHeight
+        : visualState === hover ? Config.island.hoverHeight + Config.island.hoverHeightIncrease
+        : Config.island.dormantHeight + Config.island.restHeightIncrease
 
     function statePriority(state): int {
         // A real notification outranks the brief capture confirmation: a

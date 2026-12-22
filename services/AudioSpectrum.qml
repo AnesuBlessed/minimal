@@ -49,15 +49,15 @@ QtObject {
     property real phase: 0
     property Timer spectrumTimer: Timer {
         running: root.wanted
-        interval: 50
+        interval: 33
         repeat: true
         onTriggered: {
-            root.phase += 0.05
+            root.phase += 0.033
             const next = []
             for (let i = 0; i < root.bands; i++) {
                 const low = 1 - i / root.bands
-                const wave = 0.5 + 0.5 * Math.sin(root.phase * 2.3 + i * 0.55)
-                    * Math.sin(root.phase * 1.1 + i * 1.7)
+                const wave = 0.5 + 0.5 * Math.sin(root.phase * 9.2 + i * 0.55)
+                    * Math.sin(root.phase * 4.4 + i * 1.7)
                 next.push(Math.max(0, Math.min(1, (0.18 + 0.5 * low) * wave + 0.08)))
             }
             root.levels = next

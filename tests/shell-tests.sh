@@ -1566,6 +1566,23 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
     && !line.includes('.currentLoader.'));
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
+const frameSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+const clipCheck = frameSource.match(/readonly property bool fitsSurface:([\s\S]*?)\n +enabled:/)[1];
+function fits(bodyWidth, height, scale) {
+  return vm.runInNewContext(clipCheck, {surface:{bodyWidth,height},width:800,height:500,
+    scale,Theme:{space3:12}});
+}
+assert(!fits(220,32,1) && !fits(800,150,1) && !fits(600,500,1));
+assert(fits(800,500,1) && fits(400,250,0.5));
+const dimensions = watchdogSource.slice(watchdogSource.indexOf('readonly property int expandedContentWidth:'),
+  watchdogSource.indexOf('readonly property real effectiveExpandedScale:'));
+assert(dimensions.includes('expandedContentHeight:') && !dimensions.includes('visualState'),
+  'cached pages must retain expanded dimensions when the surface collapses');
+assert(pageLoadingSource.includes('anchors.topMargin: parent.contentInset'));
+for (const panel of ['AppLauncher', 'ClipboardPanel']) {
+  const ui = fs.readFileSync(process.env.ROOT + '/panels/' + panel + '.qml','utf8');
+  assert(ui.includes('font.family: Typefaces.soft'), panel + ' should use Island typography');
+}
 assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewarm');
 assert(pageLoadingSource.includes('root.warmPages = root.keepHome ? { "overview": true } : {}'),
   'closing the Island must evict secondary pages after the grace period');

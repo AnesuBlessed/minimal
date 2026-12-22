@@ -292,7 +292,7 @@ QtObject {
         readonly property int large: root.appearance.reducedMotion ? 1
             : Math.round(300 * root.appearance.motionScale)
         readonly property int surfaceMorph: root.appearance.reducedMotion ? 1
-            : Math.round(340 * root.appearance.motionScale)
+            : Math.round(270 * root.appearance.motionScale)
         readonly property int profileFeedbackRise: root.appearance.reducedMotion ? 1
             : Math.round(220 * root.appearance.motionScale)
         readonly property int profileFeedbackHold: root.appearance.reducedMotion ? 1
