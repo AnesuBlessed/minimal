@@ -422,17 +422,16 @@ Item {
         font.weight: Font.Medium
         font.features: { "tnum": 1 }
     }
-    component BatteryLabel: SlotLabel {
-        id: label
-        required property real budget
-        readonly property string percent: BatteryService.percentageInt + "%"
-        TextMetrics {
-            id: estimate
-            font: label.font
-            text: label.percent + " · " + BatteryService.timeLabel
-        }
-        text: BatteryService.timeLabel && estimate.advanceWidth <= budget
-            ? estimate.text : percent
+    // Keep the percentage visible when the tray leaves no room for an ETA.
+    readonly property string batteryPercent: BatteryService.percentageInt + "%"
+    readonly property string batteryText: BatteryService.timeLabel
+        && estimate.advanceWidth <= slotBudget - iconSize - 4 ? estimate.text : batteryPercent
+    TextMetrics {
+        id: estimate
+        font.family: Typefaces.soft
+        font.pixelSize: root.textSize
+        font.weight: Font.Medium
+        text: root.batteryPercent + " · " + BatteryService.timeLabel
     }
     component SlotIcon: Text {
         color: Theme.surfaceVariantText
@@ -539,7 +538,7 @@ Item {
             objectName: "rest-charging"
             spacing: 4
             SlotIcon { text: Icons.batteryCharging; color: Theme.success }
-            BatteryLabel { budget: root.slotBudget - root.iconSize - 4; color: Theme.surfaceText }
+            SlotLabel { text: root.batteryText; color: Theme.surfaceText }
         }
     }
 
@@ -550,7 +549,7 @@ Item {
                 ? Theme.error : Theme.warning
             spacing: 4
             SlotIcon { text: Icons.batteryWarning; color: parent.tone }
-            BatteryLabel { budget: root.slotBudget - root.iconSize - 4; color: parent.tone }
+            SlotLabel { text: root.batteryText; color: parent.tone }
         }
     }
 
