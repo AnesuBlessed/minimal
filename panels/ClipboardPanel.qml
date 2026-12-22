@@ -129,7 +129,7 @@ PanelWindow {
     SocketServer {
         id: server
         path: root.runtime + "/minimal-clipboard.sock"
-        active: !!root.runtime
+        active: ShellActions.socketsReady && !!root.runtime
         handler: Component {
             Socket {
                 parser: SplitParser {

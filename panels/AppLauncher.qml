@@ -73,7 +73,7 @@ PanelWindow {
     SocketServer {
         id: server
         path: root.runtime + "/minimal-launcher.sock"
-        active: !!root.runtime && root.apps.length > 0
+        active: ShellActions.socketsReady && !!root.runtime && root.apps.length > 0
         handler: Component {
             Socket {
                 parser: SplitParser {
