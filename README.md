@@ -188,9 +188,12 @@ Add images or videos to `~/Pictures/Wallpapers`. The desktop watches this
 folder and prepares thumbnails automatically. Use **Super + W** to choose
 a wallpaper and see its colours applied across the desktop.
 
-In clipboard history, **Shift + Delete** removes the selected entry and
-**Ctrl + Shift + Delete** clears history. Image previews load from cache
-where available, so you can search while some rows still have no preview.
+Press **Super + V** and type to search clipboard previews. **Tab** cycles
+through All, Text, Links and Images. Use the arrow keys and **Enter** or
+click a clip to copy it. **Shift + Delete** removes one clip. **Ctrl + Shift +
+Delete** asks before clearing all history. **Esc** cancels or closes the panel.
+Image previews load after the searchable list. The standalone Rofi fallback
+(`MINIMAL_CLIPBOARD_ROFI=1`) keeps its original immediate clear shortcut.
 
 For
 updates, backups, troubleshooting and more shortcuts, see the

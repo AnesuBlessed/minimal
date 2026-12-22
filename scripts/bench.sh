@@ -61,7 +61,11 @@ run_latency() {
                 if [[ -S ${XDG_RUNTIME_DIR:-}/minimal-launcher.sock && -z ${MINIMAL_LAUNCHER_ROFI:-} ]]; then
                     namespace=minimal:launcher
                 fi ;;
-            clipboard) namespace=rofi ;;
+            clipboard)
+                namespace=rofi
+                if [[ -S ${XDG_RUNTIME_DIR:-}/minimal-clipboard.sock && -z ${MINIMAL_CLIPBOARD_ROFI:-} ]]; then
+                    namespace=minimal:clipboard
+                fi ;;
             picker)             namespace=quickshell ;;
         esac
         close_if_open "$namespace" "$target"

@@ -1,0 +1,348 @@
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Hyprland
+import "../core"
+
+PanelWindow {
+    id: root
+    visible: false
+    color: "transparent"
+    exclusionMode: ExclusionMode.Ignore
+    implicitWidth: Math.min(620, screen.width - 24)
+    implicitHeight: Math.min(526, screen.height - 24)
+    WlrLayershell.namespace: "minimal:clipboard"
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: visible ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    HyprlandFocusGrab {
+        windows: [root]
+        active: root.visible
+        onCleared: root.visible = false
+    }
+    readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    property int clients: 0
+    property var rows: []
+    property var icons: ({})
+    property int filter: 0
+    property bool confirmClear: false
+    property bool ready: false
+    property string errorText: ""
+    readonly property var results: {
+        const words = query.text.toLowerCase().trim().split(/\s+/)
+        return rows.filter(r => (!filter || filter === r.type)
+            && words.every(word => r.search.includes(word)))
+    }
+    function toggle(): void {
+        if (visible) { visible = false; return }
+        const output = Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name)
+        if (output) screen = output
+        visible = true
+        query.forceActiveFocus()
+        refresh()
+    }
+    function refresh(): void {
+        ready = false
+        errorText = ""
+        if (reader.running) {
+            reader.again = true
+            return
+        }
+        reader.running = true
+    }
+    function act(code: int, index: int): void {
+        if (action.running || !ready) return
+        if (code === 11 && !confirmClear) {
+            confirmClear = rows.length > 0
+            return
+        }
+        confirmClear = false
+        const row = results[index]
+        if (code !== 11 && !row) return
+        action.payload = code === 11 ? "" : row.info
+        action.code = code
+        action.running = true
+    }
+    onVisibleChanged: if (!visible) {
+        rows = []
+        icons = ({})
+        query.clear()
+        filter = 0
+        confirmClear = false
+        reader.again = false
+    }
+    onResultsChanged: {
+        list.currentIndex = results.length ? 0 : -1
+        list.positionViewAtBeginning()
+        confirmClear = false
+    }
+    function helper(code: string): var {
+        return ["env", "MINIMAL_CLIPBOARD_PANEL=1", "ROFI_RETV=" + code,
+                Quickshell.shellDir + "/build/minimal-native", "clipboard-mode"]
+    }
+    Process {
+        id: reader
+        property bool again: false
+        command: root.helper("")
+        stdout: SplitParser {
+            onRead: line => {
+                if (!root.visible || reader.again || !line) return
+                const data = JSON.parse(line)
+                if (data.icons) root.icons = data.icons
+                if (data.rows) {
+                    root.rows = data.rows.map(r => {
+                        r.type = r.image ? 3 : /^https?:\/\//i.test(r.text) ? 2 : 1
+                        r.search = r.text.toLowerCase()
+                        return r
+                    })
+                    root.ready = true
+                }
+            }
+        }
+        onExited: code => {
+            if (again) {
+                again = false
+                Qt.callLater(() => { if (root.visible) root.refresh() })
+            } else if (code && root.visible) root.errorText = "History unavailable"
+        }
+    }
+    Process {
+        id: action
+        property int code: 0
+        property string payload: ""
+        command: root.helper(String(code))
+        stdinEnabled: true
+        onStarted: {
+            write(payload + "\n")
+            payload = ""
+        }
+        onExited: status => {
+            if (!root.visible) return
+            if (status) root.errorText = "Couldn’t update clipboard"
+            else if (code === 1) root.visible = false
+            else {
+                root.icons = ({})
+                root.refresh()
+            }
+        }
+    }
+    SocketServer {
+        id: server
+        path: root.runtime + "/minimal-clipboard.sock"
+        active: !!root.runtime
+        handler: Component {
+            Socket {
+                parser: SplitParser {
+                    onRead: line => {
+                        if (line.trim() === "toggle") root.toggle()
+                        if (++root.clients >= 64) Qt.callLater(root.recycle)
+                    }
+                }
+            }
+        }
+    }
+    function recycle(): void {
+        clients = 0
+        server.active = false
+        server.active = Qt.binding(() => !!root.runtime)
+    }
+    component Chip: Rectangle {
+        id: chip
+        required property string label
+        property bool selected: false
+        property bool danger: false
+        signal clicked()
+        width: caption.implicitWidth + 24
+        height: 30
+        radius: 15
+        color: selected ? Theme.primary : hover.hovered ? Theme.fillHover : Theme.fillSubtle
+        Text {
+            id: caption
+            anchors.centerIn: parent
+            text: chip.label
+            color: chip.danger ? Theme.error : chip.selected ? Theme.primaryText : Theme.surfaceText
+            font.pixelSize: 13
+            font.weight: Font.Medium
+        }
+        HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: chip.clicked()
+        }
+    }
+    Rectangle {
+        anchors.fill: parent
+        radius: 20
+        color: Theme.surface
+        border.color: Theme.hairline
+        Text {
+            id: title
+            x: 22; y: 17
+            text: "Clipboard"
+            color: Theme.surfaceText
+            font.pixelSize: 22
+            font.weight: Font.DemiBold
+        }
+        Text {
+            anchors.left: title.right
+            anchors.leftMargin: 10
+            anchors.verticalCenter: title.verticalCenter
+            text: root.ready ? root.results.length : ""
+            color: Theme.surfaceVariantText
+            font.pixelSize: 15
+        }
+        Chip {
+            anchors.right: parent.right
+            anchors.rightMargin: 18
+            y: 16
+            visible: !!root.rows.length
+            label: root.confirmClear ? "Confirm clear" : "Clear all"
+            danger: root.confirmClear
+            onClicked: root.act(11, -1)
+        }
+        Row {
+            id: tabs
+            x: 18; y: 57
+            spacing: 6
+            Repeater {
+                model: ["All", "Text", "Links", "Images"]
+                Chip {
+                    required property string modelData
+                    required property int index
+                    label: modelData
+                    selected: root.filter === index
+                    onClicked: root.filter = index
+                }
+            }
+        }
+        TextInput {
+            id: query
+            anchors.left: tabs.right
+            anchors.right: parent.right
+            anchors.leftMargin: 18
+            anchors.rightMargin: 20
+            anchors.verticalCenter: tabs.verticalCenter
+            focus: true
+            color: Theme.surfaceText
+            font.pixelSize: 14
+            clip: true
+            cursorVisible: activeFocus && !!text
+            Accessible.name: "Filter clipboard"
+            Text {
+                visible: !query.text && !query.preeditText
+                text: "Type to filter"
+                color: Theme.surfaceVariantText
+                font: query.font
+            }
+            Keys.onEscapePressed: {
+                if (root.confirmClear) root.confirmClear = false
+                else root.visible = false
+            }
+            Keys.onDownPressed: list.incrementCurrentIndex()
+            Keys.onUpPressed: list.decrementCurrentIndex()
+            Keys.onTabPressed: root.filter = (root.filter + 1) % 4
+            Keys.onBacktabPressed: root.filter = (root.filter + 3) % 4
+            Keys.onDeletePressed: event => {
+                if (event.isAutoRepeat && event.modifiers & Qt.ShiftModifier) return
+                if (!(event.modifiers & Qt.ShiftModifier)) { event.accepted = false; return }
+                root.act(event.modifiers & Qt.ControlModifier ? 11 : 10, list.currentIndex)
+            }
+            Keys.onPressed: event => {
+                if (event.isAutoRepeat && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) event.accepted = true
+            }
+            onAccepted: root.act(root.confirmClear ? 11 : 1, list.currentIndex)
+        }
+        ListView {
+            id: list
+            x: 12; y: 100
+            width: parent.width - 24
+            height: parent.height - 146
+            clip: true
+            spacing: 4
+            model: root.results
+            boundsBehavior: Flickable.StopAtBounds
+            keyNavigationWraps: true
+            highlightMoveDuration: 0
+            Text {
+                anchors.centerIn: parent
+                visible: !list.count && (root.ready || !!root.errorText)
+                text: root.errorText || (root.rows.length ? "No matching clips" : "Copy text or an image to get started")
+                color: Theme.surfaceVariantText
+                font.pixelSize: 15
+            }
+            delegate: Rectangle {
+                id: row
+                required property var modelData
+                required property int index
+                readonly property bool selected: ListView.isCurrentItem
+                width: list.width
+                height: 60
+                radius: 12
+                color: selected ? Qt.alpha(Theme.primary, 0.17) : over.hovered ? Theme.fillHover : "transparent"
+                border.color: selected ? Qt.alpha(Theme.primary, 0.65) : "transparent"
+                HoverHandler { id: over }
+                Rectangle {
+                    x: 10; y: 10
+                    width: 40; height: 40
+                    radius: 10
+                    color: Theme.surfaceContainerHigh
+                    Text {
+                        anchors.centerIn: parent
+                        visible: thumbnail.status !== Image.Ready
+                        text: ["", "Aa", "↗", "▧"][row.modelData.type]
+                        color: Theme.primary
+                        font.pixelSize: 18
+                    }
+                    Image {
+                        id: thumbnail
+                        anchors.fill: parent
+                        asynchronous: true
+                        cache: false
+                        source: root.icons[row.modelData.id] ? "file://" + root.icons[row.modelData.id] : ""
+                    }
+                }
+                Text {
+                    x: 62; y: 9
+                    text: ["", "Text", "Link", "Image"][row.modelData.type]
+                    color: row.selected ? Theme.primary : Theme.surfaceVariantText
+                    font.pixelSize: 12
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    x: 62; y: 29
+                    width: parent.width - 116
+                    text: row.modelData.text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    color: Theme.surfaceText
+                    font.pixelSize: 15
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.act(1, row.index)
+                }
+                Chip {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: over.hovered || row.selected
+                    label: "×"
+                    Accessible.name: "Delete clip"
+                    onClicked: root.act(10, row.index)
+                }
+            }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: 15
+            color: root.errorText || root.confirmClear ? Theme.error : Theme.surfaceVariantText
+            text: root.errorText || (root.confirmClear ? "Clear all history?   Enter to confirm    Esc to cancel"
+                : "↑ ↓  Select       Enter  Copy       Tab  Filter       Shift + Del  Remove       Esc  Close")
+            font.pixelSize: 12
+        }
+    }
+}

@@ -225,10 +225,70 @@ pub fn clipboard_mode() -> Result {
     }
 }
 
+// Publish searchable rows before doing any optional image decoding.
+// A second line supplies icons only for the bounded set of recent images.
+fn panel_rows() -> Result {
+    let output = Command::new("cliphist").arg("list").output()?;
+    if !output.status.success() {
+        return Err(error("Clipboard history unavailable"));
+    }
+    let mut rows = Vec::new();
+    let mut images = Vec::new();
+    let mut info = String::new();
+    for row in output.stdout.split(|&c| c == b'\n') {
+        let Some(tab) = row.iter().position(|&c| c == b'\t') else {
+            continue;
+        };
+        let id = std::str::from_utf8(&row[..tab])?;
+        if id.is_empty() || !id.bytes().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let preview = String::from_utf8_lossy(&row[tab + 1..]);
+        let text = preview.trim();
+        let image = ImageSummary::parse(text);
+        if image.is_some() && images.len() < MAX_THUMBS {
+            images.push(id);
+        }
+        hex::encode_into(row, &mut info);
+        rows.push(serde_json::json!({
+            "id": id, "info": info, "image": image.is_some(),
+            "text": image.map_or_else(|| sanitize(text).into_owned(), |i| i.label())
+        }));
+    }
+    let mut out = BufWriter::new(io::stdout().lock());
+    writeln!(out, "{}", serde_json::json!({"rows": rows}))?;
+    out.flush()?;
+    if let Some(dir) = thumb_dir() {
+        let started = Instant::now();
+        let mut icons = serde_json::Map::new();
+        for id in &images {
+            if let Some(path) = ensure_thumbnail(id, &dir, started) {
+                icons.insert(id.to_string(), serde_json::json!(path));
+            }
+        }
+        prune_thumbnails(&dir, &images.into_iter().map(str::to_owned).collect());
+        if !icons.is_empty() {
+            writeln!(out, "{}", serde_json::json!({"icons": icons}))?;
+        }
+    }
+    out.flush()?;
+    Ok(())
+}
+
 fn run_mode() -> Result {
     let get = |name| env::var(name).unwrap_or_default();
     let action = get("ROFI_RETV");
-    let info = get("ROFI_INFO");
+    let panel = get("MINIMAL_CLIPBOARD_PANEL") == "1";
+    let info = if panel && matches!(action.as_str(), "1" | "10") {
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        line.trim_end().to_owned()
+    } else {
+        get("ROFI_INFO")
+    };
+    if panel && action.is_empty() {
+        return panel_rows();
+    }
 
     header("no-custom", "true")?;
     header("use-hot-keys", "true")?;
@@ -290,6 +350,9 @@ fn run_mode() -> Result {
         }
     }
 
+    if panel {
+        return Ok(());
+    }
     header("prompt", "Clipboard")?;
     header("data", "history")?;
     let mut out = BufWriter::new(io::stdout().lock());

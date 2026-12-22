@@ -92,6 +92,11 @@ ShellRoot {
     }
 
     SafePanel {
+        label: "Clipboard history"
+        source: Qt.resolvedUrl("panels/ClipboardPanel.qml")
+    }
+
+    SafePanel {
         label: "The app launcher"
         source: Qt.resolvedUrl("panels/AppLauncher.qml")
     }
