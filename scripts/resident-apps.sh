@@ -115,6 +115,7 @@ declare -A PROC_PPID=() PROC_START=() PROC_COMM=() PROC_EXE=()
 declare -A PROC_CMD=() PROC_RSS=() PROC_CGROUP=()
 declare -A DESKTOP_EXE=() DESKTOP_NAME=()
 declare -A GROUP_PIDS=() GROUP_RSS=() GROUP_START=() GROUP_ACTIVE=()
+declare -A LAST_START=() LAST_IO=() GROUP_IO=() HOLD=() AUDIO_PIDS=()
 declare -A GROUP_PROTECTED=() EFFECTIVE=() WINDOW_SET=() SINCE=()
 WINDOWS_AVAILABLE=0
 WINDOWS_UNMAPPED=0
@@ -242,7 +243,8 @@ app_like() {
         "$HOME"/.steam/*|"$HOME"/.local/share/Steam/*|"$HOME"/.lmstudio/*)
             return 0 ;;
     esac
-    for token in "$comm" $cmd; do
+    # Arguments may be arbitrary file names, including another app’s name.
+    for token in "$comm" "$exe" "${cmd%% *}"; do
         base=${token##*/}
         [[ -n $base && -n ${DESKTOP_EXE[$base]:-} ]] && return 0
     done
@@ -254,7 +256,7 @@ group_key() {
     local rest base token
     # LM Studio's AppImage is named `bionic` and its workers live in
     # ~/.lmstudio; name the package the way its window does.
-    case "$exe $cmd $comm" in
+    case "$exe ${cmd%% *} $comm" in
         *bionic*|*lmstudio*|*"LM Studio"*)
             REPLY=lmstudio; return ;;
         */.steam/*|*/Steam/*|*steamapps*|*steamwebhelper*|*'/steam'*)
@@ -269,7 +271,7 @@ group_key() {
         REPLY="flatpak:${BASH_REMATCH[1]}"
         return
     fi
-    for token in "$comm" $cmd; do
+    for token in "$comm" "$exe" "${cmd%% *}"; do
         base=${token##*/}
         if [[ -n $base && -n ${DESKTOP_EXE[$base]:-} ]]; then
             REPLY="desktop:$base"
@@ -389,11 +391,16 @@ build_groups() {
 # --- grace state -------------------------------------------------------------
 
 load_state() {
-    local group since
+    local group since start bytes
     SINCE=()
     [[ -f $STATE_FILE ]] || return 0
-    while IFS=$'\t' read -r group since; do
-        [[ -n $group ]] && valid_uint "$since" && SINCE[$group]=$since
+    while IFS=$'\t' read -r group since start bytes; do
+        if [[ -z $group ]] || ! valid_uint "$since" || ! valid_uint "$start" || ! valid_uint "$bytes"; then
+            continue
+        fi
+        SINCE[$group]=$since
+        LAST_START[$group]=$start
+        LAST_IO[$group]=$bytes
     done < "$STATE_FILE"
 }
 
@@ -401,7 +408,8 @@ save_state() { # groups passed as arguments
     local group tmp content="" existing=""
     (( $# == 0 )) && [[ ! -f $STATE_FILE ]] && return 0
     for group in "$@"; do
-        printf -v content '%s%s\t%s\n' "$content" "$group" "${SINCE[$group]:-0}"
+        printf -v content '%s%s\t%s\t%s\t%s\n' "$content" "$group" "${SINCE[$group]:-0}" \
+            "${GROUP_START[$group]}" "${GROUP_IO[$group]:-0}"
     done
     if [[ -f $STATE_FILE ]] && read_file_into existing "$STATE_FILE" \
         && [[ $existing == "$content" ]]; then
@@ -420,7 +428,7 @@ process_alive() { # pid, starttime
     line=$(<"/proc/$pid/stat") || return 1
     rest=${line##*) }
     read -r -a fields <<< "$rest"
-    [[ ${fields[19]:-} == "$start" ]]
+    [[ ${fields[0]:-} != Z && ${fields[0]:-} != X && ${fields[19]:-} == "$start" ]]
 }
 
 group_has_window_now() {
@@ -432,6 +440,8 @@ group_has_window_now() {
         [[ -n $pid ]] || continue
         [[ $pid == 0 ]] && return 0
         [[ $members == *" $pid "* ]] && return 0
+        # A new window can belong to a helper spawned after our snapshot.
+        [[ -n ${PROC_PPID[$pid]:-} ]] || return 0
         parent=${PROC_PPID[$pid]:-0}
         guard=0
         while (( parent > 1 && guard++ < 48 )); do
@@ -461,10 +471,89 @@ terminate_group() {
         sleep 0.1
     done
     if (( ${#survivors[@]} )); then
-        kill -KILL "${survivors[@]}" 2>/dev/null || true
+        # TERM can open a save prompt. Check the compositor and PID identities
+        # again after the grace interval, before escalating to a forced close.
+        if group_has_window_now "$group"; then
+            log "kept $name: window state changed during shutdown"
+            return 1
+        fi
+        for pid in "${survivors[@]}"; do
+            if process_alive "$pid" "${PROC_START[$pid]}"; then
+                kill -KILL "$pid" 2>/dev/null || true
+            fi
+        done
+        for _ in {1..10}; do
+            sleep 0.05
+            survivors=()
+            for pid in "${pids[@]}"; do
+                process_alive "$pid" "${PROC_START[$pid]}" && survivors+=("$pid")
+            done
+            (( ${#survivors[@]} )) || break
+        done
+        if (( ${#survivors[@]} )); then
+            log "could not close $name (${#survivors[@]} remaining)"
+            return 1
+        fi
     fi
     log "closed $name (${#pids[@]} process(es))"
     return 0
+}
+
+# Only query PipeWire when a windowless group actually needs checking. One
+# snapshot covers both playback and capture, including browser subprocesses.
+audio_state=unknown
+read_audio() {
+    local streams pid
+    [[ $audio_state == unknown ]] || return 0
+    audio_state=ready
+    [[ -S $RUNTIME_DIR/pipewire-0 ]] || return 0
+    if ! streams=$(timeout 2 pw-dump 2>/dev/null | jq -r '
+        .[] | select(.type == "PipeWire:Interface:Node" and .info.state == "running")
+        | .info.props | select(."media.class" == "Stream/Output/Audio" or
+                                ."media.class" == "Stream/Input/Audio")
+        | ."application.process.id" // empty'); then
+        audio_state=unavailable
+        return 0
+    fi
+    while read -r pid; do
+        valid_uint "$pid" && AUDIO_PIDS[$pid]=1
+    done <<< "$streams"
+    return 0
+}
+
+# Compare cumulative physical I/O across scans, without polling or waking
+# each process. A busy group gets a new grace period after transfers stop.
+check_activity() {
+    local group=$1 pid field value total=0 file modified
+    read_audio
+    for pid in ${GROUP_PIDS[$group]}; do
+        if [[ -n ${AUDIO_PIDS[$pid]:-} ]]; then HOLD[$group]="Audio active"; fi
+        [[ -r /proc/$pid/io ]] || continue
+        while read -r field value; do
+            case $field in
+                read_bytes:|write_bytes:) (( total += value )) ;;
+            esac
+        done 2>/dev/null < "/proc/$pid/io"
+    done
+    GROUP_IO[$group]=$total
+    if [[ ${LAST_START[$group]:-} != "${GROUP_START[$group]}" ]] || (( SINCE[$group] > now )); then
+        SINCE[$group]=$now
+    elif (( total - LAST_IO[$group] >= 1048576 )); then
+        HOLD[$group]="Disk activity"
+    fi
+    if [[ $group == steam ]]; then
+        for file in "$HOME/.steam/steam/logs/content_log.txt" "$HOME/.local/share/Steam/logs/content_log.txt"; do
+            [[ -f $file ]] || continue
+            modified=$(stat -Lc %Y -- "$file") || { HOLD[$group]="Checking downloads"; break; }
+            if (( now - modified < 300 )); then
+                HOLD[$group]="Recent Steam activity"
+                break
+            fi
+        done
+    fi
+    [[ $audio_state != unavailable ]] || HOLD[$group]="Audio status unavailable"
+    if (( WINDOWS_UNMAPPED )); then HOLD[$group]="Unidentified window"; fi
+    if [[ -n ${HOLD[$group]:-} ]]; then SINCE[$group]=$now; fi
 }
 
 # --- main --------------------------------------------------------------------
@@ -551,17 +640,18 @@ for group in "${!GROUP_PIDS[@]}"; do
         elif terminate_group "$group" "$name"; then
             closed_lines+=("$group"$'\t'"$name"$'\t'"1")
             continue
+        else
+            closed_lines+=("$group"$'\t'"$name"$'\t'"0")
         fi
-        # The group survived the request: keep its grace timestamp so a later
-        # reap still waits for the full period instead of restarting it.
-        if [[ -z ${SINCE[$group]:-} ]]; then
-            SINCE[$group]=$now
+        # A window or protected group must never inherit an expired timer.
+        if [[ -n ${GROUP_PROTECTED[$group]:-} || -n ${GROUP_ACTIVE[$group]:-} ]]; then
+            continue
         fi
-        resident_seconds=$(( now - SINCE[$group] ))
-        (( resident_seconds < 0 )) && resident_seconds=0
+        SINCE[$group]=$now
+        resident_seconds=0
         resident_groups+=("$group")
         rss_mb=$(( ${GROUP_RSS[$group]:-0} / 1024 ))
-        app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }")
+        app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }"$'\t'"${HOLD[$group]:-}")
         continue
     fi
 
@@ -569,40 +659,25 @@ for group in "${!GROUP_PIDS[@]}"; do
     [[ -n ${GROUP_ACTIVE[$group]:-} ]] && continue
     age=$(( uptime - ${GROUP_START[$group]:-0} / HZ ))
     (( age >= MIN_AGE )) || continue
-    if [[ -z ${SINCE[$group]:-} ]]; then
-        SINCE[$group]=$now
-    fi
+    check_activity "$group"
     resident_seconds=$(( now - SINCE[$group] ))
-    (( resident_seconds < 0 )) && resident_seconds=0
-    resident_groups+=("$group")
     rss_mb=$(( ${GROUP_RSS[$group]:-0} / 1024 ))
-
-    if [[ $command == reap && $reap_enabled == 1 ]] \
+    if [[ $command == reap && $reap_enabled == 1 && -z ${HOLD[$group]:-} ]] \
         && (( resident_seconds >= grace * 60 )); then
-        # Steam updates its content log during background installs and
-        # downloads. Give recent activity another scan before auto-close.
-        # Explicit closes above still follow the user's request.
-        recent_content=0
-        if [[ $group == steam ]]; then
-            for content_log in "$HOME/.steam/steam/logs/content_log.txt" \
-                "$HOME/.local/share/Steam/logs/content_log.txt"; do
-                [[ -f $content_log ]] || continue
-                modified=$(stat -Lc %Y -- "$content_log") || { recent_content=1; break; }
-                if (( now - modified < 300 )); then
-                    recent_content=1
-                    SINCE[$group]=$now
-                    break
-                fi
-            done
-        fi
-        if (( ! recent_content )) && ! group_has_window_now "$group"; then
-            if terminate_group "$group" "$name"; then
-                closed_lines+=("$group"$'\t'"$name"$'\t'"1")
-                continue
-            fi
+        if group_has_window_now "$group"; then
+            SINCE[$group]=$now
+            resident_seconds=0
+        elif terminate_group "$group" "$name"; then
+            closed_lines+=("$group"$'\t'"$name"$'\t'"1")
+            continue
+        else
+            HOLD[$group]="Close deferred"
+            SINCE[$group]=$now
+            resident_seconds=0
         fi
     fi
-    app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }")
+    resident_groups+=("$group")
+    app_lines+=("$group"$'\t'"$name"$'\t'"$rss_mb"$'\t'"$resident_seconds"$'\t'"${GROUP_PIDS[$group]# }"$'\t'"${HOLD[$group]:-}")
 done
 
 save_state "${resident_groups[@]}"
@@ -618,7 +693,7 @@ exec jq -n --arg apps "$app_text" --arg closed "$closed_text" \
      graceMinutes:$grace,
      apps: (rows($apps) | map(
          {group: .[0], name: .[1], rssMb: (.[2] | tonumber),
-          residentSeconds: (.[3] | tonumber),
+          residentSeconds: (.[3] | tonumber), activity: (.[5] // ""),
           pids: (.[4] | split(" ") | map(select(length > 0) | tonumber))})
          | sort_by(-.rssMb)),
      closed: (rows($closed) | map(

@@ -188,6 +188,12 @@ Add images or videos to `~/Pictures/Wallpapers`. The desktop watches this
 folder and prepares thumbnails automatically. Use **Super + W** to choose
 a wallpaper and see its colours applied across the desktop.
 
+In **Settings → Background apps**, choose a 1–120 minute idle period.
+The scanner checks once a minute. Active PipeWire audio, recent Steam
+updates and at least 1 MiB of disk activity between scans defer automatic
+cleanup. **Clean idle** rechecks eligible apps before closing them.
+**Close** requests immediate closure of one windowless app.
+
 Press **Super + V** and type to search clipboard previews. **Tab** cycles
 through All, Text, Links and Images. Use the arrow keys and **Enter** or
 click a clip to copy it. **Shift + Delete** removes one clip. **Ctrl + Shift +

@@ -31,10 +31,13 @@ QtObject {
     readonly property string helperPath:
         Quickshell.shellDir + "/scripts/resident-apps.sh"
     readonly property int graceMinutes: Config.apps.graceMinutes
+    readonly property int eligibleCount: residentApps.filter(app =>
+        !app.activity && app.residentSeconds >= graceMinutes * 60).length
     readonly property string statusLabel: busy ? "Checking for resident apps…"
         : !windowsAvailable ? (reason.length > 0 ? reason
             : "The window list is unavailable")
-        : residentApps.length === 0 ? "Nothing is left running"
+        : reason.length ? "Automatic cleanup paused"
+        : residentApps.length === 0 ? "No windowless apps found"
         : residentApps.length + (residentApps.length === 1
             ? " app is still running" : " apps are still running")
 
@@ -53,7 +56,7 @@ QtObject {
     function scan(reap: bool): void {
         if (process.running) {
             pendingScan = true
-            pendingReap = reap
+            pendingReap = pendingReap || reap
             return
         }
         pendingScan = false
@@ -71,7 +74,7 @@ QtObject {
         busy = true
         errorMessage = ""
         actionMessage = "Closing…"
-        process.command = [helperPath, "terminate", group]
+        process.command = [helperPath, "terminate", group, "--grace", String(graceMinutes)]
         process.running = true
     }
 

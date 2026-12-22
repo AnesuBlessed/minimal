@@ -878,9 +878,10 @@ Item {
                                         ToggleRow {
                                             divider: false
                                             title: "Close unused background apps"
-                                            detail: "After " + Config.apps.graceMinutes
-                                                + " minutes without a window, end the app and its helpers. "
-                                                + "Windows, terminals, and session services are never touched."
+                                            detail: "Close apps and helpers after " + Config.apps.graceMinutes
+                                                + (Config.apps.graceMinutes === 1 ? " minute" : " minutes")
+                                                + " idle without a window. "
+                                                + "Audio and heavy disk activity delay cleanup."
                                             checked: Config.apps.closeUnused
                                             onToggled: enabled => {
                                                 SettingsStore.setCloseUnusedApps(enabled)
@@ -890,9 +891,9 @@ Item {
                                         }
                                         StepRow {
                                             title: "Wait before closing"
-                                            detail: "Leave time for a slow app to open its window"
+                                            detail: "Checks once a minute after the app has started"
                                             value: Config.apps.graceMinutes
-                                            from: 2; to: 120; suffix: "min"
+                                            from: 1; to: 120; suffix: "min"
                                             onAdjusted: value =>
                                                 SettingsStore.setAppGraceMinutes(value)
                                         }
@@ -910,9 +911,12 @@ Item {
                                                 ? Theme.success : Theme.surfaceVariantText
                                             SettingsChoice {
                                                 compact: true
-                                                label: "Rescan"
+                                                readonly property bool canClean: AppLifecycleService.enabled
+                                                    && !AppLifecycleService.reason.length
+                                                    && AppLifecycleService.eligibleCount > 0
+                                                label: canClean ? "Clean idle (" + AppLifecycleService.eligibleCount + ")" : "Rescan"
                                                 available: !AppLifecycleService.busy
-                                                onActivated: AppLifecycleService.refresh()
+                                                onActivated: AppLifecycleService.scan(canClean)
                                             }
                                         }
                                         Repeater {
@@ -920,9 +924,9 @@ Item {
                                             delegate: SettingsRow {
                                                 required property var modelData
                                                 title: modelData.name
-                                                detail: modelData.rssMb + " MB · no window for "
-                                                    + root.residentAgeLabel(
-                                                        modelData.residentSeconds)
+                                                detail: modelData.rssMb + " MB · "
+                                                    + (modelData.activity || ("Idle for "
+                                                        + root.residentAgeLabel(modelData.residentSeconds)))
                                                 TextButton {
                                                     compact: true
                                                     text: "Close"

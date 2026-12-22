@@ -388,7 +388,7 @@ QtObject {
         if (!Number.isFinite(numeric))
             return false
         setValue("apps", "graceMinutes",
-            Math.round(Math.max(2, Math.min(120, numeric))))
+            Math.round(Math.max(1, Math.min(120, numeric))))
         return true
     }
 
