@@ -91,28 +91,9 @@ ShellRoot {
         onTriggered: libraryWatch.running = true
     }
 
-    // Parse the theme without a window or keyboard grab. This brings the
-    // Rofi libraries and GIO backend into cache ahead of the next Super+A.
-    // No periodic wakeups, and no environment overrides inherited by apps.
-    Process {
-        id: launcherWarmup
-        command: ["rofi", "-no-config", "-theme",
-            Quickshell.shellDir + "/rofi/launcher.rasi", "-dump-theme"]
-        stdout: StdioCollector {}
-    }
-    Timer {
-        id: launcherStartup
-        interval: 3000
-        running: true
-        repeat: false
-        onTriggered: launcherWarmup.running = true
-    }
-    IdleMonitor {
-        timeout: 300
-        onIsIdleChanged: {
-            if (!isIdle && !launcherStartup.running && !launcherWarmup.running)
-                launcherWarmup.running = true
-        }
+    SafePanel {
+        label: "The app launcher"
+        source: Qt.resolvedUrl("panels/AppLauncher.qml")
     }
 
     // Cache freshness is maintained away from Super+A's hot path. The watcher

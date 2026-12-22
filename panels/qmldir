@@ -1,4 +1,5 @@
 module Minimal.Panels
+AppLauncher 1.0 AppLauncher.qml
 BatteryPage 1.0 BatteryPage.qml
 CalendarPage 1.0 CalendarPage.qml
 CapturePage 1.0 CapturePage.qml

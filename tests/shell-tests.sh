@@ -1548,6 +1548,18 @@ assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), false,
 bodyGuard.islandController.visualState = 'expanded';
 assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
   'non-notification state always shows the Island body');
+const launcher = {};
+vm.createContext(launcher);
+vm.runInContext(fs.readFileSync(process.env.ROOT + '/panels/LauncherSearch.js', 'utf8'), launcher);
+const apps = launcher.indexApps([
+  {id:'calc.desktop', name:'Calculator', keywords:['Numbers']},
+  {id:'test',name:'Hidden',noDisplay:true},
+  {id:'sheet',name:'Spreadsheet',genericName:'Calculation'},
+  {id:'exact',name:'Calc'}], ['sheet']);
+assert.deepStrictEqual(Array.from(apps, r=>r.key), ['sheet','exact','calc']);
+assert.deepStrictEqual(Array.from(launcher.search(apps,' CALC '),r=>r.key),['exact','calc','sheet']);
+assert.equal(launcher.search(apps,'NUM calc')[0].key,'calc');
+assert.equal(launcher.search(apps,'[').length,0);
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
 const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
   line.includes('currentLoader.') && !line.includes('property var currentLoader')
@@ -1555,7 +1567,7 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
 assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewarm');
-assert(pageLoadingSource.includes('root.warmPages = { "overview": true }'),
+assert(pageLoadingSource.includes('root.warmPages = root.keepHome ? { "overview": true } : {}'),
   'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
 assert(!/Loading…|Preparing this page|not visible yet/.test(pageLoadingSource));

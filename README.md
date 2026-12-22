@@ -25,6 +25,13 @@ Select any screenshot to open the full **1366 × 768** image.
 
 ### App launcher
 
+Super + A opens the launcher on the focused display. Type a name or keyword,
+move with the arrow keys and press Enter to launch. Escape closes it. The shell
+keeps the app index ready and remembers up to 32 recent desktop IDs locally.
+Rofi remains available if the shell is unavailable or the index is empty.
+Use `MINIMAL_LAUNCHER_ROFI=1 build/minimal-native ctl toggle launcher` to
+open the original launcher directly.
+
 [![App search with a wallpaper preview](docs/screenshots/launcher.webp)](docs/screenshots/launcher.webp)
 
 ### Wallpaper picker
