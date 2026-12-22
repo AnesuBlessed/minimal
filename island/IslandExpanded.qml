@@ -6,6 +6,7 @@ import "../services"
 Item {
     id: root
 
+    readonly property int navigationHeight: 32
     property var monitor
     property string page: "overview"
     property bool active: false
@@ -114,17 +115,19 @@ Item {
         return false
     }
 
-    ColumnLayout {
+    // Reserve a fixed navigation strip throughout asynchronous page creation.
+    // Hidden or incubating children cannot contribute transient layout hints.
+    Item {
+        readonly property int contentInset: root.navigationHeight + Theme.space3
         anchors.fill: parent
         anchors.margins: Theme.space3
-        spacing: Theme.space3
 
         // Three places to browse on the left; actions on the right. Insight
         // pages (weather, calendar, media, system, battery) open from Home
         // cards and keep Home selected.
         Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            width: parent.width
+            height: root.navigationHeight
 
             RowLayout {
                 anchors.left: parent.left
@@ -201,8 +204,8 @@ Item {
                 : root.settingsOpen ? settingsLoader : root.overviewOpen ? overviewLoader
                 : root.controlCenterOpen ? controlCenterLoader : insightLoader
             visible: root.active && loadingState.currentLoader.status === Loader.Error
-            Layout.fillWidth: true
-            Layout.fillHeight: true
+            anchors.fill: parent
+            anchors.topMargin: parent.contentInset
 
             Column {
                 anchors.centerIn: parent
@@ -244,130 +247,133 @@ Item {
             }
         }
 
-        // Common surfaces are prewarmed; other pages load on demand and stay
-        // warm briefly after use. Each comes from its file (source:, not an inline type), so a
-        // mistake in one page shows "Unable to load this page" there instead
-        // of stopping the whole Island from loading.
-
-        Loader {
-            asynchronous: true
-            id: notificationsLoader
-            active: (root.isWarm("notifications") || (root.active && root.notificationsOpen))
-                && root.retryingPage !== "notifications"
-            visible: root.notificationsOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.notificationsOpen)
-            source: Qt.resolvedUrl("../panels/NotificationCenter.qml")
-        }
-
-        Loader {
-            asynchronous: true
-            id: captureLoader
-            active: (root.isWarm("capture") || (root.active && root.captureOpen))
-                && root.retryingPage !== "capture"
-            visible: root.captureOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: {
-                item.visible = Qt.binding(() => root.captureOpen)
-                item.monitor = Qt.binding(() => root.monitor)
-                item.dismissRequested.connect(forceDormant => root.dismissRequested(forceDormant))
+        Item {
+            anchors.fill: parent
+            anchors.topMargin: parent.contentInset
+            opacity: loadingState.currentLoader.status === Loader.Ready ? 1 : 0
+            Behavior on opacity {
+                enabled: !Config.appearance.reducedMotion
+                NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic }
             }
-            source: Qt.resolvedUrl("../panels/CapturePage.qml")
-        }
 
-        Loader {
-            asynchronous: true
-            id: settingsLoader
-            active: (root.isWarm("settings") || (root.active && root.settingsOpen))
-                && root.retryingPage !== "settings"
-            visible: root.settingsOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: {
-                const page = item
-                page.visible = Qt.binding(() => root.settingsOpen)
-                page.section = Qt.binding(() => root.settingsSection)
-                page.sectionChanged.connect(() => root.settingsSection = page.section)
-                page.monitor = Qt.binding(() => root.monitor)
+            // Common surfaces are prewarmed; other pages load on demand and stay
+            // warm briefly after use. Each comes from its file (source:, not an inline type), so a
+            // mistake in one page shows "Unable to load this page" there instead
+            // of stopping the whole Island from loading.
+
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: notificationsLoader
+                active: (root.isWarm("notifications") || (root.active && root.notificationsOpen))
+                    && root.retryingPage !== "notifications"
+                visible: root.notificationsOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: item.visible = Qt.binding(() => root.notificationsOpen)
+                source: Qt.resolvedUrl("../panels/NotificationCenter.qml")
             }
-            source: Qt.resolvedUrl("../panels/SettingsPage.qml")
-        }
 
-        Loader {
-            asynchronous: true
-            id: overviewLoader
-            active: (root.isWarm("overview") || (root.active && root.overviewOpen))
-                && root.retryingPage !== "overview"
-            visible: root.overviewOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: {
-                item.visible = Qt.binding(() => root.overviewOpen)
-                item.pageRequested.connect(page => root.pageSelected(page))
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: captureLoader
+                active: (root.isWarm("capture") || (root.active && root.captureOpen))
+                    && root.retryingPage !== "capture"
+                visible: root.captureOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: {
+                    item.visible = Qt.binding(() => root.captureOpen)
+                    item.monitor = Qt.binding(() => root.monitor)
+                    item.dismissRequested.connect(forceDormant => root.dismissRequested(forceDormant))
+                }
+                source: Qt.resolvedUrl("../panels/CapturePage.qml")
             }
-            source: Qt.resolvedUrl("../panels/Dashboard.qml")
-        }
 
-        Loader {
-            asynchronous: true
-            id: controlCenterLoader
-            active: (root.isWarm("control-center") || (root.active && root.controlCenterOpen))
-                && root.retryingPage !== "control-center"
-            visible: root.controlCenterOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: item.visible = Qt.binding(() => root.controlCenterOpen)
-            source: Qt.resolvedUrl("../panels/ControlCenter.qml")
-        }
-
-        Loader {
-            asynchronous: true
-            id: insightLoader
-            active: (root.isWarm("insight") || (root.active && root.insightOpen))
-                && root.retryingPage !== "insight"
-            visible: root.insightOpen && status === Loader.Ready
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            // The Loader owns visibility, but the loaded page also needs its
-            // own visible property to change: several pages refresh, reset
-            // confirmation state or mark notifications read in
-            // onVisibleChanged, which never fires if the item stays
-            // "visible" while its Loader is hidden.
-            onLoaded: {
-                item.visible = Qt.binding(() => root.insightOpen)
-                item.selectedPage = Qt.binding(() => root.page)
-                item.pageRequested.connect(page => root.pageSelected(page))
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: settingsLoader
+                active: (root.isWarm("settings") || (root.active && root.settingsOpen))
+                    && root.retryingPage !== "settings"
+                visible: root.settingsOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: {
+                    const page = item
+                    page.visible = Qt.binding(() => root.settingsOpen)
+                    page.section = Qt.binding(() => root.settingsSection)
+                    page.sectionChanged.connect(() => root.settingsSection = page.section)
+                    page.monitor = Qt.binding(() => root.monitor)
+                }
+                source: Qt.resolvedUrl("../panels/SettingsPage.qml")
             }
-            source: Qt.resolvedUrl("../panels/InsightCenter.qml")
-        }
 
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: overviewLoader
+                active: (root.isWarm("overview") || (root.active && root.overviewOpen))
+                    && root.retryingPage !== "overview"
+                visible: root.overviewOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: {
+                    item.visible = Qt.binding(() => root.overviewOpen)
+                    item.pageRequested.connect(page => root.pageSelected(page))
+                }
+                source: Qt.resolvedUrl("../panels/Dashboard.qml")
+            }
+
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: controlCenterLoader
+                active: (root.isWarm("control-center") || (root.active && root.controlCenterOpen))
+                    && root.retryingPage !== "control-center"
+                visible: root.controlCenterOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: item.visible = Qt.binding(() => root.controlCenterOpen)
+                source: Qt.resolvedUrl("../panels/ControlCenter.qml")
+            }
+
+            Loader {
+                anchors.fill: parent
+                asynchronous: true
+                id: insightLoader
+                active: (root.isWarm("insight") || (root.active && root.insightOpen))
+                    && root.retryingPage !== "insight"
+                visible: root.insightOpen && status === Loader.Ready
+                // The Loader owns visibility, but the loaded page also needs its
+                // own visible property to change: several pages refresh, reset
+                // confirmation state or mark notifications read in
+                // onVisibleChanged, which never fires if the item stays
+                // "visible" while its Loader is hidden.
+                onLoaded: {
+                    item.visible = Qt.binding(() => root.insightOpen)
+                    item.selectedPage = Qt.binding(() => root.page)
+                    item.pageRequested.connect(page => root.pageSelected(page))
+                }
+                source: Qt.resolvedUrl("../panels/InsightCenter.qml")
+            }
+        }
     }
 
     component NavTab: Rectangle {

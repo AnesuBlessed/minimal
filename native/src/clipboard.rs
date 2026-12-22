@@ -230,6 +230,14 @@ pub fn clipboard_mode() -> Result {
 fn panel_rows() -> Result {
     let output = Command::new("cliphist").arg("list").output()?;
     if !output.status.success() {
+        // cliphist has no database before the first copy on a fresh login.
+        // Preserve actual errors (permissions, corruption, locks).
+        if output.stdout.is_empty()
+            && output.stderr.trim_ascii() == b"opening db: please store something first"
+        {
+            writeln!(io::stdout().lock(), "{{\"rows\":[]}}")?;
+            return Ok(());
+        }
         return Err(error("Clipboard history unavailable"));
     }
     let mut rows = Vec::new();

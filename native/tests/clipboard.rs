@@ -76,5 +76,19 @@ fn clipboard_preserves_row_bytes_and_handles_backend_failures() {
     assert!(preview.exists());
     assert!(run("11", "0").status.success());
     assert!(!preview.exists());
+    mock(
+        "cliphist",
+        "echo 'opening db: please store something first' >&2; exit 1",
+    );
+    let first_use = Command::new(env!("CARGO_BIN_EXE_minimal-native"))
+        .arg("clipboard-mode")
+        .env_clear()
+        .env("HOME", &root)
+        .env("PATH", &root)
+        .env("MINIMAL_CLIPBOARD_PANEL", "1")
+        .output()
+        .unwrap();
+    assert!(first_use.status.success());
+    assert_eq!(first_use.stdout, b"{\"rows\":[]}\n");
     fs::remove_dir_all(root).unwrap();
 }

@@ -27,11 +27,21 @@ import "../services"
 // up, then the new one rises in; the slot and tray widths ease to their
 // new size and the clock glides to stay centred. Sizes and fitScale are
 // computed from the target content straight away; only the drawing
-// follows. Every animation runs on a change, never in a loop.
+// follows. Only the visible playback indicator loops during music.
 Item {
     id: root
     signal captureRequested()
     signal mediaRequested()
+    property bool motionVisible: true
+    // A short pause or track change should not swap in weather for a frame.
+    Connections {
+        target: MediaService
+        function onPlayingChanged(): void {
+            if (MediaService.playing) pauseGrace.stop()
+            else pauseGrace.restart()
+        }
+    }
+    Timer { id: pauseGrace; interval: 3500 }
     // True while the pointer is over an interactive slot, so a click there does
     // not also expand the Island.
     readonly property bool slotHovered: slotHover.hovered && slotInteractive
@@ -56,6 +66,7 @@ Item {
         : MediaService.playing ? "media"
         : chargingNotice && BatteryService.charging ? "charging"
         : batteryLow ? "battery"
+        : pauseGrace.running && MediaService.paused ? "media"
         : Config.weather.enabled && WeatherService.available ? "weather"
         : ""
     readonly property bool slotVisible: slotKind !== ""
@@ -180,10 +191,10 @@ Item {
         scale: root.fitScale
 
         Behavior on width {
-            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
         }
         Behavior on scale {
-            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
         }
 
         Rectangle {
@@ -200,7 +211,7 @@ Item {
             Accessible.role: Accessible.Indicator
             Accessible.name: "Microphone in use: " + AudioService.microphoneUsers.join(", ")
             Behavior on width {
-                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
             }
             Behavior on opacity { NumberAnimation { duration: Animations.fast } }
         }
@@ -235,10 +246,10 @@ Item {
             height: implicitHeight
 
             Behavior on anchors.leftMargin {
-                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
             }
             Behavior on width {
-                NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
             }
 
             // Clips sideways only, so outgoing text never spills onto the
@@ -311,7 +322,7 @@ Item {
                     clip: true
 
                     Behavior on width {
-                        NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                        NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
                     }
 
                     SlotIcon {
@@ -329,7 +340,7 @@ Item {
                             NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
                         }
                         Behavior on scale {
-                            NumberAnimation { duration: Animations.large; easing.type: Animations.emphasizedEase }
+                            NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
                         }
                     }
                 }
@@ -375,11 +386,11 @@ Item {
             ParallelAnimation {
                 NumberAnimation {
                     target: layer; property: "opacity"; to: 1
-                    duration: Animations.large; easing.type: Animations.emphasizedEase
+                    duration: Animations.normal; easing.type: Animations.emphasizedEase
                 }
                 NumberAnimation {
                     target: layer; property: "drift"; to: 0
-                    duration: Animations.large; easing.type: Animations.emphasizedEase
+                    duration: Animations.normal; easing.type: Animations.emphasizedEase
                 }
             }
         }
@@ -410,6 +421,17 @@ Item {
         font.pixelSize: root.textSize
         font.weight: Font.Medium
         font.features: { "tnum": 1 }
+    }
+    // Keep the percentage visible when the tray leaves no room for an ETA.
+    readonly property string batteryPercent: BatteryService.percentageInt + "%"
+    readonly property string batteryText: BatteryService.timeLabel
+        && estimate.advanceWidth <= slotBudget - iconSize - 4 ? estimate.text : batteryPercent
+    TextMetrics {
+        id: estimate
+        font.family: Typefaces.soft
+        font.pixelSize: root.textSize
+        font.weight: Font.Medium
+        text: root.batteryPercent + " · " + BatteryService.timeLabel
     }
     component SlotIcon: Text {
         color: Theme.surfaceVariantText
@@ -455,14 +477,13 @@ Item {
             id: media
             objectName: "rest-media"
             spacing: 6
-            // The bars step to new heights on each position update (once a
-            // second) instead of looping forever, so a resting Island with
-            // music on stays still for most of every second.
+            // Playback position is sampled slowly and can be absent for streams.
+            // Animate three transforms without changing the slot layout.
             Row {
                 id: bars
                 objectName: "rest-media-bars"
-                readonly property bool animate: root.enabled && !Config.appearance.reducedMotion
-                readonly property int tick: animate ? Math.floor(MediaService.position) : 0
+                readonly property bool animate: root.enabled && root.motionVisible
+                    && visible && MediaService.playing && !Config.appearance.reducedMotion
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 height: root.iconSize
@@ -472,17 +493,27 @@ Item {
                         id: bar
                         required property real modelData
                         required property int index
-                        // A fixed pseudo-random height per second and bar.
-                        readonly property real level: bars.tick === 0 ? modelData
-                            : 0.35 + 0.65 * ((((bars.tick * 7 + index * 13) * 2654435761) >>> 0) % 997) / 996
+                        property real level: modelData
                         width: 2.5
-                        height: Math.max(3, bars.height * level)
-                        anchors.bottom: parent.bottom
+                        height: bars.height
                         radius: width / 2
                         color: Theme.surfaceText
-                        Behavior on height {
-                            enabled: bars.animate
-                            NumberAnimation { duration: Animations.fast; easing.type: Easing.InOutSine }
+                        transform: Scale {
+                            origin.y: bar.height
+                            yScale: bars.animate ? bar.level
+                                : MediaService.playing ? bar.modelData : 0.3
+                        }
+                        SequentialAnimation on level {
+                            running: bars.animate
+                            loops: Animation.Infinite
+                            NumberAnimation {
+                                to: 0.95; duration: 125 + bar.index * 43
+                                easing.type: Easing.InOutSine
+                            }
+                            NumberAnimation {
+                                to: 0.26; duration: 195 + bar.index * 31
+                                easing.type: Easing.InOutSine
+                            }
                         }
                     }
                 }
@@ -493,7 +524,8 @@ Item {
                 readonly property real room: root.slotBudget - bars.width - media.spacing
                 visible: room >= root.textSize * 3
                 width: Math.min(implicitWidth, Math.max(0, room))
-                text: MediaService.title
+                text: MediaService.paused ? "Paused · " + MediaService.title
+                    : MediaService.activePlayer?.trackTitle || MediaService.artist
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -506,7 +538,7 @@ Item {
             objectName: "rest-charging"
             spacing: 4
             SlotIcon { text: Icons.batteryCharging; color: Theme.success }
-            SlotLabel { text: BatteryService.percentageInt + "%"; color: Theme.surfaceText }
+            SlotLabel { text: root.batteryText; color: Theme.surfaceText }
         }
     }
 
@@ -517,7 +549,7 @@ Item {
                 ? Theme.error : Theme.warning
             spacing: 4
             SlotIcon { text: Icons.batteryWarning; color: parent.tone }
-            SlotLabel { text: BatteryService.percentageInt + "%"; color: parent.tone }
+            SlotLabel { text: root.batteryText; color: parent.tone }
         }
     }
 

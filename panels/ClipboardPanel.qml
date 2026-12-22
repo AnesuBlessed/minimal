@@ -129,7 +129,7 @@ PanelWindow {
     SocketServer {
         id: server
         path: root.runtime + "/minimal-clipboard.sock"
-        active: !!root.runtime
+        active: ShellActions.socketsReady && !!root.runtime
         handler: Component {
             Socket {
                 parser: SplitParser {
@@ -157,6 +157,7 @@ PanelWindow {
         radius: 15
         color: selected ? Theme.primary : hover.hovered ? Theme.fillHover : Theme.fillSubtle
         Text {
+            font.family: Typefaces.softMedium
             id: caption
             anchors.centerIn: parent
             text: chip.label
@@ -177,6 +178,7 @@ PanelWindow {
         color: Theme.surface
         border.color: Theme.hairline
         Text {
+            font.family: Typefaces.headingSemiBold
             id: title
             x: 22; y: 17
             text: "Clipboard"
@@ -185,6 +187,7 @@ PanelWindow {
             font.weight: Font.DemiBold
         }
         Text {
+            font.family: Typefaces.soft
             anchors.left: title.right
             anchors.leftMargin: 10
             anchors.verticalCenter: title.verticalCenter
@@ -218,6 +221,7 @@ PanelWindow {
         }
         TextInput {
             id: query
+            font.family: Typefaces.soft
             anchors.left: tabs.right
             anchors.right: parent.right
             anchors.leftMargin: 18
@@ -265,6 +269,7 @@ PanelWindow {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             Text {
+                font.family: Typefaces.soft
                 anchors.centerIn: parent
                 visible: !list.count && (root.ready || !!root.errorText)
                 text: root.errorText || (root.rows.length ? "No matching clips" : "Copy text or an image to get started")
@@ -288,6 +293,7 @@ PanelWindow {
                     radius: 10
                     color: Theme.surfaceContainerHigh
                     Text {
+                        font.family: Typefaces.soft
                         anchors.centerIn: parent
                         visible: thumbnail.status !== Image.Ready
                         text: ["", "Aa", "↗", "▧"][row.modelData.type]
@@ -303,6 +309,7 @@ PanelWindow {
                     }
                 }
                 Text {
+                    font.family: Typefaces.soft
                     x: 62; y: 9
                     text: ["", "Text", "Link", "Image"][row.modelData.type]
                     color: row.selected ? Theme.primary : Theme.surfaceVariantText
@@ -310,6 +317,7 @@ PanelWindow {
                     font.weight: Font.DemiBold
                 }
                 Text {
+                    font.family: Typefaces.soft
                     x: 62; y: 29
                     width: parent.width - 116
                     text: row.modelData.text
@@ -336,6 +344,7 @@ PanelWindow {
             }
         }
         Text {
+            font.family: Typefaces.soft
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 15

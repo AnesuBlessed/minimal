@@ -245,6 +245,15 @@ QtObject {
         const runtime = Quickshell.env("XDG_RUNTIME_DIR")
         return runtime ? runtime + "/minimal-shell.sock" : ""
     }
+    // During hot reload the previous SocketServers unlink their paths as
+    // they are destroyed. Bind the replacement sockets on the next frame,
+    // after the old generation has released all three paths.
+    property bool socketsReady: false
+    property Timer socketStart: Timer {
+        interval: 1
+        running: true
+        onTriggered: root.socketsReady = true
+    }
     property int controlConnections: 0
 
     function handleControlLine(line: string): void {
@@ -275,7 +284,7 @@ QtObject {
 
     property SocketServer controlSocket: SocketServer {
         path: root.controlSocketPath
-        active: root.controlSocketPath !== ""
+        active: root.socketsReady && root.controlSocketPath !== ""
         handler: Component {
             Socket {
                 parser: SplitParser {
