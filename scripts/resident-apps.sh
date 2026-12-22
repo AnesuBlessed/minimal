@@ -87,28 +87,6 @@ USAGE
 
 valid_uint() { [[ ${1:-} =~ ^[0-9]+$ ]]; }
 
-# The executable path of a process without forking `readlink`: the first
-# path-bearing line of /proc/<pid>/maps is the binary itself (the same target
-# `readlink /proc/<pid>/exe` reports). Sets PROC_EXE_PATH rather than printing
-# so scanning a process costs no subshell; falls back to readlink(1) only when
-# no mapping has a path, which does not happen for real user processes.
-proc_exe() { # path-to-proc-dir
-    local line exe=""
-    while IFS= read -r line; do
-        exe=$line
-        for _ in 1 2 3 4 5; do exe=${exe#*[[:space:]]}; done
-        exe=${exe#"${exe%%[![:space:]]*}"}
-        exe=${exe% (deleted)}
-        [[ $exe == /* ]] && break
-        exe=""
-    done 2>/dev/null < "$1/maps"
-    if [[ -z $exe ]]; then
-        exe=$(readlink "$1/exe" 2>/dev/null) || exe=""
-        exe=${exe% (deleted)}
-    fi
-    PROC_EXE_PATH=$exe
-}
-
 # --- process and window snapshots -------------------------------------------
 
 declare -A PROC_PPID=() PROC_START=() PROC_COMM=() PROC_EXE=()
@@ -123,7 +101,7 @@ WINDOW_PIDS=()
 
 load_desktop_index() {
     local dir file line base word words dirs=() search
-    dirs+=("$HOME/.local/share/applications")
+    dirs+=("${XDG_DATA_HOME:-$HOME/.local/share}/applications")
     IFS=: read -r -a search <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     for dir in "${search[@]}"; do dirs+=("$dir/applications"); done
     for dir in "${dirs[@]}"; do
@@ -162,7 +140,7 @@ load_desktop_index() {
 }
 
 scan_processes() {
-    local dir pid line rest rss_pages cgroup cmd fields=() args=()
+    local dir pid line rest cgroup cmd exe fields=() links=()
     HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
     PAGE_KB=$(($(getconf PAGESIZE 2>/dev/null || echo 4096) / 1024))
     # Apps may inherit the shell's service cgroup. Only a separate service is protected.
@@ -184,21 +162,26 @@ scan_processes() {
         [[ ${fields[0]:-} != Z && ${fields[0]:-} != X && -n ${fields[19]:-} ]] || continue
         PROC_PPID[$pid]=${fields[1]:-0}
         PROC_START[$pid]=${fields[19]}
-        local comm=""
-        read -r comm 2>/dev/null < "$dir/comm" || comm=""
-        PROC_COMM[$pid]=$comm
-        proc_exe "$dir"
-        PROC_EXE[$pid]=$PROC_EXE_PATH
-        args=()
-        mapfile -d '' -t args 2>/dev/null < "$dir/cmdline" || true
-        cmd=${args[*]}
+        # stat already supplied the command and resident page count.
+        local comm=${line#*(}
+        PROC_COMM[$pid]=${comm%)*}
+        links+=("$dir/exe")
+        cmd=""
+        # Classification uses argv[0] only. Do not retain private arguments.
+        IFS= read -r -d '' cmd 2>/dev/null < "$dir/cmdline" || true
         PROC_CMD[$pid]=${cmd:0:2048}
-        rss_pages=0
-        read -r _ rss_pages _ 2>/dev/null < "$dir/statm" || true
-        PROC_RSS[$pid]=$(( ${rss_pages:-0} * PAGE_KB ))
+        PROC_RSS[$pid]=$(( ${fields[21]:-0} * PAGE_KB ))
         cgroup=""
         read_file_into cgroup "$dir/cgroup" && PROC_CGROUP[$pid]=$cgroup
     done
+    # One short-lived find reads this user's executable symlinks in a batch.
+    # NUL pairs keep paths aligned when a process exits during the walk.
+    (( ${#links[@]} )) || return 0
+    while IFS= read -r -d '' dir && IFS= read -r -d '' exe; do
+        [[ $exe == /* && $exe != *[$'\t\n']* ]] || continue
+        pid=${dir##*/}
+        PROC_EXE[$pid]=${exe% (deleted)}
+    done < <(find "${links[@]}" -maxdepth 0 -type l -printf '%h\0%l\0' 2>/dev/null)
 }
 
 # Normalize any window with an unavailable or invalid PID to 0. Both
@@ -360,24 +343,15 @@ build_groups() {
         fi
     done
 
-    # A group built around a supervised service or a protected root is never
-    # a candidate. Only the root's name counts, so an Electron helper called
-    # `node` inside Bionic does not make Bionic look protected.
+    # Check every independent root sharing the same group. A helper called
+    # node inside an app does not make the app itself protected.
     for group in "${!GROUP_PIDS[@]}"; do
-        local root="" members=${GROUP_PIDS[$group]}
-        for pid in $members; do
+        for pid in ${GROUP_PIDS[$group]}; do
             parent=${PROC_PPID[$pid]:-1}
-            if ! app_like "$parent"; then
-                root=$pid
+            if [[ ${EFFECTIVE[$parent]:-} != "$group" ]] && protected_name "${PROC_COMM[$pid]:-}"; then
+                GROUP_PROTECTED[$group]=1
                 break
             fi
-        done
-        [[ -n $root ]] || continue
-        if protected_name "${PROC_COMM[$root]:-}"; then
-            GROUP_PROTECTED[$group]=1
-            continue
-        fi
-        for pid in $members; do
             local cgroup=${PROC_CGROUP[$pid]:-}
             if [[ $cgroup == *.service* ]] \
                 && { [[ -z $SELF_CGROUP ]] || [[ $cgroup != "$SELF_CGROUP" ]]; }; then

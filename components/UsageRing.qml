@@ -20,6 +20,7 @@ ColumnLayout {
     property real minimumRingSize: 40
     // Forces the error tone for a reason the level cannot show (a hot GPU).
     property bool alert: false
+    property color traceColor: Theme.surfaceText
 
     readonly property int percent: Math.round(Math.max(0, Math.min(1,
         Number.isFinite(level) ? level : 0)) * 100)
@@ -40,7 +41,8 @@ ColumnLayout {
         Layout.minimumHeight: root.minimumRingSize
         Layout.alignment: Qt.AlignHCenter
         value: root.available ? root.level : 0
-        accent: root.tone
+        accent: !root.available || root.alert || shownTarget >= warnAt
+            ? root.tone : root.traceColor
         icon: root.icon
         iconColor: root.available && (root.alert || root.percent >= ring.warnAt * 100)
             ? root.tone : Theme.surfaceVariantText

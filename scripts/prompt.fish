@@ -8,15 +8,22 @@ function fish_prompt
     end
     set -l accent a899e6
     set -l palette "$state_home/minimal/palette.json"
-    if type -q jq; and test -r "$palette"
-        set -l group dark
-        if test -f "$state_home/minimal/app-theme/disabled"
-            set group (command jq -r 'if .mode == "light" then "light" else "dark" end' "$palette" 2>/dev/null)
+    if test -z "$NO_COLOR"; and test "$TERM" != dumb; and test -r "$palette"
+        set -l mode dark
+        test -f "$state_home/minimal/app-theme/disabled"; and set mode follow
+        # path mtime is a Fish builtin. Only spawn jq when the palette changes.
+        set -l stamp "$mode:"(path mtime "$palette")
+        if not set -q __minimal_stamp; or test "$__minimal_stamp" != "$stamp"
+            set -g __minimal_stamp "$stamp"
+            set -g __minimal_accent a899e6
+            if type -q jq
+                set -l token (command jq -r --arg mode "$mode" '(if $mode == "follow" and .mode == "light" then .light else .dark end).primary // empty' "$palette" 2>/dev/null)
+                if string match -qr '^#[[:xdigit:]]{6}$' -- "$token"
+                    set -g __minimal_accent (string sub -s 2 -- "$token")
+                end
+            end
         end
-        set -l token (command jq -r --arg group "$group" '.[$group].primary // empty' "$palette" 2>/dev/null)
-        if string match -qr '^#[[:xdigit:]]{6}$' -- "$token"
-            set accent (string sub -s 2 -- "$token")
-        end
+        set accent "$__minimal_accent"
     end
     set -l path "$PWD"
     if test -n "$HOME"; and test "$HOME" != /

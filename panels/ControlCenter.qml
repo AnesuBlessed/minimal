@@ -506,6 +506,7 @@ Item {
 
             HeaderChip {
                 id: keepAwakeChip
+                coffee: true
                 icon: Icons.coffee
                 label: "Keep awake"
                 active: IdleService.inhibited

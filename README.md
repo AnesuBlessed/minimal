@@ -176,6 +176,8 @@ rebooting so you can save work first.
 | `Print` or `Super + Shift + S` | Screenshot an area: drag, or click a window |
 | `Super + S` | Save and copy the screen you are using |
 
+For the optional [Foot and Fish setup](INSTALL.md), including Bash snippet recognition and the matching folder prompt, see the installation guide.
+
 Three terminal commands come with it:
 
 | Command | Does |

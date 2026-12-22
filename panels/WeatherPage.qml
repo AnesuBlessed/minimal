@@ -243,7 +243,8 @@ Item {
                         Layout.alignment: Qt.AlignRight
                         Layout.rightMargin: Theme.space1
                         text: WeatherService.icon
-                        color: Theme.surfaceText
+                        color: WeatherService.weatherCode >= 51 ? Theme.water
+                            : WeatherService.icon === Icons.sun ? Theme.honey : Theme.surfaceText
                         font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(root.compact ? 44 : 58, true)
                     }
@@ -287,6 +288,10 @@ Item {
                         unit: modelData.unit
                         detail: modelData.detail
                         icon: modelData.icon
+                        accent: modelData.icon === Icons.cloudRain
+                            || modelData.icon === Icons.droplets ? Theme.water
+                            : modelData.icon === Icons.sun ? (WeatherService.uvIndex >= 11
+                                ? Theme.error : Theme.honey) : Theme.surfaceVariantText
                         iconRotation: modelData.rotation
                         level: modelData.level
                     }

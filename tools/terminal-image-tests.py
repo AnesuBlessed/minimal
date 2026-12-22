@@ -21,6 +21,7 @@ def run(extra=None, width=100, height=50, redirected=False, args=(), keys=None):
     env.update(TERM="foot", TERM_NAME="foot", COLUMNS=str(width),
                TERM_SIZE_JSON=json.dumps([{"result": {"columns": width, "rows": height,
                                                      "width": width * 8, "height": height * 14}}]))
+    env["XDG_CACHE_HOME"] = os.path.join(tmp, "cache")
     env.pop("NO_COLOR", None)
     env.pop("TMUX", None)
     env.pop("STY", None)
@@ -70,6 +71,8 @@ assert b"\x1b[19A" in wide  # reserved rows, then returned to the image top
 # The portrait is as tall as the 18 information rows: 18 x 14 px.
 assert b"252x252!" in open(os.path.join(tmp, "magick-args"), "rb").read()
 assert "▀".encode() not in wide
+assert sixel in run({"FAIL_MAGICK": "1"}), "warm portrait must skip encoding"
+assert sixel in run(width=60, height=16), "short tiles must keep the picture"
 narrow = run(width=45)
 assert sixel in narrow and narrow.index(sixel) < narrow.index(b"SYSTEM")
 # Older installed Foot configs use xterm-256color; Fastfetch identifies Foot.
@@ -78,7 +81,7 @@ for args in (
     {"TERM": "xterm-256color", "TERM_NAME": "xterm"},
     {"NO_COLOR": "1"}, {"TMUX": "session"}, {"STY": "session"},
     {"SSH_CONNECTION": "remote"}, {"TERM": "dumb"},
-    {"FAIL_MAGICK": "1"},
+    {"FAIL_MAGICK": "1", "XDG_CACHE_HOME": os.path.join(tmp,"uncached")},
     {"TERM_SIZE_JSON": '[{"result":{"rows":50,"columns":100,"width":0,"height":0}}]'},
 ):
     out = run(args)

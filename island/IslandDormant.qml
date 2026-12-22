@@ -332,7 +332,16 @@ Item {
                         width: root.trayCell
                         horizontalAlignment: Text.AlignHCenter
                         text: trayCell.modelData.icon
-                        color: Qt.alpha(Theme.surfaceVariantText, 0.82)
+                        color: trayCell.modelData.key === "awake" ? Theme.honey
+                            : Qt.alpha(Theme.surfaceVariantText, 0.82)
+                        SequentialAnimation on rotation {
+                            running: trayCell.modelData.key === "awake" && trayCell.on
+                                && root.enabled && root.motionVisible && !Config.appearance.reducedMotion
+                            NumberAnimation { to: -12; duration: 140; easing.type: Easing.OutSine }
+                            NumberAnimation { to: 0; duration: 220; easing.type: Easing.OutBack }
+                            onStopped: trayIcon.rotation = 0
+                        }
+                        id: trayIcon
                         font.pixelSize: Math.round(root.iconSize * 0.92)
                         opacity: trayCell.on ? 1 : 0
                         scale: trayCell.on ? 1 : 0.6

@@ -219,7 +219,7 @@ Item {
             icon: Icons.coffee
             value: ""
             showValue: false
-            accent: Theme.surfaceText
+            accent: Theme.honey
         }
     }
     Component {
