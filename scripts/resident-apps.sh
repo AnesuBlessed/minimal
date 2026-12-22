@@ -579,7 +579,23 @@ for group in "${!GROUP_PIDS[@]}"; do
 
     if [[ $command == reap && $reap_enabled == 1 ]] \
         && (( resident_seconds >= grace * 60 )); then
-        if ! group_has_window_now "$group"; then
+        # Steam updates its content log during background installs and
+        # downloads. Give recent activity another scan before auto-close.
+        # Explicit closes above still follow the user's request.
+        recent_content=0
+        if [[ $group == steam ]]; then
+            for content_log in "$HOME/.steam/steam/logs/content_log.txt" \
+                "$HOME/.local/share/Steam/logs/content_log.txt"; do
+                [[ -f $content_log ]] || continue
+                modified=$(stat -Lc %Y -- "$content_log") || { recent_content=1; break; }
+                if (( now - modified < 300 )); then
+                    recent_content=1
+                    SINCE[$group]=$now
+                    break
+                fi
+            done
+        fi
+        if (( ! recent_content )) && ! group_has_window_now "$group"; then
             if terminate_group "$group" "$name"; then
                 closed_lines+=("$group"$'\t'"$name"$'\t'"1")
                 continue

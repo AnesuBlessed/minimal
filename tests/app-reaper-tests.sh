@@ -174,4 +174,14 @@ jq -e '.apps[] | select(.group == "steam")' <<< "$out" >/dev/null \
 jq -e '.apps[] | select(.group == "lmstudio" and .name == "LM Studio")' \
     <<< "$out" >/dev/null || fail 'LM Studio helper was not grouped as LM Studio'
 
+section 'recent Steam content activity delays automatic cleanup'
+mkdir -p "$tmp/home/.steam/steam/logs"
+log_file="$tmp/home/.steam/steam/logs/content_log.txt"
+touch "$log_file"
+out=$(reaper reap --grace 0)
+jq -e '.apps[] | select(.group == "steam")' <<< "$out" >/dev/null || fail 'active Steam closed'
+touch -d '10 minutes ago' "$log_file"
+out=$(reaper reap --grace 0)
+jq -e '.closed[] | select(.group == "steam")' <<< "$out" >/dev/null || fail 'idle Steam kept'
+
 echo 'Resident app reaper tests passed.'
