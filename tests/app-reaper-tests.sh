@@ -69,7 +69,7 @@ export HYPR_MOCK_FILE="$tmp/windows.json"
 printf '[]\n' > "$HYPR_MOCK_FILE"
 
 reaper() {
-    env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+    env HOME="$tmp/home" XDG_DATA_HOME="$tmp/user-data" XDG_DATA_DIRS="$tmp/data" \
         XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$tmp/config" \
         HYPRLAND_INSTANCE_SIGNATURE=test PATH="$tmp/bin:$PATH" \
         MINIMAL_APP_MIN_AGE=0 HYPR_MOCK_FILE="$HYPR_MOCK_FILE" \
@@ -79,7 +79,7 @@ reaper() {
 start_app() { # path [arguments...]
     local path=$1
     shift
-    env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+    env HOME="$tmp/home" XDG_DATA_HOME="$tmp/user-data" XDG_DATA_DIRS="$tmp/data" \
         XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test \
         PATH="$tmp/bin:$PATH" "$path" "$@" &
     LAST_PID=$!
@@ -162,7 +162,7 @@ section 'no window data means no reaping'
 start_app "$tmp/home/Applications/demoapp"
 demo3=$LAST_PID
 sleep 0.2
-out=$(env HOME="$tmp/home" XDG_DATA_DIRS="$tmp/data" \
+out=$(env HOME="$tmp/home" XDG_DATA_HOME="$tmp/user-data" XDG_DATA_DIRS="$tmp/data" \
     XDG_RUNTIME_DIR="$tmp/runtime" XDG_CONFIG_HOME="$tmp/config" \
     HYPRLAND_INSTANCE_SIGNATURE=test PATH="/usr/bin:/bin" \
     MINIMAL_APP_MIN_AGE=0 bash "$ROOT/scripts/resident-apps.sh" reap --grace 0)
@@ -239,4 +239,15 @@ chmod +x "$tmp/bin/pw-dump"
 out=$(reaper reap --grace 0)
 jq -e '.apps[] | select(.group == "exe:demoapp" and .activity == "Audio active")' <<< "$out" >/dev/null
 kill -0 "$fresh" || fail 'audio app closed'
+section 'windowless apps registered in a custom user data directory'
+mkdir -p "$tmp/user-data/applications"
+cp "$tmp/sleeper" "$tmp/bin/fixture-resident"
+printf '[Desktop Entry]\nName=Fixture\nExec=fixture-resident\n' > "$tmp/user-data/applications/fixture.desktop"
+start_app "$tmp/bin/fixture-resident"
+resident=$LAST_PID
+sleep .2
+out=$(reaper reap --grace 0)
+jq -e '.closed[] | select(.group == "desktop:fixture-resident" and .closed)' <<< "$out" >/dev/null
+wait_gone "$resident" || fail 'idle user app survived cleanup'
+kill -0 "$fresh" || fail 'audio app closed during cleanup'
 echo 'Resident app reaper tests passed.'

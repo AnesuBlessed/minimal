@@ -2,19 +2,26 @@
 # Minimal two-line Bash prompt. Source from an interactive ~/.bashrc. Existing
 # PROMPT_COMMAND hooks are preserved; this script never edits shell history.
 [[ $- == *i* ]] || return 0
+_MINIMAL_REFRESH_AT=0
 
 _minimal_prompt() {
     local last_status=$? color reset path state file_hex
     state=${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json
     color='\033[38;2;168;153;230m'
-    # jq is optional; validate the token before using it in a terminal escape.
-    if command -v jq >/dev/null 2>&1 && [[ -r $state ]]; then
-        local group=dark
-        [[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/minimal/app-theme/disabled ]] && group=$(jq -r 'if .mode == "light" then "light" else "dark" end' "$state" 2>/dev/null)
-        file_hex=$(jq -r --arg group "$group" '.[$group].primary // empty' "$state" 2>/dev/null)
-        if [[ $file_hex =~ ^#[[:xdigit:]]{6}$ ]]; then
-            printf -v color '\\033[38;2;%d;%d;%dm' "$((16#${file_hex:1:2}))" "$((16#${file_hex:3:2}))" "$((16#${file_hex:5:2}))"
+    # Reuse the validated colour across commands. Only refresh once every
+    # five seconds, even when a prompt hook redraws several times per command.
+    if [[ -z ${NO_COLOR:-} && ${TERM:-} != dumb && -r $state ]]; then
+        if (( SECONDS >= ${_MINIMAL_REFRESH_AT:-0} )); then
+            _MINIMAL_REFRESH_AT=$((SECONDS+5))
+            local group=dark
+            [[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/minimal/app-theme/disabled ]] && group=follow
+            file_hex=$(jq -r --arg mode "$group" '(if $mode == "follow" and .mode == "light" then .light else .dark end).primary // empty' "$state" 2>/dev/null)
+            if [[ $file_hex =~ ^#[[:xdigit:]]{6}$ ]]; then
+                printf -v color '\033[38;2;%d;%d;%dm' "$((16#${file_hex:1:2}))" "$((16#${file_hex:3:2}))" "$((16#${file_hex:5:2}))"
+            fi
+            _MINIMAL_PROMPT_COLOR=$color
         fi
+        color=${_MINIMAL_PROMPT_COLOR:-$color}
     fi
     # A non-recursively expanded PS1 variable prevents directory names containing
     # shell substitutions from being executed. %q also escapes control bytes.

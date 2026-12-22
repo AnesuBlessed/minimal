@@ -58,6 +58,10 @@ QtObject {
     readonly property color surfaceVariantText: colorValue("onSurfaceVariant")
     readonly property color outline: colorValue("outline")
     readonly property color outlineVariant: colorValue("outlineVariant")
+    // Soft status accents for small traces, icons and gauge fills only.
+    readonly property color water: dark ? "#91c9ec" : "#246689"
+    readonly property color mint: dark ? "#92d1be" : "#266850"
+    readonly property color honey: dark ? "#ebc48c" : "#835619"
     // Recording markers need contrast on both surfaces and inverted buttons.
     readonly property color recording: dark ? "#ff394c" : "#ce0026"
     readonly property color recordingOnButton: dark ? "#d50023" : "#ff4656"

@@ -133,6 +133,14 @@ Both profiles use the same upgrade, backup, desktop setup and reboot steps.
    `source ~/.config/minimal/scripts/prompt.fish` at the end of
    `~/.config/fish/config.fish` and start a new Fish session.
 
+   For the Foot portrait, Bash-style folder listing and automatic interpreter
+   selection, source `~/.config/minimal/scripts/foot.fish` instead. Fish stays
+   interactive. Enter runs recognizable Bash snippets such as `[[ ... ]]`
+   and array assignments in a child Bash. Use `bash` for persistent Bash state.
+   Paste a whole multiline script with a plain shebang for sh, bash, fish,
+   python, python3, node, ruby or perl. Header options are unsupported.
+   Set `set -g MINIMAL_NATIVE_FISH 1` before sourcing to keep native Enter.
+
 ## Using Minimal
 
 `Super` is the Windows/Command key.

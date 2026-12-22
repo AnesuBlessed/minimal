@@ -84,3 +84,21 @@ with tempfile.TemporaryDirectory() as directory:
                            check=True, stdout=subprocess.PIPE).stdout
     assert b'\x1b' not in plain and b'~' in plain, plain
 print('Fish prompt interactive and palette tests passed.')
+
+integration = root / 'scripts/foot.fish'
+subprocess.run([fish, '-n', str(integration)], check=True)
+for snippet, expected, status in [
+    ('[[ -d /tmp ]] && echo ok', 'bash', 0),
+    ('echo $((3+4))', 'bash', 0),
+    ('items=(one two)', 'bash', 0),
+    ('#!/usr/bin/env python3\nprint(42)', 'python3', 0),
+    ('#!/bin/sh\necho hello', 'sh', 0),
+    ('#!/usr/bin/env unknown\necho hello', '', 2),
+    ('echo "[[ -d /tmp ]]"', '', 1),
+    ('set -l n 1', '', 1),
+    ('[[ -d /tmp', '', 1),
+]:
+    check = subprocess.run([fish, '--no-config', '-c', 'source $argv[1]; __minimal_interpreter "$argv[2]"',
+                            str(integration), snippet], text=True, stdout=subprocess.PIPE)
+    assert (check.stdout.strip(), check.returncode) == (expected, status), (snippet, check)
+print('Fish interpreter selection tests passed.')

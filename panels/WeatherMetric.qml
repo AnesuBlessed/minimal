@@ -17,7 +17,6 @@ Rectangle {
     property real iconRotation: 0
     // 0..1 fills the track under the figure; below 0 hides it.
     property real level: -1
-    // Kept for callers that still pass one; Quiet metrics are monochrome.
     property color accent: Theme.surfaceVariantText
 
     implicitHeight: column.implicitHeight + Theme.space2 * 2
@@ -47,7 +46,7 @@ Rectangle {
             Text {
                 text: root.icon
                 rotation: root.iconRotation
-                color: Theme.surfaceVariantText
+                color: root.accent
                 font.family: Icons.family
                 font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 2, true)
             }
@@ -97,7 +96,7 @@ Rectangle {
                 width: Math.max(parent.height, parent.width * Math.max(0, Math.min(1, root.level)))
                 height: parent.height
                 radius: parent.radius
-                color: Qt.alpha(Theme.surfaceText, 0.75)
+                color: Qt.alpha(root.accent, 0.85)
             }
         }
     }

@@ -10,14 +10,15 @@ fi
 # The installed scripts directory is normally a symlink into the checkout.
 # Resolve it physically before going up, otherwise Bash's logical `..` points
 # at ~/.config/minimal/fastfetch instead of the checkout's data configuration.
-here=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && cd -P -- ../fastfetch && pwd -P)
+script_dir=${BASH_SOURCE[0]%/*}
+[[ $script_dir != "${BASH_SOURCE[0]}" ]] || script_dir=.
+here=$(cd -P -- "$script_dir" && cd -P -- ../fastfetch && pwd -P)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json
 if ! command -v jq >/dev/null 2>&1 || ! command -v fastfetch >/dev/null 2>&1; then
     printf 'Minimal fastfetch requires fastfetch and jq.\n' >&2; exit 1
 fi
 collect() {
     json=$(fastfetch --config "$here/data.jsonc" --format json 2>/dev/null) || json='[]'
-    jq -e 'type == "array"' <<< "$json" >/dev/null 2>&1 || json='[]'
     # Read each field in one jq process. Anything missing remains visibly unknown.
     mapfile -t data < <(jq -r '
       def r($t): (map(select(.type == $t))[0].result // null);
@@ -25,6 +26,7 @@ collect() {
       # Restrict external data to one-cell printable ASCII; unknown/wide glyphs
       # become question marks instead of breaking frames or executing controls.
       def clean: explode | map(if . >= 32 and . <= 126 then . else 63 end) | implode;
+      if type != "array" then [] else . end |
       [ (r("OS").prettyName | text),
         ((r("Kernel") | if . then ((.name // "Linux") + " " + (.release // "")) else null end) | text),
         (r("Uptime").uptime | if type == "number" then (((. / 3600000 | floor) | tostring) + "h " + (((. / 60000 | floor) % 60) | tostring) + "m") else "Unavailable" end),
@@ -55,14 +57,18 @@ read -r accent muted warning error secondary tertiary < <(jq -r --arg preference
   (if $preference == "follow" then (.mode // "dark") else "dark" end) as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
   [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e", .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv
 ' "$state" 2>/dev/null || printf '#a899e6\t#8c8296\t#e4b35e\t#ff6b81\t#9bc4c8\t#e0a9c5\n')
-color() { local v=$1; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }
+color() { local v=$2; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf -v "$1" '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }
 if [[ -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
-    A=$(color "${accent:-}"); M=$(color "${muted:-}"); W=$(color "${warning:-}"); E=$(color "${error:-}"); S=$(color "${secondary:-}"); T=$(color "${tertiary:-}"); R=$'\033[0m'
+    color A "${accent:-}"; color M "${muted:-}"; color W "${warning:-}"; color E "${error:-}"; color S "${secondary:-}"; color T "${tertiary:-}"; R=$'\033[0m'
 else A='' M='' W='' E='' S='' T='' R=''; fi
 # Keep untrusted machine data inside the frame, without control sequences.
-clip() { local v=${1:-Unavailable} n=$2; (( ${#v} > n )) && v="${v:0:n-1}…"; printf '%s' "$v"; }
-repeat() { local c=$1 n=$2 s=''; while (( n-- > 0 )); do s+=$c; done; printf '%s' "$s"; }
+clip() { local v=${1:-Unavailable} n=$2; (( ${#v} > n )) && v="${v:0:n-1}…"; REPLY=$v; }
+repeat() { local c=$1 n=$2 s=''; while (( n-- > 0 )); do s+=$c; done; REPLY=$s; }
 cols=${COLUMNS:-}
+if [[ -t 0 ]]; then
+    read -r tty_rows tty_cols < <(stty size 2>/dev/null) || :
+    [[ ${tty_cols:-} =~ ^[1-9][0-9]*$ ]] && cols=$tty_cols
+fi
 if [[ ! $cols =~ ^[0-9]+$ ]]; then
     cols=$( (stty size < /dev/tty) 2>/dev/null | awk '{print $2}')
     [[ $cols =~ ^[0-9]+$ ]] || cols=$(tput cols 2>/dev/null || printf 80)
@@ -96,12 +102,12 @@ add() { rows+=("$1"); }
 heading() {
     local t="$1" fill
     fill=$((box-${#t}-1)); ((fill<0)) && fill=0
-    add "${A}${t}${R} ${M}$(repeat '─' "$fill")${R}"
+    repeat '─' "$fill"
+    add "${A}${t}${R} ${M}${REPLY}${R}"
 }
 line() {
-    local body
-    body=$(clip "$1" "$((box-2))")
-    add "  ${body}"
+    clip "$1" "$((box-2))"
+    add "  $REPLY"
 }
 # Whether "  label  <bar>  NNN%  size" fits the column; no subshells.
 bar_fits() {
@@ -119,7 +125,8 @@ barline() {
     [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || { line "$label  Unavailable"; return; }
     if (( total <= 0 )); then line "$label  Unavailable"; return; fi
     pct=$(( (used*100 + total/2) / total )); ((pct>100)) && pct=100
-    size=$(awk -v u="$used" -v t="$total" 'BEGIN{printf "%.1f/%.0fG",u/1073741824,t/1073741824}')
+    local tenths=$(( (used * 10 + 536870912) / 1073741824 ))
+    printf -v size '%d.%d/%dG' "$((tenths / 10))" "$((tenths % 10))" "$(((total + 536870912) / 1073741824))"
     width=14
     while (( width > 8 )) && ! bar_fits "$width" "$size"; do width=$((width-2)); done
     bar_fits "$width" "$size" || size=''
@@ -127,11 +134,16 @@ barline() {
     bar_fits "$width" "$size" || { line "$label  ${pct}%"; return; }
     filled=$(( (pct*width+50)/100 )); empty=$((width-filled)); col=$A
     ((pct >= 80)) && col=$W; ((pct >= 95)) && col=$E
-    add "  ${label}  ${col}$(repeat '▰' "$filled")${M}$(repeat '▱' "$empty")${R}  $(printf '%3d' "$pct")%${size:+  ${M}${size}${R}}"
+    local blocks aligned
+    repeat '▰' "$filled"; blocks=$REPLY
+    repeat '▱' "$empty"
+    printf -v aligned '%3d' "$pct"
+    add "  ${label}  ${col}${blocks}${M}${REPLY}${R}  ${aligned}%${size:+  ${M}${size}${R}}"
 }
 build_rows() {
     rows=()
-    add "${A}$(clip "$userhost" "$box")${R}"
+    clip "$userhost" "$box"
+    add "${A}${REPLY}${R}"
     heading 'SYSTEM'
     line "OS        ${data[0]:-Unavailable}"
     line "Kernel    ${data[1]:-Unavailable}"
@@ -168,12 +180,16 @@ fix_terminal() {
     fi
     # TERM_PROGRAM and /proc names bypass the JSON filter; strip controls and
     # wide characters before rendering them.
-    data[6]=$(LC_ALL=C printf '%s' "${data[6]:-Unavailable}" | LC_ALL=C tr -cd '\040-\176')
+    local LC_ALL=C
+    data[6]=${data[6]:-Unavailable}
+    data[6]=${data[6]//[![:print:]]/}
+    [[ ${MINIMAL_GREETING_SHELL:-} == fish ]] && data[5]=fish
     [[ -n ${data[6]} ]] || data[6]=Unavailable
 }
 fix_terminal
 userhost="${USER:-$(id -un 2>/dev/null || printf user)}@${HOSTNAME:-$(hostname 2>/dev/null || printf minimal)}"
-userhost=$(printf '%s' "$userhost" | LC_ALL=C tr -cd '\040-\176')
+clean_host() { local LC_ALL=C; userhost=${userhost//[![:print:]]/}; }
+clean_host
 build_rows
 info_rows=${#rows[@]}
 
@@ -222,6 +238,27 @@ terminal_output() {
     done
     return 1
 }
+# Keep just four private, size-keyed slots. Publish complete frames atomically.
+# Only printable SIXEL data may appear between the two control sequences.
+portrait() {
+    local LC_ALL=C source="$here/../assets/hyde/ryuzaki.png"
+    local cache="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/foot" slot tmp key
+    slot="$cache/portrait-$(((pixels / 8) % 4))"
+    if [[ -f $slot && -O $slot && ! -L $slot && $slot -nt $source && $slot -nt ${BASH_SOURCE[0]} ]]; then
+        { IFS= read -r key && IFS= read -r -d '' image; } < "$slot" || :
+        if [[ ${key:-} == "$pixels" && $image == $'\033P'*q*$'\033\\' && ${image:2:-2} != *[![:print:]]* ]]; then
+            return
+        fi
+        image=''
+    fi
+    image=$(magick "$source" -resize "${pixels}x${pixels}!" -colors 255 sixel:- 2>/dev/null) || image=''
+    [[ $image == $'\033P'*q*$'\033\\' ]] || { image=''; return; }
+    [[ -d $cache ]] || (umask 077; mkdir -p -- "$cache") 2>/dev/null || return
+    [[ -O $cache && ! -L $cache ]] || return
+    tmp=$(mktemp "$cache/.portrait.XXXXXX" 2>/dev/null) || return
+    if ! printf '%s\n%s' "$pixels" "$image" > "$tmp" || ! mv -fT -- "$tmp" "$slot"; then rm -f -- "$tmp"; fi
+}
+
 image=''
 image_rows=0
 image_cols=0
@@ -236,32 +273,47 @@ if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_
        (( tc >= cols && tr > 0 && tw > tc && th > tr && tc <= 10000 && tr <= 10000 && tw <= 100000 && th <= 100000 )); then
         # Integer geometry is conservative: the image never crosses the text.
         cw=$((tw/tc)); ch=$((th/tr))
-        # The portrait is square and exactly as tall as the information.
-        pixels=$((info_rows*ch))
-        # Beside the text when the remaining width allows a portrait at least
-        # 24 columns wide; otherwise above it, as wide as the terminal.
+        # Keep the entire portrait and both prompt lines in the viewport.
+        # In short tiles omit lower-priority rows instead of scrolling the top.
         room=$((cols-box-3))
-        if (( room >= 24 )); then
+        (( room >= 24 )) && side=1
+        if (( !side && tr < 32 && cols >= 54 )); then
             side=1
-            (( pixels > room*cw )) && pixels=$((room*cw))
-        else
-            (( pixels > (cols-2)*cw )) && pixels=$(((cols-2)*cw))
+            box=$((cols-23))
+            room=20
+            build_rows
         fi
-        # Only the image must fit in the viewport; text can scroll normally.
+        budget=$((tr-2))
+        (( side )) || budget=$((budget-7))
+        if (( budget < info_rows && !live )); then
+            full=("${rows[@]}")
+            rows=()
+            if (( budget >= 16 )); then indexes=({0..15})
+            elif (( budget >= 13 )); then indexes=(0 1 2 3 4 5 8 9 11 12 13 14 15)
+            elif (( budget >= 10 )); then indexes=(0 2 3 5 8 9 12 13 14 15)
+            else indexes=(0 2 5 12 14 15 8 9)
+            fi
+            (( budget > 0 )) || budget=1
+            for i in "${indexes[@]}"; do
+                (( ${#rows[@]} < budget )) || break
+                rows+=("${full[i]}")
+            done
+            info_rows=${#rows[@]}
+        fi
         max_image_rows=$((tr-image_offset-2))
-        if (( max_image_rows > 0 )); then
-            (( pixels > max_image_rows*ch )) && pixels=$((max_image_rows*ch))
-        else
-            pixels=0
+        if (( !side )); then
+            max_image_rows=$((max_image_rows-info_rows))
+            room=$((cols-2))
         fi
+        pixels=$((18*ch))
+        (( pixels > room*cw )) && pixels=$((room*cw))
+        (( pixels > max_image_rows*ch )) && pixels=$((max_image_rows*ch))
+        (( pixels < 16 || tr < 6 )) && pixels=0
+        (( pixels > 512 )) && pixels=512
         image_rows=$(( (pixels+ch-1)/ch ))
         image_cols=$(( (pixels+cw-1)/cw ))
         if (( pixels >= 16 )); then
-            # ImageMagick writes the SIXEL stream directly; this avoids the
-            # separate libsixel img2sixel encoder, which some builds silently
-            # produce no output from. Only publish a complete escape sequence.
-            image=$(magick "$here/../assets/hyde/ryuzaki.png" -resize "${pixels}x${pixels}!" -colors 255 sixel:- 2>/dev/null) || image=''
-            [[ $image == $'\033P'*q*$'\033\\' ]] || image=''
+            portrait
         fi
     fi
 fi
@@ -280,6 +332,9 @@ if [[ -n $image ]]; then
         # Cursor motion, not spaces: Foot erases image cells when text is
         # written over them, including ordinary blank characters.
         for ((i=0; i<info_rows; i++)); do printf '\033[%sC%s\n' "$offset" "${rows[i]}"; done
+        if (( !live )); then
+            for ((i=info_rows; i<reserve; i++)); do printf '\n'; done
+        fi
         live_loop "$offset"
     else
         # The portrait first, then the information below it.
@@ -308,7 +363,12 @@ else
     character=()
     logo_color=0
 fi
+side=0
 (( cols >= 30 + 2 + box )) && side=1
+if (( ${tty_rows:-0} > 0 && tty_rows < ${#character[@]} + 2 + (1-side)*info_rows )); then
+    character=()
+    side=0
+fi
 if (( side )); then
     count=$info_rows; (( ${#character[@]} > count )) && count=${#character[@]}
     logo_offset=$(( (count - ${#character[@]}) / 2 ))
@@ -324,7 +384,7 @@ if (( side )); then
             printf '%b  %s\n' "$art" "$row"
         else
             pad=$((30-${#art})); ((pad<0)) && pad=0
-            printf '%s%s%s%s  %s\n' "$A" "$art" "$R" "$(repeat ' ' "$pad")" "$row"
+            printf '%s%s%s%*s  %s\n' "$A" "$art" "$R" "$pad" "" "$row"
         fi
     done
     # Live refresh rewrites only the information rows.

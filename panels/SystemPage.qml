@@ -141,6 +141,7 @@ Item {
                         Layout.alignment: Qt.AlignTop
                         label: "CPU"
                         icon: Icons.cpu
+                        traceColor: Theme.primary
                         level: SystemService.cpuUsage
                         available: SystemService.cpuAvailable
                         maximumRingSize: 78
@@ -151,6 +152,7 @@ Item {
                         Layout.alignment: Qt.AlignTop
                         label: "Memory"
                         icon: Icons.memory
+                        traceColor: Theme.water
                         level: SystemService.memoryUsage
                         available: SystemService.memoryAvailable
                         detail: available ? SystemService.memoryLabel : "No data"
@@ -162,6 +164,7 @@ Item {
                         Layout.alignment: Qt.AlignTop
                         label: "Storage"
                         icon: Icons.hardDrive
+                        traceColor: Theme.mint
                         level: SystemService.diskUsage
                         available: SystemService.storageAvailable
                         detail: available ? SystemService.diskLabel : "No data"
@@ -199,13 +202,13 @@ Item {
                         Layout.fillWidth: true
                         label: "↓ Download"
                         value: SystemService.networkAvailable ? SystemService.downRateLabel : "—"
-                        tone: Theme.primary
+                        tone: Theme.water
                     }
                     RateReading {
                         Layout.fillWidth: true
                         label: "↑ Upload"
                         value: SystemService.networkAvailable ? SystemService.upRateLabel : "—"
-                        tone: Theme.tertiary
+                        tone: Theme.mint
                     }
                 }
 
@@ -222,8 +225,8 @@ Item {
                     capacity: SystemService.historyLength
                     maxValue: 0
                     minimumScale: 1024
-                    lineColor: Theme.primary
-                    secondColor: Theme.tertiary
+                    lineColor: Theme.water
+                    secondColor: Theme.mint
                     secondDashed: true
                     lineWidth: 2
                     showHead: false
