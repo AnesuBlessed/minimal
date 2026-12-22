@@ -388,7 +388,6 @@ Item {
                         visible: CaptureService.recording
                         active: CaptureService.recording
                         dotSize: 12
-                        color: Theme.error
                     }
                 }
 
@@ -536,10 +535,10 @@ Item {
                         spacing: Theme.space2
                         Rectangle {
                             // A square for stop, a dot for record.
-                            Layout.preferredWidth: 10
-                            Layout.preferredHeight: 10
-                            radius: CaptureService.recording ? 2 : 5
-                            color: Theme.error
+                            Layout.preferredWidth: 11
+                            Layout.preferredHeight: 11
+                            radius: CaptureService.recording ? 2 : width / 2
+                            color: CaptureService.recording ? Theme.recording : Theme.recordingOnButton
                         }
                         Text {
                             id: recordLabel

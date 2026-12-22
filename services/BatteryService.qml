@@ -70,6 +70,12 @@ QtObject {
             / batteries.length
     }
     readonly property int percentageInt: Math.round(percentage * 100)
+    readonly property color levelColor: !readingValid ? Theme.surfaceVariantText
+        : charging ? Theme.success
+        : percentageInt <= 10 ? Theme.error
+        : percentageInt <= 25 ? Theme.warning
+        : percentageInt <= 50 ? (Theme.dark ? "#8ecaff" : "#165c95")
+        : Theme.success
 
     readonly property bool healthAvailable: available && batteries.some(battery =>
         battery.healthSupported && battery.healthPercentage > 0)

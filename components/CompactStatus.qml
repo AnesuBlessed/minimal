@@ -7,6 +7,7 @@ Item {
 
     property string icon: ""
     property string value: ""
+    property color valueColor: Theme.surfaceVariantText
     property color accent: Theme.primary
     property real textScale: 1
     property real iconScale: 1
@@ -33,7 +34,7 @@ Item {
         Text {
             visible: root.showValue
             text: root.value
-            color: Theme.surfaceVariantText
+            color: root.valueColor
             font.family: Config.appearance.fontFamily
             font.pixelSize: Math.round(Theme.textSmall * root.textScale)
             font.weight: Font.Medium

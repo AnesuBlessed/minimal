@@ -25,7 +25,24 @@ mkdir -p "$tmp/home/Applications" "$tmp/bin" "$tmp/runtime" "$tmp/data" \
 command -v cc >/dev/null 2>&1 || fail 'cc is required for the reaper fixture'
 cat > "$tmp/sleeper.c" <<'C'
 #include <unistd.h>
-int main(void) { for (;;) pause(); }
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static volatile sig_atomic_t closing;
+static void handle(int sig) { (void)sig; closing = 1; }
+int main(int argc, char **argv) {
+    if (argc > 1) signal(SIGTERM, handle);
+    for (;;) {
+        pause();
+        if (closing && !strcmp(argv[1], "prompt")) {
+            FILE *f = fopen(getenv("HYPR_MOCK_FILE"), "w");
+            if (!f) return 2;
+            fprintf(f, "[{\"pid\":%d}]", getpid());
+            fclose(f);
+        }
+    }
+}
 C
 cc -O0 -o "$tmp/sleeper" "$tmp/sleeper.c"
 cp "$tmp/sleeper" "$tmp/home/Applications/demoapp"
@@ -126,13 +143,16 @@ if ! kill -0 "$demo2" 2>/dev/null; then
 fi
 state_file="$tmp/runtime/minimal/app-reaper-state"
 old=$(( $(date +%s) - 3600 ))
-printf 'exe:demoapp\t%s\n' "$old" > "$state_file"
+sed -i "s/^exe:demoapp\t[0-9]*/exe:demoapp\t$old/" "$state_file"
 printf '[{"pid":%s}]\n' "$demo2" > "$HYPR_MOCK_FILE"
 out=$(reaper terminate exe:demoapp)
 [[ $(jq -r '.closed[0].closed' <<< "$out") == false ]]
 kill -0 "$demo2" 2>/dev/null || fail 'terminate ignored an open window'
 
 printf '[]\n' > "$HYPR_MOCK_FILE"
+out=$(reaper reap --grace 10)
+kill -0 "$demo2" || fail 'an open window did not reset the grace period'
+sed -i "s/^exe:demoapp\t[0-9]*/exe:demoapp\t$old/" "$state_file"
 out=$(reaper reap --grace 10)
 [[ $(jq -r '.closed[0].group' <<< "$out") == exe:demoapp ]]
 wait_gone "$demo2" || fail 'app was not closed after its grace period'
@@ -184,4 +204,39 @@ touch -d '10 minutes ago' "$log_file"
 out=$(reaper reap --grace 0)
 jq -e '.closed[] | select(.group == "steam")' <<< "$out" >/dev/null || fail 'idle Steam kept'
 
+section 'a save prompt during shutdown blocks forced termination'
+start_app "$tmp/home/Applications/demoapp" prompt
+prompt_pid=$LAST_PID
+sleep .2
+out=$(reaper terminate exe:demoapp)
+kill -0 "$prompt_pid" || fail 'forced close ignored a new window'
+jq -e '.closed[0].closed == false' <<< "$out" >/dev/null
+kill -KILL "$prompt_pid"
+wait_gone "$prompt_pid"
+printf '[]\n' > "$HYPR_MOCK_FILE"
+
+section 'an unresponsive windowless app can still be removed'
+start_app "$tmp/home/Applications/demoapp" stubborn
+stubborn=$LAST_PID
+sleep .2
+out=$(reaper reap --grace 0)
+jq -e '.closed[] | select(.group == "exe:demoapp" and .closed)' <<< "$out" >/dev/null
+wait_gone "$stubborn" || fail 'stubborn app survived cleanup'
+
+section 'new app instances and active audio get a fresh grace period'
+start_app "$tmp/home/Applications/demoapp"
+fresh=$LAST_PID
+sleep .2
+printf 'exe:demoapp\t%s\t1\t0\n' "$old" > "$state_file"
+out=$(reaper reap --grace 10)
+kill -0 "$fresh" || fail 'new app inherited old grace period'
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/runtime/pipewire-0"
+cat > "$tmp/bin/pw-dump" <<EOF
+#!/bin/sh
+echo '[{"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Stream/Output/Audio","application.process.id":$fresh}}}]'
+EOF
+chmod +x "$tmp/bin/pw-dump"
+out=$(reaper reap --grace 0)
+jq -e '.apps[] | select(.group == "exe:demoapp" and .activity == "Audio active")' <<< "$out" >/dev/null
+kill -0 "$fresh" || fail 'audio app closed'
 echo 'Resident app reaper tests passed.'

@@ -461,7 +461,7 @@ Item {
             spacing: 5
             RecordingDot {
                 active: true
-                dotSize: Math.round(7 * Config.island.restIconScale)
+                dotSize: Math.round(8 * Config.island.restIconScale)
                 Layout.preferredWidth: dotSize
                 Layout.preferredHeight: dotSize
             }
@@ -538,15 +538,14 @@ Item {
             objectName: "rest-charging"
             spacing: 4
             SlotIcon { text: Icons.batteryCharging; color: Theme.success }
-            SlotLabel { text: root.batteryText; color: Theme.surfaceText }
+            SlotLabel { text: root.batteryText; color: BatteryService.levelColor }
         }
     }
 
     Component {
         id: batterySlot
         RowLayout {
-            readonly property color tone: BatteryService.percentageInt <= 10
-                ? Theme.error : Theme.warning
+            readonly property color tone: BatteryService.levelColor
             spacing: 4
             SlotIcon { text: Icons.batteryWarning; color: parent.tone }
             SlotLabel { text: root.batteryText; color: parent.tone }

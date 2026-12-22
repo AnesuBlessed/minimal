@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """Render Minimal's event sounds into assets/sounds/.
 
-A small instrument set rather than beeps: a soft marimba-like mallet, a
-glassy bell and a gliding glass tone, all in one key (D major pentatonic),
-so any two sounds that meet still agree. Each note starts with a rounded
-attack (nothing clicks) and dies away naturally; a short, dark room reverb
-gives them air, and a gentle low-pass keeps the top soft. Sounds that mean
-"arrived/started/on" rise, their partners fall.
+An original family of soft electric keys, felt taps and glass overtones.
+The login chord introduces the suspended ninth used in lighter cues.
+Arrivals rise and departures fall. Alerts repeat a lower, drier figure.
 
 Every file is 32 kHz mono 16-bit WAV (pw-play, paplay and aplay all read it
 without a decoder). Each is normalised to the same quiet peak (about
@@ -18,10 +15,8 @@ The set is generated, so it is ours to ship (no sound theme licence), and
 `python3 tools/render-sounds.py` rebuilds it byte for byte (the noise in
 the clicks uses fixed seeds). Standard library only.
 
-Lock, unlock and the screenshot are tactile instead of tonal: a latch
-closing and opening, and a two-curtain camera shutter, built from felt
-knocks (a low tone whose pitch drops as it is struck) and resonant clicks
-(a noise burst rung through a band-pass, like a small metal part).
+Short latch, record and shutter transients give physical actions a
+recognizable attack even at low volume.
 """
 import math
 import random
@@ -218,55 +213,61 @@ def render(name, voices, wet=0.16, gain=1.0, longest=2.4):
         out.writeframes(bytes(frames))
 
 
+# A slightly wide fundamental, a short tine and a very quiet upper octave.
+# Only the attack is bright. The tail stays soft on laptop speakers.
+KEY = ((1.0, 0.85, 1.0), (1.003, 0.22, 0.85), (2.0, 0.15, 0.52),
+       (3.01, 0.08, 0.28), (5.96, 0.027, 0.12))
+
+
+def key(freq, start, level=1.0, decay=0.14):
+    return struck(freq, start, level, decay, KEY, attack=0.009)
+
+
 SOUNDS = {
-    # A soft two-note droplet, rising.
-    "notification": dict(voices=[struck(A5, 0, 0.8, 0.11), struck(D6, 0.075, 0.62, 0.14)]),
-    # The urgent one: three bell notes, clear but round.
-    "critical": dict(gain=1.12, voices=[
-        struck(D6, 0, 0.8, 0.13, BELL), struck(A5, 0.13, 0.75, 0.13, BELL), struck(D6, 0.26, 0.8, 0.2, BELL)]),
-    # Volume keys: one tiny wooden tick at the new level.
-    "volume": dict(wet=0.05, gain=0.6, voices=[struck(E6, 0, 1.0, 0.025, WOOD, attack=0.002)]),
-    # Power arrives: a glass glide up a fifth, with a little sparkle on top.
-    "charger-in": dict(voices=[glide(A4, E5, 0, 0.16), struck(E6, 0.15, 0.16, 0.1)]),
-    # Power leaves: the same glide, down.
-    "charger-out": dict(voices=[glide(E5, A4, 0, 0.16)]),
-    # A gentle falling third: worth a look.
-    "battery-low": dict(voices=[struck(FS5, 0, 0.8, 0.12), struck(D5, 0.16, 0.8, 0.17)]),
-    # Three falling notes over a low bell: plug in soon.
-    "battery-critical": dict(gain=1.12, voices=[
-        struck(A5, 0, 0.8, 0.12), struck(FS5, 0.14, 0.8, 0.12), struck(D5, 0.28, 0.85, 0.2),
-        struck(D4, 0.28, 0.35, 0.24, BELL)]),
-    # Devices: a quick mallet fifth, up when one arrives, down when it goes.
-    "device-in": dict(voices=[struck(D5, 0, 0.75, 0.09), struck(A5, 0.08, 0.75, 0.12)]),
-    "device-out": dict(voices=[struck(A5, 0, 0.75, 0.09), struck(D5, 0.08, 0.75, 0.12)]),
-    # A camera shutter, softly: the first curtain (a leaf ringing over a low
-    # body thump), then the second one a beat later, a little lighter.
-    "shutter": dict(wet=0.05, voices=[
-        click(0, 0.035, 2300, 1.4, 0.75, seed=3), click(0.001, 0.03, 5000, 7.0, 0.22, seed=4),
-        knock(A4 / 2, 0, 0.5, 0.011, 0.9),
-        click(0.088, 0.04, 1900, 1.4, 0.6, seed=11), click(0.089, 0.032, 4400, 7.0, 0.18, seed=12),
-        knock(FS4 / 2, 0.088, 0.4, 0.012, 0.9)]),
-    # Recording: bells, so they never pass for a device or a notification.
-    "record-start": dict(voices=[struck(D5, 0, 0.7, 0.12, BELL), struck(A5, 0.1, 0.75, 0.16, BELL)]),
-    "record-stop": dict(voices=[struck(A5, 0, 0.7, 0.12, BELL), struck(D5, 0.1, 0.75, 0.16, BELL)]),
-    # Something did not work: a low, muted double knock, never a buzz.
-    "error": dict(wet=0.1, voices=[struck(E4, 0, 0.9, 0.06, WOOD), struck(D4, 0.12, 0.9, 0.08, WOOD)]),
-    # Lock: a latch closing, "tk-thock": a small high catch, then a soft,
-    # deep padded knock as it seats. Falls, like every "off" sound.
-    "lock": dict(wet=0.08, voices=[
-        click(0, 0.025, 3300, 4.0, 0.28, seed=21), knock(A4, 0, 0.22, 0.014, 0.4),
-        knock(A4 / 2, 0.055, 1.0, 0.03, 0.7), click(0.055, 0.03, 1100, 2.0, 0.42, seed=22)]),
-    # Unlock: the latch opening, "thock-tk": a lighter knock, a brighter
-    # catch above it, and a faint shimmer as it lets go. Rises.
-    "unlock": dict(wet=0.1, voices=[
-        knock(D4, 0, 0.8, 0.028, 0.6), click(0, 0.028, 1500, 2.0, 0.35, seed=31),
-        click(0.06, 0.025, 3700, 4.0, 0.3, seed=32), knock(D5, 0.06, 0.3, 0.02, 0.35),
-        struck(A5 * 2, 0.07, 0.06, 0.06, BELL)]),
-    # Login: a warm rising arpeggio over a soft chord, the room a little bigger.
-    "login": dict(wet=0.22, voices=[
-        pad(D4, 0, 1.5, 0.35), pad(A4, 0.05, 1.4, 0.25),
-        struck(D5, 0, 0.6, 0.2), struck(FS5, 0.11, 0.6, 0.2), struck(A5, 0.22, 0.6, 0.24),
-        struck(D6, 0.34, 0.55, 0.3, BELL), struck(E6, 0.5, 0.25, 0.28, BELL)]),
+    "notification": dict(wet=0.19, voices=[
+        key(B4, 0, 0.86, 0.105), key(FS5, 0.062, 0.6, 0.16), key(E5, 0.148, 0.36, 0.13)]),
+    "critical": dict(gain=1.1, wet=0.11, voices=[
+        key(E5, 0, 1, 0.08), key(E5, 0.13, 0.9, 0.08), key(B4, 0.265, 1, 0.19),
+        key(E4, 0.265, 0.44)]),
+    "volume": dict(wet=0.025, gain=0.48, voices=[
+        key(A5, 0, 0.8, 0.019), knock(E5, 0, 0.26, 0.012, 0.28)]),
+    "charger-in": dict(voices=[
+        glide(D4, FS4, 0, 0.092, 0.44), key(A4, 0.046), key(E5, 0.134, 0.72, 0.18)]),
+    "charger-out": dict(voices=[
+        key(E5, 0, 0.8, 0.09), key(A4, 0.074), glide(FS4, D4, 0.11, 0.116, 0.54)]),
+    "battery-low": dict(voices=[
+        key(B4, 0, 0.94), key(FS4, 0.154, 0.94, 0.185), key(B4 / 2, 0.155, 0.4)]),
+    "battery-critical": dict(gain=1.12, wet=0.09, voices=[
+        key(B4, 0, 1, 0.09), key(FS4, 0.125, 1, 0.095), key(B4, 0.34, 1, 0.09),
+        key(D4, 0.465, 1, 0.15), key(FS4, 0.47, 0.4)]),
+    "device-in": dict(wet=0.12, voices=[
+        knock(A4, 0, 0.33, 0.025), key(FS4, 0), key(B4, 0.07, 0.84), key(A5, 0.1, 0.19)]),
+    "device-out": dict(wet=0.12, voices=[
+        key(B4, 0), key(FS4, 0.084, 0.9), knock(A4, 0.084, 0.36, 0.025)]),
+    "shutter": dict(wet=0.04, voices=[
+        click(0, 0.035, 2040, 1.6, 0.66, seed=3), knock(D4, 0, 0.6, 0.013, 0.76),
+        click(0.069, 0.04, 1550, 1.5, 0.56, seed=11), knock(B4 / 2, 0.069, 0.5, 0.018),
+        key(FS5, 0.077, 0.12, 0.048)]),
+    "record-start": dict(voices=[
+        knock(D4, 0, 0.32, 0.021), key(A4, 0, 0.8, 0.07), key(D5, 0.108, 1, 0.155),
+        key(FS5, 0.115, 0.42)]),
+    "record-stop": dict(voices=[
+        key(D5, 0, 0.8, 0.09), key(FS5, 0, 0.3), key(A4, 0.108, 1, 0.108),
+        knock(D4, 0.108, 0.42, 0.022)]),
+    "error": dict(wet=0.07, voices=[
+        struck(FS4, 0, 0.75, 0.056, WOOD), key(E4, 0.097, 1, 0.105),
+        knock(B4 / 2, 0.097, 0.35, 0.046)]),
+    "lock": dict(wet=0.075, voices=[
+        click(0, 0.02, 2400, 3, 0.24, seed=21), key(FS4, 0, 0.45, 0.052),
+        knock(A4 / 2, 0.058, 1, 0.034, 0.66), key(D4, 0.058, 0.5, 0.076)]),
+    "unlock": dict(wet=0.15, voices=[
+        knock(A4 / 2, 0, 0.74, 0.028), click(0.046, 0.022, 2800, 3, 0.18, seed=31),
+        key(D4, 0, 0.52, 0.093), key(FS4, 0.055, 0.66), key(E5, 0.117, 0.41, 0.17)]),
+    "login": dict(wet=0.24, voices=[
+        pad(D4 / 2, 0, 1.58, 0.34), pad(A4 / 2, 0.028, 1.45, 0.28),
+        key(FS4, 0, 0.65, 0.28), key(B4, 0.124, 0.53, 0.23),
+        key(A4, 0.272, 0.54, 0.32), key(E5, 0.41, 0.5, 0.31),
+        pad(D5, 0.424, 1.17, 0.18), key(A5, 0.47, 0.13, 0.23)]),
 }
 
 

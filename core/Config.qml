@@ -278,7 +278,7 @@ QtObject {
         readonly property bool closeUnused: SettingsStore.boolValue(
             "apps", "closeUnused", true)
         readonly property int graceMinutes: SettingsStore.numberValue(
-            "apps", "graceMinutes", 10, 2, 120)
+            "apps", "graceMinutes", 10, 1, 120)
         // A minute is often enough for a ten-minute grace period and keeps
         // /proc + desktop-entry scans off the slow disk every few seconds.
         readonly property int scanInterval: 60000
