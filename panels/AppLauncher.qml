@@ -114,43 +114,25 @@ PanelWindow {
                 fillMode: Image.PreserveAspectCrop
                 opacity: 0.82
             }
-            Rectangle {
-                anchors.centerIn: parent
-                width: parent.width - 48
-                height: 50
-                color: Theme.surface
-                radius: 12
-                border.color: Theme.primary
-                TextInput {
-                    id: query
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    focus: true
-                    clip: true
-                    verticalAlignment: TextInput.AlignVCenter
-                    color: Theme.surfaceText
-                    font.pixelSize: 16
-                    selectionColor: Theme.primary
-                    selectedTextColor: Theme.primaryText
-                    Accessible.name: "Search applications"
-                    Text {
-                        visible: !query.text && !query.preeditText
-                        text: "Search applications"
-                        color: Theme.surfaceVariantText
-                        anchors.verticalCenter: parent.verticalCenter
-                        font: query.font
-                    }
-                    onTextChanged: {
-                        list.currentIndex = 0
-                        list.positionViewAtBeginning()
-                    }
-                    Keys.onEscapePressed: root.visible = false
-                    onAccepted: root.launch(list.currentIndex)
-                    Keys.onDownPressed: list.incrementCurrentIndex()
-                    Keys.onUpPressed: list.decrementCurrentIndex()
-                    Keys.onTabPressed: list.incrementCurrentIndex()
-                    Keys.onBacktabPressed: list.decrementCurrentIndex()
+            // Opacity preserves keyboard focus for type-to-filter without
+            // painting a field or caret over the wallpaper.
+            TextInput {
+                id: query
+                width: 1
+                height: 1
+                opacity: 0
+                focus: true
+                Accessible.name: "Search applications"
+                onTextChanged: {
+                    list.currentIndex = 0
+                    list.positionViewAtBeginning()
                 }
+                Keys.onEscapePressed: root.visible = false
+                onAccepted: root.launch(list.currentIndex)
+                Keys.onDownPressed: list.incrementCurrentIndex()
+                Keys.onUpPressed: list.decrementCurrentIndex()
+                Keys.onTabPressed: list.incrementCurrentIndex()
+                Keys.onBacktabPressed: list.decrementCurrentIndex()
             }
         }
         ListView {
