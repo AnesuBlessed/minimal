@@ -58,6 +58,9 @@ QtObject {
     readonly property color surfaceVariantText: colorValue("onSurfaceVariant")
     readonly property color outline: colorValue("outline")
     readonly property color outlineVariant: colorValue("outlineVariant")
+    // Recording markers need contrast on both surfaces and inverted buttons.
+    readonly property color recording: dark ? "#ff394c" : "#ce0026"
+    readonly property color recordingOnButton: dark ? "#d50023" : "#ff4656"
     readonly property color error: colorValue("error")
     readonly property color warning: colorValue("warning")
     readonly property color success: colorValue("success")

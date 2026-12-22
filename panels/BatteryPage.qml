@@ -9,15 +9,10 @@ import "../services"
 // is full). On the right what it has been doing: the charge over the last
 // three hours, three readings (power, health, capacity) and the power
 // profile, which is what you reach for when the battery is low.
-// Colour appears only when it means something: accent while charging, red
-// when low, amber/red for a worn battery.
 Item {
     id: root
 
-    readonly property bool low: BatteryService.percentageInt <= 15 && BatteryService.onBattery
-        && BatteryService.readingValid
-    readonly property color levelColor: root.low ? Theme.error
-        : BatteryService.charging ? Theme.primary : Theme.surfaceText
+    readonly property color levelColor: BatteryService.levelColor
 
     // "Empty around 21:40" / "Full by 19:10", from the estimate and the clock.
     readonly property string etaLabel: {
@@ -75,8 +70,7 @@ Item {
 
                     Text {
                         text: BatteryService.icon
-                        color: root.low ? Theme.error : BatteryService.charging
-                            ? Theme.primary : Theme.surfaceVariantText
+                        color: root.levelColor
                         font.family: Icons.family
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
                     }
@@ -108,7 +102,7 @@ Item {
                         id: reading
                         objectName: "battery-reading"
                         text: BatteryService.percentageInt
-                        color: root.low ? Theme.error : Theme.surfaceText
+                        color: root.levelColor
                         font.family: Typefaces.numeral
                         font.pixelSize: root.px(Math.min(92, nowCard.height * 0.27))
                         font.letterSpacing: 1
@@ -126,7 +120,7 @@ Item {
                     Layout.fillWidth: true
                     objectName: "battery-status"
                     text: BatteryService.statusLabel
-                    color: root.low ? Theme.error : Theme.surfaceText
+                    color: root.levelColor
                     elide: Text.ElideRight
                     font.family: Typefaces.softMedium
                     font.weight: Font.Medium

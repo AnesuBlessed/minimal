@@ -185,7 +185,7 @@ Item {
             icon: AudioService.muted || !AudioService.available ? Icons.volumeMute
                 : AudioService.volumePercent < 50 ? Icons.volumeLow : Icons.volume
             showValue: false
-            accent: AudioService.muted ? Qt.alpha(Theme.surfaceVariantText, 0.7)
+            accent: AudioService.muted ? Theme.warning
                 : Theme.surfaceText
         }
     }
@@ -196,8 +196,7 @@ Item {
             iconScale: Config.island.hoverIconScale
             icon: NetworkService.icon
             showValue: false
-            accent: NetworkService.connected ? Theme.surfaceText
-                : Qt.alpha(Theme.surfaceVariantText, 0.7)
+            accent: NetworkService.connected ? Theme.surfaceText : Theme.warning
         }
     }
     Component {
@@ -208,7 +207,7 @@ Item {
             icon: BluetoothService.icon
             value: ""
             showValue: false
-            accent: BluetoothService.connected ? Theme.surfaceText
+            accent: BluetoothService.connected ? (Theme.dark ? "#8ecaff" : "#165c95")
                 : Qt.alpha(Theme.surfaceVariantText, 0.7)
         }
     }
@@ -230,9 +229,8 @@ Item {
             iconScale: Config.island.hoverIconScale
             icon: BatteryService.icon
             value: BatteryService.percentageInt + "%"
-            // Only a real, draining reading (not UPower's early 0%).
-            accent: BatteryService.percentageInt <= 15 && BatteryService.onBattery
-                && BatteryService.readingValid ? Theme.error : Theme.surfaceText
+            accent: BatteryService.levelColor
+            valueColor: BatteryService.levelColor
         }
     }
 }

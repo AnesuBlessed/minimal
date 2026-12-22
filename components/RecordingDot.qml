@@ -10,28 +10,28 @@ Rectangle {
     width: dotSize
     height: dotSize
     radius: dotSize / 2
-    color: Theme.error
+    color: Theme.recording
     opacity: 1
 
     SequentialAnimation {
         id: pulse
-        running: root.active && !Config.appearance.reducedMotion
+        running: root.active && root.visible && !Config.appearance.reducedMotion
         loops: Animation.Infinite
 
         NumberAnimation {
             target: root
             property: "opacity"
             from: 1
-            to: 0.38
-            duration: 900
+            to: 0.76
+            duration: 680
             easing.type: Easing.InOutSine
         }
         NumberAnimation {
             target: root
             property: "opacity"
-            from: 0.38
+            from: 0.76
             to: 1
-            duration: 900
+            duration: 680
             easing.type: Easing.InOutSine
         }
 
