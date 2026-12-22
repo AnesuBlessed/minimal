@@ -472,6 +472,10 @@ int ctl_main(int argc, char **argv) {
             && send_control_command("minimal-launcher.sock", "toggle\n") == 0)
         return 0;
 
+    if (strcmp(target, "clipboard") == 0 && !getenv("MINIMAL_CLIPBOARD_ROFI")
+            && send_control_command("minimal-clipboard.sock", "toggle\n") == 0)
+        return 0;
+
     /* 2. The picker lives in the desktop shell; only start the standalone
      *    fallback when the shell is not answering on its socket. */
     if (strcmp(target, "picker") == 0

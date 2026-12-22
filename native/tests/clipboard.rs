@@ -42,6 +42,21 @@ fn clipboard_preserves_row_bytes_and_handles_backend_failures() {
     assert!(list
         .stdout
         .ends_with(b"A B\0info\x1f3709411f42\nC\0info\x1f380943\n"));
+    let panel = Command::new(env!("CARGO_BIN_EXE_minimal-native"))
+        .arg("clipboard-mode")
+        .env_clear()
+        .env("HOME", &root)
+        .env("PATH", &root)
+        .env("XDG_CACHE_HOME", &root)
+        .env("MINIMAL_CLIPBOARD_PANEL", "1")
+        .env("STATUS", "0")
+        .output()
+        .unwrap();
+    assert!(panel.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&panel.stdout).unwrap();
+    assert_eq!(data["rows"][0]["text"], "A B");
+    assert_eq!(data["rows"][0]["info"], "3709411f42");
+    assert_eq!(data["rows"][1]["info"], "380943");
     let preview = root.join("minimal/clipboard-thumbs/7.png");
     fs::write(&preview, b"keep").unwrap();
     let failed_list = run("0", "1");

@@ -100,7 +100,7 @@ static int wait_event(int fd, const char *prefix, const char *needle,
             *nl = '\0';
             if (strncmp(line, prefix, strlen(prefix)) == 0
                     && (strstr(line, needle) || (strcmp(needle, "rofi") == 0
-                        && strstr(line, "minimal:launcher")))) {
+                        && (strstr(line, "minimal:launcher") || strstr(line, "minimal:clipboard"))))) {
                 return 0;
             }
             line = nl + 1;
