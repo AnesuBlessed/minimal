@@ -7,6 +7,7 @@ mod lock_date;
 mod lock_hover;
 mod notify;
 mod palette;
+mod resident;
 mod rofi_cache_watch;
 mod sensors;
 mod theme;
@@ -114,6 +115,8 @@ fn dispatch(args: &[String]) -> Result {
         .unwrap_or(("help", &[]));
 
     match cmd {
+        "resident-index" => resident::index(rest),
+        "clipboard-previews" => clipboard::previews(rest),
         "clipboard-mode" => clipboard::clipboard_mode(),
         "lock-hover" => lock_hover::watch(),
         "wallpaper" => {

@@ -92,3 +92,40 @@ fn clipboard_preserves_row_bytes_and_handles_backend_failures() {
     assert_eq!(first_use.stdout, b"{\"rows\":[]}\n");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn panel_defers_image_decoding_and_validates_preview_ids() {
+    let root = std::env::temp_dir().join(format!("minimal-preview-test-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let mock = root.join("cliphist");
+    fs::write(
+        &mock,
+        r#"#!/bin/sh
+case "$1" in
+    list) printf '3\t[[ binary data 449 KiB png 1280x720 ]]\n' ;;
+    decode) echo "$2" >> "$HOME/request"; exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&mock, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_minimal-native"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &root)
+            .env("PATH", &root)
+            .env("XDG_CACHE_HOME", &root)
+            .env("MINIMAL_CLIPBOARD_PANEL", "1")
+            .output()
+            .unwrap()
+    };
+    let panel = run(&["clipboard-mode"]);
+    let data: serde_json::Value = serde_json::from_slice(&panel.stdout).unwrap();
+    assert_eq!(data["rows"][0]["previewable"], true);
+    assert!(!run(&["clipboard-previews", "../bad"]).status.success());
+    assert!(!root.join("request").exists());
+    assert!(run(&["clipboard-previews", "3"]).status.success());
+    assert_eq!(fs::read(root.join("request")).unwrap(), b"3\n");
+    fs::remove_dir_all(root).unwrap();
+}

@@ -28,3 +28,4 @@ singleton SystemService 1.0 SystemService.qml
 singleton ThemeExportService 1.0 ThemeExportService.qml
 singleton WeatherService 1.0 WeatherService.qml
 singleton WallpaperService 1.0 WallpaperService.qml
+MediaPositionWatch 1.0 MediaPositionWatch.qml

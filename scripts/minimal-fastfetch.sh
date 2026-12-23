@@ -17,10 +17,20 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/minimal/palette.json
 if ! command -v jq >/dev/null 2>&1 || ! command -v fastfetch >/dev/null 2>&1; then
     printf 'Minimal fastfetch requires fastfetch and jq.\n' >&2; exit 1
 fi
+palette_mode=dark
+[[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/minimal/app-theme/disabled ]] && palette_mode=follow
+[[ -f $state && -r $state ]] || state=/dev/null
 collect() {
-    json=$(fastfetch --config "$here/data.jsonc" --format json 2>/dev/null) || json='[]'
-    # Read each field in one jq process. Anything missing remains visibly unknown.
-    mapfile -t data < <(jq -r '
+    # Start the parser with Fastfetch. One pass supplies the measurements,
+    # terminal geometry and palette without a second jq or stty on startup.
+    mapfile -t data < <(fastfetch --config "$here/data.jsonc" --format json 2>/dev/null |
+      jq -r --rawfile palette "$state" --arg preference "$palette_mode" '
+      def colors:
+        (try ($palette | fromjson | objects) catch {}) // {} |
+        (if $preference == "follow" and .mode == "light" then .light else .dark end) |
+        (objects // {}) |
+        [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e",
+         .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv;
       def r($t): (map(select(.type == $t))[0].result // null);
       def text: if . == null or . == "" then "Unavailable" else tostring end;
       # Restrict external data to one-cell printable ASCII; unknown/wide glyphs
@@ -48,16 +58,11 @@ collect() {
           else null end | text),
         (r("Disk")[0].bytes.total | text),
         (r("TerminalSize") | [.columns, .rows, .width, .height] | map(. // 0) | join(" "))
-      ] | .[] | clean' <<< "$json" 2>/dev/null)
+      ] | (.[] | clean), colors' 2>/dev/null)
 }
 collect
 # Hex tokens are validated before being embedded in escape sequences.
-palette_mode=dark
-[[ -f ${XDG_STATE_HOME:-$HOME/.local/state}/minimal/app-theme/disabled ]] && palette_mode=follow
-read -r accent muted warning error secondary tertiary < <(jq -r --arg preference "$palette_mode" '
-  (if $preference == "follow" then (.mode // "dark") else "dark" end) as $m | (.[if $m == "light" then "light" else "dark" end] // {}) |
-  [.primary // "#a899e6", .outline // "#8c8296", .warning // "#e4b35e", .error // "#ff6b81", .secondary // "#9bc4c8", .tertiary // "#e0a9c5"] | @tsv
-' "$state" 2>/dev/null || printf '#a899e6\t#8c8296\t#e4b35e\t#ff6b81\t#9bc4c8\t#e0a9c5\n')
+read -r accent muted warning error secondary tertiary <<< "${data[15]:-}"
 color() { local v=$2; [[ $v =~ ^#[[:xdigit:]]{6}$ ]] || v='#a899e6'; printf -v "$1" '\033[38;2;%d;%d;%dm' "$((16#${v:1:2}))" "$((16#${v:3:2}))" "$((16#${v:5:2}))"; }
 if [[ -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
     color A "${accent:-}"; color M "${muted:-}"; color W "${warning:-}"; color E "${error:-}"; color S "${secondary:-}"; color T "${tertiary:-}"; R=$'\033[0m'
@@ -66,7 +71,12 @@ else A='' M='' W='' E='' S='' T='' R=''; fi
 clip() { local v=${1:-Unavailable} n=$2; (( ${#v} > n )) && v="${v:0:n-1}…"; REPLY=$v; }
 repeat() { local c=$1 n=$2 s=''; while (( n-- > 0 )); do s+=$c; done; REPLY=$s; }
 cols=${COLUMNS:-}
-if [[ -t 0 ]]; then
+# Reuse Fastfetch's terminal snapshot when available instead of starting stty.
+read -r tc tr tw th <<< "${data[14]:-}"
+if [[ -t 0 && ${tc:-} =~ ^[1-9][0-9]{0,3}$ && ${tr:-} =~ ^[1-9][0-9]{0,3}$ ]]; then
+    cols=$tc
+    tty_rows=$tr
+elif [[ -t 0 ]]; then
     read -r tty_rows tty_cols < <(stty size 2>/dev/null) || :
     [[ ${tty_cols:-} =~ ^[1-9][0-9]*$ ]] && cols=$tty_cols
 fi
@@ -245,7 +255,7 @@ portrait() {
     local LC_ALL=C source="$here/../assets/hyde/ryuzaki.png"
     local cache="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/foot" slot tmp key
     slot="$cache/portrait-$(((pixels / 8) % 4))"
-    if [[ -f $slot && -O $slot && ! -L $slot && $slot -nt $source && $slot -nt ${BASH_SOURCE[0]} ]]; then
+    if [[ -f $slot && -O $slot && ! -L $slot && $slot -nt $source ]]; then
         # Read the cached frame in bulk and split off its size header.
         image=$(< "$slot")
         key=${image%%$'\n'*}
@@ -271,8 +281,6 @@ side=0
 terminal_name=${data[6]:-}
 if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_name,,} == footclient ) && -z ${TMUX:-} && -z ${STY:-} && -z ${SSH_CONNECTION:-} && -z ${SSH_TTY:-} ]] &&
    command -v magick >/dev/null 2>&1 && terminal_output; then
-    # Read cell and pixel dimensions from the same snapshot as the system data.
-    read -r tc tr tw th <<< "${data[14]:-}"
     if [[ ${tc:-} =~ ^[0-9]+$ && ${tr:-} =~ ^[0-9]+$ && ${tw:-} =~ ^[0-9]+$ && ${th:-} =~ ^[0-9]+$ ]] &&
        (( tc >= cols && tr > 0 && tw > tc && th > tr && tc <= 10000 && tr <= 10000 && tw <= 100000 && th <= 100000 )); then
         # Integer geometry is conservative: the image never crosses the text.

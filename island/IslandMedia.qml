@@ -11,6 +11,7 @@ import "../services"
 // ring. It is a glance; the controls live on the Media page.
 Item {
     id: root
+    MediaPositionWatch { active: root.visible && root.active }
 
     // The Island keeps all presentation items alive. Drop the image source
     // once the media presentation has faded out.

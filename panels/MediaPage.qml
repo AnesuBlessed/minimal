@@ -16,6 +16,7 @@ import "../services"
 // left, volume on the right. The output device closes the column.
 Item {
     id: root
+    MediaPositionWatch { active: root.visible }
 
     readonly property bool hasArt: MediaService.available
         && MediaService.artwork.toString().length > 0

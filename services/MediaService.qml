@@ -216,11 +216,15 @@ QtObject {
         }
     }
 
+    // Only the progress views need periodic position reads. Track and
+    // playback changes continue to arrive through MPRIS signals.
+    property int positionUsers: 0
     property Timer positionTimer: Timer {
         id: positionTimer
         interval: Config.media.positionInterval
         repeat: true
-        running: root.playing && !!root.activePlayer?.positionSupported
+        running: root.positionUsers > 0 && root.playing && !!root.activePlayer?.positionSupported
+        triggeredOnStart: true
         onTriggered: root.refreshPosition()
     }
 

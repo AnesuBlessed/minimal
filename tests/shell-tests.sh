@@ -1551,11 +1551,14 @@ assert.equal(vm.runInContext(bodyVisibleExpr, bodyGuard), true,
 const launcher = {};
 vm.createContext(launcher);
 vm.runInContext(fs.readFileSync(process.env.ROOT + '/panels/LauncherSearch.js', 'utf8'), launcher);
-const apps = launcher.indexApps([
+const catalog = launcher.catalog([
   {id:'calc.desktop', name:'Calculator', keywords:['Numbers']},
   {id:'test',name:'Hidden',noDisplay:true},
   {id:'sheet',name:'Spreadsheet',genericName:'Calculation'},
-  {id:'exact',name:'Calc'}], ['sheet']);
+  {id:'exact',name:'Calc'}]);
+const apps = launcher.order(catalog, ['sheet']);
+assert.strictEqual(launcher.order(catalog, ['calc'])[0], apps[2]);
+assert.deepStrictEqual(Array.from(catalog, r=>r.key), ['exact','calc','sheet']);
 assert.deepStrictEqual(Array.from(apps, r=>r.key), ['sheet','exact','calc']);
 assert.deepStrictEqual(Array.from(launcher.search(apps,' CALC '),r=>r.key),['exact','calc','sheet']);
 assert.equal(launcher.search(apps,'NUM calc')[0].key,'calc');
@@ -2856,6 +2859,8 @@ def command(name, payload):
         env=env, timeout=3, check=True)
 try:
     wait(lambda: (runtime / 'minimal/notify.sock').exists())
+    # A fresh daemon must publish its session even before the first command.
+    wait(lambda: snapshot().get('session'), timeout=3)
     # A local client trickling bytes cannot block the daemon indefinitely.
     slow = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     slow.connect(str(runtime / 'minimal/notify.sock'))

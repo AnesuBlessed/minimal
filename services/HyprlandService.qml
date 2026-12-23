@@ -39,6 +39,7 @@ QtObject {
                 monitor?.name === Config.displays.primaryMonitor)
 
     signal contextChanged()
+    signal windowClosed()
     signal topologyChanged()
     signal displayHotplugged()
 
@@ -263,26 +264,28 @@ QtObject {
         SettingsStore.resetDisplays()
     }
 
+    // Hyprland often publishes both versions of a focus event together.
+    // Request one window snapshot per event-loop turn.
+    readonly property var windowEvents: ["activewindow", "activewindowv2", "closewindow",
+        "focusedmon", "focusedmonv2", "fullscreen", "openwindow", "urgent",
+        "workspace", "workspacev2"]
+    readonly property var topologyEvents: ["monitoradded", "monitoraddedv2",
+        "monitorremoved", "monitorremovedv2", "configreloaded"]
+    function refreshWindows(): void {
+        Hyprland.refreshToplevels()
+    }
     property Connections hyprlandEvents: Connections {
         target: Hyprland
         function onFocusedMonitorChanged(): void { root.contextChanged() }
         function onFocusedWorkspaceChanged(): void { root.contextChanged() }
         function onActiveToplevelChanged(): void { root.contextChanged() }
         function onRawEvent(event): void {
-            const meaningfulEvents = [
-                "activewindow", "activewindowv2", "closewindow", "focusedmon",
-                "focusedmonv2", "fullscreen", "openwindow", "urgent", "workspace",
-                "workspacev2"
-            ]
-            if (meaningfulEvents.indexOf(event.name) !== -1) {
-                Hyprland.refreshToplevels()
+            if (event.name === "closewindow") root.windowClosed()
+            if (root.windowEvents.indexOf(event.name) !== -1) {
+                Qt.callLater(root.refreshWindows)
                 root.contextChanged()
             }
-            const topologyEvents = [
-                "monitoradded", "monitoraddedv2", "monitorremoved",
-                "monitorremovedv2", "configreloaded"
-            ]
-            if (topologyEvents.indexOf(event.name) !== -1) {
+            if (root.topologyEvents.indexOf(event.name) !== -1) {
                 if (event.name !== "configreloaded") root.displayHotplugged()
                 root.topologyChanged()
                 root.contextChanged()

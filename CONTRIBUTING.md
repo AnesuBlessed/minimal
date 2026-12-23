@@ -135,3 +135,17 @@ and system audio, sends a notification and opens desktop surfaces.
 Open pull requests against `main`. Describe what changed and how you tested
 it. Say which parts you tested on a real Hyprland desktop and which only
 against mocks. CI must pass before merging.
+
+## Measuring the live desktop
+
+Run `python3 tools/session-profile.py` during a quiet minute, then repeat
+under the same workload after a change. The default 65 seconds includes a
+normal one-minute app scan. Use `--seconds 185` to cover the longest empty
+scan interval on battery. Use `--all-user` to include unrelated applications.
+The tool samples twice and exits. It does not install a monitor.
+
+PSS divides shared pages between processes. CPU and child CPU are milliseconds
+during the sample. Child CPU includes children collected during the interval.
+Voluntary context switches help locate periodic activity, but do not measure
+hardware wakeups or battery drain. Quickshell hosts multiple QML services in
+one process. Compare equivalent displays, playback state and open pages.

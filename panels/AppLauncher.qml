@@ -37,7 +37,8 @@ PanelWindow {
                 .replace(/\.desktop$/i, "")).filter(Boolean).slice(0, 32)
         }
     }
-    readonly property var apps: Search.indexApps(DesktopEntries.applications.values, recent)
+    readonly property var catalog: Search.catalog(DesktopEntries.applications.values)
+    readonly property var apps: Search.order(catalog, recent)
     readonly property var results: Search.search(apps, query.text)
     property int clients: 0
     FileView {
@@ -76,8 +77,10 @@ PanelWindow {
         active: ShellActions.socketsReady && !!root.runtime && root.apps.length > 0
         handler: Component {
             Socket {
+                id: peer
                 parser: SplitParser {
                     onRead: line => {
+                        peer.connected = false
                         if (line.trim() === "toggle") root.toggle()
                         if (++root.clients >= 64) Qt.callLater(root.recycle)
                     }
@@ -88,7 +91,7 @@ PanelWindow {
     function recycle(): void {
         clients = 0
         server.active = false
-        server.active = Qt.binding(() => !!root.runtime && root.apps.length > 0)
+        server.active = Qt.binding(() => ShellActions.socketsReady && !!root.runtime && root.apps.length > 0)
     }
     onVisibleChanged: if (!visible) query.clear()
     Rectangle {
@@ -148,6 +151,7 @@ PanelWindow {
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationWraps: true
             highlightMoveDuration: 0
+            reuseItems: true
             model: root.visible ? root.results : null
             Text {
                 font.family: Typefaces.soft

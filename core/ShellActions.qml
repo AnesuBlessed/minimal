@@ -279,7 +279,7 @@ QtObject {
             return
         root.controlConnections = 0
         root.controlSocket.active = false
-        root.controlSocket.active = true
+        root.controlSocket.active = Qt.binding(() => root.socketsReady && root.controlSocketPath !== "")
     }
 
     property SocketServer controlSocket: SocketServer {
@@ -287,8 +287,10 @@ QtObject {
         active: root.socketsReady && root.controlSocketPath !== ""
         handler: Component {
             Socket {
+                id: peer
                 parser: SplitParser {
                     onRead: line => {
+                        peer.connected = false
                         root.controlConnections += 1
                         root.handleControlLine(line)
                         Qt.callLater(root.recycleControlSocket)

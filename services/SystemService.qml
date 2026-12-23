@@ -476,11 +476,10 @@ QtObject {
 
     // The one metrics timer: when a graph is on screen it wakes every
     // metricsInterval and does both the fast /proc reads (memory, uptime)
-    // and the history sample (CPU, network). When nothing is visible it
-    // wakes 5x less often and only samples history: CPU use and network
-    // rates are differences between two reads, so one read every 10 s is
-    // the true average of those 10 s, and it fills the graph's 5 points.
-    readonly property int historyHiddenFactor: 5
+    // and the history sample (CPU, network).
+    // Only sample history while hidden. CPU and network rates are averages
+    // over the elapsed interval. Fill the matching number of graph points.
+    readonly property int historyHiddenFactor: BatteryService.onBattery ? 10 : 5
     property Timer metricsTimer: Timer {
         interval: root.consumerVisible ? Config.system.metricsInterval
             : Config.system.metricsInterval * root.historyHiddenFactor
