@@ -25,6 +25,7 @@ QtObject {
     property string stderrText: ""
     property string lastClosed: ""
     property bool started: false
+    property bool quiet: false
     property bool pendingScan: false
     property bool pendingReap: false
 
@@ -83,6 +84,7 @@ QtObject {
         try {
             data = JSON.parse(text)
         } catch (error) {
+            quiet = false
             errorMessage = "Resident app scan returned invalid data"
             console.warn("Minimal AppLifecycleService:", errorMessage)
             return
@@ -90,6 +92,7 @@ QtObject {
         windowsAvailable = data.windows === true
         reason = String(data.reason || "")
         residentApps = Array.isArray(data.apps) ? data.apps : []
+        quiet = windowsAvailable && !reason && Array.isArray(data.apps) && !residentApps.length
         if (Array.isArray(data.closed)) {
             const closed = data.closed.filter(entry => entry.closed)
             const kept = data.closed.filter(entry => !entry.closed)
@@ -108,8 +111,15 @@ QtObject {
         }
     }
 
+    // Back off only after an empty scan. A window close immediately restores
+    // the normal cadence, as does discovery of any pending grace timer.
+    property Connections windowEvents: Connections {
+        target: HyprlandService
+        function onWindowClosed(): void { root.quiet = false }
+    }
     property Timer autoTimer: Timer {
-        interval: Config.apps.scanInterval
+        interval: Config.apps.scanInterval * (root.quiet && root.graceMinutes > 1
+            ? (BatteryService.onBattery ? 3 : 2) : 1)
         repeat: true
         running: root.started && root.canAutoScan
         onTriggered: root.scan(true)
@@ -130,6 +140,7 @@ QtObject {
             // The helper logs successful closes on stderr too, so stderr is
             // not automatically an error: only a non-zero exit is.
             if (exitCode !== 0) {
+                root.quiet = false
                 root.errorMessage = detail.length > 0 ? detail
                     : "Resident app scan failed"
                 if (detail.length > 0)

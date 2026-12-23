@@ -849,16 +849,22 @@ pub fn daemon() -> Result {
     let mut last = Instant::now();
     let mut since_snapshot = Duration::ZERO;
     let mut last_snapshot = String::new();
-    // Reading /proc/self/stat was done on every 100 ms idle tick purely to
-    // notice the QML parent going away. Once a second is plenty for that and
-    // removes 9 of 10 idle file reads.
+    // Commands wake the receiver immediately. Back off housekeeping only
+    // when no cards or holds need lock or countdown updates.
     let mut last_parent_check = Instant::now();
     let original_parent = parent_pid();
     let mut snapshot_error_reported = false;
-    let mut snapshot_pending = false;
+    // Publish the new session before sleeping so the shell can replay its state.
+    let mut snapshot_pending = true;
 
     loop {
-        if last_parent_check.elapsed() >= PARENT_CHECK {
+        let idle = engine.cards.is_empty() && engine.holds.is_empty();
+        let check_interval = if idle {
+            Duration::from_secs(10)
+        } else {
+            PARENT_CHECK
+        };
+        if last_parent_check.elapsed() >= check_interval {
             last_parent_check = Instant::now();
             refresh_minimal_lock(&mut engine);
             if !parent_alive(original_parent) {
@@ -870,7 +876,7 @@ pub fn daemon() -> Result {
         // loop sleeps until a command arrives or the next parent/lock check
         // is due. While cards move it ticks every TICK_MS. A steady stack
         // publishes its native countdown at 4 Hz, or wakes sooner for expiry.
-        let until_check = PARENT_CHECK.saturating_sub(last_parent_check.elapsed());
+        let until_check = check_interval.saturating_sub(last_parent_check.elapsed());
         let wait = if snapshot_pending {
             Duration::ZERO
         } else if engine.resting() {
@@ -904,6 +910,10 @@ pub fn daemon() -> Result {
                     return Err(error("notify socket listener stopped"));
                 }
             }
+        }
+        if idle && pending.is_some() {
+            // Re-read the lock before the first new card can be published.
+            refresh_minimal_lock(&mut engine);
         }
         let now = Instant::now();
         let elapsed = now.duration_since(last);

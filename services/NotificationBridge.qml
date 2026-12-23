@@ -331,6 +331,19 @@ QtObject {
         }
     }
 
+    // A stuck client can hold the whole queue even if the process is alive.
+    // Stop it and let the normal exit path replay the latest desired state.
+    property Timer replyDeadline: Timer {
+        interval: 5000
+        running: root.sending && root.clientReady
+        onTriggered: {
+            if (!root.sending || !root.clientReady) return
+            root.clientReady = false
+            root.commandFailed()
+            commandProcess.running = false
+        }
+    }
+
     property Timer clientRestartTimer: Timer {
         interval: 1000
         repeat: false

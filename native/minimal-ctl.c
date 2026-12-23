@@ -18,6 +18,7 @@
 #include <limits.h>
 #include <errno.h>
 #include <sys/socket.h>
+#include <poll.h>
 #include <sys/file.h>
 #include <sys/un.h>
 
@@ -378,6 +379,13 @@ static int send_control_command(const char *socket_name, const char *command) {
     }
     size_t len = strlen(command);
     ssize_t written = send(fd, command, len, MSG_NOSIGNAL);
+    /* The shell closes its end after parsing a single command. Give it
+     * one frame to do so, without waiting indefinitely or retrying a
+     * toggle which may already have taken effect. */
+    if (written == (ssize_t)len) {
+        struct pollfd peer = {.fd = fd, .events = POLLIN};
+        (void)poll(&peer, 1, 20);
+    }
     close(fd);
     return written == (ssize_t)len ? 0 : -1;
 }

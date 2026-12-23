@@ -7,6 +7,7 @@ import "../services"
 
 DashboardCard {
     id: root
+    MediaPositionWatch { active: root.visible }
 
     signal pageRequested()
 

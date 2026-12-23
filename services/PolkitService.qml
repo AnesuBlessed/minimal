@@ -120,7 +120,7 @@ QtObject {
     property Socket agent: Socket {
         id: agentSocket
         path: root.socketPath
-        connected: root.socketPath !== ""
+        connected: false
         parser: SplitParser {
             onRead: line => root.handleLine(line)
         }
@@ -144,14 +144,18 @@ QtObject {
     // restart after an update. Each failed try waits longer (up to 30 s), so
     // a session without the agent does not fill the log.
     property Timer reconnect: Timer {
-        interval: 2000
+        // The agent accepts one shell at a time. Give the outgoing shell
+        // time to release its connection before the first connect on reload.
+        interval: 80
         repeat: true
-        // Socket aliases can disappear before the timer on shell reload.
-        // Start once after construction, then follow connection events.
-        Component.onCompleted: if (root.socketPath && !root.connected) start()
+        running: true
         onTriggered: {
-            interval = Math.min(30000, interval * 2)
-            if (root.agent && !root.agent.connected) root.agent.connected = true
+            if (!root.socketPath || !root.agent || root.connected) {
+                stop()
+                return
+            }
+            interval = Math.max(2000, Math.min(30000, interval * 2))
+            root.agent.connected = true
         }
     }
 }

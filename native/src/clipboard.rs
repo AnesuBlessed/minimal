@@ -226,7 +226,7 @@ pub fn clipboard_mode() -> Result {
 }
 
 // Publish searchable rows before doing any optional image decoding.
-// A second line supplies icons only for the bounded set of recent images.
+// Only cache hits are returned here. The panel requests misses as they scroll into view.
 fn panel_rows() -> Result {
     let output = Command::new("cliphist").arg("list").output()?;
     if !output.status.success() {
@@ -254,12 +254,13 @@ fn panel_rows() -> Result {
         let preview = String::from_utf8_lossy(&row[tab + 1..]);
         let text = preview.trim();
         let image = ImageSummary::parse(text);
-        if image.is_some() && images.len() < MAX_THUMBS {
+        let previewable = image.is_some() && images.len() < MAX_THUMBS;
+        if previewable {
             images.push(id);
         }
         hex::encode_into(row, &mut info);
         rows.push(serde_json::json!({
-            "id": id, "info": info, "image": image.is_some(),
+            "id": id, "info": info, "image": image.is_some(), "previewable": previewable,
             "text": image.map_or_else(|| sanitize(text).into_owned(), |i| i.label())
         }));
     }
@@ -267,10 +268,10 @@ fn panel_rows() -> Result {
     writeln!(out, "{}", serde_json::json!({"rows": rows}))?;
     out.flush()?;
     if let Some(dir) = thumb_dir() {
-        let started = Instant::now();
         let mut icons = serde_json::Map::new();
         for id in &images {
-            if let Some(path) = ensure_thumbnail(id, &dir, started) {
+            let path = dir.join(format!("{id}.png"));
+            if path.is_file() {
                 icons.insert(id.to_string(), serde_json::json!(path));
             }
         }
@@ -280,6 +281,35 @@ fn panel_rows() -> Result {
         }
     }
     out.flush()?;
+    Ok(())
+}
+
+// Bound each request to one viewport. A slow decode defers the remaining
+// entries to a later batch rather than blocking copy or filter operations.
+pub fn previews(ids: &[String]) -> Result {
+    if ids.len() > 8
+        || ids
+            .iter()
+            .any(|id| id.is_empty() || id.len() > 20 || !id.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return Err(error("Invalid clipboard preview request"));
+    }
+    let mut icons = serde_json::Map::new();
+    if let Some(dir) = thumb_dir() {
+        let started = Instant::now();
+        for id in ids {
+            if started.elapsed() >= Duration::from_millis(45) {
+                break;
+            }
+            let value = ensure_thumbnail(id, &dir, started);
+            icons.insert(id.clone(), serde_json::json!(value));
+        }
+    }
+    writeln!(
+        io::stdout().lock(),
+        "{}",
+        serde_json::json!({"icons": icons})
+    )?;
     Ok(())
 }
 

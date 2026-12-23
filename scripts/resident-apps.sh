@@ -104,6 +104,17 @@ load_desktop_index() {
     dirs+=("${XDG_DATA_HOME:-$HOME/.local/share}/applications")
     IFS=: read -r -a search <<< "${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
     for dir in "${search[@]}"; do dirs+=("$dir/applications"); done
+    # Older installations and standalone script tests use the shell reader.
+    if [[ -x $ROOT/build/minimal-native ]]; then
+        local display
+        while IFS= read -r -d '' base; do
+            [[ -n $base ]] || return 0
+            IFS= read -r -d '' display || break
+            DESKTOP_EXE[$base]=1
+            [[ -n $display ]] && DESKTOP_NAME[$base]=$display
+        done < <("$ROOT/build/minimal-native" resident-index "${dirs[@]}" 2>/dev/null)
+        DESKTOP_EXE=(); DESKTOP_NAME=()
+    fi
     for dir in "${dirs[@]}"; do
         [[ -d $dir ]] || continue
         for file in "$dir"/*.desktop; do

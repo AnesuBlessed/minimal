@@ -30,7 +30,9 @@ PanelWindow {
     property bool ready: false
     property string errorText: ""
     readonly property var results: {
-        const words = query.text.toLowerCase().trim().split(/\s+/)
+        const needle = query.text.toLowerCase().trim()
+        if (!needle && !filter) return rows
+        const words = needle ? needle.split(/\s+/) : []
         return rows.filter(r => (!filter || filter === r.type)
             && words.every(word => r.search.includes(word)))
     }
@@ -43,6 +45,7 @@ PanelWindow {
         refresh()
     }
     function refresh(): void {
+        stopPreviews()
         ready = false
         errorText = ""
         if (reader.running) {
@@ -60,11 +63,14 @@ PanelWindow {
         confirmClear = false
         const row = results[index]
         if (code !== 11 && !row) return
+        stopPreviews()
         action.payload = code === 11 ? "" : row.info
         action.code = code
         action.running = true
     }
     onVisibleChanged: if (!visible) {
+        stopPreviews()
+        ready = false
         rows = []
         icons = ({})
         query.clear()
@@ -75,7 +81,48 @@ PanelWindow {
     onResultsChanged: {
         list.currentIndex = results.length ? 0 : -1
         list.positionViewAtBeginning()
+        previewDelay.restart()
         confirmClear = false
+    }
+    // Keep search data for this opening only. Coalesce fast scrolling and
+    // decode only the image rows that intersect the settled viewport.
+    property int generation: 0
+    function stopPreviews(): void {
+        generation++
+        previewDelay.stop()
+        previews.running = false
+    }
+    Timer {
+        id: previewDelay
+        interval: 70
+        onTriggered: {
+            if (!root.visible || !root.ready || reader.running || previews.running || action.running) return
+            const y = Math.max(0, list.contentY - list.originY)
+            const stride = list.rowHeight + list.spacing
+            const ids = []
+            for (let i = Math.floor(y / stride); i < root.results.length && i * stride < y + list.height; i++) {
+                const row = root.results[i]
+                if (row.previewable && root.icons[row.id] === undefined) ids.push(row.id)
+            }
+            if (!ids.length) return
+            previews.batch = root.generation
+            previews.command = [Quickshell.shellDir + "/build/minimal-native", "clipboard-previews", ...ids]
+            previews.running = true
+        }
+    }
+    Process {
+        id: previews
+        property int batch: -1
+        stdout: SplitParser {
+            onRead: line => {
+                if (!root.visible || previews.batch !== root.generation || !line) return
+                const additions = JSON.parse(line).icons
+                if (additions && Object.keys(additions).length) {
+                    root.icons = Object.assign({}, root.icons, additions)
+                    previewDelay.restart()
+                }
+            }
+        }
     }
     function helper(code: string): var {
         return ["env", "MINIMAL_CLIPBOARD_PANEL=1", "ROFI_RETV=" + code,
@@ -105,6 +152,7 @@ PanelWindow {
                 again = false
                 Qt.callLater(() => { if (root.visible) root.refresh() })
             } else if (code && root.visible) root.errorText = "History unavailable"
+            else if (root.visible) previewDelay.restart()
         }
     }
     Process {
@@ -133,8 +181,10 @@ PanelWindow {
         active: ShellActions.socketsReady && !!root.runtime
         handler: Component {
             Socket {
+                id: peer
                 parser: SplitParser {
                     onRead: line => {
+                        peer.connected = false
                         if (line.trim() === "toggle") root.toggle()
                         if (++root.clients >= 64) Qt.callLater(root.recycle)
                     }
@@ -145,7 +195,7 @@ PanelWindow {
     function recycle(): void {
         clients = 0
         server.active = false
-        server.active = Qt.binding(() => !!root.runtime)
+        server.active = Qt.binding(() => ShellActions.socketsReady && !!root.runtime)
     }
     component Chip: Rectangle {
         id: chip
@@ -258,6 +308,9 @@ PanelWindow {
         }
         ListView {
             id: list
+            readonly property int rowHeight: 60
+            onContentYChanged: if (root.visible) previewDelay.restart()
+            reuseItems: true
             x: 12; y: 100
             width: parent.width - 24
             height: parent.height - 146
@@ -281,7 +334,7 @@ PanelWindow {
                 required property int index
                 readonly property bool selected: ListView.isCurrentItem
                 width: list.width
-                height: 60
+                height: list.rowHeight
                 radius: 12
                 color: selected ? Qt.alpha(Theme.primary, 0.11) : over.hovered ? Theme.fillSubtle : "transparent"
                 border.color: selected ? Qt.alpha(Theme.primary, 0.26) : "transparent"
