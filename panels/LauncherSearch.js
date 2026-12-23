@@ -35,17 +35,24 @@ function search(rows, text) {
     if (!query) return rows
     const terms = query.split(/\s+/)
     const buckets = [[], [], [], []]
-    for (const row of rows) {
-        let match = true
-        let inName = true
-        for (const term of terms) {
-            if (row.name.includes(term)) continue
-            if (!row.fields.includes(term)) { match = false; break }
-            inName = false
+    // The normalized name is always the first field. A single word cannot
+    // cross the separating space, so its first hit determines the bucket.
+    if (terms.length === 1) {
+        for (let i = 0; i < rows.length; i++) {
+            const row = rows[i]
+            const hit = row.fields.indexOf(query)
+            if (hit < 0) continue
+            const bucket = hit === 0 ? (row.name.length === query.length ? 0 : 1)
+                : hit < row.name.length ? 2 : 3
+            buckets[bucket].push(row)
         }
-        if (!match) continue
-        const i = row.name === query ? 0 : row.name.startsWith(query) ? 1 : inName ? 2 : 3
-        buckets[i].push(row)
+    } else {
+        for (const row of rows) {
+            if (!terms.every(term => row.fields.includes(term))) continue
+            const i = row.name === query ? 0 : row.name.startsWith(query) ? 1
+                : terms.every(term => row.name.includes(term)) ? 2 : 3
+            buckets[i].push(row)
+        }
     }
     return buckets[0].concat(buckets[1], buckets[2], buckets[3])
 }

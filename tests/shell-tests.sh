@@ -1563,6 +1563,9 @@ assert.deepStrictEqual(Array.from(apps, r=>r.key), ['sheet','exact','calc']);
 assert.deepStrictEqual(Array.from(launcher.search(apps,' CALC '),r=>r.key),['exact','calc','sheet']);
 assert.equal(launcher.search(apps,'NUM calc')[0].key,'calc');
 assert.equal(launcher.search(apps,'[').length,0);
+assert.deepStrictEqual(Array.from(launcher.search(apps,'alc'),r=>r.key),['exact','calc','sheet']);
+assert.equal(launcher.search(apps,'numbers')[0].key,'calc');
+assert.equal(launcher.search(apps,'sheet')[0].key,'sheet');
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
 const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
   line.includes('currentLoader.') && !line.includes('property var currentLoader')
