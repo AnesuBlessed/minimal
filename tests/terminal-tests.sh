@@ -7,11 +7,8 @@ tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/state/minimal"
 cat > "$tmp/bin/fastfetch" <<'MOCK'
 #!/usr/bin/env bash
-if [[ $* == *'/fastfetch/terminal-size.jsonc'* ]]; then
-    size_json='[{"type":"TerminalSize","result":{"columns":100,"rows":50,"width":800,"height":700}}]'
-    printf '%s\n' "${TERM_SIZE_JSON:-$size_json}"
-    exit 0
-fi
+size_json='[{"type":"TerminalSize","result":{"columns":100,"rows":50,"width":800,"height":700}}]'
+size_json=${TERM_SIZE_JSON:-$size_json}
 [[ $* == *'--format json'* && $* == *'/fastfetch/data.jsonc'* ]] || exit 2
 [[ $1 == --config && -f $2 ]] || exit 2
 disk_bytes=${DISK_BYTES:-'{"used":'"${DISK_USED:-96}"',"total":100}'}
@@ -23,7 +20,7 @@ if [[ -n ${LIVE_COUNTER:-} ]]; then
     uptime=$((7200000 + calls * 60000))
 fi
 cat <<JSON
-[{"type":"OS","result":{"prettyName":"Arch Linux"}},
+[${size_json:1:-1},{"type":"OS","result":{"prettyName":"Arch Linux"}},
  {"type":"Kernel","result":{"name":"Linux","release":"6.test"}},
  {"type":"Uptime","result":{"uptime":${uptime}}},
  {"type":"Packages","result":{"all":123}},

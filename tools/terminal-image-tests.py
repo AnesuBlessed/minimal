@@ -19,7 +19,7 @@ def run(extra=None, width=100, height=50, redirected=False, args=(), keys=None):
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, width * 8, height * 14))
     env = os.environ.copy()
     env.update(TERM="foot", TERM_NAME="foot", COLUMNS=str(width),
-               TERM_SIZE_JSON=json.dumps([{"result": {"columns": width, "rows": height,
+               TERM_SIZE_JSON=json.dumps([{"type": "TerminalSize", "result": {"columns": width, "rows": height,
                                                      "width": width * 8, "height": height * 14}}]))
     env["XDG_CACHE_HOME"] = os.path.join(tmp, "cache")
     env.pop("NO_COLOR", None)
