@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../core"
+import "../components" as Components
 
 PanelWindow {
     id: root
@@ -155,13 +156,13 @@ PanelWindow {
         width: caption.implicitWidth + 24
         height: 30
         radius: 15
-        color: selected ? Theme.primary : hover.hovered ? Theme.fillHover : Theme.fillSubtle
+        color: selected ? Theme.fillHover : hover.hovered ? Theme.fillSubtle : "transparent"
         Text {
             font.family: Typefaces.softMedium
             id: caption
             anchors.centerIn: parent
             text: chip.label
-            color: chip.danger ? Theme.error : chip.selected ? Theme.primaryText : Theme.surfaceText
+            color: chip.danger ? Theme.error : chip.selected ? Theme.surfaceText : Theme.surfaceVariantText
             font.pixelSize: 13
             font.weight: Font.Medium
         }
@@ -172,11 +173,9 @@ PanelWindow {
             onClicked: chip.clicked()
         }
     }
-    Rectangle {
+    Components.Surface {
         anchors.fill: parent
-        radius: 20
-        color: Theme.surface
-        border.color: Theme.hairline
+        border.width: Config.island.borderEnabled ? Config.island.borderThickness : 0
         Text {
             font.family: Typefaces.headingSemiBold
             id: title
@@ -284,14 +283,14 @@ PanelWindow {
                 width: list.width
                 height: 60
                 radius: 12
-                color: selected ? Qt.alpha(Theme.primary, 0.17) : over.hovered ? Theme.fillHover : "transparent"
-                border.color: selected ? Qt.alpha(Theme.primary, 0.65) : "transparent"
+                color: selected ? Qt.alpha(Theme.primary, 0.11) : over.hovered ? Theme.fillSubtle : "transparent"
+                border.color: selected ? Qt.alpha(Theme.primary, 0.26) : "transparent"
                 HoverHandler { id: over }
                 Rectangle {
                     x: 10; y: 10
                     width: 40; height: 40
                     radius: 10
-                    color: Theme.surfaceContainerHigh
+                    color: Theme.fillSubtle
                     Text {
                         font.family: Typefaces.soft
                         anchors.centerIn: parent

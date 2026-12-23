@@ -127,10 +127,16 @@ QtObject {
         // The agent replays an open request when the shell (re)connects;
         // one that vanished with the agent is gone.
         onConnectedChanged: {
-            if (connected)
-                root.reconnect.interval = 2000
-            else
+            if (connected) {
+                if (root.reconnect) {
+                    root.reconnect.stop()
+                    root.reconnect.interval = 2000
+                }
+            } else {
                 root.reset()
+                if (root.reconnect && root.socketPath)
+                    root.reconnect.start()
+            }
         }
     }
 
@@ -140,10 +146,12 @@ QtObject {
     property Timer reconnect: Timer {
         interval: 2000
         repeat: true
-        running: root.socketPath !== "" && !root.connected
+        // Socket aliases can disappear before the timer on shell reload.
+        // Start once after construction, then follow connection events.
+        Component.onCompleted: if (root.socketPath && !root.connected) start()
         onTriggered: {
             interval = Math.min(30000, interval * 2)
-            root.agent.connected = true
+            if (root.agent && !root.agent.connected) root.agent.connected = true
         }
     }
 }

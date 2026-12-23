@@ -20,6 +20,13 @@ hl.window_rule({
     enabled = hardware.blur == false,
 })
 
+-- Show the terminal at its final size as soon as the first frame arrives.
+hl.window_rule({
+    name = "minimal_foot_instant",
+    match = { class = "^(foot|footclient)$" },
+    no_anim = true,
+})
+
 -- Mobile Phone File Sharing & Volume Mount Dialogs
 hl.window_rule({
     name  = "mobile_transfer_dialogs",
@@ -83,10 +90,19 @@ hl.window_rule({
 hl.layer_rule({
     name  = "rofi_zero_anim",
     match = {
-        namespace = "^(rofi|minimal:launcher|minimal:clipboard)$",
+        namespace = "^(rofi|minimal:launcher)$",
     },
     no_anim      = true,
     blur         = false,
+})
+
+-- The clipboard uses the same material and blur cutoff as the Island.
+hl.layer_rule({
+    name = "minimal_clipboard",
+    match = { namespace = "^minimal:clipboard$" },
+    no_anim = true,
+    blur = true,
+    ignore_alpha = 0.5,
 })
 
 -- slurp (region selection for screenshots and recordings): appear at once,
