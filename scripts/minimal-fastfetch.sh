@@ -46,7 +46,8 @@ collect() {
           elif (.total | type) == "number" and (.free | type) == "number"
             and .free >= 0 and .free <= .total then .total - .free
           else null end | text),
-        (r("Disk")[0].bytes.total | text)
+        (r("Disk")[0].bytes.total | text),
+        (r("TerminalSize") | [.columns, .rows, .width, .height] | map(. // 0) | join(" "))
       ] | .[] | clean' <<< "$json" 2>/dev/null)
 }
 collect
@@ -245,13 +246,16 @@ portrait() {
     local cache="${XDG_CACHE_HOME:-$HOME/.cache}/minimal/foot" slot tmp key
     slot="$cache/portrait-$(((pixels / 8) % 4))"
     if [[ -f $slot && -O $slot && ! -L $slot && $slot -nt $source && $slot -nt ${BASH_SOURCE[0]} ]]; then
-        { IFS= read -r key && IFS= read -r -d '' image; } < "$slot" || :
+        # Read the cached frame in bulk and split off its size header.
+        image=$(< "$slot")
+        key=${image%%$'\n'*}
+        image=${image#*$'\n'}
         if [[ ${key:-} == "$pixels" && $image == $'\033P'*q*$'\033\\' && ${image:2:-2} != *[![:print:]]* ]]; then
             return
         fi
         image=''
     fi
-    image=$(magick "$source" -resize "${pixels}x${pixels}!" -colors 255 sixel:- 2>/dev/null) || image=''
+    image=$(magick "$source" -filter Triangle -resize "${pixels}x${pixels}!" +dither -colors 128 sixel:- 2>/dev/null) || image=''
     [[ $image == $'\033P'*q*$'\033\\' ]] || { image=''; return; }
     [[ -d $cache ]] || (umask 077; mkdir -p -- "$cache") 2>/dev/null || return
     [[ -O $cache && ! -L $cache ]] || return
@@ -267,8 +271,8 @@ side=0
 terminal_name=${data[6]:-}
 if [[ -n $A && ( ${TERM:-} == foot* || ${terminal_name,,} == foot || ${terminal_name,,} == footclient ) && -z ${TMUX:-} && -z ${STY:-} && -z ${SSH_CONNECTION:-} && -z ${SSH_TTY:-} ]] &&
    command -v magick >/dev/null 2>&1 && terminal_output; then
-    size_json=$(fastfetch --config "$here/terminal-size.jsonc" --format json 2>/dev/null) || size_json='[]'
-    read -r tc tr tw th < <(jq -r '.[0].result | [.columns // 0, .rows // 0, .width // 0, .height // 0] | @tsv' <<< "$size_json" 2>/dev/null)
+    # Read cell and pixel dimensions from the same snapshot as the system data.
+    read -r tc tr tw th <<< "${data[14]:-}"
     if [[ ${tc:-} =~ ^[0-9]+$ && ${tr:-} =~ ^[0-9]+$ && ${tw:-} =~ ^[0-9]+$ && ${th:-} =~ ^[0-9]+$ ]] &&
        (( tc >= cols && tr > 0 && tw > tc && th > tr && tc <= 10000 && tr <= 10000 && tw <= 100000 && th <= 100000 )); then
         # Integer geometry is conservative: the image never crosses the text.
