@@ -22,12 +22,12 @@ QtObject {
     // Hyprland's client JSON encodes true fullscreen as 1 and workspace-fill
     // (the `fullscreen, 1` dispatcher mode) as 2. Keep this distinction at
     // the service boundary so UI surfaces do not need to inspect IPC maps.
-    readonly property int focusedFullscreenMode: {
-        const mode = Number(focusedToplevel?.lastIpcObject?.fullscreen)
-        return Number.isFinite(mode) ? mode : 0
-    }
+    // Keep teardown safe when the compositor releases its focused toplevel
+    // before this singleton. Avoid calling JS on a disappearing object.
+    readonly property int focusedFullscreenMode: focusedToplevel?.lastIpcObject?.fullscreen ?? 0
     readonly property string focusedWindow: focusedToplevel?.title || ""
-    readonly property string focusedApplication: applicationName(focusedToplevel)
+    readonly property string focusedApplication: focusedToplevel
+        ? (applicationName(focusedToplevel) || "Application") : "Desktop"
     readonly property var occupiedWorkspaces: workspaces.filter(workspace =>
         (workspace?.toplevels?.values?.length || 0) > 0)
     readonly property var urgentWorkspaces: workspaces.filter(workspace => workspace?.urgent ?? false)
