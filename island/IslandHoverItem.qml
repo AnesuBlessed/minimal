@@ -128,8 +128,10 @@ Item {
                         clipCard: true
                         Image {
                             id: artworkImage
+                            objectName: "hover-media-artwork"
                             anchors.fill: parent
-                            source: MediaService.artwork
+                            source: mediaArtwork.visible ? MediaService.artwork : ""
+                            cache: false
                             sourceSize.width: 96
                             sourceSize.height: 96
                             asynchronous: true

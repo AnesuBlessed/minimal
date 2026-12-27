@@ -479,7 +479,7 @@ QtObject {
     // and the history sample (CPU, network).
     // Only sample history while hidden. CPU and network rates are averages
     // over the elapsed interval. Fill the matching number of graph points.
-    readonly property int historyHiddenFactor: BatteryService.onBattery ? 10 : 5
+    readonly property int historyHiddenFactor: BatteryService.onBattery ? 15 : 10
     property Timer metricsTimer: Timer {
         interval: root.consumerVisible ? Config.system.metricsInterval
             : Config.system.metricsInterval * root.historyHiddenFactor

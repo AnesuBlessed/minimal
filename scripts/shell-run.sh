@@ -153,7 +153,10 @@ while :; do
     hyprland_alive || exit 0
     [[ $previous_signature == "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || continue
     if ! too_many; then
-        note "restarted after exit $status"
+        # A boot ID distinguishes a shell recovery from a machine reboot.
+        boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo unknown)
+        available=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null)
+        note "restarted after exit $status (boot $boot, available ${available:-?} MiB)"
         continue
     fi
     failures=()

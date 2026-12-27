@@ -58,7 +58,7 @@ Item {
                 visible: status === Image.Ready
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                cache: true
+                cache: false
             }
 
             Text {
