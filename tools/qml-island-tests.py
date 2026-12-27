@@ -156,6 +156,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             width: 470; height: 54
             monitor: ({ activeWorkspace: { id: 1 } })
             function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
+            function setArtwork(value) { MediaService.artwork = value }
             function setAwake(value) { IdleService.inhibited = value }
         }
     ''')
@@ -315,6 +316,17 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     window.show()
     hover.setScales(1.3)
     QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
+    # Artwork starts hidden until the first image loads. Only its container
+    # should gate the source, so closing and reopening hover can load it again.
+    artwork = find_visual(hover, "hover-media-artwork")
+    cover = base / "cover.ppm"
+    cover.write_bytes(b"P6\n1 1\n255\nabc")
+    hover.setArtwork(cover.as_uri())
+    assert artwork.property("source").toLocalFile() == str(cover)
+    hover.setVisible(False)
+    assert artwork.property("source").isEmpty()
+    hover.setVisible(True)
+    assert artwork.property("source").toLocalFile() == str(cover)
     # Keep awake only takes hover space while it is actually on.
     assert not find_visual(hover, "hover-item-KeepAwake").property("visible"), "idle keep-awake shown"
     hover.setAwake(True)
