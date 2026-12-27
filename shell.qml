@@ -215,6 +215,32 @@ ShellRoot {
         }
     }
 
+    // No permanent cleaner process. Leave login alone, then check every
+    // six hours at idle I/O priority. An overlapping scan can wait.
+    Process {
+        id: cacheCare
+        command: ["nice", "-n", "19", "ionice", "-c", "3", "bash",
+            Quickshell.shellDir + "/scripts/cache-care.sh", "--auto"]
+        onExited: code => {
+            if (code !== 0)
+                console.warn("Minimal: cache maintenance skipped, check minimal-doctor")
+        }
+    }
+    Timer {
+        interval: 90000
+        running: true
+        onTriggered: {
+            cacheCare.running = true
+            cacheInterval.start()
+        }
+    }
+    Timer {
+        id: cacheInterval
+        interval: 6 * 60 * 60 * 1000
+        repeat: true
+        onTriggered: if (!cacheCare.running) cacheCare.running = true
+    }
+
     // Also prepares the directory for existing installations after an update.
     Process {
         id: wallpaperLibrary

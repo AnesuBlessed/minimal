@@ -180,7 +180,7 @@ suite_idle() { bash tests/idle-tests.sh; }
 suite_power() { bash tests/power-tests.sh; }
 suite_audio() { bash tests/audio-tests.sh; }
 suite_away() { bash tests/away-tests.sh; }
-suite_care() { bash tests/care-tests.sh; }
+suite_care() { bash tests/care-tests.sh && bash tests/cache-care-tests.sh; }
 suite_session() { bash tests/session-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {

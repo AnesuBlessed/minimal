@@ -72,6 +72,9 @@ report() {
             | grep -E -i 'error|warn|unavailable|failed|cannot|illegal' | tail -n 60
     fi
 
+    section "Minimal cache (preview only)"
+    run bash "$ROOT/scripts/cache-care.sh" --report
+
     section "Performance (5 s sample)"
     run bash "$ROOT/scripts/perf-snapshot.sh" 5
 

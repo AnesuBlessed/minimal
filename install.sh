@@ -890,7 +890,7 @@ if [[ ! -f "$CONFIG_HOME/minimal/settings.json" ]]; then
   },
   "island": {
     "topMargin": 5,
-    "reservedSpace": 23,
+    "reservedSpace": 28,
     "dormantWidth": 214,
     "autoHide": false,
     "showRevealLip": true,
