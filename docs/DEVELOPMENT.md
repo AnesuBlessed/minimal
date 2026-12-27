@@ -24,6 +24,15 @@ The physical desktop test runs on real hardware; performance measurements and fo
 - **Benchmark audit:** `scripts/bench.sh` now uses `getconf CLK_TCK` for CPU percentages and labels the measured voluntary context-switch count `vol_cs`, not wakeups. `tests/bench-tests.sh` covers the arithmetic with a non-100-Hz mock clock.
 - **Review hardening:** addressed applicable Sourcery findings around stale confirmation tokens, interrupted Keep/recovery, saved-layout migration and size limits, startup/hotplug retry, stale display records, accessibility actions, backup permissions and test coverage. The existing connectivity row already had keyboard handlers; Qt source shows a target-null `DragHandler` reports scene-space deltas, so the existing scene-to-canvas conversion was retained.
 
+## Background work and memory
+
+- The supervisor starts each shell in its own process group. Keep detached user applications outside that group so they survive a shell restart.
+- One `minimal-native watch` process handles daemon recovery and runs independent library and Rofi inotify loops. A failed worker retries in 60 seconds. Library changes still emit `LIBRARY=changed`.
+- Clipboard confirmations use the shell control socket and fall back to `notify-send` when delivery fails. A cached thumbnail is optional.
+- The weather clock sleeps while hidden or unavailable. The scale preview updates once per second while its independent watchdog owns the deadline. Audio bars animate at 20 Hz.
+- The greeter ships the Minimal preset and uses its installed fonts. Keep the repository license and `sddm/silent/fonts/OFL.txt`.
+- Large RGB and RGBA wallpapers downsample from the centred viewport without allocating a full crop. The avatar PNG is encoded once for both destinations. Standalone video palette extraction scales the frame to 192 × 192 before the 48 × 48 seed calculation. This can slightly change sampled colours.
+
 ## Important paths and ownership
 
 | Area | Main files |
@@ -113,9 +122,10 @@ System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
 them, then wait 20 seconds before each sample. Repeat three times with the
 same display resolution and library. The Island keeps Home ready, releases
 secondary views 15 seconds after closing, and loads only the selected detail
-tab. After startup the shell asynchronously compiles Settings, Weather
-and Controls once, without creating hidden page instances. Compare
-at-rest samples separately from peaks while the picker is open.
+tab. Pages compile asynchronously on first use instead of eager background
+compilation of Settings, Weather and Controls after startup, so a page that
+is never opened costs no parse work or retained object. Compare at-rest
+samples separately from peaks while the picker is open.
 
 The supervisor sets a jemalloc policy for Quickshell and its child processes.
 It uses one arena, limits thread caching to allocations up to 4 KiB,

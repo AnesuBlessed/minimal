@@ -298,11 +298,9 @@ fn cached_seed() -> Option<String> {
 /// Seeds a video wallpaper from a decoded frame; falls back to the last working
 /// seed when ffmpeg is unavailable so animated walls never reset the theme.
 fn video_seed(path: &Path) -> Option<String> {
-    if !exists("ffmpeg") {
-        return None;
-    }
+    // Only the seed needs this frame. Bound the PNG before decoding in Rust.
     let frame = cache().join(format!("video-seed-{}.png", std::process::id()));
-    let ok = ffmpeg_frame(path, &frame, "1", &[]);
+    let ok = ffmpeg_frame(path, &frame, "1", &["-vf", "scale=192:192:flags=area"]);
     let seed = if ok {
         image::open(&frame).ok().map(|img| seed_from_image(&img))
     } else {

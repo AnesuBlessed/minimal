@@ -274,20 +274,32 @@ fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> Cow<'_, DynamicIm
     let scale = (f64::from(w) / f64::from(width)).min(f64::from(h) / f64::from(height));
     let crop_w = ((f64::from(width) * scale).round() as u32).clamp(1, w);
     let crop_h = ((f64::from(height) * scale).round() as u32).clamp(1, h);
-    let source = if (crop_w, crop_h) == (w, h) {
+    let x = (w - crop_w) / 2;
+    let y = (h - crop_h) / 2;
+    // Downsample directly from a borrowed viewport. A 5K source can
+    // otherwise keep another ~40 MiB crop alive during the final resize.
+    let source = if crop_w > width.saturating_mul(2) && crop_h > height.saturating_mul(2) {
+        let (tw, th) = (width * 2, height * 2);
+        let small =
+            match img {
+                DynamicImage::ImageRgb8(pixels) => DynamicImage::ImageRgb8(
+                    image::imageops::thumbnail(&*pixels.view(x, y, crop_w, crop_h), tw, th),
+                ),
+                DynamicImage::ImageRgba8(pixels) => DynamicImage::ImageRgba8(
+                    image::imageops::thumbnail(&*pixels.view(x, y, crop_w, crop_h), tw, th),
+                ),
+                _ if (crop_w, crop_h) == (w, h) => img.thumbnail_exact(tw, th),
+                _ => img.crop_imm(x, y, crop_w, crop_h).thumbnail_exact(tw, th),
+            };
+        Cow::Owned(small)
+    } else if (crop_w, crop_h) == (w, h) {
         Cow::Borrowed(img)
     } else {
-        Cow::Owned(img.crop_imm((w - crop_w) / 2, (h - crop_h) / 2, crop_w, crop_h))
+        Cow::Owned(img.crop_imm(x, y, crop_w, crop_h))
     };
-    if (crop_w, crop_h) == (width, height) {
+    if source.dimensions() == (width, height) {
         return source;
     }
-    // Keep Lanczos work bounded for high-resolution photos.
-    let source = if crop_w > width * 2 && crop_h > height * 2 {
-        Cow::Owned(source.thumbnail_exact(width * 2, height * 2))
-    } else {
-        source
-    };
     Cow::Owned(source.resize_exact(width, height, FilterType::Lanczos3))
 }
 
@@ -344,9 +356,10 @@ fn stage_small_images(
     let fitted = if img_w > tile_w * 4 && img_h > tile_h * 4 {
         img.thumbnail(tile_w * 2, tile_h * 2)
             .resize(tile_w, tile_h, FilterType::Lanczos3)
-            .to_rgba8()
+            .into_rgba8()
     } else {
-        img.resize(tile_w, tile_h, FilterType::Lanczos3).to_rgba8()
+        img.resize(tile_w, tile_h, FilterType::Lanczos3)
+            .into_rgba8()
     };
     let mut tile = image::RgbaImage::new(tile_w, tile_h);
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
@@ -409,13 +422,14 @@ fn stage_small_images(
                 .resize_exact(256, 256, FilterType::Lanczos3)
         }
     };
-    let avatar_path = cache_dir.join("avatar.png");
-    stage_image(tx, &avatar, &avatar_path)?;
+    let mut png = Vec::new();
+    avatar.write_with_encoder(png_encoder(&mut png))?;
+    tx.stage(&cache_dir.join("avatar.png"), &png)?;
     // SDDM's greeter runs as its own user and cannot read $HOME, so the
     // avatar (like the lock background) is mirrored into a shared path.
     let shared_dir = shared();
     if shared_dir.is_dir() {
-        stage_image(tx, &avatar, &shared_dir.join("avatar.png"))?;
+        tx.stage(&shared_dir.join("avatar.png"), &png)?;
     }
 
     Ok(())
@@ -434,6 +448,20 @@ fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> R
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn downsampling_a_view_matches_a_copied_crop() {
+        let rgba = DynamicImage::ImageRgba8(image::RgbaImage::from_fn(301, 180, |x, y| {
+            image::Rgba([x as u8, y as u8, (x * y) as u8, (x + y) as u8])
+        }));
+        for img in [DynamicImage::ImageRgb8(rgba.to_rgb8()), rgba] {
+            let expected = img
+                .crop_imm(30, 0, 240, 180)
+                .thumbnail_exact(80, 60)
+                .resize_exact(40, 30, FilterType::Lanczos3);
+            assert_eq!(fill_screen(&img, 40, 30).as_ref(), &expected);
+        }
+    }
 
     #[test]
     fn screen_uses_the_centre_of_both_portraits_and_panoramas() {
