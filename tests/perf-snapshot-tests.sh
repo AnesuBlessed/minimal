@@ -6,6 +6,8 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 proc="$tmp/proc"
+export MINIMAL_SYSFS="$tmp/sys"
+export TEST_THROTTLE="$MINIMAL_SYSFS/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count"
 mkdir -p "$tmp/bin"
 for pid in 123 124 200 201; do mkdir -p "$proc/$pid"; done
 
@@ -55,6 +57,7 @@ esac
 MOCK
 cat > "$tmp/bin/sleep" <<'MOCK'
 #!/usr/bin/env bash
+if [[ -f $TEST_THROTTLE ]]; then echo 15 > "$TEST_THROTTLE"; fi
 # Simulate five unrelated process starts during the one-second sample.
 read -r _ count < "$MINIMAL_PROC/stat"
 printf 'processes %s\n' "$((count + 5))" > "$MINIMAL_PROC/stat"
@@ -74,8 +77,19 @@ grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
 grep -qx 'new_processes_per_minute=300' <<< "$output"
 grep -qx 'shell_helpers=1' <<< "$output"
+fan=$MINIMAL_SYSFS/class/hwmon/hwmon0/fan1
+zone=$MINIMAL_SYSFS/class/thermal/thermal_zone0
+mkdir -p "${TEST_THROTTLE%/*}" "${fan%/*}" "$zone"
+echo 12 > "$TEST_THROTTLE"
+echo 'Processor Fan' > "${fan}_label"
+echo 0 > "${fan}_input"
+echo x86_pkg_temp > "$zone/type"
+echo 81000 > "$zone/temp"
 details=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" bash "$ROOT/scripts/perf-snapshot.sh" 1)
 grep -Fq 'minimal-native  CPU 0.0%  PSS 2048 KiB' <<< "$details"
+grep -Fq '3 new throttle events (15 since boot)' <<< "$details"
+grep -Fq '81 C at sample end' <<< "$details"
+grep -Fq '0 RPM reported at sample end' <<< "$details"
 # Only the detached wallpaper daemon on this display belongs in the sample.
 for pid in 202 203; do
     mkdir "$proc/$pid"

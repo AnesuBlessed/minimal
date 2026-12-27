@@ -191,6 +191,37 @@ read_forks() {
     done < "$proc/stat"
 }
 
+# Read sensors only for an explicit human-readable snapshot. A historical
+# throttle count alone says nothing about stalls during this sample.
+sys=${MINIMAL_SYSFS:-/sys}
+throttle=$sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count
+before=""
+if ! $kv && [[ -r $throttle ]]; then
+    read -r before 2>/dev/null < "$throttle" || before=""
+fi
+
+print_thermals() {
+    local path kind value after
+    if [[ $before =~ ^[0-9]+$ && -r $throttle ]] &&
+        read -r after 2>/dev/null < "$throttle" &&
+        [[ $after =~ ^[0-9]+$ ]] && (( after >= before )); then
+        printf 'CPU package     %s new throttle events (%s since boot)\n' "$((after - before))" "$after"
+    fi
+    for path in "$sys"/class/thermal/thermal_zone*; do
+        read -r kind 2>/dev/null < "$path/type" || continue
+        [[ $kind == x86_pkg_temp ]] || continue
+        read -r value 2>/dev/null < "$path/temp" || continue
+        [[ $value =~ ^[0-9]+$ ]] && printf 'CPU temperature %s C at sample end\n' "$((value / 1000))"
+        break
+    done
+    for path in "$sys"/class/hwmon/hwmon*/fan*_label; do
+        read -r kind 2>/dev/null < "$path" || continue
+        [[ $kind == "Processor Fan" || $kind == "CPU Fan" ]] || continue
+        read -r value 2>/dev/null < "${path%_label}_input" || continue
+        [[ $value =~ ^[0-9]+$ ]] && printf 'CPU fan         %s RPM reported at sample end\n' "$value"
+    done
+}
+
 main_pid=$(shell_pid || true)
 ticks_per_second=$(getconf CLK_TCK 2>/dev/null || echo 100)
 collect_session_pids
@@ -285,6 +316,7 @@ else
     printf 'shell helpers   %s direct children\n' "${helpers:-?}"
     if (( helpers > 0 )); then printf '%s\n' "${helper_rows[@]}"; fi
 fi
+print_thermals
 if [[ -r $proc/pressure/memory ]]; then
     awk '$1 == "some" {print "memory pressure " $2, $3, $4 " (%)"}' "$proc/pressure/memory"
 fi

@@ -264,13 +264,21 @@ QtObject {
         SettingsStore.resetDisplays()
     }
 
-    // Hyprland often publishes both versions of a focus event together.
-    // Request one window snapshot per event-loop turn.
-    readonly property var windowEvents: ["activewindow", "activewindowv2", "closewindow",
+    // Hyprland also sends the activewindow pair on title changes. The v2
+    // address distinguishes a real focus switch from terminal progress.
+    // Quickshell still publishes titles through the live toplevel.
+    property string lastFocusAddress: ""
+    readonly property var windowEvents: ["closewindow",
         "focusedmon", "focusedmonv2", "fullscreen", "openwindow", "urgent",
         "workspace", "workspacev2"]
     readonly property var topologyEvents: ["monitoradded", "monitoraddedv2",
         "monitorremoved", "monitorremovedv2", "configreloaded"]
+    function focusMoved(address: string): bool {
+        if (address === lastFocusAddress)
+            return false
+        lastFocusAddress = address
+        return true
+    }
     function refreshWindows(): void {
         Hyprland.refreshToplevels()
     }
@@ -281,7 +289,8 @@ QtObject {
         function onActiveToplevelChanged(): void { root.contextChanged() }
         function onRawEvent(event): void {
             if (event.name === "closewindow") root.windowClosed()
-            if (root.windowEvents.indexOf(event.name) !== -1) {
+            if (event.name === "activewindowv2" ? root.focusMoved(event.data)
+                    : root.windowEvents.indexOf(event.name) !== -1) {
                 Qt.callLater(root.refreshWindows)
                 root.contextChanged()
             }

@@ -479,7 +479,8 @@ QtObject {
         path: StandardPaths.writableLocation(StandardPaths.GenericStateLocation)
             + "/minimal/weather.json"
         blockLoading: true
-        blockWrites: true
+        // A forecast refresh must not wait for a disk write on the UI thread.
+        blockWrites: false
         atomicWrites: true
         printErrors: false
         onLoaded: root.loadCache(text())

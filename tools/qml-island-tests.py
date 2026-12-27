@@ -249,16 +249,29 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         app.processEvents()
         return obj
 
+    def loaded_tab(panel, name):
+        loader = panel.findChild(QObject, "page-" + name)
+        assert loader is not None and loader.property("active"), name
+        for _ in range(200):
+            if loader.property("item") is not None:
+                return loader
+            QTest.qWait(10)
+        raise AssertionError(f"Timed out loading {name}")
+
     for page in ("weather", "calendar", "media-center", "system", "battery"):
         obj = make("panels/InsightCenter.qml", {"selectedPage": page, "width": 700, "height": 260})
-        loader = obj.findChild(QObject, "page-" + page)
-        assert loader is not None and loader.property("active") and loader.property("item") is not None, page
+        loader = loaded_tab(obj, page)
+        assert loader.property("asynchronous")
         for other in ("weather", "calendar", "media-center", "system", "battery"):
             if other != page:
                 assert obj.findChild(QObject, "page-" + other).property("item") is None, other
+        # Rapid changes must not revive a cancelled tab after the last click.
+        obj.setProperty("selectedPage", "system")
+        obj.setProperty("selectedPage", "weather")
         obj.setProperty("selectedPage", "calendar")
-        app.processEvents()
-        assert obj.findChild(QObject, "page-calendar").property("item") is not None
+        loaded_tab(obj, "calendar")
+        for cancelled in ("system", "weather"):
+            assert obj.findChild(QObject, "page-" + cancelled).property("item") is None
         if page != "calendar":
             assert loader.property("item") is None, page
         obj.setProperty("visible", False)
@@ -269,7 +282,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         battery_harness.setProperty("hasBattery", has_battery)
         app.processEvents()
         obj = make("panels/InsightCenter.qml", {"selectedPage": "battery", "width": 700, "height": 260})
-        item = obj.findChild(QObject, "page-battery").property("item")
+        item = loaded_tab(obj, "battery").property("item")
         assert item is not None and item.objectName() == stub, (has_battery, item and item.objectName())
         label = obj.property("pages").property(4).property("label").toString()
         assert label == ("Battery" if has_battery else "Power"), label
