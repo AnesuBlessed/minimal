@@ -215,17 +215,13 @@ PanelWindow {
                 ? Math.ceil(notificationStack.overflowItem.height) : 0
         }
     }
-    // Preserve the original resting reservation; the hover view may overlay
-    // windows rather than permanently reducing their available space.
+    // Reserve only the resting geometry across transitions. Hovering and
+    // opening panels must not move the windows underneath a taller pill.
     exclusiveZone: monitorEnabled
             && !islandController.revealOnly
             && !(Config.island.autoHide
                 && islandController.overlayWithoutReservation)
-        ? Config.island.reservedSpace
-            + (islandController.visualState === islandController.dormant
-                ? Config.island.restHeightIncrease
-                : islandController.visualState === islandController.hover
-                    ? Config.island.hoverHeightIncrease : 0)
+        ? Config.island.reservedSpace + Config.island.restHeightIncrease
         : 0
 
     // One namespace per material, so a Hyprland layer rule can treat Glass

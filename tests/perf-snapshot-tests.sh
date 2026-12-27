@@ -89,7 +89,7 @@ details=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" bash "$ROOT/scripts/perf-sn
 grep -Fq 'minimal-native  CPU 0.0%  PSS 2048 KiB' <<< "$details"
 grep -Fq '3 new throttle events (15 since boot)' <<< "$details"
 grep -Fq '81 C at sample end' <<< "$details"
-grep -Fq '0 RPM reported at sample end' <<< "$details"
+grep -Fq '0 RPM reported at sample end (onboard only, excludes USB cooling)' <<< "$details"
 # Only the detached wallpaper daemon on this display belongs in the sample.
 for pid in 202 203; do
     mkdir "$proc/$pid"

@@ -102,12 +102,11 @@ QtObject {
     readonly property QtObject island: QtObject {
         readonly property int topMargin: SettingsStore.numberValue(
             "island", "topMargin", 5, 0, 16)
-        // Hyprland adds gaps_out (8 px) and the 1 px border below the
-        // exclusive zone, so 23 + 9 - dormantHeight (28) leaves four pixels
-        // between the resting pill and tiled windows. The top margin shifts
-        // the pill and reserved zone together.
+        // Reserve the resting height. With Minimal's gaps_out this leaves
+        // 8 px to the outside of the tiled window border. The top margin
+        // and custom resting height shift the pill and reservation together.
         readonly property int reservedSpace: SettingsStore.numberValue(
-            "island", "reservedSpace", 23, 20, 52)
+            "island", "reservedSpace", 28, 20, 52)
         readonly property int dormantWidth: SettingsStore.numberValue(
             "island", "dormantWidth", 214, 150, 320)
         readonly property int restHeightIncrease: SettingsStore.numberValue(

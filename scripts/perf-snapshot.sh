@@ -218,7 +218,7 @@ print_thermals() {
         read -r kind 2>/dev/null < "$path" || continue
         [[ $kind == "Processor Fan" || $kind == "CPU Fan" ]] || continue
         read -r value 2>/dev/null < "${path%_label}_input" || continue
-        [[ $value =~ ^[0-9]+$ ]] && printf 'CPU fan         %s RPM reported at sample end\n' "$value"
+        [[ $value =~ ^[0-9]+$ ]] && printf 'Fan sensor      %s RPM reported at sample end (onboard only, excludes USB cooling)\n' "$value"
     done
 }
 

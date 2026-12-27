@@ -203,8 +203,26 @@ Delete** asks before clearing all history. **Esc** cancels or closes the panel.
 Image previews load after the searchable list. The standalone Rofi fallback
 (`MINIMAL_CLIPBOARD_ROFI=1`) keeps its original immediate clear shortcut.
 
-For
-updates, backups, troubleshooting and more shortcuts, see the
+## Workspace spacing and cache care
+
+The resting Island leaves an 8 px gap above tiled windows with the default
+Hyprland gaps. Adjust **Workspace clearance** under Island placement.
+Auto-hide gives that space back when the Island hides.
+
+Minimal checks its own cache 90 seconds after the shell starts and every six
+hours thereafter. Above 128 MiB it aims for 96 MiB. With less than 2 GiB
+free on the cache filesystem those thresholds drop to 32 and 24 MiB.
+It considers old Quickshell compiler files, abandoned temporary files and
+wallpaper previews absent from the picker index for cleanup. A preview must
+also be at least a week old with no recorded access in that week.
+
+These are soft limits. Indexed previews, launcher history, clipboard data,
+lock-screen images, themes and unknown files stay in place. The cleaner
+never touches the rest of your desktop cache or the checkout's Cargo target.
+Run `bash scripts/cache-care.sh --report` to preview a pass without deleting
+anything. The same summary appears in `minimal-doctor`.
+
+For updates, backups, troubleshooting and more shortcuts, see the
 [installation guide](INSTALL.md).
 
 ---
