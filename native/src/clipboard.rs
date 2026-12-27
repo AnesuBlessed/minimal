@@ -125,6 +125,58 @@ fn clipboard_mime(data: &[u8]) -> Option<&'static str> {
     Some("text/plain;charset=utf-8")
 }
 
+fn control_clean(value: &str) -> String {
+    // The shell control protocol is one line. Clipboard previews are already
+    // flattened, but never let a control byte inject another command.
+    value
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect()
+}
+
+/// Sends a shell-generated clipboard card over the already running shell's
+/// control socket. This avoids forking notify-send (and locking libnotify's
+/// shared library in) for every copy action. Returns false when the shell is
+/// absent, stale, or not ours, so the caller can fall back to notify-send.
+fn send_shell_notice_to(path: &Path, icon: &str, message: &str) -> bool {
+    use std::os::unix::{
+        fs::{FileTypeExt, MetadataExt},
+        net::UnixStream,
+    };
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(_) => return false,
+    };
+    extern "C" {
+        fn geteuid() -> u32;
+    }
+    // Never hand a clipboard preview to another user or a non-socket path.
+    if !metadata.file_type().is_socket() || metadata.uid() != unsafe { geteuid() } {
+        return false;
+    }
+    let mut stream = match UnixStream::connect(path) {
+        Ok(stream) => stream,
+        Err(_) => return false,
+    };
+    if stream
+        .set_write_timeout(Some(Duration::from_millis(50)))
+        .is_err()
+    {
+        return false;
+    }
+    let line = format!(
+        "notify clipboard\t{}\t{}\n",
+        control_clean(icon),
+        control_clean(message)
+    );
+    stream.write_all(line.as_bytes()).is_ok()
+}
+
+fn shell_control_socket() -> Option<PathBuf> {
+    let runtime = env::var_os("XDG_RUNTIME_DIR").filter(|value| !value.is_empty())?;
+    Some(PathBuf::from(runtime).join("minimal-shell.sock"))
+}
+
 /// Confirms a copy from the clipboard history with a desktop notification,
 /// so it shows as an Island card and stays in the notification history.
 /// `row` is the raw cliphist row (`id<TAB>preview`). Use an image thumbnail
@@ -133,6 +185,23 @@ fn notify_copied(row: &[u8]) {
     let row = String::from_utf8_lossy(row).into_owned();
     let (id, preview) = row.split_once('\t').unwrap_or(("", row.as_str()));
     let (id, preview) = (id.trim(), preview.trim());
+    let icon = if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
+        // Never decode the original a second time just to decorate a toast.
+        let path = cache().join("clipboard-thumbs").join(format!("{id}.png"));
+        path.is_file().then_some(path)
+    } else {
+        None
+    };
+    let message = copy_message(preview);
+    if let Some(socket) = shell_control_socket() {
+        if send_shell_notice_to(
+            &socket,
+            icon.as_ref().map_or("", |path| path.to_str().unwrap_or("")),
+            &message,
+        ) {
+            return;
+        }
+    }
     let mut command = Command::new("notify-send");
     // A copy is something you just did: the card confirms it silently.
     command.args([
@@ -143,14 +212,10 @@ fn notify_copied(row: &[u8]) {
         "-h",
         "boolean:suppress-sound:true",
     ]);
-    if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
-        // Never decode the original a second time just to decorate a toast.
-        let icon = cache().join("clipboard-thumbs").join(format!("{id}.png"));
-        if icon.is_file() {
-            command.arg("-i").arg(icon);
-        }
+    if let Some(icon) = icon {
+        command.arg("-i").arg(icon);
     }
-    command.arg("Clipboard").arg(copy_message(preview));
+    command.arg("Clipboard").arg(message);
     let _ = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -601,6 +666,32 @@ mod tests {
             copy_message("[[ binary data 449 KiB png 1280x720 ]]"),
             "Copied Image · 1280×720 · 449 KiB"
         );
+    }
+
+    #[test]
+    fn shell_notice_uses_control_socket_and_sanitizes_lines() {
+        use std::io::Read;
+        use std::os::unix::net::UnixListener;
+        let dir = std::env::temp_dir().join(format!("minimal-notice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let socket = dir.join("minimal-shell.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut body = String::new();
+            conn.read_to_string(&mut body).unwrap();
+            body
+        });
+        assert!(send_shell_notice_to(
+            &socket,
+            "/tmp/icon.png",
+            "Copied\n“text”"
+        ));
+        let received = server.join().unwrap();
+        assert_eq!(received, "notify clipboard\t/tmp/icon.png\tCopied “text”\n");
+        assert!(!send_shell_notice_to(&dir.join("missing.sock"), "", "x"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

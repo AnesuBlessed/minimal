@@ -1041,8 +1041,8 @@ grep -Fq 'rofi-drun-desktop.cache.dirty' "$ROOT/native/minimal-ctl.c" || \
 if grep -Eq '\b(opendir|readdir|fstatat)\b' "$ROOT/native/minimal-ctl.c"; then
     fail 'launcher hot path must not enumerate application directories'
 fi
-grep -Fq '"rofi", "cache-watch"' "$ROOT/shell.qml"
-grep -Fq '"cache-watch" => rofi_cache_watch::watch()' "$ROOT/native/src/main.rs"
+grep -Fq '"/build/minimal-native", "watch"' "$ROOT/shell.qml"
+grep -Fq '"watch" => watch::watch()' "$ROOT/native/src/main.rs"
 grep -Fq 'is_desktop_entry' "$ROOT/native/src/rofi_cache_watch.rs"
 # Keep the clipboard on the top-right with a negative screen-coordinate
 # offset: positive x moves it beyond the edge in Rofi's Wayland backend.
@@ -1377,6 +1377,10 @@ updates.showCard('One', 'Local', 'Minimal', 1);
 assert.equal(released, 1);
 assert.equal(updates.current, null);
 assert.equal(updates.history.length, 1);
+updates.SoundService.heard = [];
+updates.showClipboard('Copied “x”', '/tmp/thumb.png');
+assert.equal(updates.history[0].image, '/tmp/thumb.png');
+assert.equal(JSON.stringify(updates.SoundService.heard), '[[false,{"suppress-sound":true}]]');
 const batch = n => Array.from({length:n}, (_,id)=>({id,active:true,unread:true,
   source:{dismiss(){released++}}}));
 updates.history = batch(30);
@@ -1596,6 +1600,9 @@ for (const panel of ['AppLauncher', 'ClipboardPanel']) {
   assert(ui.includes('font.family: Typefaces.soft'), panel + ' should use Island typography');
 }
 assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewarm');
+const shellSource = fs.readFileSync(process.env.ROOT + '/shell.qml', 'utf8');
+assert(!/createComponent\(.*panels\//.test(shellSource),
+  'large pages must compile asynchronously on demand, not eagerly at startup');
 assert(pageLoadingSource.includes('root.warmPages = root.keepHome ? { "overview": true } : {}'),
   'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
@@ -3244,6 +3251,12 @@ grep -q 'blurProbe.running = true' \
     < <(grep -A6 'function onTopologyChanged' "$ROOT/shell.qml") \
     || fail "a config reload must re-probe the blur"
 
+# Clipboard copy confirmation goes to the shell control socket (no per-copy
+# notify-send fork) and the shell renders the same silent card.
+grep -Fq 'notify clipboard\t' "$ROOT/native/src/clipboard.rs"
+grep -Fq 'send_shell_notice_to' "$ROOT/native/src/clipboard.rs"
+grep -Fq 'command.startsWith("notify clipboard\t")' "$ROOT/core/ShellActions.qml"
+grep -Fq 'NotificationService.showClipboard(' "$ROOT/core/ShellActions.qml"
 # clipboard-wipe.sh asks before clearing the history: the notification card's
 # "Clear all" action, a zenity dialog when the server has no buttons, and an
 # ignored question all keep the history; cliphist wipe runs only on a yes.
@@ -3494,7 +3507,7 @@ assert "launcher_slice_rect(" in alignment
 PY
 grep -Fq 'border:                      1px;' "$ROOT/rofi/launcher.rasi" || fail "launcher crop geometry and Rofi border must stay in sync"
 # New library files are thumbnailed when they land, and the shell reloads.
-grep -F '"wallpaper", "library-watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
+grep -F '"/build/minimal-native", "watch"' "$ROOT/shell.qml" >/dev/null || fail "shell must watch the library"
 grep -F 'WallpaperService.thumbnailRevision++' "$ROOT/shell.qml" >/dev/null || fail "library changes must refresh cached cards"
 if grep -Eq 'property var wallpapers:|discoveryProcess|"wallpaper", "list"' "$ROOT/services/WallpaperService.qml"; then
     fail "the idle shell must not duplicate the picker's wallpaper index"
@@ -3548,7 +3561,7 @@ cat > "$sc/bin/pgrep" <<'MOCK'
 #!/usr/bin/env bash
 case "$*" in
     *-ax\ awww-daemon*) echo '42 awww-daemon --quiet' ;;
-    *library-watch*) echo 43 ;;
+    *minimal-native*watch*) echo 43 ;;
     *-x\ pipewire*) echo 44 ;;
     *-x\ hypridle*) echo 45 ;;
     *minimal-native*usbd*) echo 46 ;;

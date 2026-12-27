@@ -15,6 +15,7 @@ mod thumbs;
 mod transaction;
 mod wallpaper;
 mod wallpaper_align;
+mod watch;
 
 use config::*;
 use std::io::{self, Write};
@@ -119,6 +120,7 @@ fn dispatch(args: &[String]) -> Result {
         "clipboard-previews" => clipboard::previews(rest),
         "clipboard-mode" => clipboard::clipboard_mode(),
         "lock-hover" => lock_hover::watch(),
+        "watch" => watch::watch(),
         "wallpaper" => {
             let sub = rest.first().map(String::as_str).unwrap_or("list");
             match sub {
@@ -274,6 +276,9 @@ fn dispatch(args: &[String]) -> Result {
             println!("  wallpaper probe                 Report wallpaper daemon availability");
             println!("  wallpaper recover               Recover an interrupted wallpaper or theme update");
             println!("  wallpaper current               Print the active wallpaper path");
+            println!(
+                "  watch                           Run the resident wallpaper/library/Rofi watcher"
+            );
             println!("  wallpaper watch                 Restart the wallpaper daemon if it exits");
             println!("  wallpaper thumbs [--force]      Generate picker thumbnails");
             println!("  wallpaper library               Create and seed the wallpaper folder");

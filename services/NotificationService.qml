@@ -251,7 +251,7 @@ QtObject {
     // Post a card straight from the shell, without a D-Bus sender: the
     // what's-new notice after an update. It becomes a normal history entry
     // (and pops up when popups are on), exactly like a real notification.
-    function showCard(title: string, body: string, appName: string, urgency): void {
+    function showCard(title: string, body: string, appName: string, urgency, image, silent): void {
         const critical = urgency === NotificationUrgency.Critical
         const shouldPresent = critical ? Config.notifications.allowCriticalAlerts
             : Config.notifications.showPopups && !doNotDisturb
@@ -261,7 +261,7 @@ QtObject {
             appName: String(appName || "Minimal").slice(0, 200),
             appIcon: "",
             desktopEntry: "",
-            image: "",
+            image: String(image || ""),
             title: String(title || "Minimal").slice(0, 4096),
             body: String(body || "").slice(0, 4096),
             urgency: urgency,
@@ -279,11 +279,18 @@ QtObject {
         entry.provenance = HyprlandService.identityProvenance(
             entry.desktopEntry, entry.appName)
         keepHistory([entry].concat(history), Config.notifications.historyLimit)
-        SoundService.notificationArrived(critical, null)
+        SoundService.notificationArrived(critical,
+            silent ? { "suppress-sound": true } : null)
         if (shouldPresent) {
             current = entry
             presentationRequested(entry.critical)
         }
+    }
+
+    // Clipboard copy confirmation sent over the shell control socket, silent
+    // like the notify-send card it replaces.
+    function showClipboard(body: string, image): void {
+        showCard("Clipboard", body, "Minimal", 1, image, true)
     }
 
     // Quickshell's image handles expire with their D-Bus notification.

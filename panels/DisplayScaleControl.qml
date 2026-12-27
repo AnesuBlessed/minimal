@@ -188,10 +188,11 @@ Rectangle {
             })
         }
     }
-    // The helper owns the deadline. Updating the text must never take the
-    // same process slot as Keep or Revert.
+    // The helper owns the deadline. The visible text only changes once a
+    // second, so there is no reason to wake four times a second. Updating it
+    // must never take the same process slot as Keep or Revert.
     Timer {
-        interval: 250
+        interval: 1000
         repeat: true
         running: root.active && root.previewing && root.secondsLeft > 0
         onTriggered: {

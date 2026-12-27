@@ -71,14 +71,29 @@ Item {
     // A one-line outlook for the next hours (shared with the Dashboard).
     readonly property string outlook: WeatherService.outlookFor(hours, WeatherService.temperatureInt)
 
-    // Wall-clock time for the sun's path; ticks only while the page shows.
+    // Wall-clock time for the sun's path; only ticks while the page shows,
+    // and aligns to the minute boundary like the clock.
     property date now: new Date()
-    Timer {
+    function syncClock(): void {
+        if (!root.visible || !WeatherService.available) {
+            clockTimer.stop()
+            return
+        }
+        root.now = new Date()
+        clockTimer.interval = Math.max(1000,
+            60050 - (root.now.getTime() % 60000))
+        clockTimer.restart()
+    }
+    onVisibleChanged: syncClock()
+    Component.onCompleted: syncClock()
+    Connections {
+        target: WeatherService
+        function onAvailableChanged(): void { root.syncClock() }
+    }
+    property Timer clockTimer: Timer {
         interval: 60000
-        repeat: true
-        running: root.visible && WeatherService.available
-        triggeredOnStart: true
-        onTriggered: root.now = new Date()
+        repeat: false
+        onTriggered: root.syncClock()
     }
 
     function px(size: real): real {

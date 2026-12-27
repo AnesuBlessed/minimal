@@ -191,7 +191,9 @@ QtObject {
 
     property Process eventMonitor: Process {
         command: ["udevadm", "monitor", "--kernel", "--subsystem-match=backlight"]
-        running: true
+        // Machines without a backlight (desktops, some VMs) do not need a
+        // resident udev monitor just to keep reporting that nothing changed.
+        running: root.available
 
         stdout: SplitParser {
             onRead: line => {

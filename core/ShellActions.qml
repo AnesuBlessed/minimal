@@ -268,6 +268,11 @@ QtObject {
             const words = command.split(" ")
             root.captureRequested(words[1], words[2] || "")
         }
+        else if (command.startsWith("notify clipboard\t")) {
+            const fields = command.split("\t")
+            if (fields.length >= 3)
+                NotificationService.showClipboard(fields.slice(2).join("\t"), fields[1])
+        }
         else if (command !== "")
             console.warn("Minimal: unknown control command:", command)
     }

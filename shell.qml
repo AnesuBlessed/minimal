@@ -58,37 +58,25 @@ ShellRoot {
         AppLifecycleService.start()
     }
 
-    // Restarts awww-daemon (and repaints) if it aborts; its panic message is
-    // kept in ~/.local/state/minimal/wallpaper-daemon.log. The watcher ends
-    // with the shell; one runs per user (a second one waits its turn).
+    // One resident native watcher covers three jobs that used to cost three
+    // process mappings: restarting awww-daemon (and repainting) if it aborts,
+    // thumbnailing new wallpaper-library files as they finish copying, and
+    // reconciling/marking Rofi's desktop-entry cache off the launch path. Its
+    // daemon log is ~/.local/state/minimal/wallpaper-daemon.log. It ends with
+    // the shell; one runs per user (a second one waits its turn).
     Process {
-        id: wallpaperWatch
+        id: residentWatch
         running: true
-        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "watch"]
-        onExited: code => { if (code !== 0) wallpaperWatchRetry.restart() }
-    }
-    Timer {
-        id: wallpaperWatchRetry
-        interval: 60000
-        onTriggered: wallpaperWatch.running = true
-    }
-
-    // New pictures in the wallpaper folders get their picker thumbnail as
-    // soon as they finish copying. Invalidate cached images even when an
-    // existing file was replaced without changing its name.
-    Process {
-        id: libraryWatch
-        running: true
-        command: [Quickshell.shellDir + "/build/minimal-native", "wallpaper", "library-watch"]
+        command: [Quickshell.shellDir + "/build/minimal-native", "watch"]
         stdout: SplitParser {
             onRead: line => { if (line === "LIBRARY=changed") WallpaperService.thumbnailRevision++ }
         }
-        onExited: code => { if (code !== 0) libraryWatchRetry.restart() }
+        onExited: code => { if (code !== 0) residentWatchRetry.restart() }
     }
     Timer {
-        id: libraryWatchRetry
+        id: residentWatchRetry
         interval: 60000
-        onTriggered: libraryWatch.running = true
+        onTriggered: residentWatch.running = true
     }
 
     SafePanel {
@@ -99,22 +87,6 @@ ShellRoot {
     SafePanel {
         label: "The app launcher"
         source: Qt.resolvedUrl("panels/AppLauncher.qml")
-    }
-
-    // Cache freshness is maintained away from Super+A's hot path. The watcher
-    // reconciles once at shell start and then marks only changed .desktop
-    // entries; minimal-native ctl checks that stamp instead of walking every
-    // XDG application directory before it launches Rofi.
-    Process {
-        id: rofiCacheWatch
-        running: true
-        command: [Quickshell.shellDir + "/build/minimal-native", "rofi", "cache-watch"]
-        onExited: code => { if (code !== 0) rofiCacheWatchRetry.restart() }
-    }
-    Timer {
-        id: rofiCacheWatchRetry
-        interval: 60000
-        onTriggered: rofiCacheWatch.running = true
     }
 
     // Settings → Appearance → "Turn off blur on battery". Hyprland's blur is
@@ -184,21 +156,6 @@ ShellRoot {
                 launch()
             else
                 blurProbe.running = true
-        }
-    }
-
-    // Parse the slowest first opens once per shell, after the login frame.
-    // Keep only compiled components. The Island's Loaders still own all
-    // instances, visibility, eviction and error recovery on each screen.
-    Timer {
-        interval: 2100
-        running: true
-        repeat: false
-        property var definitions: []
-        onTriggered: {
-            definitions = ["SettingsPage", "WeatherPage", "ControlCenter"].map(name =>
-                Qt.createComponent(Qt.resolvedUrl("panels/" + name + ".qml"),
-                    Component.Asynchronous))
         }
     }
 

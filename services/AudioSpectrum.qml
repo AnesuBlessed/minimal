@@ -49,10 +49,12 @@ QtObject {
     property real phase: 0
     property Timer spectrumTimer: Timer {
         running: root.wanted
-        interval: 33
+        // 20 Hz is smooth around a small cover and lets the compositor idle
+        // more between frames than a 30 Hz QML timer did.
+        interval: 50
         repeat: true
         onTriggered: {
-            root.phase += 0.033
+            root.phase += 0.05
             const next = []
             for (let i = 0; i < root.bands; i++) {
                 const low = 1 - i / root.bands

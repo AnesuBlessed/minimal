@@ -253,7 +253,7 @@ else
 fi
 
 printf '\nNew wallpapers\n'
-if pgrep -f 'minimal-native wallpaper library-watch' >/dev/null; then
+if pgrep -f 'minimal-native watch' >/dev/null; then
     pass 'library watcher is running'
     if ! $passive; then
         library=""
