@@ -87,8 +87,38 @@ notify() { # urgency, title, body
 
 child=0 confirm=0
 stop_confirm() { (( confirm > 0 )) && kill "$confirm" 2>/dev/null; confirm=0; }
-# Stopping this script stops the shell with it.
-trap 'stop_confirm; [[ $child -gt 0 ]] && kill -TERM "$child" 2>/dev/null; exit 0' TERM INT HUP
+
+# The shell and safe mode run in their own session/process group (see
+# minimal_exec_shell). Signal the whole tree, give it a short chance to
+# close cleanly, escalate if it ignores TERM, then reap the leader and clear
+# any descendants left in the group. Passing the pid explicitly lets the
+# same helper clean up after a crash as well as an intentional stop.
+stop_child() {
+    local pid=${1:-0} i state
+    (( pid > 0 )) || return 0
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+    for ((i = 0; i < 20; i++)); do
+        state=
+        [[ -r /proc/$pid/stat ]] && state=$(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null)
+        [[ -z $state || $state == Z ]] && break
+        sleep 0.05
+    done
+    if [[ -n $state && $state != Z ]]; then
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+    fi
+    wait "$pid" 2>/dev/null || true
+    # The leader is gone; anything still in its process group is an orphan
+    # (a helper, monitor, player or decoder). Close it too.
+    kill -TERM -- "-$pid" 2>/dev/null || return 0
+    for ((i = 0; i < 20; i++)); do
+        kill -0 -- "-$pid" 2>/dev/null || return 0
+        sleep 0.05
+    done
+    kill -KILL -- "-$pid" 2>/dev/null || true
+}
+
+# Stopping this script stops the shell tree with it.
+trap 'stop_confirm; stop_child "$child"; child=0; exit 0' TERM INT HUP
 
 # Too many failures in the window? Records this one either way.
 failures=()
@@ -107,10 +137,12 @@ too_many() {
 safe_mode() {
     local reason=$1 status safe_failures=0
     while :; do
-        MINIMAL_SAFE_ROOT=$root MINIMAL_SAFE_REASON=$reason "$quickshell" -n -p "$root/safe" &
+        MINIMAL_SAFE_ROOT=$root MINIMAL_SAFE_REASON=$reason \
+            minimal_exec_shell "$quickshell" "$root/safe" &
         child=$!
         wait "$child"
         status=$?
+        stop_child "$child"
         child=0
         case $status in
             0) note "safe mode: trying the shell again"; return 0 ;;
@@ -143,6 +175,7 @@ while :; do
     fi
     wait "$child"
     status=$?
+    stop_child "$child"
     child=0
     stop_confirm
     case $status in

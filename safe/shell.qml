@@ -69,12 +69,21 @@ ShellRoot {
 
     // --- Clock and battery ----------------------------------------------------
     property date now: new Date()
+    function refreshClock(): void {
+        now = new Date()
+        // The pill shows only HH:mm. Wake just after the next minute
+        // boundary instead of polling once a second while safe mode is up.
+        clockTimer.interval = Math.max(1000, 60050 - (now.getTime() % 60000))
+        clockTimer.restart()
+    }
     Timer {
+        id: clockTimer
         interval: 1000
         running: true
-        repeat: true
-        onTriggered: root.now = new Date()
+        repeat: false
+        onTriggered: root.refreshClock()
     }
+    Component.onCompleted: refreshClock()
     readonly property var battery: UPower.displayDevice
     readonly property bool hasBattery: battery !== null && battery !== undefined
         && battery.isLaptopBattery === true

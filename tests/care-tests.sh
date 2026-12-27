@@ -442,6 +442,48 @@ MOCK
     rm "$tmp/bin/hyprctl"
 )
 
+# A crashing or stopped shell must not leave helpers behind in its process
+# group: a lingering helper that ignores TERM is escalated to KILL.
+cat > "$tmp/bin/spawnshell" <<'MOCK'
+#!/usr/bin/env bash
+bash -c 'trap "" TERM; sleep 60' &
+echo $! > "$MOCK_DIR/descendant"
+if [[ -n ${FAKE_SHELL_LONG:-} ]]; then
+    echo $$ > "$MOCK_DIR/shellpid"
+    sleep 60
+else
+    sleep 0.15
+    exit 0
+fi
+MOCK
+chmod +x "$tmp/bin/spawnshell"
+wait_gone() {
+    local pid=$1 i
+    for ((i = 0; i < 60; i++)); do
+        [[ -e /proc/$pid ]] || return 0
+        sleep 0.05
+    done
+    return 1
+}
+: > "$tmp/descendant"
+MINIMAL_QUICKSHELL=$tmp/bin/spawnshell run_shell || fail "descendant cleanup run"
+desc=$(cat "$tmp/descendant")
+wait_gone "$desc" || fail "a helper survived its shell exiting"
+
+: > "$tmp/descendant"; : > "$tmp/shellpid"
+FAKE_SHELL_LONG=1 MINIMAL_QUICKSHELL=$tmp/bin/spawnshell \
+    bash "$ROOT/scripts/shell-run.sh" >/dev/null 2>&1 &
+supervisor=$!
+for _ in {1..100}; do
+    [[ -s $tmp/shellpid && -s $tmp/descendant ]] && break
+    sleep 0.05
+done
+shell_pid=$(cat "$tmp/shellpid"); desc=$(cat "$tmp/descendant")
+kill -TERM "$supervisor"
+wait "$supervisor" || fail "a supervisor stop must exit cleanly"
+wait_gone "$shell_pid" || fail "the shell survived a supervisor stop"
+wait_gone "$desc" || fail "a helper survived a supervisor stop"
+
 # --- notify-open.sh ---------------------------------------------------------------
 section "Open notification: opens only on the button"
 printf '#!/usr/bin/env bash\necho "notify $*" >> "$MOCK_LOG"\ncat "$MOCK_DIR/answer"\n' > "$tmp/bin/notify-send"

@@ -24,12 +24,16 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # Run as a background job so $! is Quickshell itself. On builds linked
 # with jemalloc, return unused pages even after rendering goes idle. Limit
 # thread caches and purge with one worker. Respect explicit overrides,
-# including an empty value selecting allocator defaults.
+# including an empty value selecting allocator defaults. The shell gets its
+# own session and process group, so stopping or restarting it also closes
+# helpers it spawned (players, monitors, thumbnail decoders) instead of
+# leaving them behind in the supervisor's group. The background subshell is
+# never a group leader, so setsid execs in place and $! stays the shell pid.
 minimal_exec_shell() {
     if [[ ! -v MALLOC_CONF ]]; then
         export MALLOC_CONF='narenas:1,tcache_max:4096,thp:never,dirty_decay_ms:500,muzzy_decay_ms:0,background_thread:true,max_background_threads:1'
     fi
-    exec "$1" -n -p "$2"
+    exec setsid -- "$1" -n -p "$2"
 }
 
 # Standard XDG path directories. One definition each, so scripts don't repeat
