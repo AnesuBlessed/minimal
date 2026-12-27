@@ -99,10 +99,36 @@ fn copy_message(preview: &str) -> String {
     format!("Copied “{short}”")
 }
 
+// wl-copy otherwise invokes an external MIME detector for every selection.
+// Inspect decoded bytes, never the untrusted (and truncated) history label.
+fn clipboard_mime(data: &[u8]) -> Option<&'static str> {
+    match image::guess_format(data) {
+        Ok(image::ImageFormat::Png) => return Some("image/png"),
+        Ok(image::ImageFormat::Jpeg) => return Some("image/jpeg"),
+        Ok(image::ImageFormat::WebP) => return Some("image/webp"),
+        Ok(image::ImageFormat::Gif) => return Some("image/gif"),
+        Ok(_) => return None,
+        Err(_) => {}
+    }
+    let text = std::str::from_utf8(data).ok()?.trim_start();
+    // Keep the system detector for file lists, markup and binary payloads.
+    if text.starts_with(['<', '{'])
+        || text.starts_with("file:")
+        || text.starts_with("copy\nfile:")
+        || text.starts_with("cut\nfile:")
+        || data
+            .iter()
+            .any(|b| b.is_ascii_control() && !b.is_ascii_whitespace())
+    {
+        return None;
+    }
+    Some("text/plain;charset=utf-8")
+}
+
 /// Confirms a copy from the clipboard history with a desktop notification,
 /// so it shows as an Island card and stays in the notification history.
-/// `row` is the raw cliphist row (`id<TAB>preview`). Images carry their
-/// thumbnail as the notification icon.
+/// `row` is the raw cliphist row (`id<TAB>preview`). Use an image thumbnail
+/// as the notification icon when it is already cached.
 fn notify_copied(row: &[u8]) {
     let row = String::from_utf8_lossy(row).into_owned();
     let (id, preview) = row.split_once('\t').unwrap_or(("", row.as_str()));
@@ -118,7 +144,9 @@ fn notify_copied(row: &[u8]) {
         "boolean:suppress-sound:true",
     ]);
     if ImageSummary::parse(preview).is_some() && id.chars().all(|c| c.is_ascii_digit()) {
-        if let Some(icon) = thumb_dir().and_then(|dir| ensure_thumbnail(id, &dir, Instant::now())) {
+        // Never decode the original a second time just to decorate a toast.
+        let icon = cache().join("clipboard-thumbs").join(format!("{id}.png"));
+        if icon.is_file() {
             command.arg("-i").arg(icon);
         }
     }
@@ -227,7 +255,7 @@ pub fn clipboard_mode() -> Result {
 
 // Publish searchable rows before doing any optional image decoding.
 // Only cache hits are returned here. The panel requests misses as they scroll into view.
-fn panel_rows() -> Result {
+fn panel_rows(compact: bool) -> Result {
     let output = Command::new("cliphist").arg("list").output()?;
     if !output.status.success() {
         // cliphist has no database before the first copy on a fresh login.
@@ -240,6 +268,8 @@ fn panel_rows() -> Result {
         }
         return Err(error("Clipboard history unavailable"));
     }
+    // Build one response directly. Text rows can be reconstructed from
+    // id + tab + text, so don't ship a second, hex-encoded copy of each.
     let mut rows = Vec::new();
     let mut images = Vec::new();
     let mut info = String::new();
@@ -258,14 +288,22 @@ fn panel_rows() -> Result {
         if previewable {
             images.push(id);
         }
-        hex::encode_into(row, &mut info);
-        rows.push(serde_json::json!({
-            "id": id, "info": info, "image": image.is_some(), "previewable": previewable,
-            "text": image.map_or_else(|| sanitize(text).into_owned(), |i| i.label())
-        }));
+        let label = image
+            .as_ref()
+            .map_or_else(|| sanitize(text), |i| Cow::Owned(i.label()));
+        let mut item = serde_json::json!({
+            "id": id, "image": image.is_some(), "previewable": previewable, "text": label
+        });
+        if !compact || label.as_bytes() != &row[tab + 1..] {
+            hex::encode_into(row, &mut info);
+            item["info"] = serde_json::json!(info);
+        }
+        rows.push(item);
     }
     let mut out = BufWriter::new(io::stdout().lock());
-    writeln!(out, "{}", serde_json::json!({"rows": rows}))?;
+    out.write_all(br#"{"rows":"#)?;
+    serde_json::to_writer(&mut out, &rows)?;
+    out.write_all(b"}\n")?;
     out.flush()?;
     if let Some(dir) = thumb_dir() {
         let mut icons = serde_json::Map::new();
@@ -313,24 +351,44 @@ pub fn previews(ids: &[String]) -> Result {
     Ok(())
 }
 
+// Rofi always sends hex. The panel can also return a plain row over
+// stdin when the displayed text exactly matches the cliphist preview.
+fn selected_row(panel: bool) -> Result<(String, Vec<u8>)> {
+    let mut info = String::new();
+    if panel {
+        io::stdin().read_line(&mut info)?;
+    } else {
+        info = env::var("ROFI_INFO").unwrap_or_default();
+    }
+    let info = info.trim_end_matches(['\r', '\n']);
+    let raw = if panel && info.contains('\t') {
+        info.as_bytes().to_vec()
+    } else {
+        hex::decode(info).map_err(|_| error("Invalid clipboard selection"))?
+    };
+    let tab = raw
+        .iter()
+        .position(|&b| b == b'\t')
+        .ok_or_else(|| error("Missing clipboard id"))?;
+    if tab == 0 || !raw[..tab].iter().all(u8::is_ascii_digit) {
+        return Err(error("Invalid clipboard id"));
+    }
+    Ok((std::str::from_utf8(&raw[..tab])?.to_owned(), raw))
+}
+
 fn run_mode() -> Result {
     let get = |name| env::var(name).unwrap_or_default();
     let action = get("ROFI_RETV");
     let panel = get("MINIMAL_CLIPBOARD_PANEL") == "1";
-    let info = if panel && matches!(action.as_str(), "1" | "10") {
-        let mut line = String::new();
-        io::stdin().read_line(&mut line)?;
-        line.trim_end().to_owned()
-    } else {
-        get("ROFI_INFO")
-    };
     if panel && action.is_empty() {
-        return panel_rows();
+        return panel_rows(get("MINIMAL_CLIPBOARD_COMPACT") == "1");
     }
 
-    header("no-custom", "true")?;
-    header("use-hot-keys", "true")?;
-    header("keep-selection", "true")?;
+    if !panel {
+        header("no-custom", "true")?;
+        header("use-hot-keys", "true")?;
+        header("keep-selection", "true")?;
+    }
 
     // Action 11: Ctrl+Shift+Delete (or the broom button) -> wipe immediately.
     // cliphist may reuse entry ids after a wipe, so drop every cached
@@ -345,9 +403,9 @@ fn run_mode() -> Result {
         return Ok(());
     }
 
-    // Action 1: user selected an item -> decode and copy to the clipboard
-    if action == "1" && !info.is_empty() {
-        if let Ok(raw) = hex::decode(&info) {
+    if matches!(action.as_str(), "1" | "10") {
+        let (id, raw) = selected_row(panel)?;
+        if action == "1" {
             let mut child = Command::new("cliphist")
                 .arg("decode")
                 .stdin(Stdio::piped())
@@ -360,7 +418,11 @@ fn run_mode() -> Result {
             if !output.status.success() || output.stdout.is_empty() {
                 return Err(error("Clipboard entry is no longer available"));
             }
-            let mut wl = Command::new("wl-copy").stdin(Stdio::piped()).spawn()?;
+            let mut copy = Command::new("wl-copy");
+            if let Some(mime) = clipboard_mime(&output.stdout) {
+                copy.args(["--type", mime]);
+            }
+            let mut wl = copy.stdin(Stdio::piped()).spawn()?;
             if let Some(mut stdin) = wl.stdin.take() {
                 stdin.write_all(&output.stdout)?;
             }
@@ -368,13 +430,8 @@ fn run_mode() -> Result {
                 return Err(error("Could not copy clipboard entry"));
             }
             notify_copied(&raw);
-        }
-        return Ok(());
-    }
-
-    // Action 10: Shift+Delete -> delete a single entry
-    if action == "10" && !info.is_empty() {
-        if let Ok(raw) = hex::decode(&info) {
+            return Ok(());
+        } else {
             let mut child = Command::new("cliphist")
                 .arg("delete")
                 .stdin(Stdio::piped())
@@ -384,6 +441,9 @@ fn run_mode() -> Result {
             }
             if !child.wait()?.success() {
                 return Err(error("Could not delete clipboard entry"));
+            }
+            if let Some(dir) = thumb_dir() {
+                let _ = std::fs::remove_file(dir.join(format!("{id}.png")));
             }
         }
     }
@@ -510,6 +570,25 @@ mod tests {
         assert!(ImageSummary::parse("[[ binary data 449 KiB png ]]").is_none());
         assert!(ImageSummary::parse("[[ binary data 449 KiB png 1280 ]]").is_none());
         assert!(ImageSummary::parse("[[ binary data 449 KiB png axb ]]").is_none());
+    }
+
+    #[test]
+    fn fast_mime_uses_bytes_and_defers_ambiguous_formats() {
+        assert_eq!(
+            clipboard_mime("héllo\nworld".as_bytes()),
+            Some("text/plain;charset=utf-8")
+        );
+        assert_eq!(clipboard_mime(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
+        assert_eq!(clipboard_mime(b"\xff\xd8\xff\xe0"), Some("image/jpeg"));
+        for data in [
+            b"hello\0".as_slice(),
+            b"\xff",
+            b"<svg/>",
+            b"file:///tmp/item",
+            b"copy\nfile:///tmp/item",
+        ] {
+            assert_eq!(clipboard_mime(data), None);
+        }
     }
 
     #[test]

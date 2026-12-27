@@ -48,6 +48,8 @@ PanelWindow {
         stopPreviews()
         ready = false
         errorText = ""
+        // Reopening while a mutation finishes must read its final state.
+        if (action.running) return
         if (reader.running) {
             reader.again = true
             return
@@ -64,7 +66,9 @@ PanelWindow {
         const row = results[index]
         if (code !== 11 && !row) return
         stopPreviews()
-        action.payload = code === 11 ? "" : row.info
+        errorText = ""
+        action.targetId = code === 11 ? "" : row.id
+        action.payload = code === 11 ? "" : (row.info ?? (row.id + "\t" + row.text))
         action.code = code
         action.running = true
     }
@@ -78,9 +82,12 @@ PanelWindow {
         confirmClear = false
         reader.again = false
     }
+    property bool deleting: false
     onResultsChanged: {
-        list.currentIndex = results.length ? 0 : -1
-        list.positionViewAtBeginning()
+        if (!deleting) {
+            list.currentIndex = results.length ? 0 : -1
+            list.positionViewAtBeginning()
+        }
         previewDelay.restart()
         confirmClear = false
     }
@@ -125,7 +132,8 @@ PanelWindow {
         }
     }
     function helper(code: string): var {
-        return ["env", "MINIMAL_CLIPBOARD_PANEL=1", "ROFI_RETV=" + code,
+        return ["env", "MINIMAL_CLIPBOARD_PANEL=1", "MINIMAL_CLIPBOARD_COMPACT=1",
+                "ROFI_RETV=" + code,
                 Quickshell.shellDir + "/build/minimal-native", "clipboard-mode"]
     }
     Process {
@@ -159,6 +167,7 @@ PanelWindow {
         id: action
         property int code: 0
         property string payload: ""
+        property string targetId: ""
         command: root.helper(String(code))
         stdinEnabled: true
         onStarted: {
@@ -167,11 +176,29 @@ PanelWindow {
         }
         onExited: status => {
             if (!root.visible) return
-            if (status) root.errorText = "Couldn’t update clipboard"
-            else if (code === 1) root.visible = false
-            else {
-                root.icons = ({})
+            if (!root.ready) {
                 root.refresh()
+                return
+            }
+            if (status) {
+                root.errorText = "Couldn’t update clipboard"
+                previewDelay.restart()
+            } else if (code === 1) {
+                root.visible = false
+            } else if (code === 11) {
+                root.rows = []
+                root.icons = ({})
+            } else {
+                // Commit only after cliphist succeeds. The user may have
+                // changed filters or moved the selection in the meantime.
+                const index = list.currentIndex
+                const removed = root.results.findIndex(r => r.id === targetId)
+                root.deleting = true
+                root.rows = root.rows.filter(r => r.id !== targetId)
+                root.deleting = false
+                const next = removed >= 0 && removed < index ? index - 1 : index
+                list.currentIndex = Math.min(next, root.results.length - 1)
+                if (list.currentIndex >= 0) list.positionViewAtIndex(list.currentIndex, ListView.Contain)
             }
         }
     }
@@ -316,7 +343,8 @@ PanelWindow {
             height: parent.height - 146
             clip: true
             spacing: 4
-            model: root.results
+            // A numeric model lets the visible delegates survive filtering.
+            model: root.results.length
             boundsBehavior: Flickable.StopAtBounds
             keyNavigationWraps: true
             highlightMoveDuration: 0
@@ -330,8 +358,8 @@ PanelWindow {
             }
             delegate: Rectangle {
                 id: row
-                required property var modelData
                 required property int index
+                readonly property var clipRow: root.results[index] ?? { id: "", type: 0, text: "" }
                 readonly property bool selected: ListView.isCurrentItem
                 width: list.width
                 height: list.rowHeight
@@ -348,7 +376,7 @@ PanelWindow {
                         font.family: Typefaces.soft
                         anchors.centerIn: parent
                         visible: thumbnail.status !== Image.Ready
-                        text: ["", "Aa", "↗", "▧"][row.modelData.type]
+                        text: ["", "Aa", "↗", "▧"][row.clipRow.type]
                         color: Theme.primary
                         font.pixelSize: 18
                     }
@@ -357,13 +385,13 @@ PanelWindow {
                         anchors.fill: parent
                         asynchronous: true
                         cache: false
-                        source: root.icons[row.modelData.id] ? "file://" + root.icons[row.modelData.id] : ""
+                        source: root.icons[row.clipRow.id] ? "file://" + root.icons[row.clipRow.id] : ""
                     }
                 }
                 Text {
                     font.family: Typefaces.soft
                     x: 62; y: 9
-                    text: ["", "Text", "Link", "Image"][row.modelData.type]
+                    text: ["", "Text", "Link", "Image"][row.clipRow.type]
                     color: row.selected ? Theme.primary : Theme.surfaceVariantText
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -372,7 +400,7 @@ PanelWindow {
                     font.family: Typefaces.soft
                     x: 62; y: 29
                     width: parent.width - 116
-                    text: row.modelData.text
+                    text: row.clipRow.text
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     maximumLineCount: 1
