@@ -187,6 +187,21 @@ ShellRoot {
         }
     }
 
+    // Parse the slowest first opens once per shell, after the login frame.
+    // Keep only compiled components. The Island's Loaders still own all
+    // instances, visibility, eviction and error recovery on each screen.
+    Timer {
+        interval: 2100
+        running: true
+        repeat: false
+        property var definitions: []
+        onTriggered: {
+            definitions = ["SettingsPage", "WeatherPage", "ControlCenter"].map(name =>
+                Qt.createComponent(Qt.resolvedUrl("panels/" + name + ".qml"),
+                    Component.Asynchronous))
+        }
+    }
+
     // Chores that need not compete with the first frame: on a dual-core
     // machine every process started at login delays the Island. They run
     // a few seconds after the shell is up.

@@ -1417,6 +1417,12 @@ assert.equal(writes, 1);
 // Notification clicks reach the app: loose identity matching, newest window.
 const hypr = {toplevels: [], validAddress: a => /^0x[0-9a-f]+$/.test(String(a)), stableClientId: () => ''};
 hypr.root = hypr; vm.createContext(hypr);
+hypr.lastFocusAddress = "";
+vm.runInContext(methods('/services/HyprlandService.qml', 'function focusMoved(', 'function refreshWindows('), hypr);
+assert(hypr.focusMoved("1a"));
+for (let i = 0; i < 60; ++i) assert(!hypr.focusMoved("1a"), 'title-only change requested a snapshot');
+assert(hypr.focusMoved("2b") && hypr.focusMoved("1a"), 'focus switches must refresh');
+assert(hypr.focusMoved("") && hypr.focusMoved("1a"), 'losing and regaining focus must refresh');
 vm.runInContext(methods('/services/HyprlandService.qml', 'function identityKeys(', 'function snapshotToplevelForPid('), hypr);
 const top = (address, cls, focus) => ({lastIpcObject: {address, class: cls, pid: 7, focusHistoryID: focus}});
 const tops = [top('0x1', 'thunderbird', 3), top('0x2', 'google-chrome', 5), top('0x3', 'google-chrome', 1)];

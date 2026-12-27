@@ -113,10 +113,13 @@ System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
 them, then wait 20 seconds before each sample. Repeat three times with the
 same display resolution and library. The Island keeps Home ready, releases
 secondary views 15 seconds after closing, and loads only the selected detail
-tab. Compare at-rest samples separately from peaks while the picker is open.
+tab. After startup the shell asynchronously compiles Settings, Weather
+and Controls once, without creating hidden page instances. Compare
+at-rest samples separately from peaks while the picker is open.
 
 The supervisor sets a jemalloc policy for Quickshell and its child processes.
-It limits arena count, avoids transparent huge pages for allocator mappings
+It uses one arena, limits thread caching to allocations up to 4 KiB,
+avoids transparent huge pages for allocator mappings
 and uses one background worker to return freed memory during idle periods.
 Builds using other allocators may see no benefit. An existing `MALLOC_CONF`
 takes precedence, including an empty value for allocator defaults.

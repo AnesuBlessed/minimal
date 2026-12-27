@@ -23,10 +23,11 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 # Run as a background job so $! is Quickshell itself. On builds linked
 # with jemalloc, return unused pages even after rendering goes idle. Limit
-# purging to one worker and respect an explicit user setting (even empty).
+# thread caches and purge with one worker. Respect explicit overrides,
+# including an empty value selecting allocator defaults.
 minimal_exec_shell() {
     if [[ ! -v MALLOC_CONF ]]; then
-        export MALLOC_CONF='narenas:2,thp:never,dirty_decay_ms:1000,muzzy_decay_ms:0,background_thread:true,max_background_threads:1'
+        export MALLOC_CONF='narenas:1,tcache_max:4096,thp:never,dirty_decay_ms:500,muzzy_decay_ms:0,background_thread:true,max_background_threads:1'
     fi
     exec "$1" -n -p "$2"
 }

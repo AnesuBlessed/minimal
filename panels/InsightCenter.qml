@@ -145,6 +145,9 @@ Item {
     // A page whose file failed to load says so in its place.
     component PageLoader: Loader {
         id: pageLoader
+        // Switching away cancels incubation. Never construct the entire
+        // next tab synchronously in the click handler.
+        asynchronous: true
         anchors.fill: parent
 
         Text {

@@ -378,6 +378,7 @@ grep -q -- "^start -n -p $ROOT\$" "$MOCK_LOG" || fail "the shell must start with
     unset MALLOC_CONF
     run_shell
     grep -q 'max_background_threads:1' "$MOCK_DIR/allocator" || fail "missing shell allocation policy"
+    grep -q 'tcache_max:4096' "$MOCK_DIR/allocator" || fail "missing thread cache bound"
     [[ ! -v MALLOC_CONF ]] || fail "allocator policy escaped the shell"
     MALLOC_CONF=narenas:4 run_shell
     [[ $(cat "$MOCK_DIR/allocator") == narenas:4 ]] || fail "custom allocator settings lost"
