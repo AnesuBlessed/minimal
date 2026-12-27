@@ -182,6 +182,9 @@ status=0; rb shell >/dev/null 2>&1 || status=$?
 rb release; [[ -z $(rb held) ]] || fail "release forgets the held version"
 
 section "shell-run: an update whose shell will not start is undone"
+# The service tests only log detached starts. The supervisor must execute
+# the fake shell in a real process group and observe its exit status.
+rm -- "$tmp/bin/setsid"
 git -C "$repo" stash drop -q
 git -C "$repo" reset -q --hard "$B"
 echo A-bin > "$repo/build/minimal-native"

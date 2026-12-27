@@ -110,6 +110,20 @@ Back up the configuration first. Avoid changing personal/system files or invokin
 
 ## Measuring desktop performance
 
+Use a low-end machine as the baseline for the default desktop. Keep the same
+code paths across CPU and GPU models. Test at native resolution with normal
+motion enabled. Check input response and frame pacing during playback, panel
+transitions and scrolling separately from idle CPU and memory. Repeat at a
+higher refresh rate when available. Keep interactive transitions responsive
+to the display refresh rate.
+
+The three decorative resting playback bars share one 50 ms timer. Each
+samples its own rise and fall curve from elapsed time. With the Island
+hidden, disabled or parked, or with reduced motion enabled, the timer stops.
+Plain covers need no blur effect. An active backdrop needs one after loading
+and may need two during crossfade. Offscreen transform counts measure QML
+updates only. Check the visible result and compositor frame times live.
+
 Use `./scripts/perf-snapshot.sh 20` to inspect the running shell and managed
 session. RSS includes shared pages at full size. PSS divides shared pages
 among their users. The snapshot reports anonymous PSS and swap PSS separately
