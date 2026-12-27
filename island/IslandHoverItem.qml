@@ -129,7 +129,8 @@ Item {
                         Image {
                             id: artworkImage
                             anchors.fill: parent
-                            source: MediaService.artwork
+                            source: visible ? MediaService.artwork : ""
+                            cache: false
                             sourceSize.width: 96
                             sourceSize.height: 96
                             asynchronous: true

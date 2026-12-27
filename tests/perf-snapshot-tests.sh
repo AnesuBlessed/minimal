@@ -73,6 +73,9 @@ grep -qx 'session_memory_mb=16' <<< "$output"
 grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
 grep -qx 'new_processes_per_minute=300' <<< "$output"
+grep -qx 'shell_helpers=1' <<< "$output"
+details=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" bash "$ROOT/scripts/perf-snapshot.sh" 1)
+grep -Fq 'minimal-native  CPU 0.0%  PSS 2048 KiB' <<< "$details"
 # Only the detached wallpaper daemon on this display belongs in the sample.
 for pid in 202 203; do
     mkdir "$proc/$pid"

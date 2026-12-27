@@ -261,6 +261,7 @@ Rectangle {
             Layout.preferredHeight: 54
             Layout.alignment: Qt.AlignVCenter
             visible: status === Image.Ready
+            cache: false
             source: root.previewSource
             sourceSize: Qt.size(168, 108)
             fillMode: Image.PreserveAspectCrop

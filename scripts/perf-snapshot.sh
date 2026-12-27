@@ -205,7 +205,7 @@ new_per_minute=$(( (forks - forks_before) * 60 / seconds ))
 load=$(cut -d' ' -f1 "$proc/loadavg" 2>/dev/null || echo "?")
 memory="" shell_pss="" shell_anon="" shell_swap="" cpu="" helpers="" session_memory="" session_cpu=""
 if [[ -n $main_pid ]]; then
-    helpers=$(pgrep -P "$main_pid" 2>/dev/null | wc -l)
+    helpers=0
 fi
 
 collect_session_pids
@@ -213,7 +213,9 @@ session_count=${#session_pids[@]}
 session_memory_kb=0
 session_cpu_ticks=0
 rss_fallbacks=0
+declare -a helper_rows=()
 for session_pid in "${session_pids[@]}"; do
+    delta=-1
     if [[ -n ${session_ticks_before[$session_pid]:-} ]] && read_cpu_ticks "$session_pid" 2>/dev/null; then
         delta=$((ticks - session_ticks_before[$session_pid]))
         if (( delta >= 0 )); then
@@ -225,6 +227,19 @@ for session_pid in "${session_pids[@]}"; do
         fi
     fi
     read_memory_kb "$session_pid" 2>/dev/null
+    if [[ -n $main_pid && ${parent_of[$session_pid]:-} == "$main_pid" ]]; then
+        ((helpers += 1))
+        if ! $kv; then
+            name=unknown
+            IFS= read -r name 2>/dev/null < "$proc/$session_pid/comm" || name=unknown
+            usage=unknown
+            if (( delta >= 0 )); then
+                usage=$(awk -v d="$delta" -v hz="$ticks_per_second" -v s="$seconds" \
+                    'BEGIN { printf "%.1f%%", d * 100 / (hz * s) }')
+            fi
+            helper_rows+=("  ${name//[^a-zA-Z0-9_.-]/_}  CPU $usage  PSS ${pss:-?} KiB  swap ${swap_pss:-?} KiB")
+        fi
+    fi
     if [[ $session_pid == "$main_pid" ]]; then
         [[ -n $rss ]] && memory=$((rss / 1024))
         [[ -n $pss ]] && shell_pss=$((pss / 1024))
@@ -268,6 +283,13 @@ else
     printf 'shell swap      %s MiB swap PSS\n' "${shell_swap:-?}"
     printf 'shell CPU       %s%% of one core (over %ss)\n' "${cpu:-?}" "$seconds"
     printf 'shell helpers   %s direct children\n' "${helpers:-?}"
+    if (( helpers > 0 )); then printf '%s\n' "${helper_rows[@]}"; fi
+fi
+if [[ -r $proc/pressure/memory ]]; then
+    awk '$1 == "some" {print "memory pressure " $2, $3, $4 " (%)"}' "$proc/pressure/memory"
+fi
+if [[ $proc == /proc && -r /sys/block/zram0/mm_stat ]]; then
+    awk '{printf "zram0           %.1f MiB data in %.1f MiB RAM (system-wide)\n", $1/1048576, $3/1048576}' /sys/block/zram0/mm_stat
 fi
 printf 'session memory  %s MiB (%s managed processes, PSS with %s RSS fallbacks)\n' "${session_memory:-?}" "$session_count" "$rss_fallbacks"
 printf 'session CPU     %s%% of one core (over %ss)\n' "${session_cpu:-?}" "$seconds"

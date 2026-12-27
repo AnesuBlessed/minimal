@@ -53,6 +53,7 @@ Item {
                 id: islandArtwork
                 anchors.fill: parent
                 source: root.active ? MediaService.artwork : ""
+                cache: false
                 sourceSize.width: 128
                 sourceSize.height: 128
                 visible: status === Image.Ready

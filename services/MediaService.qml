@@ -153,8 +153,17 @@ QtObject {
     }
 
     function refreshPosition(): void {
-        if (activePlayer?.positionSupported)
-            position = Math.max(0, activePlayer.position)
+        // A browser can withdraw its player during a burst of signals.
+        // Resolve membership after the burst and read once per event loop.
+        if (positionUsers > 0)
+            Qt.callLater(root.readVisiblePosition)
+    }
+
+    function readVisiblePosition(): void {
+        const player = activePlayer
+        if (positionUsers > 0 && player && selectablePlayers.includes(player)
+                && player.positionSupported)
+            position = Math.max(0, player.position)
     }
 
     function queuePresentation(): void {

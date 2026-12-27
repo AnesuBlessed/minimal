@@ -75,6 +75,18 @@ report() {
     section "Performance (5 s sample)"
     run bash "$ROOT/scripts/perf-snapshot.sh" 5
 
+    section "Lid and sleep history"
+    if [[ -r /sys/power/mem_sleep ]]; then
+        printf 'Sleep modes (active in brackets)  %s\n' "$(< /sys/power/mem_sleep)"
+    fi
+    if have journalctl; then
+        for boot in -1 0; do
+            printf 'Boot %s\n' "$boot"
+            run journalctl --no-pager -o short-iso -b "$boot" -n 12 \
+                -g 'Lid (closed|opened)|PM: suspend (entry|exit)|Reached target System Shutdown|Linux version '
+        done
+    fi
+
     section "Shell restarts"
     tail -n 20 "$STATE/shell-restarts.log" 2>/dev/null || echo "none"
 
