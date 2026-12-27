@@ -19,6 +19,16 @@ Item {
     readonly property bool ready: newImage.status === Image.Ready
         || (outgoing.visible && oldImage.status === Image.Ready)
 
+    // Plain covers never need an effect. During playback only a crossfade
+    // between two loaded backdrops needs both blur passes.
+    component CoverBlur: MultiEffect {
+        objectName: "media-cover-blur"
+        autoPaddingEnabled: false
+        blurEnabled: true
+        blurMax: 32
+        blur: 1.0
+    }
+
     function startTransitionWhenReady() {
         if (outgoingSource.toString().length === 0)
             return
@@ -65,16 +75,13 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: true
-            layer.enabled: root.active && root.atmospheric
+            layer.enabled: oldImageBlur.active
         }
-        MultiEffect {
+        Loader {
+            id: oldImageBlur
             anchors.fill: parent
-            source: oldImage
-            visible: root.atmospheric && oldImage.status === Image.Ready
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blurMax: 32
-            blur: 1.0
+            active: root.active && root.atmospheric && oldImage.status === Image.Ready
+            sourceComponent: CoverBlur { source: oldImage }
         }
     }
 
@@ -93,20 +100,17 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: true
-            layer.enabled: root.active && root.atmospheric
+            layer.enabled: newImageBlur.active
             onStatusChanged: {
                 if (status === Image.Ready || status === Image.Error)
                     root.startTransitionWhenReady()
             }
         }
-        MultiEffect {
+        Loader {
+            id: newImageBlur
             anchors.fill: parent
-            source: newImage
-            visible: root.atmospheric && newImage.status === Image.Ready
-            autoPaddingEnabled: false
-            blurEnabled: true
-            blurMax: 32
-            blur: 1.0
+            active: root.active && root.atmospheric && newImage.status === Image.Ready
+            sourceComponent: CoverBlur { source: newImage }
         }
     }
 

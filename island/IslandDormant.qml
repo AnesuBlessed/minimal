@@ -493,6 +493,17 @@ Item {
                 objectName: "rest-media-bars"
                 readonly property bool animate: root.enabled && root.motionVisible
                     && visible && MediaService.playing && !Config.appearance.reducedMotion
+                // Sample the three transforms together. A fast display should
+                // not have to repaint the Island at its full refresh rate.
+                property real elapsed: 0
+                Timer {
+                    interval: 50
+                    repeat: true
+                    running: bars.animate
+                    property real started: 0
+                    onRunningChanged: if (running) started = Date.now() - bars.elapsed
+                    onTriggered: bars.elapsed = Math.max(0, Date.now() - started)
+                }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 height: root.iconSize
@@ -502,7 +513,14 @@ Item {
                         id: bar
                         required property real modelData
                         required property int index
-                        property real level: modelData
+                        readonly property real level: {
+                            if (!bars.animate) return modelData
+                            const rise = 125 + index * 43
+                            const fall = 195 + index * 31
+                            const t = bars.elapsed % (rise + fall)
+                            const phase = t < rise ? t / rise : 1 + (t - rise) / fall
+                            return 0.605 - 0.345 * Math.cos(Math.PI * phase)
+                        }
                         width: 2.5
                         height: bars.height
                         radius: width / 2
@@ -511,18 +529,6 @@ Item {
                             origin.y: bar.height
                             yScale: bars.animate ? bar.level
                                 : MediaService.playing ? bar.modelData : 0.3
-                        }
-                        SequentialAnimation on level {
-                            running: bars.animate
-                            loops: Animation.Infinite
-                            NumberAnimation {
-                                to: 0.95; duration: 125 + bar.index * 43
-                                easing.type: Easing.InOutSine
-                            }
-                            NumberAnimation {
-                                to: 0.26; duration: 195 + bar.index * 31
-                                easing.type: Easing.InOutSine
-                            }
                         }
                     }
                 }

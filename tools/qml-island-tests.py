@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         (base / folder).mkdir(parents=True)
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
-                "components/ControlTile.qml", "core/FrostedCard.qml",
+                "components/MediaArtwork.qml", "components/ControlTile.qml", "core/FrostedCard.qml",
                 "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
                 "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
@@ -82,7 +82,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         property color track: "#1fffffff"
     ''')
     singleton("core", "Typefaces", 'property string numeral: "Sans"; property string heading: "Sans"; property string headingSemiBold: "Sans"; property string soft: "Sans"; property string softMedium: "Sans"')
-    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int large: 0; property int emphasizedEase: Easing.Linear')
+    singleton("core", "Animations", 'property int fast: 0; property int normal: 0; property int large: 0; property int standardEase: Easing.Linear; property int emphasizedEase: Easing.Linear')
     singleton("core", "ShellState", 'property date now: new Date(2026, 11, 30, 19, 5); property string time: "12:00"; property string dateLabel: "Wednesday, 30 Dec"')
     singleton("services", "SystemService", 'property string uptimeLabel: "3h 12m"; property string userName: "anesu"')
     singleton("services", "SessionService", """
@@ -130,6 +130,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         import "../core"
         import "../services"
         IslandDormant {
+            function setMotion(enabled) { Config.appearance.reducedMotion = !enabled }
             width: 300; height: 28
             function setState(recording, playing, battery, onBattery, awake, weather) {
                 CaptureService.countdownRemaining = 0
@@ -322,6 +323,20 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                 return result
         return None
 
+    bars = find_visual(rest, "rest-media-bars")
+    assert bars and not bars.property("animate")
+    rest.setMotion(True)
+    QTest.qWait(160)
+    assert bars.property("animate") and bars.property("elapsed") > 0
+    for gate in ("motionVisible", "visible", "enabled"):
+        rest.setProperty(gate, False)
+        paused = bars.property("elapsed")
+        QTest.qWait(110)
+        assert not bars.property("animate") and bars.property("elapsed") == paused, gate
+        rest.setProperty(gate, True)
+    rest.setMotion(False)
+    assert not bars.property("animate")
+
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
     window.resize(900, 150)
@@ -334,6 +349,21 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     artwork = find_visual(hover, "hover-media-artwork")
     cover = base / "cover.ppm"
     cover.write_bytes(b"P6\n1 1\n255\nabc")
+    art = make("components/MediaArtwork.qml", {"width": 128, "height": 128,
+                                               "artworkSource": QUrl.fromLocalFile(str(cover))})
+    for backdrop in (False, True, False):
+        art.setProperty("atmospheric", backdrop)
+        for _ in range(100):
+            if art.property("ready"):
+                break
+            QTest.qWait(10)
+        assert art.property("ready")
+        QTest.qWait(35)
+        assert (find_visual(art, "media-cover-blur") is not None) == backdrop, backdrop
+    art.setProperty("atmospheric", True)
+    art.setProperty("active", False)
+    app.processEvents()
+    assert find_visual(art, "media-cover-blur") is None
     hover.setArtwork(cover.as_uri())
     assert artwork.property("source").toLocalFile() == str(cover)
     hover.setVisible(False)
