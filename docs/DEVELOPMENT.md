@@ -117,6 +117,29 @@ transitions and scrolling separately from idle CPU and memory. Repeat at a
 higher refresh rate when available. Keep interactive transitions responsive
 to the display refresh rate.
 
+The desktop shell requests Qt Quick's basic render loop through Quickshell's
+`DefaultEnv` pragma. It keeps GPU rendering and avoids starting a rendering
+thread for each short-lived window. A pre-existing `QSG_RENDER_LOOP` wins.
+Compare with `QSG_RENDER_LOOP=threaded` on a fresh test shell. Check repeated
+opens, scrolling, mixed-scale displays and multi-screen motion. Leave the
+render loop out of the session environment so launched apps keep their own
+defaults.
+
+The Island keeps the same width, input mask rules and reserved workspace
+while switching between two backing heights. The small one fits all compact
+states. The tall one accommodates expanding pages, the settings preview and
+notifications until dismissal finishes. Record graphics buffer residency
+separately from PSS. A transparent part of a layer still occupies buffer space.
+
+The hosted launcher batches desktop entry discovery once per event-loop
+turn. Its list starts when the viewport has positive dimensions. In a private
+Wayland session with test entries, check the first open, type to filter,
+use the arrow keys, launch a harmless entry and verify the recent order.
+Check that installing, renaming and removing entries updates an open search.
+Once artwork and icons settle, a stationary launcher should stop submitting
+frames. Compare first opens separately from repeated opens, alternating the
+two builds when unrelated applications are using the machine.
+
 The three decorative resting playback bars share one 50 ms timer. Each
 samples its own rise and fall curve from elapsed time. With the Island
 hidden, disabled or parked, or with reduced motion enabled, the timer stops.
@@ -134,12 +157,12 @@ can mean that pages moved into swap.
 For a retention check, take a baseline after startup. Open Home, Weather,
 System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
 them, then wait 20 seconds before each sample. Repeat three times with the
-same display resolution and library. The Island keeps Home ready, releases
-secondary views 15 seconds after closing, and loads only the selected detail
-tab. Pages compile asynchronously on first use instead of eager background
-compilation of Settings, Weather and Controls after startup, so a page that
-is never opened costs no parse work or retained object. Compare at-rest
-samples separately from peaks while the picker is open.
+same display resolution and library. The Island keeps Home ready, loads its
+optional quick controls only when enabled, releases secondary views 15 seconds
+after closing, and loads only the selected detail tab. Test that changing a
+level leaves keyboard focus on its tile. Settings, Weather and Controls
+compile asynchronously on first use. Compare at-rest samples separately from
+peaks while the picker is open.
 
 The supervisor sets a jemalloc policy for Quickshell and its child processes.
 It uses one arena, limits thread caching to allocations up to 4 KiB,
@@ -149,6 +172,10 @@ Builds using other allocators may see no benefit. An existing `MALLOC_CONF`
 takes precedence, including an empty value for allocator defaults.
 
 The picker shares its picture and video indexes across monitors while open.
+It resolves the active file before creating the first card set. Try an active
+file outside the first seven entries, a missing selection, a videos-only
+library and a manual step during startup. The first visible selection should
+stay in place unless the user moves it or the library changes.
 Each monitor reuses at most seven card delegates, including the two neighbours
 just outside the viewport. The closed shell retains a preview revision counter
 and leaves the library on disk. To check this, compare the same session with a

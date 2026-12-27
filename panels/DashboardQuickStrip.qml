@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import "../core"
 import "../services"
 
@@ -102,10 +101,13 @@ RowLayout {
     }
 
     Repeater {
-        model: root.statuses
+        // Keep the tiles, keyboard focus and partial wheel steps in place
+        // when a volume, network or other status update replaces the array.
+        model: root.statuses.length
         delegate: Rectangle {
             id: tile
-            required property var modelData
+            required property int index
+            readonly property var modelData: root.statuses[index]
             visible: modelData.available
             Layout.fillWidth: true
             Layout.fillHeight: true

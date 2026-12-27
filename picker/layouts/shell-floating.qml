@@ -37,7 +37,9 @@ PanelWindow {
     readonly property var folderModel: Zn.shownModel
     readonly property int fileCount: folderModel ? folderModel.count : 0
     readonly property int selectedIndex: Carousel.wrap(position, fileCount)
-    readonly property var cards: Carousel.windowFor(position, fileCount)
+    // Don't decode the first seven files and start the backdrop transition
+    // while the picker is still finding the current wallpaper.
+    readonly property var cards: didInitialSync ? Carousel.windowFor(position, fileCount) : []
     // get() doesn't notify bindings when a rename leaves count unchanged.
     property var names: []
     function refreshNames(): void {
@@ -67,7 +69,10 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    Component.onCompleted: Zn.generateThumbs()
+    Component.onCompleted: {
+        Zn.generateThumbs()
+        Qt.callLater(syncSelection)
+    }
 
     FileView {
         path: Zn.configPath
@@ -90,10 +95,15 @@ PanelWindow {
         blockLoading: true
     }
 
-    onFileCountChanged: {
-        position = Carousel.wrap(position, fileCount)
-        initTimer.restart()
-    }
+    onFileCountChanged: position = Carousel.wrap(position, fileCount)
+    // The two folders finish independently. A non-empty fallback kind may
+    // appear briefly while the preferred kind is still being listed.
+    readonly property bool selectionReady: fileCount > 0 && (contentRevealed
+        || (folderModel?.status === FolderListModel.Ready
+            && (Zn.shownKind === Zn.mediaKind
+                || (Zn.pictureCounter.item?.status === FolderListModel.Ready
+                    && Zn.videoCounter.item?.status === FolderListModel.Ready))))
+    onSelectionReadyChanged: if (selectionReady && !didInitialSync) Qt.callLater(syncSelection)
     Connections {
         target: main.folderModel
         function onDataChanged(): void { main.refreshNames() }
@@ -103,6 +113,7 @@ PanelWindow {
     // Switching between pictures and videos starts at the first item.
     Connections {
         target: Zn
+        function onMediaKindChanged(): void { main.didInitialSync = true }
         function onShownKindChanged(): void {
             main.position = 0
         }
@@ -173,21 +184,17 @@ PanelWindow {
         stage.forceActiveFocus()
     }
 
-    Timer {
-        id: initTimer
-        interval: 50
-        onTriggered: {
-            if (main.fileCount === 0 || main.didInitialSync)
-                return
-            main.didInitialSync = true
-            const activePath = String(activeWallpaperFile.text() || "").trim()
-            if (activePath) {
-                const url = "file://" + activePath.split("/").map(encodeURIComponent).join("/")
-                const row = main.folderModel.indexOf(url)
-                if (row >= 0)
-                    main.position = row
-            }
+    function syncSelection(): void {
+        if (!selectionReady || didInitialSync)
+            return
+        const activePath = String(activeWallpaperFile.text() || "").trim()
+        if (activePath) {
+            const url = "file://" + activePath.split("/").map(encodeURIComponent).join("/")
+            const row = folderModel.indexOf(url)
+            if (row >= 0)
+                position = row
         }
+        didInitialSync = true
     }
 
     function step(delta) {

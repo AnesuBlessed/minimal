@@ -1,3 +1,6 @@
+//@ pragma DefaultEnv QSG_RENDER_LOOP=basic
+// Share the GUI thread across short-lived panel windows. DefaultEnv keeps
+// explicit overrides and leaves launched applications' environments alone.
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland

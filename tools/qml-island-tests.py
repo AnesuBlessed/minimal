@@ -29,7 +29,9 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
                 "components/MediaArtwork.qml", "components/ControlTile.qml", "core/FrostedCard.qml",
-                "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
+                "panels/InsightCenter.qml", "panels/SessionPage.qml",
+                "panels/Dashboard.qml", "panels/DashboardQuickStrip.qml",
+                "services/Greetings.js",
                 "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
     with (base / "core" / "qmldir").open("a") as f:
@@ -61,6 +63,12 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
         property QtObject weather: QtObject { property bool enabled: true }
         property QtObject insights: QtObject { property int pageTransition: 0 }
+        property QtObject dashboard: QtObject {
+            property bool showHero: true
+            property bool showMedia: true
+            property bool showSystem: true
+            property bool showQuickStrip: false
+        }
         property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace"; property bool reducedMotion: true }
     ''')
     singleton("core", "Theme", '''
@@ -97,13 +105,15 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
-    singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
-    singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
+    singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
+    singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
+    singleton("services", "BrightnessService", 'property bool available: true; property int percentage: 60')
+    singleton("services", "WallpaperService", 'property string currentName: "Lab"')
     singleton("services", "IdleService", 'property bool inhibited: false')
     singleton("services", "HyprlandService", 'property var occupiedWorkspaces: []; property var urgentWorkspaces: []')
     singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"; property int countdownRemaining: 0; property int cancels: 0; function cancelCountdown() { cancels++; countdownRemaining = 0; return true }')
     singleton("services", "NotificationService", 'property bool doNotDisturb: false')
-    singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
+    singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"; property string profileId: "balanced"; property bool available: true; property real visualLevel: 0.5')
     singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false; property bool readingValid: true; property bool dischargeMeasured: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     (base / "Quickshell/Widgets").mkdir(parents=True)
@@ -162,6 +172,24 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
     ''')
     write("core/IconsProbe.qml", 'import QtQuick\nQtObject { property string moon: Icons.moon; property string bell: Icons.bell }\n')
+    for card in ("HeroRow", "MediaCard", "SystemCard"):
+        write(f"panels/Dashboard{card}.qml", "import QtQuick\nItem { signal pageRequested(string page) }")
+    write("panels/StripHarness.qml", """
+        import QtQuick
+        import "../core"
+        import "../services"
+        Dashboard {
+            width: 850; height: 360
+            property string requested: ""
+            onPageRequested: page => requested = page
+            function showStrip(enabled) { Config.dashboard.showQuickStrip = enabled }
+            function changeVolume(value) {
+                AudioService.muted = false
+                AudioService.volumePercent = value
+            }
+            function changePanel(available) { BrightnessService.available = available }
+        }
+    """)
     write("panels/SessionHarness.qml", """
         import QtQuick
         import "../services"
@@ -404,6 +432,31 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         assert abs(centre.x() - box.width() / 2) <= 0.51, (glyph, centre.x(), box.width())
         assert abs(centre.y() - box.height() / 2) <= 0.51, (glyph, centre.y(), box.height())
         assert icon.property("width") * icon.property("scale") <= box.width() + 0.1, glyph
+    strip = make("panels/StripHarness.qml", {})
+    strip.setParentItem(window.contentItem())
+    assert find_visual(strip, "quick-audio") is None, "disabled tiles should be unloaded"
+    strip.showStrip(True)
+    QTest.qWait(40)
+    audio = find_visual(strip, "quick-audio")
+    network = find_visual(strip, "quick-network")
+    audio.forceActiveFocus()
+    for volume in (35, 40, 45):
+        strip.changeVolume(volume)
+        QTest.qWait(20)
+        assert find_visual(strip, "quick-audio") is audio and audio.hasActiveFocus()
+        assert find_visual(strip, "quick-network") is network
+        assert audio.property("modelData").toVariant()["value"] == f"{volume}%"
+    for panel in (False, True):
+        strip.changePanel(panel)
+        QTest.qWait(20)
+        assert find_visual(strip, "quick-brightness").isVisible() == panel
+        assert find_visual(strip, "quick-wallpaper").isVisible() != panel
+    network.activate()
+    assert strip.property("requested") == "control-center"
+    strip.showStrip(False)
+    QTest.qWait(20)
+    assert find_visual(strip, "quick-audio") is None
+    strip.setVisible(False)
     session = make("panels/SessionHarness.qml", {})
     session.setParentItem(window.contentItem())
     QTest.qWait(50)

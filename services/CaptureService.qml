@@ -59,6 +59,9 @@ QtObject {
     property string selectionGeometry: ""
     // Windows that a click can pick, from HyprlandService.toplevels.
     property var selectionWindows: []
+    // Drop the snapshot (including window titles) on success, Esc, timeout
+    // and recovery. Only selectionGeometry is needed to finish the capture.
+    onSelectingChanged: if (!selecting) selectionWindows = []
     // The screen under the pointer (Enter captures it).
     property string selectionScreen: ""
     // What Enter captures: the target under the pointer, on any screen.
@@ -316,7 +319,6 @@ QtObject {
     function beginSelection(purpose: string): void {
         selectionPurpose = purpose
         selectionGeometry = ""
-        selectionWindows = []
         selectionScreen = HyprlandService.focusedMonitor?.name || ""
         selectionTarget = ""
         buildSelectionWindows()

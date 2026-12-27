@@ -135,19 +135,29 @@ PanelWindow {
             * Config.island.expandedScale), Config.island.restMinimumWidth,
         islandController.hoverContentWidth)
         + (Config.appearance.islandAttached ? 44 : 0)
-    readonly property real desiredHeight: Math.max(Math.round((Math.max(
+    // The compositor allocates buffers for the whole layer, even where its
+    // input mask is empty. Keep a single size for the pill, hover and OSDs.
+    // Grow before the first expanded frame, then wait for the actual closing
+    // morph (including the preview offset) before returning to the short size.
+    readonly property real compactHeight: Math.max(
+        Config.island.hoverHeight + Config.island.hoverHeightIncrease,
+        Config.island.dormantHeight + Config.island.restHeightIncrease,
+        Config.island.osdHeight, Config.island.mediaHeight, Config.island.revealHeight)
+    readonly property bool needsTallSurface: islandController.expandedPresentationActive
+        || islandController.visualState === islandController.notification
+        || islandController.notificationDismissing || liveEditActive
+        || surface.height + Math.max(0, surface.y) > compactHeight
+    readonly property real tallHeight: Math.max(compactHeight, Math.round((Math.max(
             Config.island.expandedHeight,
             Config.controlCenter.detailExpandedHeight, Config.insights.height,
             Config.dashboard.height,
             Config.settings.height)) * Config.island.expandedScale),
-        Config.island.hoverHeight + Config.island.hoverHeightIncrease,
-        Config.island.dormantHeight + Config.island.restHeightIncrease,
-        Config.island.mediaHeight,
         Config.island.dormantHeight + Config.island.restHeightIncrease
             + Config.notifications.cardGap
             + Config.notifications.stackMax
                 * (Config.notifications.cardHeight + Config.notifications.cardGap) + 24)
         + liveEditOffset
+    readonly property real desiredHeight: needsTallSurface ? tallHeight : compactHeight
     implicitWidth: screenWidth > 0 ? Math.min(desiredWidth, screenWidth) : desiredWidth
     implicitHeight: screenHeight > 0 ? Math.min(desiredHeight, Math.max(1, screenHeight - margins.top)) : desiredHeight
     color: "transparent"

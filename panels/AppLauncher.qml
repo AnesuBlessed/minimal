@@ -37,7 +37,20 @@ PanelWindow {
                 .replace(/\.desktop$/i, "")).filter(Boolean).slice(0, 32)
         }
     }
-    readonly property var catalog: Search.catalog(DesktopEntries.applications.values)
+    // Quickshell announces each desktop entry separately during discovery.
+    // Take one snapshot per event-loop turn so the expensive field joins and
+    // sort run once per batch. Reading each entry in the catalog binding also
+    // keeps in-place changes (name, keywords, visibility) live.
+    property var entries: []
+    function syncEntries(): void {
+        entries = Array.from(DesktopEntries.applications.values)
+    }
+    Component.onCompleted: Qt.callLater(syncEntries)
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged(): void { Qt.callLater(root.syncEntries) }
+    }
+    readonly property var catalog: Search.catalog(entries)
     readonly property var apps: Search.order(catalog, recent)
     readonly property var results: Search.search(apps, query.text)
     property int clients: 0
@@ -126,6 +139,9 @@ PanelWindow {
                 height: 1
                 opacity: 0
                 focus: true
+                // Qt re-enables the caret on focus. Even behind a transparent
+                // input its blink submits a new buffer twice a second.
+                onCursorVisibleChanged: if (cursorVisible) cursorVisible = false
                 Accessible.name: "Search applications"
                 onTextChanged: {
                     list.currentIndex = 0
@@ -152,7 +168,10 @@ PanelWindow {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             reuseItems: true
-            model: root.visible ? root.results : null
+            // The layer starts at zero size. Populating the list before its
+            // margins fit starts a long, invisible scroll correction. A count
+            // model also lets delegates survive each change of search terms.
+            model: root.visible && width > 0 && height > 0 ? root.results.length : 0
             Text {
                 font.family: Typefaces.soft
                 anchors.centerIn: parent
@@ -163,7 +182,7 @@ PanelWindow {
             delegate: Rectangle {
                 id: row
                 required property int index
-                required property var modelData
+                readonly property var entry: root.results[index]?.app
                 width: list.width
                 height: Math.max(38, Math.floor((list.height + 2) / 8) - 2)
                 radius: 8
@@ -179,7 +198,7 @@ PanelWindow {
                     width: 28; height: 28
                     sourceSize: Qt.size(28, 28)
                     source: {
-                        const icon = row.modelData.app?.icon || "application-x-executable"
+                        const icon = row.entry?.icon || "application-x-executable"
                         return icon.startsWith("/") ? "file://" + icon : Quickshell.iconPath(icon, true) || ""
                     }
                 }
@@ -197,7 +216,7 @@ PanelWindow {
                     x: 54
                     width: parent.width - 66
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.modelData.app?.name || ""
+                    text: row.entry?.name || ""
                     textFormat: Text.PlainText
                     color: row.ListView.isCurrentItem ? Theme.primaryText : Theme.surfaceText
                     elide: Text.ElideRight

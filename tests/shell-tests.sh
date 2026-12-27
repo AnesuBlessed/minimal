@@ -1298,6 +1298,58 @@ function methods(path, begin, end) {
     .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string|int|real)/g, 'function $1($2)')
     .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
 }
+// Resolve the current file before requesting any thumbnails. A late
+// index result must leave a manual selection alone.
+const galleryPath = '/picker/layouts/shell-floating.qml';
+const gallerySource = fs.readFileSync(process.env.ROOT + galleryPath, 'utf8');
+const gallery = {position: 0, fileCount: 12, didInitialSync: false, selectionReady: false,
+  activeWallpaperFile: {text: () => '/index/Sun #1.jpg\n'},
+  folderModel: {indexOf(url) { assert.equal(url, 'file:///index/Sun%20%231.jpg'); return 8; }},
+  Carousel: carousel};
+vm.createContext(gallery);
+vm.runInContext(methods(galleryPath, 'function syncSelection()', 'function activateCurrent()'), gallery);
+const galleryCards = gallerySource.match(/readonly property var cards: (.+)/)[1];
+gallery.syncSelection();
+assert.equal(vm.runInContext(galleryCards, gallery).length, 0);
+gallery.selectionReady = true;
+gallery.syncSelection();
+const firstWindow = vm.runInContext(galleryCards, gallery);
+assert.equal(firstWindow.length, 7);
+assert.equal(firstWindow.find(c => !c.offset).row, 8, 'picker first shows the current wallpaper');
+gallery.position = 0;
+gallery.didInitialSync = false;
+gallery.step(1);
+gallery.syncSelection();
+assert.equal(gallery.position, 1, 'manual navigation wins a race with initial selection');
+gallery.didInitialSync = false;
+gallery.position = 0;
+gallery.folderModel.indexOf = () => -1;
+gallery.syncSelection();
+assert(gallery.didInitialSync && gallery.position === 0, 'deleted file falls back to the first item');
+// A hidden selector should neither inspect the workspace nor retain titles
+// from the last capture. The chosen geometry survives for the capture helper.
+const regionSource = fs.readFileSync(process.env.ROOT + '/panels/RegionSelect.qml', 'utf8');
+const windowList = regionSource.match(/readonly property var windows: ([\s\S]*?)\n    readonly property/)[1];
+assert.equal(vm.runInNewContext(windowList, {active:false}).length, 0);
+const capturePath = '/services/CaptureService.qml';
+const selectionHandler = fs.readFileSync(process.env.ROOT + capturePath, 'utf8')
+  .match(/onSelectingChanged: (.+)/)[1];
+const selector = {HyprlandService:{toplevels:[{title:'Test window',
+  lastIpcObject:{at:[0,0],size:[320,180],workspace:{id:1}}}]}, selecting:false,
+  selectionTimeout:{restart(){},stop(){}}, afterSelection:{restart(){}}, selectionTitle:'Test'};
+vm.createContext(selector);
+vm.runInContext(methods(capturePath, 'function beginSelection(', 'function refreshAvailability('), selector);
+selector.beginSelection('record');
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 1);
+selector.finishSelection('-320,0 320x180');
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 0);
+assert.equal(selector.selectionGeometry, '-320,0 320x180');
+selector.beginSelection('record');
+selector.cancelSelection();
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 0);
 const wheel = {scrollArea:{contentY:100, contentHeight:800, height:200}, stepSize:48};
 vm.createContext(wheel);
 vm.runInContext(methods('/components/WheelScrollHandler.qml', 'function applyScroll(', 'onWheel:'), wheel);
@@ -1576,6 +1628,16 @@ assert.equal(launcher.search(apps,'[').length,0);
 assert.deepStrictEqual(Array.from(launcher.search(apps,'alc'),r=>r.key),['exact','calc','sheet']);
 assert.equal(launcher.search(apps,'numbers')[0].key,'calc');
 assert.equal(launcher.search(apps,'sheet')[0].key,'sheet');
+const launcherSource = fs.readFileSync(process.env.ROOT + '/panels/AppLauncher.qml', 'utf8');
+assert(launcherSource.includes('Qt.callLater(root.syncEntries)'));
+assert(!launcherSource.includes('Search.catalog(DesktopEntries.applications.values)'));
+const listCount = launcherSource.match(/^\s+model: (.+)$/m)[1];
+const viewport = {root: {visible:true, results:apps}, width:-36, height:384};
+assert.equal(vm.runInNewContext(listCount, viewport), 0, 'no list before the layer is sized');
+viewport.width = 443;
+assert.equal(vm.runInNewContext(listCount, viewport), apps.length);
+viewport.root.visible = false;
+assert.equal(vm.runInNewContext(listCount, viewport), 0, 'closing releases the launcher rows');
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
 const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
   line.includes('currentLoader.') && !line.includes('property var currentLoader')
@@ -1583,6 +1645,18 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
 const frameSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+const tallLayer = frameSource.match(/readonly property bool needsTallSurface:([\s\S]*?)\n    readonly property/)[1];
+function needsTall(state, height, y = 0, extra = {}) {
+  return vm.runInNewContext(tallLayer, {compactHeight:76, surface:{height,y}, liveEditActive:false,
+    islandController:{visualState:state, notification:'notification',
+      expandedPresentationActive:state === 'expanded', notificationDismissing:false, ...extra}});
+}
+assert(!needsTall('dormant',28) && !needsTall('hover',54) && !needsTall('media',76));
+assert(needsTall('expanded',28) && needsTall('notification',28), 'grow before opening');
+assert(needsTall('dormant',260) && needsTall('dormant',54,30),
+  'retain room for the closing morph and the live preview offset');
+assert(needsTall('dormant',28,0,{notificationDismissing:true}));
+assert(!needsTall('dormant',28,-28), 'auto-hide keeps a compact edge target');
 const clipCheck = frameSource.match(/readonly property bool fitsSurface:([\s\S]*?)\n +enabled:/)[1];
 function fits(bodyWidth, height, scale) {
   return vm.runInNewContext(clipCheck, {surface:{bodyWidth,height},width:800,height:500,
