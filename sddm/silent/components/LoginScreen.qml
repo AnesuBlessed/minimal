@@ -166,13 +166,24 @@ Item {
             const last = userModel.lastIndex
             selectUser(last >= 0 && last < userModel.rowCount() ? last : 0)
         }
+        if (clockTimer.running)
+            refreshClock()
     }
 
+    // The poster shows days, a greeting and HH:mm, so refresh just after each
+    // minute boundary and only while the login screen is the visible state.
+    function refreshClock(): void {
+        loginScreen.now = new Date()
+        clockTimer.interval = Math.max(1000, 60050 - (Date.now() % 60000))
+        clockTimer.restart()
+    }
     Timer {
+        id: clockTimer
         interval: 1000
-        repeat: true
-        running: true
-        onTriggered: loginScreen.now = new Date()
+        repeat: false
+        running: loginScreen.enabled
+        onRunningChanged: if (running) refreshClock()
+        onTriggered: refreshClock()
     }
 
     // Scrims: a soft shade behind the poster and along the bottom edge, so

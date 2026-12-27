@@ -40,14 +40,32 @@ Item {
             }
         }
 
+        function refreshClock() {
+            time.updateTime();
+            date.updateDate();
+            // Honour a format that displays seconds; the default HH:mm and
+            // date formats only need to wake just after each minute boundary.
+            const seconds = /s/.test(Config.clockFormat) || /s/.test(Config.dateFormat);
+            clockTimer.interval = seconds ? 1000
+                : Math.max(1000, 60050 - (Date.now() % 60000));
+        }
+
         Timer {
             id: clockTimer
             interval: 1000
-            repeat: true
-            running: true
+            repeat: false
+            running: lockScreen.enabled && (Config.clockDisplay || Config.dateDisplay)
+            onRunningChanged: {
+                if (running) {
+                    time.updateTime();
+                    date.updateDate();
+                    refreshClock();
+                }
+            }
             onTriggered: {
                 time.updateTime();
                 date.updateDate();
+                refreshClock();
             }
         }
 
@@ -68,6 +86,8 @@ Item {
             lockScreen.alignItem(timePositioner, Config.clockPosition);
             time.updateTime();
             date.updateDate();
+            if (clockTimer.running)
+                refreshClock();
         }
     }
 

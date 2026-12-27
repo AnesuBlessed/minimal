@@ -140,11 +140,12 @@ QtObject {
     }
 
     // A minute clock so an old reading drops out while the greeter is open.
+    // No reading means no timer to wake for.
     property real nowSeconds: Date.now() / 1000
     readonly property Timer clock: Timer {
         interval: 60000
         repeat: true
-        running: true
+        running: root.weatherUpdated > 0
         onTriggered: root.nowSeconds = Date.now() / 1000
     }
 
