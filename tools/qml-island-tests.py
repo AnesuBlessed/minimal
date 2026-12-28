@@ -399,8 +399,8 @@ Flickable {
     hover.setParentItem(window.contentItem())
     hover.setScales(1.3)
     QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
-    # Artwork starts hidden until the first image loads. Only its container
-    # should gate the source, so closing and reopening hover can load it again.
+    # Artwork starts hidden until the first image loads. Gate the source
+    # independently of the Image's own visibility.
     artwork = find_visual(hover, "hover-media-artwork")
     cover = base / "cover.ppm"
     cover.write_bytes(b"P6\n1 1\n255\nabc")
@@ -419,8 +419,24 @@ Flickable {
     art.setProperty("active", False)
     app.processEvents()
     assert find_visual(art, "media-cover-blur") is None
+    hover.setProperty("artworkActive", False)
+    hover.setArtwork(cover.as_uri())
+    assert artwork.property("source").isEmpty(), "collapsed hover fetched the first cover"
+    hover.setProperty("artworkActive", True)
+    assert artwork.property("source").toLocalFile() == str(cover)
+    hover.setProperty("artworkActive", False)
+    assert artwork.property("source").toLocalFile() == str(cover), "lost current cover on close"
+    next_cover = base / "next.ppm"
+    next_cover.write_bytes(b"P6\n1 1\n255\ndef")
+    hover.setArtwork(next_cover.as_uri())
+    assert artwork.property("source").isEmpty(), "collapsed hover fetched a new track"
+    hover.setProperty("artworkActive", True)
+    assert artwork.property("source").toLocalFile() == str(next_cover)
+    # Settings shows a disabled, noninteractive copy of the hover Island.
+    hover.setEnabled(False)
     hover.setArtwork(cover.as_uri())
     assert artwork.property("source").toLocalFile() == str(cover)
+    hover.setEnabled(True)
     hover.setVisible(False)
     assert artwork.property("source").isEmpty()
     hover.setVisible(True)

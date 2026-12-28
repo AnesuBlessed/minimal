@@ -356,6 +356,7 @@ PanelWindow {
                     id: hoverContent
                     anchors.fill: parent
                     monitor: window.monitor
+                    artworkActive: parent.enabled || parent.opacity > 0
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }

@@ -148,6 +148,9 @@ the two builds and compare first opens separately from repeated opens.
 The three decorative resting playback bars share one 50 ms timer. Each
 samples its own rise and fall curve from elapsed time. With the Island
 hidden, disabled or parked, or with reduced motion enabled, the timer stops.
+The hover strip fetches album art when it opens. It keeps the current cover
+across brief visits and drops it if the track changes while collapsed. Check
+the disabled Settings preview as well as a track change during hover.
 Plain covers need no blur effect. An active backdrop needs one after loading
 and may need two during crossfade. Offscreen transform counts measure QML
 updates only. Check the visible result and compositor frame times live.
