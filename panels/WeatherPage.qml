@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import "../components"
 import "../core"
 import "../services"
@@ -109,17 +109,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
-        Controls.ScrollBar.vertical: Controls.ScrollBar {
-            policy: weatherScroll.contentHeight > weatherScroll.height
-                ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
-            width: 6
-            padding: 1
-            background: null
-            contentItem: Rectangle {
-                radius: 2
-                color: Qt.alpha(Theme.surfaceVariantText, 0.35)
-            }
-        }
+        T.ScrollBar.vertical: IslandScrollBar {}
         WheelScrollHandler { scrollArea: weatherScroll }
 
         ColumnLayout {

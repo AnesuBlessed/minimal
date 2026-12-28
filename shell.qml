@@ -310,7 +310,10 @@ ShellRoot {
 
     // Area selector for the capture keys and the Capture page.
     Variants {
-        model: Quickshell.screens
+        Binding on model {
+            delayed: true
+            value: CaptureService.selectorNeeded ? Quickshell.screens : []
+        }
 
         SafePanel {
             required property var modelData

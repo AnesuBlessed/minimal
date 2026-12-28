@@ -384,7 +384,8 @@ PanelWindow {
                     id: expandedContent
                     anchors.fill: parent
                     monitor: window.monitor
-                    keepHome: window.presentationTarget
+                    presentationTarget: window.presentationTarget
+                    contentVisible: expandedFrame.enabled
                     page: islandController.expandedPage
                     active: islandController.expandedActive
                     onPageSelected: selectedPage =>

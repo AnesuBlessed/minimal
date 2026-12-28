@@ -33,6 +33,7 @@ from enum import IntEnum  # noqa: E402
 from PySide6.QtCore import Property, QEnum, QLibraryInfo, QObject, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQml import QmlAttached, QmlElement, QmlUncreatable, QQmlComponent, QQmlEngine  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -119,15 +120,6 @@ MODULES = {
     "Quickshell.Widgets": {
         "ClippingRectangle": QS + "Rectangle { property Item contentItem; property real contentInsideBorder }\n",
         "IconImage": QS + "Image { property bool implicitSize; property string backer }\n",
-    },
-    # The picker layouts use Qt5Compat, which PySide6-Essentials lacks.
-    "Qt5Compat.GraphicalEffects": {
-        "OpacityMask": QS + "Item { property var source; property var maskSource; property bool cached; property bool invert }\n",
-        "RadialGradient": QS + """Item {
-            property var gradient; property real horizontalRadius; property real verticalRadius
-            property real horizontalOffset; property real verticalOffset; property real angle
-            property var source; property bool cached
-        }\n""",
     },
     "Quickshell.Io": {
         "DataStreamParser": obj(PARSER),
@@ -477,6 +469,43 @@ Item {{
         want = "1|0|true|true|true|0|true"
         if got != want:
             problems.append(f"MediaRing levels: got {got!r}, want {want!r}")
+
+        # The display helper is a stub. Simulate a pending status request,
+        # then a preview finishing after the user has left the section.
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "panels/SettingsPage.qml")))
+        settings = component.createWithInitialProperties({"width": 800, "height": 550})
+        if settings is None:
+            problems.append(f"Settings could not open: {component.errorString()}")
+        else:
+            def display_controller():
+                app.processEvents()
+                return settings.property("displayController")
+
+            if display_controller() is not None:
+                problems.append("Displays loaded before visiting its section")
+            settings.setProperty("section", "displays")
+            for _ in range(200):
+                controller = display_controller()
+                if controller is not None:
+                    break
+                QTest.qWait(10)
+            if controller is None:
+                problems.append("Displays did not load on entry")
+            else:
+                settings.setProperty("advancedOpen", True)
+                if not controller.property("showAdvanced"):
+                    problems.append("Displays lost the Advanced disclosure binding")
+                controller.setProperty("inFlight", True)
+                settings.setProperty("section", "appearance")
+                if display_controller() is not controller:
+                    problems.append("Lost display request on section change")
+                controller.setProperty("inFlight", False)
+                controller.setProperty("preview", {"state": "preview", "token": "test"})
+                if display_controller() is not controller or not controller.property("active"):
+                    problems.append("Lost display preview outside its section")
+                controller.setProperty("preview", {"state": "idle"})
+                if display_controller() is not None:
+                    problems.append("Finished display preview retained its controller")
     # Compile every other QML file (the vendored SDDM greeter runs elsewhere).
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
                            capture_output=True, text=True, check=True).stdout.split()

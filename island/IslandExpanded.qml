@@ -10,9 +10,11 @@ Item {
     property var monitor
     property string page: "overview"
     property bool active: false
-    // Keep Home ready on the presentation screen. A second monitor should
-    // not keep another dashboard alive indefinitely after focus moves away.
-    property bool keepHome: true
+    property bool presentationTarget: true
+    property bool contentVisible: false
+    // Reduced motion reveals the page immediately, leaving no expansion
+    // animation in which to build the cards.
+    readonly property bool keepHome: presentationTarget && Config.appearance.reducedMotion
     property var warmPages: ({})
     onKeepHomeChanged: {
         if (keepHome) markWarm("overview")
@@ -321,8 +323,13 @@ Item {
 
             Loader {
                 anchors.fill: parent
-                asynchronous: true
                 id: overviewLoader
+                // Compile Home on the presentation screen without creating
+                // its cards. Build them during expansion and finish any
+                // pending work when the surface is large enough to show them.
+                readonly property bool prepare: root.retryingPage !== "overview"
+                    && (root.presentationTarget || active)
+                asynchronous: !root.contentVisible || !root.overviewOpen
                 active: (root.isWarm("overview") || (root.active && root.overviewOpen))
                     && root.retryingPage !== "overview"
                 visible: root.overviewOpen && status === Loader.Ready
@@ -335,7 +342,9 @@ Item {
                     item.visible = Qt.binding(() => root.overviewOpen)
                     item.pageRequested.connect(page => root.pageSelected(page))
                 }
-                source: Qt.resolvedUrl("../panels/Dashboard.qml")
+                sourceComponent: prepare
+                    ? Qt.createComponent(Qt.resolvedUrl("../panels/Dashboard.qml"), Component.Asynchronous)
+                    : null
             }
 
             Loader {

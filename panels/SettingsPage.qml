@@ -48,9 +48,8 @@ Item {
         const hours = Math.floor(total / 3600)
         return hours + (hours === 1 ? " hour" : " hours")
     }
-    // The Displays section is only built while open (or while a scale preview
-    // is pending); its controller registers here for the confirmation banner.
-    property var displayController: null
+    // The confirmation banner outlives the visible display section.
+    readonly property var displayController: displaysLoader.item?.controller ?? null
     readonly property bool livePreviewActive: section === "island"
         && (islandEditor === "geometry" || islandEditor === "content")
         && pillPreviewMode !== "expanded"
@@ -958,124 +957,32 @@ Item {
                         Loader {
                             id: displaysLoader
                             active: false
+                            asynchronous: true
                             visible: root.section === "displays"
                             Layout.fillWidth: true
 
                             Binding {
                                 target: displaysLoader
                                 property: "active"
-                                // Its controller registers and unregisters as the loader changes.
+                                // Let the previous operation finish before releasing its controller.
                                 delayed: true
                                 value: root.section === "displays"
                                     || !!(root.displayController?.previewing || root.displayController?.inFlight)
                             }
-                            sourceComponent: Component {
-                                ColumnLayout {
-                                    spacing: Theme.space2
-
-                                    DisplayOverview {
-                                        id: displayOverview
-                                        Layout.fillWidth: true
-                                        active: root.section === "displays" && root.visible
-                                        previewing: displayControl.previewing
-                                        controllerBusy: displayControl.inFlight
-                                        onPlacementRequested: (name, anchor, side, alignment) =>
-                                            displayControl.run("preview-place", [name, anchor, side, alignment])
-                                    }
-
-                                    DisplaySpecialControl {
-                                        id: specialDisplays
-                                        Layout.fillWidth: true
-                                        active: root.section === "displays" && root.visible
-                                        display: displayOverview.selected
-                                        displays: displayOverview.displays
-                                        previewing: displayControl.previewing
-                                        controllerBusy: displayControl.inFlight
-                                        onPreviewRequested: (action, args) => displayControl.run(action, args)
-                                    }
-
-                                    DisplayScaleControl {
-                                        id: displayControl
-                                        Component.onCompleted: root.displayController = displayControl
-                                        Component.onDestruction: {
-                                            if (root.displayController === displayControl)
-                                                root.displayController = null
-                                        }
-                                        Layout.fillWidth: true
-                                        active: root.visible && (root.section === "displays" || previewing)
-                                        display: displayOverview.selected
-                                        displays: displayOverview.displays
-                                        snapshotValid: displayOverview.errorMessage.length === 0
-                                        showAdvanced: root.advancedOpen
-                                        onDisplayRefreshRequested: { displayOverview.refresh(); specialDisplays.refresh() }
-                                    }
-
-                                    GroupLabel { text: "Night light" }
-                                    SettingsGroup {
-                                        ChoiceRow {
-                                            divider: false
-                                            title: "Night light"
-                                            detail: !NightLightService.available
-                                                ? "hyprsunset is missing; run minimal-update"
-                                                : NightLightService.mode === "auto"
-                                                    ? "Warmer colours from " + NightLightService.clockLabel(NightLightService.startMinute)
-                                                        + " to " + NightLightService.clockLabel(NightLightService.endMinute)
-                                                    : "Warmer colours that are easier on the eyes at night"
-                                            options: [{ id: "off", label: "Off" }, { id: "on", label: "On" },
-                                                { id: "auto", label: "Sunset" }]
-                                            current: NightLightService.mode
-                                            onChosen: id => NightLightService.setMode(id)
-                                        }
-                                        StepRow {
-                                            title: "Warmth"
-                                            detail: "Lower is warmer"
-                                            value: Config.nightLight.temperature
-                                            from: 2500; to: 5500; stepSize: 100; suffix: "K"
-                                            onAdjusted: value => NightLightService.setTemperature(value)
-                                        }
-                                    }
-
-                                    SettingsGroup {
-                                        visible: HyprlandService.connectedMonitors.length > 1
-                                        ChoiceRow {
-                                            divider: false
-                                            title: "Island placement"
-                                            detail: Config.displays.islandPolicy === "focused"
-                                                ? "Follows the display you are using"
-                                                : HyprlandService.connectedMonitors.length + " displays · top center"
-                                            options: [{ id: "all", label: "All displays" },
-                                                { id: "focused", label: "Display in use" },
-                                                { id: "primary", label: "Primary only" }]
-                                            current: Config.displays.islandPolicy
-                                            onChosen: id => HyprlandService.setIslandPolicy(id)
-                                        }
-                                    }
-
-                                    SettingsAdvanced {
-                                        open: root.advancedOpen
-                                        onToggled: root.advancedOpen = !root.advancedOpen
-                                        summary: "Exact position, automatic restore, saved layouts"
-
-                                        DisplayAutoControl {
-                                            Layout.fillWidth: true
-                                            active: root.section === "displays" && root.visible
-                                            busy: displayControl.previewing || displayControl.inFlight
-                                        }
-
-                                        DisplayProfileControl {
-                                            Layout.fillWidth: true
-                                            active: root.section === "displays" && root.visible
-                                            display: displayOverview.selected
-                                            snapshotValid: displayOverview.errorMessage.length === 0
-                                            previewing: displayControl.previewing
-                                            controllerBusy: displayControl.inFlight
-                                            onPreviewRequested: name => displayControl.run("preview-profile", [name])
-                                        }
-
-                                        ResetRow { onReset: HyprlandService.resetDisplayPreferences() }
-                                    }
-                                }
+                            // Use a URL so the five display controls are compiled only
+                            // when this section is visited.
+                            source: "SettingsDisplays.qml"
+                            onLoaded: {
+                                item.pageVisible = Qt.binding(() => root.visible)
+                                item.advancedOpen = Qt.binding(() => root.advancedOpen)
+                                item.advancedToggled.connect(() => root.advancedOpen = !root.advancedOpen)
                             }
+                        }
+                        InfoStrip {
+                            visible: displaysLoader.visible && displaysLoader.status === Loader.Error
+                            Layout.fillWidth: true
+                            error: true
+                            message: "Could not load display settings."
                         }
 
                         Loader {

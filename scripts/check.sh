@@ -80,6 +80,8 @@ log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
 [[ -f "$MINIMAL_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
 [[ -f "$MINIMAL_ROOT/picker/shell.qml" ]]    || log_fail "Missing picker/shell.qml"
+[[ -s "$MINIMAL_ROOT/picker/layouts/card.frag.qsb" ]] || log_fail "Missing wallpaper card shader"
+[[ -s "$MINIMAL_ROOT/assets/empty-icon.svg" ]] || log_fail "Missing launcher icon fallback"
 log_ok "All native source targets are present."
 
 # 5. Runtime Commands (installed desktop only)

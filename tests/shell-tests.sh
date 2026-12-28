@@ -1064,9 +1064,15 @@ grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
 if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
 grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
-grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
+gallery="$ROOT/picker/layouts/shell-floating.qml"
+grep -Fq 'fragmentShader: "card.frag.qsb"' "$gallery"
+[[ -s "$ROOT/picker/layouts/card.frag.qsb" ]] || fail "missing picker card shader"
+grep -Fq 'uv.y = 1.0 - uv.y' "$ROOT/picker/layouts/card.frag"
+grep -Fq 'mirror: 1' "$gallery"
+[[ $(grep -Fc 'source: cardImage' "$gallery") -eq 2 ]] || fail "card and mirror must share the thumbnail"
+grep -Fq 'visible: !contentRoot.shaders || texture.status === ShaderEffect.Error' "$gallery"
+if grep -Eq 'layer.enabled:|OpacityMask' "$gallery"; then fail "card masks must not allocate offscreen layers"; fi
 grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
-grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
 # The picker lives in the desktop shell: a layout that quits, or reads its
 # config relative to the Quickshell root, would take the shell down or read
 # the wrong file once hosted there.
@@ -1194,7 +1200,8 @@ grep -Fq 'function applyProjection(kind: string)' "$ROOT/panels/DisplaySpecialCo
 grep -Fq 'signal activated()' "$ROOT/panels/DisplaySpecialControl.qml"
 grep -Fq 'enabled: choice.available' "$ROOT/panels/DisplaySpecialControl.qml"
 grep -Fq 'text: "Duplicate on "' "$ROOT/panels/DisplaySpecialControl.qml"
-python3 - "$ROOT/panels/SettingsPage.qml" <<'PY'
+grep -Fq 'source: "SettingsDisplays.qml"' "$ROOT/panels/SettingsPage.qml"
+python3 - "$ROOT/panels/SettingsDisplays.qml" <<'PY'
 import sys
 text = open(sys.argv[1]).read()
 projection = text.index("DisplaySpecialControl {")
@@ -1332,22 +1339,39 @@ const regionSource = fs.readFileSync(process.env.ROOT + '/panels/RegionSelect.qm
 const windowList = regionSource.match(/readonly property var windows: ([\s\S]*?)\n    readonly property/)[1];
 assert.equal(vm.runInNewContext(windowList, {active:false}).length, 0);
 const capturePath = '/services/CaptureService.qml';
-const selectionHandler = fs.readFileSync(process.env.ROOT + capturePath, 'utf8')
-  .match(/onSelectingChanged: (.+)/)[1];
+const captureSource = fs.readFileSync(process.env.ROOT + capturePath, 'utf8');
+const selectionHandler = captureSource.match(/onSelectingChanged: (.+)/)[1];
+const selectorNeeded = captureSource.match(/readonly property bool selectorNeeded: ([^\n]+(?:\n\s+\|\|[^\n]+)*)/)[1];
 const selector = {HyprlandService:{toplevels:[{title:'Test window',
   lastIpcObject:{at:[0,0],size:[320,180],workspace:{id:1}}}]}, selecting:false,
+  screenshotDelay:{running:false}, recordingDelay:{running:false}, toolDelay:{running:false},
   selectionTimeout:{restart(){},stop(){}}, afterSelection:{restart(){}}, selectionTitle:'Test'};
 vm.createContext(selector);
 vm.runInContext(methods(capturePath, 'function beginSelection(', 'function refreshAvailability('), selector);
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
+for (const [timer, mode] of [['screenshotDelay','pendingScreenshotMode'], ['recordingDelay','pendingRecordingMode']]) {
+  selector[timer].running = true;
+  selector[mode] = 'monitor';
+  assert.equal(vm.runInContext(selectorNeeded, selector), false);
+  selector[mode] = 'region';
+  assert.equal(vm.runInContext(selectorNeeded, selector), true, 'prepare the overlay before selection starts');
+  selector[timer].running = false;
+}
+selector.toolDelay.running = true;
+assert.equal(vm.runInContext(selectorNeeded, selector), true);
+selector.toolDelay.running = false;
 selector.beginSelection('record');
+assert.equal(vm.runInContext(selectorNeeded, selector), true);
 vm.runInContext(selectionHandler, selector);
 assert.equal(selector.selectionWindows.length, 1);
 selector.finishSelection('-320,0 320x180');
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
 vm.runInContext(selectionHandler, selector);
 assert.equal(selector.selectionWindows.length, 0);
 assert.equal(selector.selectionGeometry, '-320,0 320x180');
 selector.beginSelection('record');
 selector.cancelSelection();
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
 vm.runInContext(selectionHandler, selector);
 assert.equal(selector.selectionWindows.length, 0);
 const wheel = {scrollArea:{contentY:100, contentHeight:800, height:200}, stepSize:48};
@@ -1631,6 +1655,31 @@ assert.equal(launcher.search(apps,'sheet')[0].key,'sheet');
 const launcherSource = fs.readFileSync(process.env.ROOT + '/panels/AppLauncher.qml', 'utf8');
 assert(launcherSource.includes('Qt.callLater(root.syncEntries)'));
 assert(!launcherSource.includes('Search.catalog(DesktopEntries.applications.values)'));
+// A cold theme lookup belongs to the asynchronous image provider. The
+// cached check only decides whether its result should replace the initial.
+const iconBlock = launcherSource.split('id: iconImage')[1].split('anchors.centerIn: iconImage')[0];
+assert(iconBlock.includes('asynchronous: true'));
+const iconUrl = iconBlock.match(/source: ([^\n]+\n\s+: [^\n]+)/)[1];
+const iconVisible = iconBlock.match(/visible: (.+)/)[1];
+let probes = 0;
+const fallback = process.env.ROOT + '/assets/empty-icon.svg';
+assert(fs.statSync(fallback).size > 0);
+const iconCtx = {root:{iconFallback:fallback}, Image:{Ready:1}, status:2, localIcon:false, iconName:'paper', Quickshell:{
+  iconPath(...args) { assert.deepStrictEqual(args, ['paper', fallback]); return 'image://icon/paper'; },
+  hasThemeIcon(name) { probes++; return name === 'paper'; }
+}};
+assert.equal(vm.runInNewContext(iconUrl, iconCtx), 'image://icon/paper');
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), false);
+assert.equal(probes, 0);
+iconCtx.status = 1;
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), true);
+iconCtx.iconName = 'unknown';
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), false);
+iconCtx.localIcon = true;
+iconCtx.iconName = '/tmp/cover #1%.svg';
+assert.equal(vm.runInNewContext(iconUrl, iconCtx), 'file:///tmp/cover%20%231%25.svg');
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), true);
+assert.equal(probes, 2);
 const listCount = launcherSource.match(/^\s+model: (.+)$/m)[1];
 const viewport = {root: {visible:true, results:apps}, width:-36, height:384};
 assert.equal(vm.runInNewContext(listCount, viewport), 0, 'no list before the layer is sized');
@@ -1677,6 +1726,10 @@ assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewa
 const shellSource = fs.readFileSync(process.env.ROOT + '/shell.qml', 'utf8');
 assert(!/createComponent\(.*panels\//.test(shellSource),
   'large pages must compile asynchronously on demand, not eagerly at startup');
+assert(pageLoadingSource.includes('keepHome: presentationTarget && Config.appearance.reducedMotion'),
+  'only reduced motion needs Home constructed before opening');
+assert(pageLoadingSource.includes('asynchronous: !root.contentVisible || !root.overviewOpen'),
+  'finish building Home when the expanding Island can display it');
 assert(pageLoadingSource.includes('root.warmPages = root.keepHome ? { "overview": true } : {}'),
   'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');

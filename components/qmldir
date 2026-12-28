@@ -5,6 +5,7 @@ ControlTile 1.0 ControlTile.qml
 HeaderChip 1.0 HeaderChip.qml
 ConnectivityRow 1.0 ConnectivityRow.qml
 DeviceOption 1.0 DeviceOption.qml
+IslandScrollBar 1.0 IslandScrollBar.qml
 IslandSurface 1.0 IslandSurface.qml
 LevelControl 1.0 LevelControl.qml
 LevelTrack 1.0 LevelTrack.qml

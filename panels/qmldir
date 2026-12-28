@@ -26,6 +26,7 @@ PowerOverlay 1.0 PowerOverlay.qml
 PolkitDialog 1.0 PolkitDialog.qml
 RegionSelect 1.0 RegionSelect.qml
 PowerPage 1.0 PowerPage.qml
+SettingsDisplays 1.0 SettingsDisplays.qml
 SettingsPage 1.0 SettingsPage.qml
 IslandOrderEditor 1.0 IslandOrderEditor.qml
 SystemPage 1.0 SystemPage.qml

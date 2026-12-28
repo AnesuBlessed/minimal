@@ -132,13 +132,18 @@ notifications until dismissal finishes. Record graphics buffer residency
 separately from PSS. A transparent part of a layer still occupies buffer space.
 
 The hosted launcher batches desktop entry discovery once per event-loop
-turn. Its list starts when the viewport has positive dimensions. In a private
-Wayland session with test entries, check the first open, type to filter,
+turn. Its list starts when the viewport has positive dimensions. Resolve
+theme icons on the image worker. Checking for their existence before
+requesting the image stalls the UI while Qt reads a cold theme. Rows show
+the initial until a valid icon arrives. Include a missing theme icon and
+an absolute filename containing spaces, `#` and `%` in tests.
+
+In a private Wayland session with test entries, check the first open, type to filter,
 use the arrow keys, launch a harmless entry and verify the recent order.
 Check that installing, renaming and removing entries updates an open search.
 Once artwork and icons settle, a stationary launcher should stop submitting
-frames. Compare first opens separately from repeated opens, alternating the
-two builds when unrelated applications are using the machine.
+frames. Measure the first buffer separately from the last icon. Alternate
+the two builds and compare first opens separately from repeated opens.
 
 The three decorative resting playback bars share one 50 ms timer. Each
 samples its own rise and fall curve from elapsed time. With the Island
@@ -157,12 +162,27 @@ can mean that pages moved into swap.
 For a retention check, take a baseline after startup. Open Home, Weather,
 System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
 them, then wait 20 seconds before each sample. Repeat three times with the
-same display resolution and library. The Island keeps Home ready, loads its
-optional quick controls only when enabled, releases secondary views 15 seconds
-after closing, and loads only the selected detail tab. Test that changing a
-level leaves keyboard focus on its tile. Settings, Weather and Controls
-compile asynchronously on first use. Compare at-rest samples separately from
+same display resolution and library. Compare at-rest samples separately from
 peaks while the picker is open.
+
+The Island prepares the Home component on the presentation screen, creates
+its cards during expansion and releases idle pages after 15 seconds. With
+reduced motion it keeps Home ready because the panel appears immediately.
+Check both paths and switching back to Home from another page. The optional
+quick controls only load when enabled. Changing a level should leave keyboard
+focus on its tile.
+
+Settings, Weather and Controls compile asynchronously on first use. Only
+the selected detail tab loads. Settings loads the display controls from
+`SettingsDisplays.qml` on entry. Leave Displays during a pending change and
+verify that Keep and Revert still work from another section. Weather and
+Alerts share an attached Qt Quick Templates scrollbar with the Island's
+own appearance. Test wheel scrolling and dragging with overflowing content.
+
+The power menu creates the action row while its window is visible. Reopening
+during the exit fade must disarm any previous confirmation. The area selector
+creates one overlay per screen during the existing capture delay. Check
+Escape and repeated selections, including cancellation on a second monitor.
 
 The supervisor sets a jemalloc policy for Quickshell and its child processes.
 It uses one arena, limits thread caching to allocations up to 4 KiB,
@@ -180,6 +200,18 @@ Each monitor reuses at most seven card delegates, including the two neighbours
 just outside the viewport. The closed shell retains a preview revision counter
 and leaves the library on disk. To check this, compare the same session with a
 small and a large library, including a replacement under the same filename.
+
+Each card and reflection sample a single mipmapped image. The fragment
+shader rounds the corners and mirrors and fades the reflection without
+allocating separate offscreen masks. Check square, wide and tall pictures
+as well as the plain image fallback under `QT_QUICK_BACKEND=software`.
+The shader source and its portable Qt 6 bundle live together in the tree.
+Only shader edits need Qt Shader Tools. Rebuild from the repository root
+and commit the source and bundle together.
+
+```sh
+/usr/lib/qt6/bin/qsb --qt6 --qsbversion 64 -o picker/layouts/card.frag.qsb picker/layouts/card.frag
+```
 
 The watcher ignores unrelated file changes. A scan keeps one JPEG preview per
 indexed wallpaper, bounded to 900 × 500 pixels. It invalidates replaced files

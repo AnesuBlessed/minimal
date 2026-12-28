@@ -27,10 +27,10 @@ PanelWindow {
     function show(): void {
         if (!presentationTarget || open)
             return
-        // SessionPage resets on visibility changes. A reopen during the
-        // exit fade is the one case where it never became hidden.
+        // A reopen during the exit fade reuses the same page. Disarm
+        // any confirmation as we would on a fresh open.
         if (visible)
-            page.reset()
+            actions.item?.reset()
         open = true
     }
 
@@ -175,20 +175,28 @@ PanelWindow {
         onClicked: overlay.hide()
     }
 
-    SessionPage {
-        id: page
-        anchors.fill: parent
-        reveal: overlay.reveal
-        visible: overlay.visible
+    // Keep the actions and keyboard focus through the exit fade. Only
+    // the window handling IPC needs to exist between uses.
+    Loader {
+        id: actions
+        active: overlay.visible
         focus: overlay.open
-        enabled: overlay.open
-        scale: 0.96 + overlay.reveal * 0.04
-        onDismissRequested: overlay.hide()
+        anchors.fill: parent
+        onLoaded: item.reset()
+        sourceComponent: SessionPage {
+            id: page
+            anchors.fill: parent
+            reveal: overlay.reveal
+            focus: overlay.open
+            enabled: overlay.open
+            scale: 0.96 + overlay.reveal * 0.04
+            onDismissRequested: overlay.hide()
 
-        Keys.onEscapePressed: event => {
-            if (!page.cancelConfirmation())
-                overlay.hide()
-            event.accepted = true
+            Keys.onEscapePressed: event => {
+                if (!page.cancelConfirmation())
+                    overlay.hide()
+                event.accepted = true
+            }
         }
     }
 }

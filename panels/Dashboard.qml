@@ -44,8 +44,8 @@ Item {
             }
         }
 
-        // Home stays ready for the keyboard shortcut. Leave the optional
-        // tiles and their service bindings unloaded until enabled in Settings.
+        // Leave the optional tiles and service bindings unloaded until
+        // enabled in Settings.
         Loader {
             active: Config.dashboard.showQuickStrip
             visible: active

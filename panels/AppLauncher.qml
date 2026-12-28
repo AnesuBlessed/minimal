@@ -23,6 +23,9 @@ PanelWindow {
     }
     readonly property string cache: Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache"
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    // A known fallback keeps incomplete icon themes from logging a lookup
+    // failure on every search. The row draws its own initial on a miss.
+    readonly property string iconFallback: Quickshell.shellDir + "/assets/empty-icon.svg"
     property var recent: []
     // Seed the first opening from Rofi's existing frequency order. Store
     // only a bounded list of desktop IDs for subsequent launches.
@@ -168,6 +171,10 @@ PanelWindow {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             reuseItems: true
+            // Prefetch a single row past each edge. An entire extra page of
+            // offscreen lookups can delay the visible icons on a cold theme.
+            readonly property int rowHeight: Math.max(38, Math.floor((height + spacing) / 8) - spacing)
+            cacheBuffer: rowHeight + spacing
             // The layer starts at zero size. Populating the list before its
             // margins fit starts a long, invisible scroll correction. A count
             // model also lets delegates survive each change of search terms.
@@ -184,7 +191,7 @@ PanelWindow {
                 required property int index
                 readonly property var entry: root.results[index]?.app
                 width: list.width
-                height: Math.max(38, Math.floor((list.height + 2) / 8) - 2)
+                height: list.rowHeight
                 radius: 8
                 color: ListView.isCurrentItem ? Theme.primary : hover.hovered ? Theme.fillHover : "transparent"
                 Accessible.role: Accessible.Button
@@ -192,20 +199,25 @@ PanelWindow {
                 Accessible.onPressAction: root.launch(index)
                 Image {
                     id: iconImage
+                    readonly property string iconName: row.entry?.icon || "application-x-executable"
+                    readonly property bool localIcon: iconName.startsWith("/")
                     x: 12
                     anchors.verticalCenter: parent.verticalCenter
                     asynchronous: true
                     width: 28; height: 28
                     sourceSize: Qt.size(28, 28)
-                    source: {
-                        const icon = row.entry?.icon || "application-x-executable"
-                        return icon.startsWith("/") ? "file://" + icon : Quickshell.iconPath(icon, true) || ""
-                    }
+                    // Let the image worker do the first theme lookup. Checking
+                    // in source blocks the first frame on a cold icon theme.
+                    source: localIcon ? "file://" + iconName.split("/").map(encodeURIComponent).join("/")
+                        : Quickshell.iconPath(iconName, root.iconFallback)
+                    // The provider returns a ready image even on a miss.
+                    // Check the warmed theme before replacing the initial.
+                    visible: status === Image.Ready && (localIcon || Quickshell.hasThemeIcon(iconName))
                 }
                 Text {
                     font.family: Typefaces.soft
                     anchors.centerIn: iconImage
-                    visible: iconImage.status === Image.Null || iconImage.status === Image.Error
+                    visible: !iconImage.visible
                     text: title.text.slice(0, 1).toUpperCase()
                     color: title.color
                     font.bold: true

@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import "../components"
 import "../core"
 import "../services"
@@ -118,17 +118,7 @@ Item {
             clip: true
             spacing: Theme.space2
             boundsBehavior: Flickable.StopAtBounds
-            Controls.ScrollBar.vertical: Controls.ScrollBar {
-                policy: historyList.contentHeight > historyList.height
-                    ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
-                width: 6
-                padding: 1
-                background: null
-                contentItem: Rectangle {
-                    radius: 2
-                    color: Qt.alpha(Theme.surfaceVariantText, 0.35)
-                }
-            }
+            T.ScrollBar.vertical: IslandScrollBar {}
             model: NotificationService.history
 
             WheelScrollHandler { scrollArea: historyList }

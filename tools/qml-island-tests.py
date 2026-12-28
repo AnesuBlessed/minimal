@@ -13,7 +13,7 @@ from pathlib import Path
 # keyboard state (and needs a compositor) into these deterministic tests.
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["QT_QUICK_BACKEND"] = "software"
-from PySide6.QtCore import QObject, QPointF, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow  # register visual item wrappers
@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         (base / folder).mkdir(parents=True)
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
-                "components/MediaArtwork.qml", "components/ControlTile.qml", "core/FrostedCard.qml",
+                "components/MediaArtwork.qml", "components/ControlTile.qml", "components/IslandScrollBar.qml",
+                "core/FrostedCard.qml",
                 "panels/InsightCenter.qml", "panels/SessionPage.qml",
                 "panels/Dashboard.qml", "panels/DashboardQuickStrip.qml",
                 "services/Greetings.js",
@@ -260,6 +261,15 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
     ''')
     engine = QQmlEngine()
+    write("components/ScrollHarness.qml", """import QtQuick
+import QtQuick.Templates as T
+Flickable {
+    width: 120; height: 120
+    contentHeight: 120
+    boundsBehavior: Flickable.StopAtBounds
+    T.ScrollBar.vertical: IslandScrollBar { objectName: "bar" }
+}
+""")
     engine.addImportPath(str(base))
     # Every test object stays alive (parented here) until the engine goes
     # away; deferred deletes between cases removed live objects on Qt 6.12.
@@ -368,8 +378,25 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
     window.resize(900, 150)
-    hover.setParentItem(window.contentItem())
+    viewport = make("components/ScrollHarness.qml", {})
+    viewport.setParentItem(window.contentItem())
     window.show()
+    QTest.qWait(40)
+    bar = viewport.findChild(QObject, "bar")
+    assert bar is not None and not bar.property("visible"), "scrollbar on a fitting page"
+    viewport.setProperty("contentHeight", 480)
+    QTest.qWait(30)
+    assert bar.property("visible") and bar.property("size") == 0.25
+    assert bar.property("width") == 6 and bar.property("x") == 114
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, QPoint(117, 14))
+    QTest.mouseMove(window, QPoint(117, 78))
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, QPoint(117, 78))
+    assert viewport.property("contentY") > 120, "dragging the thumb must scroll the page"
+    viewport.setProperty("contentHeight", 0)
+    QTest.qWait(30)
+    assert not bar.property("visible"), "scrollbar on an empty page"
+    viewport.setVisible(False)
+    hover.setParentItem(window.contentItem())
     hover.setScales(1.3)
     QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
     # Artwork starts hidden until the first image loads. Only its container

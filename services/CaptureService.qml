@@ -54,6 +54,11 @@ QtObject {
     // shell draws it, so it is on screen at the next frame: no slurp start.
     // purpose: screenshot | record | annotate | ocr.
     property bool selecting: false
+    // Prepare each overlay during the existing settle delay. A deferred
+    // binding keeps it alive as the timer hands off to the selection.
+    readonly property bool selectorNeeded: selecting || toolDelay.running
+        || (screenshotDelay.running && pendingScreenshotMode === "region")
+        || (recordingDelay.running && pendingRecordingMode === "region")
     property string selectionPurpose: ""
     property string pendingToolPurpose: ""
     property string selectionGeometry: ""
