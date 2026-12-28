@@ -1979,6 +1979,38 @@ const audio = {Config: {audio: {autoSwitchOutput: true, pauseOnDisconnect: true}
 audio.root = audio; vm.createContext(audio);
 vm.runInContext(methods('/services/AudioService.qml', 'function displayName(', 'function setVolume('), audio);
 vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevice(', 'function refreshRoutingState('), audio);
+// The stream must only commit complete snapshots. A delayed PipeWire node
+// can require an explicit repeat even if the Pulse routing is unchanged.
+const routes = {nativeRouting: true, watcherRestarts: 1, routingRows: '',
+  frames: [], requests: [], deferred: 0,
+  routingWatcher: {running: true, write(line) { routes.requests.push(line); }},
+  stateDebounce: {restart() { routes.deferred++; }}, stateProcess: {running: false},
+  applyRoutingState(data) { routes.frames.push(data); }};
+vm.createContext(routes);
+vm.runInContext(methods('/services/AudioService.qml', 'function refreshRoutingState(', 'function normalizedIdentity('), routes);
+vm.runInContext(methods('/services/AudioService.qml', 'function readRoutingLine(', 'property Process routingWatcher:'), routes);
+routes.readRoutingLine('sink\tusb\tHeadphones\t1');
+routes.readRoutingLine('card\tAA:BB:CC:DD:EE:FF\t1\t0');
+assert.equal(routes.frames.length, 0);
+routes.readRoutingLine('end');
+assert.equal(routes.watcherRestarts, 0);
+routes.readRoutingLine('end');
+assert.deepStrictEqual(routes.frames, ['sink\tusb\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n', 'end\n']);
+routes.refreshRoutingState();
+assert.deepStrictEqual(routes.requests, ['refresh\n']);
+assert(!routes.stateProcess.running);
+routes.readRoutingLine('unavailable');
+assert(!routes.nativeRouting);
+assert.equal(routes.deferred, 1);
+routes.deferred = 0;
+routes.readRoutingLine("Event 'new' on client #1");
+assert.equal(routes.deferred, 0);
+routes.readRoutingLine("Event 'change' on sink #3");
+assert.equal(routes.deferred, 1);
+routes.refreshRoutingState();
+assert(routes.stateProcess.running);
+routes.refreshRoutingState();
+assert(routes.stateRefreshQueued);
 audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
 const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
 const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');

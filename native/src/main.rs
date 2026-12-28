@@ -29,6 +29,7 @@ extern "C" {
     fn usbd_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn polkit_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn notifyctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn audio_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn bench_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
 }
 
@@ -217,6 +218,7 @@ fn dispatch(args: &[String]) -> Result {
         "usbd" => run_c_main(usbd_main),
         "polkit" => run_c_main(polkit_main),
         "notifyctl" => run_c_main(notifyctl_main),
+        "audio-watch" => run_c_main(audio_main),
         "bench" => run_c_main(bench_main),
         "align" => {
             let _lock = MutationLock::acquire()?;
@@ -295,6 +297,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  usbd [--file-manager CMD]      USB drives mount on plug-in");
             println!("  polkit                         Polkit authentication agent");
             println!("  notifyctl <command>            Notification bridge client");
+            println!("  audio-watch                    Stream audio routes until stdin closes");
             println!("  bench <target> [runs]          Toggle latency benchmark (developer)");
             Ok(())
         }

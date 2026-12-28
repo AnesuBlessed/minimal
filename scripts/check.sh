@@ -76,6 +76,7 @@ log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-bench.c" ]] || log_fail "Missing native/minimal-bench.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-audio.c" ]] || log_fail "Missing native/minimal-audio.c"
 [[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
 [[ -f "$MINIMAL_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
 [[ -f "$MINIMAL_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
@@ -244,7 +245,7 @@ fi
 
 # 7. Build Artefacts
 log_info "Checking compiled artefacts..."
-# All five C helpers are linked into the one native executable.
+# All C helpers are linked into the one native executable.
 if [[ -f "$MINIMAL_ROOT/build/minimal-native" && -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
 else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
 

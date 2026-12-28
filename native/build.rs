@@ -1,23 +1,13 @@
 // Build script: compiles the C helper binaries into a static library that
-// is linked into the `minimal-native` Rust binary. Each C file's `main()`
-// was renamed (ctl_main, usbd_main, polkit_main, notifyctl_main, bench_main)
-// so they can all live in one binary and be dispatched by subcommand.
-//
-// This collapses five separate binaries into one, eliminating fork+exec on
-// the hot path and giving a single argument parser for the polkit/usbd
-// socket surfaces.
+// is linked into the `minimal-native` Rust binary. Each helper has its own
+// entry point and can be dispatched as a subcommand without another exec.
 
 use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    println!("cargo:rerun-if-changed=minimal-ctl.c");
-    println!("cargo:rerun-if-changed=minimal-usbd.c");
-    println!("cargo:rerun-if-changed=minimal-polkit.c");
-    println!("cargo:rerun-if-changed=minimal-notifyctl.c");
-    println!("cargo:rerun-if-changed=minimal-bench.c");
-
+    println!("cargo:rerun-if-changed=audio-routes.h");
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let lib_path = out_dir.join("libminimal_c.a");
@@ -29,10 +19,12 @@ fn main() {
         "minimal-polkit.c",
         "minimal-notifyctl.c",
         "minimal-bench.c",
+        "minimal-audio.c",
     ];
 
     let mut objects = Vec::new();
     for src in &sources {
+        println!("cargo:rerun-if-changed={src}");
         let obj = out_dir.join(src.replace(".c", ".o"));
         let mut cmd = Command::new("cc");
         cmd.arg("-O2")
@@ -64,6 +56,9 @@ fn main() {
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-lib=static=minimal_c");
+    // Only audio-watch loads libpulse. Other short-lived helpers do not
+    // pay for the audio stack at startup.
+    println!("cargo:rustc-link-lib=dl");
     // usbd and polkit need libsystemd at link time.
     if sources
         .iter()

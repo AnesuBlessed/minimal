@@ -6,12 +6,11 @@
 #
 # Compiles SOURCE/native into OUTPUT:
 #   minimal-native   Rust: wallpaper, theme, notification engine, plus the
-#                    C helpers (ctl, usbd, polkit, notifyctl, bench) compiled
+#                    C helpers (ctl, usbd, polkit, notifyctl, bench, audio-watch) compiled
 #                    into a static library by build.rs and dispatched as
-#                    subcommands. One binary replaces five.
+#                    subcommands.
 #
-# The C sources (minimal-ctl.c, minimal-usbd.c, minimal-polkit.c,
-# minimal-notifyctl.c, minimal-bench.c) are compiled by the Rust build
+# The C sources are compiled by the Rust build
 # script into a static library linked into minimal-native. No separate
 # gcc invocations are needed at install time.
 #

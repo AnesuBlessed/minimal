@@ -145,6 +145,20 @@ Once artwork and icons settle, a stationary launcher should stop submitting
 frames. Measure the first buffer separately from the last icon. Alternate
 the two builds and compare first opens separately from repeated opens.
 
+Audio routing uses one `minimal-native audio-watch` connection while PipeWire
+is ready. It subscribes to sink, card and server changes and sends complete
+snapshots in the same format as `scripts/audioctl.sh state`. A volume change
+that leaves the routes untouched needs no UI update. An explicit request
+on stdin forces a snapshot when a delayed PipeWire node appears. Test an
+unchanged jack with a new node as well as unplugging headphones. After two
+consecutive failures the shell switches back to `pactl subscribe` and the
+state helper. Profile changes still use `audioctl.sh profile`.
+
+Arch's `libpulse` package supplies the Pulse headers (`libpulse-dev` on
+Ubuntu). The native stream needs version 14 or later. Builds without those
+headers use the existing `pactl` backend. Only the audio watcher loads Pulse.
+Keep this separation when benchmarking short commands such as `ctl`.
+
 The three decorative resting playback bars share one 50 ms timer. Each
 samples its own rise and fall curve from elapsed time. With the Island
 hidden, disabled or parked, or with reduced motion enabled, the timer stops.

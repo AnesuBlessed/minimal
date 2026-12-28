@@ -12,6 +12,14 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/config"
 script=$ROOT/scripts/audio-setup.sh
 
+# The streaming helper must agree with audioctl.sh about wired jacks and
+# Bluetooth call profiles. Its callback tests never connect to Pulse.
+gcc -Wall -Wextra -Werror "$ROOT/tests/native-audio.c" -o "$tmp/native-audio"
+"$tmp/native-audio"
+gcc -Wall -Wextra -Werror -DMINIMAL_NO_PULSE -Daudio_main=main \
+    "$ROOT/native/minimal-audio.c" -o "$tmp/no-pulse"
+[[ $("$tmp/no-pulse") == unavailable ]] || fail "missing Pulse fallback signal"
+
 # MOCK_UNITS: "unit=state" pairs for is-enabled. MOCK_ACTIVE: active units.
 # MOCK_INSTALLED: package names. MOCK_RT: realtime priority of PipeWire's
 # audio thread. MOCK_SERVER / MOCK_SINK / MOCK_MUTE: what pactl reports.
