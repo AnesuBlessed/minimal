@@ -1,0 +1,2 @@
+module Minimal.Images
+plugin minimalimages ../../build

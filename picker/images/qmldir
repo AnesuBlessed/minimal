@@ -1,0 +1,2 @@
+module Minimal.Picker.Images
+singleton ManagedImages 1.0 ManagedImages.qml

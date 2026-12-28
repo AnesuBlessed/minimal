@@ -105,7 +105,7 @@ cleanup() {
         done
         [[ -s $OUT/ipc.log ]] && annotate warning "ipc.log" "$(head -n 20 "$OUT/ipc.log")"
         [[ -s $OUT/ipc-targets.txt ]] && annotate warning "ipc targets" "$(head -n 30 "$OUT/ipc-targets.txt")"
-        for log in sway shell safe; do
+        for log in sway shell safe provider files; do
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
     fi
@@ -191,6 +191,11 @@ if [[ -S $XDG_RUNTIME_DIR/minimal-launcher.sock ]]; then
     "$ROOT/build/minimal-native" ctl toggle launcher
     sleep 1
     shot launcher
+    if grep -Fq '/libminimalimages.so' "/proc/$shell_pid/maps"; then
+        pass "the launcher loaded the cache reader"
+    else
+        fail "the launcher did not load the cache reader"
+    fi
     if (( $(changed launcher) > 50000 )) && magick "$OUT/launcher.png" -crop 360x100+540+355 \
             -scale '1x1!' -format '%[fx:b-r]' info: | awk '{exit !($1 > 0.15)}'; then
         pass "launcher opens with its wallpaper banner"
@@ -308,9 +313,30 @@ if alive; then
     budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
 fi
 
-# --- 4. safe mode -----------------------------------------------------------
+# --- 4. thumbnail replacement and safe mode ---------------------------------
 if [[ -n $shell_pid ]]; then kill "$shell_pid" 2>/dev/null; wait "$shell_pid" 2>/dev/null; fi
 shell_pid=""
+# The file loader keeps checkouts without a rebuilt plugin usable.
+cache=$XDG_CACHE_HOME/minimal
+mkdir -p "$work/probe"
+cp -R "$ROOT/picker/images" "$work/probe/"
+cp "$ROOT/tests/smoke/images.qml" "$work/probe/shell.qml"
+mkdir -p "$cache/thumbs" "$cache/clipboard-thumbs" "$work/without-plugin/native/images"
+cp "$ROOT/native/Images.qml" "$work/without-plugin/native/"
+cp "$ROOT/native/images/qmldir" "$work/without-plugin/native/images/"
+magick -size 64x64 xc:green "$cache/clipboard-thumbs/42.png" || exit 1
+for reader in provider files; do
+    repo=$ROOT
+    [[ $reader == provider ]] || repo=$work/without-plugin
+    magick -size 180x320 xc:blue "jpg:$cache/thumbs/空 %23 #?.png" || exit 1
+    magick -size 320x180 xc:red "$cache/next.jpg" || exit 1
+    if MINIMAL_ROOT=$repo timeout 15 quickshell -n -p "$work/probe" > "$OUT/$reader.log" 2>&1 \
+        && grep -Fq "reloaded thumbnails via $reader" "$OUT/$reader.log"; then
+        pass "thumbnail replacement via $reader"
+    else
+        fail "thumbnail replacement via $reader"
+    fi
+done
 MINIMAL_SAFE_ROOT=$ROOT MINIMAL_SAFE_REASON="smoke test" \
     quickshell -n -p "$ROOT/safe" > "$OUT/safe.log" 2>&1 &
 shell_pid=$!

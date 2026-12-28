@@ -1063,12 +1063,16 @@ ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
 grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
 if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
-grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
+grep -Fq 'sourceSize: Qt.size(root.lowWidth, root.lowHeight)' "$ROOT/picker/theme/Backdrop.qml"
 gallery="$ROOT/picker/layouts/shell-floating.qml"
 grep -Fq 'fragmentShader: "card.frag.qsb"' "$gallery"
 [[ -s "$ROOT/picker/layouts/card.frag.qsb" ]] || fail "missing picker card shader"
 grep -Fq 'uv.y = 1.0 - uv.y' "$ROOT/picker/layouts/card.frag"
 grep -Fq 'mirror: 1' "$gallery"
+grep -Fq 'active: main.unit > 0 && card.fileName.length > 0' "$gallery"
+grep -Fq 'ManagedImages.url(Zn.thumbDir + "/" + thumbnailFileName, Zn.thumbRevision)' "$gallery"
+grep -Fq 'root.visible ? ManagedImages.url(' "$ROOT/panels/AppLauncher.qml"
+grep -Fq 'ManagedImages.url(root.icons[row.clipRow.id], 0)' "$ROOT/panels/ClipboardPanel.qml"
 [[ $(grep -Fc 'source: cardImage' "$gallery") -eq 2 ]] || fail "card and mirror must share the thumbnail"
 grep -Fq 'visible: !contentRoot.shaders || texture.status === ShaderEffect.Error' "$gallery"
 if grep -Eq 'layer.enabled:|OpacityMask' "$gallery"; then fail "card masks must not allocate offscreen layers"; fi

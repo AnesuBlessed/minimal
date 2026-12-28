@@ -4,6 +4,7 @@ import QtQuick
 import Qt.labs.folderlistmodel
 import Quickshell.Wayland
 import "../theme"
+import "../images"
 import "Carousel.js" as Carousel
 
 // Floating gallery: one straight row of wallpapers standing on a shared
@@ -144,7 +145,7 @@ PanelWindow {
             if (lastDot > 0)
                 thumbnailFileName = fileName.substring(0, lastDot) + ".jpg"
         }
-        return Zn.thumbBase + encodeURIComponent(thumbnailFileName) + "?revision=" + Zn.thumbRevision
+        return ManagedImages.url(Zn.thumbDir + "/" + thumbnailFileName, Zn.thumbRevision)
     }
 
     // Every card stands on this line; reflections start here.
@@ -236,7 +237,7 @@ PanelWindow {
         Backdrop {
             id: backdrop
             anchors.fill: parent
-            source: contentRoot.shaders
+            source: contentRoot.shaders && main.unit > 0
                 ? main.getThumbnailSource(main.names[Carousel.wrap(main.position, main.names.length)])
                 : ""
             onReadyChanged: if (ready) main.reveal()
@@ -300,7 +301,7 @@ PanelWindow {
 
                     Loader {
                         anchors.fill: parent
-                        active: card.fileName.length > 0
+                        active: main.unit > 0 && card.fileName.length > 0
                         asynchronous: true
                         sourceComponent: Item {
                             Rectangle {
@@ -323,8 +324,7 @@ PanelWindow {
                                     attempts = 0
                                 }
                                 source: retryTimer.running ? "" : requested
-                                sourceSize.width: main.cardSourceW
-                                sourceSize.height: main.cardSourceH
+                                sourceSize: Qt.size(main.cardSourceW, main.cardSourceH)
                                 visible: !contentRoot.shaders || texture.status === ShaderEffect.Error
 
                                 // The thumbnailer may still be writing new

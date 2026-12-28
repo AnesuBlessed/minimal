@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../core"
+import "../picker/images"
 import "../components" as Components
 
 PanelWindow {
@@ -385,7 +386,8 @@ PanelWindow {
                         anchors.fill: parent
                         asynchronous: true
                         cache: false
-                        source: root.icons[row.clipRow.id] ? "file://" + root.icons[row.clipRow.id] : ""
+                        source: root.icons[row.clipRow.id]
+                            ? ManagedImages.url(root.icons[row.clipRow.id], 0) : ""
                     }
                 }
                 Text {

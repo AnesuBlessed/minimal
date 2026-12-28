@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../core"
+import "../picker/images"
 import "LauncherSearch.js" as Search
 
 PanelWindow {
@@ -127,7 +128,7 @@ PanelWindow {
             bottomLeftRadius: root.width >= 700 ? 11 : 0
             Image {
                 anchors.fill: parent
-                source: root.visible ? "file://" + root.cache + "/minimal/wall.launcher.png" : ""
+                source: root.visible ? ManagedImages.url(root.cache + "/minimal/wall.launcher.png", 0) : ""
                 asynchronous: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop

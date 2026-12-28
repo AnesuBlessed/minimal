@@ -80,9 +80,21 @@ bash "$tmp/source/scripts/build-native.sh" "$tmp/source" "$tmp/output" "$tmp/car
    || fail 'Checkout or upstream changed while building; nothing was updated.'
 current_worktree=$(worktree_state) || fail 'Checkout changed while building; nothing was updated.'
 [[ $current_worktree == "$initial_worktree" ]] || fail 'Checkout changed while building; nothing was updated.'
-[[ ! -L build && ( ! -e build || -d build ) ]] || fail 'Unsafe build directory; nothing was updated.'
-[[ ! -L build/minimal-native && ( ! -e build/minimal-native || -f build/minimal-native ) ]] \
-    || fail 'Unsafe build/minimal-native; nothing was updated.'
+artifacts=(minimal-native)
+[[ ! -f $tmp/source/native/managed-images.cpp ]] || artifacts+=(libminimalimages.so)
+for artifact in "${artifacts[@]}"; do
+    [[ -f $tmp/output/$artifact && -s $tmp/output/$artifact && ! -L $tmp/output/$artifact ]] \
+        || fail "Missing or unsafe output $artifact; nothing was updated."
+done
+check_build_paths() {
+    local artifact
+    [[ ! -L build && ( ! -e build || -d build ) ]] || fail "Unsafe build directory; $1."
+    for artifact in "${artifacts[@]}"; do
+        [[ ! -L build/$artifact && ( ! -e build/$artifact || -f build/$artifact ) ]] \
+            || fail "Unsafe build/$artifact; $1."
+    done
+}
+check_build_paths 'nothing was updated'
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 [[ $state == /* ]] || fail 'XDG_STATE_HOME must be absolute.'
 [[ ! -L $state/minimal-backups ]] || fail 'Unsafe backup directory.'
@@ -92,23 +104,38 @@ backup=$(mktemp -d "$state/minimal-backups/update-$(date +%Y%m%d-%H%M%S)-XXXXXXX
 mkdir -p "$backup/build"
 printf '%s\n' "$old" > "$backup/previous-commit"
 printf '%s\n' "$target" > "$backup/new-commit"
-if [[ -e build/minimal-native ]]; then
-    cp -p -- build/minimal-native "$backup/build/minimal-native"
-fi
+for artifact in "${artifacts[@]}"; do
+    if [[ -e build/$artifact ]]; then
+        cp -p -- "build/$artifact" "$backup/build/$artifact"
+    fi
+done
 printf 'Previous binaries and commit recorded in %s\n' "$backup"
 # --ff-only never resets or overwrites local commits. Git itself refuses
 # untracked-file collisions. A failure after this point requires manual review.
 if [[ $old != "$target" ]]; then
     git merge --ff-only "$target" 9>&- || fail "Fast-forward failed; see $backup."
 fi
-trap 'rc=$?; rm -rf -- "$tmp"; if (( rc != 0 )); then printf "Update stopped during publication; see %s and run --rebuild after review.\n" "$backup" >&2; fi' EXIT
+stage=
+cleanup_publication() {
+    local rc=$?
+    rm -rf -- "$tmp"
+    if [[ -n $stage ]]; then rm -rf -- "$stage"; fi
+    if (( rc != 0 )); then
+        printf 'Update stopped during publication; see %s and run --rebuild after review.\n' "$backup" >&2
+    fi
+}
+trap cleanup_publication EXIT
+check_build_paths "review $backup"
 mkdir -p build
-[[ ! -L build/minimal-native && ( ! -e build/minimal-native || -f build/minimal-native ) ]] \
-    || fail "Unsafe build/minimal-native after checkout update; review $backup."
-stage=$(mktemp 'build/.minimal-native.XXXXXXXX')
-cp -- "$tmp/output/minimal-native" "$stage"
-chmod 755 "$stage"
-mv -f -- "$stage" build/minimal-native || fail "Binary install failed after checkout update; review $backup."
+# Prepare all files on the destination filesystem before replacing either.
+# A running shell can keep using its existing image plugin mapping.
+stage=$(mktemp -d 'build/.native.XXXXXXXX')
+for artifact in "${artifacts[@]}"; do
+    install -m 755 -- "$tmp/output/$artifact" "$stage/$artifact"
+done
+for artifact in "${artifacts[@]}"; do
+    mv -fT -- "$stage/$artifact" "build/$artifact" || fail "Could not install $artifact; review $backup."
+done
 printf '\nUpdate complete. Restart Minimal/Quickshell to load shell changes.\n'
 printf 'Personal configs, system services and SDDM were not changed; review release notes for manual deployment.\n'
 # The project was renamed from Zenith; moving an install's folders needs the
