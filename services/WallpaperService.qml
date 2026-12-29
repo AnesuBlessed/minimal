@@ -57,11 +57,6 @@ QtObject {
         return name.replace(/\b\w/g, character => character.toUpperCase())
     }
 
-    function imageSource(path: string): string {
-        return path ? "file://" + path.split("/").map(encodeURIComponent)
-            .join("/") : ""
-    }
-
     function setTarget(target: string): bool {
         return SettingsStore.setWallpaperTarget(target)
     }

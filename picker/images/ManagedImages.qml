@@ -18,6 +18,15 @@ QtObject {
         return "file://" + path.split("/").map(encodeURIComponent).join("/")
     }
 
+    // The native reader resolves the published still from the same state
+    // marker. Only the ordinary file loader needs the actual filename.
+    function publishedStill(path: string, revision: int): string {
+        if (!path)
+            return ""
+        return ready ? "image://minimal-cache/" + revision + "/current"
+            : fileUrl(path) + "?revision=" + revision
+    }
+
     function url(path: string, revision: int): string {
         if (!path)
             return ""

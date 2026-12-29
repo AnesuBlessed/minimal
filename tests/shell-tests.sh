@@ -2446,7 +2446,7 @@ assert.equal(wallpaper.currentWallpaper, '/wall/standalone.jpg',
 const powerOverlaySource = fs.readFileSync(process.env.ROOT + '/panels/PowerOverlay.qml', 'utf8');
 assert(powerOverlaySource.includes('current_wallpaper_image')
   && powerOverlaySource.includes('source: overlay.visible')
-  && powerOverlaySource.includes('WallpaperService.imageSource(stillPath.text().trim())')
+  && powerOverlaySource.includes('ManagedImages.publishedStill(stillPath.text().trim(), stillPath.revision)')
   && powerOverlaySource.includes('cache: false') && powerOverlaySource.includes('asynchronous: true'),
   'the power menu should decode the published still only while visible');
 assert(fs.readFileSync(process.env.ROOT + '/hypr/hyprlock.conf', 'utf8')

@@ -1,6 +1,8 @@
 // Qt Quick normally enumerates image plugins on the first local Image.
-// Minimal's cache has known formats. Use a reader on the image worker and
-// leave decoding of arbitrary user files to the ordinary Image loader.
+// Read only Minimal's generated assets and the already published wallpaper
+// still on the image worker. The provider accepts no external filenames.
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QQmlEngine>
@@ -18,6 +20,19 @@ class CachedImages final : public QQuickImageProvider {
     const QString root = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
         + "/minimal/";
 
+    static QString currentStill() {
+        QString state = qEnvironmentVariable("XDG_STATE_HOME");
+        if (state.isEmpty())
+            state = QDir::homePath() + "/.local/state";
+        QFile marker(state + "/minimal/current_wallpaper_image");
+        if (!QFileInfo(marker).isFile() || !marker.open(QIODevice::ReadOnly))
+            return {};
+        const QString path = QString::fromUtf8(marker.read(4096)).trimmed();
+        if (!marker.atEnd() || !QDir::isAbsolutePath(path) || path.contains(QChar::Null))
+            return {};
+        return path;
+    }
+
 public:
     CachedImages() : QQuickImageProvider(Image, ForceAsynchronousImageLoading) {}
 
@@ -32,14 +47,28 @@ public:
             format = "jpeg";  // The filename can retain the original extension.
         else if (path == "wall.launcher.png" || (path == "clipboard-thumbs/" + name && name.endsWith(".png")))
             format = "png";
-        else
+        else if (path != "current")
             return {};
 
-        // Never wait on a pipe or traverse an unexpected cache entry.
-        const QFileInfo file(root + path);
-        if (file.isSymLink() || !file.isFile())
+        // Only the published wallpaper may point through a user symlink.
+        const QFileInfo file(path == "current" ? currentStill() : root + path);
+        if (!file.isFile() || (path != "current" && file.isSymLink()))
             return {};
-        QImageReader reader(file.filePath(), format);
+        QFile source(file.filePath());
+        if (!source.open(QIODevice::ReadOnly))
+            return {};
+        if (format.isEmpty()) {
+            // A wallpaper's suffix can be stale. Sniff only the three
+            // formats published by the native renderer on this same fd.
+            const auto header = source.peek(12);
+            if (header.startsWith("\xff\xd8\xff"))
+                format = "jpeg";
+            else if (header.startsWith("\x89PNG\r\n\x1a\n"))
+                format = "png";
+            else if (header.startsWith("RIFF") && header.mid(8, 4) == "WEBP")
+                format = "webp";
+        }
+        QImageReader reader(&source, format);
         const QSize original = reader.size();
         if (original.isEmpty())
             return {};

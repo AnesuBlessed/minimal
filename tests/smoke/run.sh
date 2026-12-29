@@ -346,6 +346,9 @@ for reader in provider files; do
     [[ $reader == provider ]] || repo=$work/without-plugin
     magick -size 180x320 xc:blue "jpg:$cache/thumbs/空 %23 #?.png" || exit 1
     magick -size 320x180 xc:red "$cache/next.jpg" || exit 1
+    magick -size 320x180 xc:green "$cache/frame % #.png" || exit 1
+    magick -size 240x180 xc:blue "$cache/frame-2.png" || exit 1
+    printf '%s\n' "$cache/frame % #.png" > "$XDG_STATE_HOME/minimal/current_wallpaper_image"
     if MINIMAL_ROOT=$repo timeout 15 quickshell -n -p "$work/probe" > "$OUT/$reader.log" 2>&1 \
         && grep -Fq "reloaded thumbnails via $reader" "$OUT/$reader.log"; then
         pass "thumbnail replacement via $reader"

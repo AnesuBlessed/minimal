@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "../core"
+import "../picker/images"
 import "../services"
 
 // Full-screen power menu. Like the lock screen, it shows the wallpaper
@@ -86,10 +87,14 @@ PanelWindow {
     // while currentWallpaper itself points at an unplayable movie for Image.
     FileView {
         id: stillPath
+        property int revision: 0
         path: overlay.visible ? WallpaperService.stateHome + "/minimal/current_wallpaper_image" : ""
         preload: true
         watchChanges: overlay.visible
-        onFileChanged: reload()
+        onFileChanged: {
+            revision++
+            reload()
+        }
         printErrors: false
     }
 
@@ -104,7 +109,7 @@ PanelWindow {
         // Release the screen-sized texture after the fade. Do not decode
         // wallpaper changes behind a closed menu or retain them in Qt's cache.
         source: overlay.visible && width > 0 && height > 0
-            ? WallpaperService.imageSource(stillPath.text().trim()) : ""
+            ? ManagedImages.publishedStill(stillPath.text().trim(), stillPath.revision) : ""
         cache: false
         sourceSize: Qt.size(Math.ceil(overlay.width * overlay.pixelRatio),
             Math.ceil(overlay.height * overlay.pixelRatio))
