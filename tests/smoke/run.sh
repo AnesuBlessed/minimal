@@ -105,7 +105,7 @@ cleanup() {
         done
         [[ -s $OUT/ipc.log ]] && annotate warning "ipc.log" "$(head -n 20 "$OUT/ipc.log")"
         [[ -s $OUT/ipc-targets.txt ]] && annotate warning "ipc targets" "$(head -n 30 "$OUT/ipc-targets.txt")"
-        for log in sway shell safe provider files; do
+        for log in sway shell safe provider files devices-provider devices-files; do
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
     fi
@@ -191,7 +191,7 @@ if [[ -S $XDG_RUNTIME_DIR/minimal-launcher.sock ]]; then
     "$ROOT/build/minimal-native" ctl toggle launcher
     sleep 1
     shot launcher
-    if grep -Fq '/libminimalimages.so' "/proc/$shell_pid/maps"; then
+    if grep -Fq '/libminimalquick.so' "/proc/$shell_pid/maps"; then
         pass "the launcher loaded the cache reader"
     else
         fail "the launcher did not load the cache reader"
@@ -323,9 +323,23 @@ cache=$XDG_CACHE_HOME/minimal
 mkdir -p "$work/probe"
 cp -R "$ROOT/picker/images" "$work/probe/"
 cp "$ROOT/tests/smoke/images.qml" "$work/probe/shell.qml"
-mkdir -p "$cache/thumbs" "$cache/clipboard-thumbs" "$work/without-plugin/native/images"
-cp "$ROOT/native/Images.qml" "$work/without-plugin/native/"
-cp "$ROOT/native/images/qmldir" "$work/without-plugin/native/images/"
+mkdir -p "$cache/thumbs" "$cache/clipboard-thumbs" "$work/without-plugin/native/quick"
+cp "$ROOT/native/Images.qml" "$ROOT/native/Listener.qml" "$work/without-plugin/native/"
+cp "$ROOT/native/quick/qmldir" "$work/without-plugin/native/quick/"
+mkdir -p "$work/device-probe"
+cp "$ROOT/services/DeviceWatch.qml" "$work/device-probe/"
+cp "$ROOT/tests/smoke/devices.qml" "$work/device-probe/shell.qml"
+cat > "$work/bin/udevadm" <<'MOCK'
+#!/bin/bash
+case "$*" in
+    'monitor --kernel --subsystem-match=backlight')
+        printf 'KERNEL[1] add /lab (backlight)\nKERNEL[2] change /lab (backlight)\n' ;;
+    'monitor --udev --subsystem-match=usb/usb_device')
+        printf 'UDEV  [1] change /lab (usb)\nUDEV  [2] add /lab (usb)\nUDEV  [3] remove /lab (usb)\n' ;;
+    *) exit 1 ;;
+esac
+MOCK
+chmod +x "$work/bin/udevadm"
 magick -size 64x64 xc:green "$cache/clipboard-thumbs/42.png" || exit 1
 for reader in provider files; do
     repo=$ROOT
@@ -337,6 +351,14 @@ for reader in provider files; do
         pass "thumbnail replacement via $reader"
     else
         fail "thumbnail replacement via $reader"
+    fi
+    events=udevadm
+    if [[ $reader == provider ]] && pkg-config --exists libudev; then events=native; fi
+    if MINIMAL_ROOT=$repo timeout 15 quickshell -n -p "$work/device-probe" > "$OUT/devices-$reader.log" 2>&1 \
+        && grep -Fq "device events passed via $events" "$OUT/devices-$reader.log"; then
+        pass "device events and listener shutdown via $events"
+    else
+        fail "device events and listener shutdown via $events"
     fi
 done
 MINIMAL_SAFE_ROOT=$ROOT MINIMAL_SAFE_REASON="smoke test" \

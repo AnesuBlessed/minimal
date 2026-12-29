@@ -10,6 +10,7 @@ singleton BatteryService 1.0 BatteryService.qml
 singleton BluetoothService 1.0 BluetoothService.qml
 singleton BrightnessService 1.0 BrightnessService.qml
 singleton CaptureService 1.0 CaptureService.qml
+DeviceWatch 1.0 DeviceWatch.qml
 singleton HyprlandService 1.0 HyprlandService.qml
 singleton IdleService 1.0 IdleService.qml
 singleton KeybindService 1.0 KeybindService.qml

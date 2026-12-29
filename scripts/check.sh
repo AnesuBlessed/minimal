@@ -77,7 +77,7 @@ log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-audio.c" ]] || log_fail "Missing native/minimal-audio.c"
-for asset in native/audio-routes.h native/managed-images.cpp native/Images.qml native/images/qmldir picker/images/ManagedImages.qml picker/images/qmldir; do
+for asset in native/audio-routes.h native/minimal-quick.cpp native/Images.qml native/Listener.qml native/quick/qmldir picker/images/ManagedImages.qml picker/images/qmldir; do
     [[ -f "$MINIMAL_ROOT/$asset" ]] || log_fail "Missing $asset"
 done
 [[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
@@ -251,8 +251,8 @@ log_info "Checking compiled artefacts..."
 # All C helpers are linked into the one native executable.
 if [[ -f "$MINIMAL_ROOT/build/minimal-native" && -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
 else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
-if [[ ! -s "$MINIMAL_ROOT/build/libminimalimages.so" ]]; then
-    log_warn "Image cache reader missing. Using Qt file loading until the next native rebuild."
+if [[ ! -s "$MINIMAL_ROOT/build/libminimalquick.so" ]]; then
+    log_warn "Qt extension missing. Using file URLs and udevadm until the next native rebuild."
 fi
 
 # A source/build check alone cannot prove which files the desktop uses. This

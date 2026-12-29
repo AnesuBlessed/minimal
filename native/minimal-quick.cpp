@@ -8,6 +8,11 @@
 #include <QQuickImageProvider>
 #include <QStandardPaths>
 #include <QUrl>
+#ifdef MINIMAL_HAVE_UDEV
+#include <QSocketNotifier>
+#include <libudev.h>
+#include <memory>
+#endif
 
 class CachedImages final : public QQuickImageProvider {
     const QString root = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)
@@ -51,16 +56,62 @@ public:
     }
 };
 
-class ManagedImagesPlugin final : public QQmlExtensionPlugin {
+// Each subscription has its own filter and lifetime. The notifier and
+// socket belong to the existing Qt event loop. No timer or worker thread.
+class DeviceListener : public QObject {
+    Q_OBJECT
+#ifdef MINIMAL_HAVE_UDEV
+    std::unique_ptr<udev, decltype(&udev_unref)> context{udev_new(), udev_unref};
+    std::unique_ptr<udev_monitor, decltype(&udev_monitor_unref)> monitor{nullptr, udev_monitor_unref};
+    std::unique_ptr<QSocketNotifier> notifier;
+#endif
+
+public:
+    Q_INVOKABLE bool listen(bool usb) {
+#ifdef MINIMAL_HAVE_UDEV
+        if (!context || monitor)
+            return false;
+        // Use the early kernel event for brightness and the processed USB
+        // event for sounds, one per USB device.
+        monitor.reset(udev_monitor_new_from_netlink(context.get(), usb ? "udev" : "kernel"));
+        if (!monitor || udev_monitor_filter_add_match_subsystem_devtype(
+                monitor.get(), usb ? "usb" : "backlight", usb ? "usb_device" : nullptr) < 0
+            || udev_monitor_enable_receiving(monitor.get()) < 0)
+            return false;
+        const int fd = udev_monitor_get_fd(monitor.get());
+        if (fd < 0)
+            return false;
+        notifier = std::make_unique<QSocketNotifier>(fd, QSocketNotifier::Read);
+        connect(notifier.get(), &QSocketNotifier::activated, this, [this, usb] {
+            auto *device = udev_monitor_receive_device(monitor.get());
+            if (!device)
+                return;
+            const QByteArray action(udev_device_get_action(device));
+            udev_device_unref(device);
+            if (usb ? (action == "add" || action == "remove") : action == "change")
+                emit received(QString::fromLatin1(action));
+        });
+        return true;
+#else
+        Q_UNUSED(usb)
+        return false;
+#endif
+    }
+
+signals:
+    void received(const QString &action);
+};
+
+class MinimalQuickPlugin final : public QQmlExtensionPlugin {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID QQmlExtensionInterface_iid)
 public:
     void registerTypes(const char *uri) override {
-        qmlRegisterModule(uri, 1, 0);
+        qmlRegisterType<DeviceListener>(uri, 1, 0, "DeviceListener");
     }
     void initializeEngine(QQmlEngine *engine, const char *) override {
         engine->addImageProvider("minimal-cache", new CachedImages);
     }
 };
 
-#include "managed-images.moc"
+#include "minimal-quick.moc"

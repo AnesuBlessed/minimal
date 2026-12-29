@@ -10,8 +10,7 @@
 #                    into a static library by build.rs and dispatched as
 #                    subcommands.
 #
-#   libminimalimages.so   Qt Quick provider, loaded on the first request
-#                         for a generated image in the shell's cache.
+#   libminimalquick.so   Qt Quick cache reader and device subscriptions
 #
 # CARGO_TARGET_DIR defaults to SOURCE/native/target, so repeated builds of
 # one checkout are incremental. install.sh, minimal-update and the CI smoke
@@ -22,22 +21,28 @@
 
 # Keep generated Qt sources out of the checkout and replace the plugin
 # atomically, including when a running shell has the old file mapped.
-build_image_provider() (
+build_quick_plugin() (
     local source=$1 output=$2 stage libexec flags libs
-    local -a qt_cflags qt_libs
-    stage=$(mktemp -d -- "$output/.images.XXXXXXXX") || exit 1
+    local -a qt_cflags qt_libs packages=(Qt6Quick) features=()
+    stage=$(mktemp -d -- "$output/.quick.XXXXXXXX") || exit 1
     trap 'rm -rf -- "$stage"' EXIT
     libexec=$(pkg-config --variable=libexecdir Qt6Core) || exit 1
-    flags=$(pkg-config --cflags Qt6Quick) || exit 1
-    libs=$(pkg-config --libs Qt6Quick) || exit 1
+    # The image provider also works on systems with no libudev headers.
+    if pkg-config --exists libudev; then
+        packages+=(libudev)
+        features+=(-DMINIMAL_HAVE_UDEV)
+    fi
+    flags=$(pkg-config --cflags "${packages[@]}") || exit 1
+    libs=$(pkg-config --libs "${packages[@]}") || exit 1
     read -r -a qt_cflags <<< "$flags"
     read -r -a qt_libs <<< "$libs"
-    "$libexec/moc" "${qt_cflags[@]}" "$source/native/managed-images.cpp" \
-        -o "$stage/managed-images.moc" || exit 1
+    qt_cflags+=("${features[@]}")
+    "$libexec/moc" "${qt_cflags[@]}" "$source/native/minimal-quick.cpp" \
+        -o "$stage/minimal-quick.moc" || exit 1
     c++ -std=c++17 -O2 -Wall -Wextra -fPIC -fvisibility=hidden -shared \
-        "${qt_cflags[@]}" -iquote "$stage" "$source/native/managed-images.cpp" \
-        "${qt_libs[@]}" -o "$stage/libminimalimages.so" || exit 1
-    mv -fT -- "$stage/libminimalimages.so" "$output/libminimalimages.so"
+        "${qt_cflags[@]}" -iquote "$stage" "$source/native/minimal-quick.cpp" \
+        "${qt_libs[@]}" -o "$stage/libminimalquick.so" || exit 1
+    mv -fT -- "$stage/libminimalquick.so" "$output/libminimalquick.so"
 )
 
 build_native() {
@@ -50,8 +55,8 @@ build_native() {
 
     build_native_say "  • minimal-native (Rust: wallpaper/theme/notify + C helpers)"
     cargo build --release --locked --manifest-path "$source/native/Cargo.toml" --target-dir "$target" || return 1
-    build_native_say "  • libminimalimages.so (Qt Quick cache reader)"
-    build_image_provider "$source" "$output" || return 1
+    build_native_say "  • libminimalquick.so (Qt Quick cache reader and device events)"
+    build_quick_plugin "$source" "$output" || return 1
     local stage
     stage=$(mktemp -- "$output/.minimal-native.XXXXXXXX") || return 1
     if ! install -m 755 -- "$target/release/minimal-native" "$stage" \

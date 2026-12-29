@@ -515,14 +515,21 @@ Item {{
     # loading a plugin built for a different Qt here would be unsafe.
     (base / "probe").mkdir()
     (base / "probe/images").symlink_to(ROOT / "picker/images", target_is_directory=True)
-    (base / "native/images").mkdir(parents=True)
-    (base / "native/images/qmldir").write_text("module Minimal.Images\n")
+    (base / "device-probe").mkdir()
+    (base / "device-probe/DeviceWatch.qml").symlink_to(ROOT / "services/DeviceWatch.qml")
+    (base / "native/quick").mkdir(parents=True)
+    (base / "native/quick/qmldir").write_text("module Minimal.Quick\nDeviceListener 1.0 DeviceListener.qml\n")
+    (base / "native/quick/DeviceListener.qml").write_text(obj(
+        "signal received(string action); function listen(usb) { return false }"))
     staged = {"native/Images.qml": base / "native/Images.qml",
+              "native/Listener.qml": base / "native/Listener.qml",
+              "tests/smoke/devices.qml": base / "device-probe/shell.qml",
               "tests/smoke/images.qml": base / "probe/shell.qml"}
+    # Qt caches the directory listing on its first import.
+    for name, path in staged.items():
+        path.write_bytes((ROOT / name).read_bytes())
     for name in files:
         path = staged.get(name, ROOT / name)
-        if name in staged:
-            path.write_bytes((ROOT / name).read_bytes())
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(path)))
         if component.status() != QQmlComponent.Status.Ready:
             errors = [e.toString() for e in component.errors()]

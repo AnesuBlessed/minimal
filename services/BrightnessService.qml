@@ -9,7 +9,6 @@ QtObject {
     id: root
 
     property bool available: false
-    property bool monitorAvailable: false
     property bool initialized: false
     property bool eventsEnabled: false
     property int percentage: 0
@@ -189,21 +188,10 @@ QtObject {
         }
     }
 
-    property Process eventMonitor: Process {
-        command: ["udevadm", "monitor", "--kernel", "--subsystem-match=backlight"]
-        // Machines without a backlight (desktops, some VMs) do not need a
-        // resident udev monitor just to keep reporting that nothing changed.
-        running: root.available
-
-        stdout: SplitParser {
-            onRead: line => {
-                if (line.includes(" change "))
-                    root.requestRefresh()
-            }
-        }
-
-        onStarted: root.monitorAvailable = true
-        onExited: (exitCode, exitStatus) => root.monitorAvailable = false
+    property DeviceWatch eventMonitor: DeviceWatch {
+        active: root.available
+        usb: false
+        onReceived: root.requestRefresh()
     }
 
     property Process setQuery: Process {

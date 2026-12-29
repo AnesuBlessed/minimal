@@ -160,20 +160,15 @@ QtObject {
     // gathered first; adds and removes together are a re-enumeration (a
     // resume, a dock waking up), not something you plugged in, and stay
     // silent. Runs only while device sounds are on.
-    property Process usbMonitor: Process {
-        running: root.settled && Config.sounds.enabled && Config.sounds.devices
-        command: ["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device"]
-        stdout: SplitParser {
-            onRead: line => {
-                const match = /^UDEV\s+\[[^\]]*\]\s+(add|remove)\s/.exec(line)
-                if (!match)
-                    return
-                if (match[1] === "add")
-                    root.usbAdded += 1
-                else
-                    root.usbRemoved += 1
-                root.usbBurst.restart()
-            }
+    property DeviceWatch usbMonitor: DeviceWatch {
+        active: root.settled && Config.sounds.enabled && Config.sounds.devices
+        usb: true
+        onReceived: action => {
+            if (action === "add")
+                root.usbAdded += 1
+            else
+                root.usbRemoved += 1
+            root.usbBurst.restart()
         }
     }
 

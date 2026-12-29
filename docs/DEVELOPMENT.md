@@ -146,7 +146,7 @@ frames. Measure the first buffer separately from the last icon. Alternate
 the two builds and compare first opens separately from repeated opens.
 
 The picker, clipboard and hosted launcher share a Qt Quick image provider.
-It loads on the first request for a generated image. The picker writes JPEG
+It reads generated images on demand. The picker writes JPEG
 cards even when a filename ends in `.png`. Clipboard previews and the launcher
 crop use PNG. Giving the worker these formats directly avoids enumerating
 every installed image decoder. Keep the shared QML module under `picker/`
@@ -154,13 +154,22 @@ so the standalone picker can also import it. Arbitrary user files continue
 through Qt's ordinary image loader.
 
 Run `bash scripts/build-native.sh "$PWD" "$PWD/build"` to build both
-`minimal-native` and `libminimalimages.so`. The provider needs a C++17 compiler,
+`minimal-native` and `libminimalquick.so`. The provider needs a C++17 compiler,
 pkg-config, Qt 6 Quick headers and moc (`qt6-declarative` and `qt6-base` on
 Arch). An older updater may have installed only the executable. In that
 case the shell uses file URLs until the next full native build. Test both
 paths with a replacement at the same filename, encoded punctuation and
 portrait and landscape cards. Compare the shell's PSS and mapped image
 plugins before opening any panels and again after closing them.
+
+When pkg-config finds libudev, the same extension listens for device events
+using Qt socket notifiers. Listen for kernel backlight changes only on
+machines with a brightness device. Listen for processed USB device events
+only after startup settles and while device sounds are enabled. Check that a
+multi-interface device produces one sound and that a remove/add burst stays
+silent. Each listener independently falls back to its original `udevadm`
+monitor if its subscription fails or the backend is missing. Test both
+listeners through enable, disable and re-enable.
 
 Audio routing uses one `minimal-native audio-watch` connection while PipeWire
 is ready. It subscribes to sink, card and server changes and sends complete

@@ -81,7 +81,7 @@ bash "$tmp/source/scripts/build-native.sh" "$tmp/source" "$tmp/output" "$tmp/car
 current_worktree=$(worktree_state) || fail 'Checkout changed while building; nothing was updated.'
 [[ $current_worktree == "$initial_worktree" ]] || fail 'Checkout changed while building; nothing was updated.'
 artifacts=(minimal-native)
-[[ ! -f $tmp/source/native/managed-images.cpp ]] || artifacts+=(libminimalimages.so)
+[[ ! -f $tmp/source/native/minimal-quick.cpp ]] || artifacts+=(libminimalquick.so)
 for artifact in "${artifacts[@]}"; do
     [[ -f $tmp/output/$artifact && -s $tmp/output/$artifact && ! -L $tmp/output/$artifact ]] \
         || fail "Missing or unsafe output $artifact; nothing was updated."
