@@ -20,6 +20,7 @@ fn main() {
         "minimal-notifyctl.c",
         "minimal-bench.c",
         "minimal-audio.c",
+        "pidfd.c",
     ];
 
     let mut objects = Vec::new();

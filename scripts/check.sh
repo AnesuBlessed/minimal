@@ -77,6 +77,7 @@ log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-audio.c" ]] || log_fail "Missing native/minimal-audio.c"
+[[ -f "$MINIMAL_ROOT/native/pidfd.c" ]] || log_fail "Missing native/pidfd.c"
 for asset in native/audio-routes.h native/minimal-quick.cpp native/Images.qml native/Listener.qml native/quick/qmldir picker/images/ManagedImages.qml picker/images/qmldir; do
     [[ -f "$MINIMAL_ROOT/$asset" ]] || log_fail "Missing $asset"
 done

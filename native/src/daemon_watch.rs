@@ -18,8 +18,8 @@ use std::{
     fs,
     io::{ErrorKind, Write},
     os::{
-        fd::{AsRawFd, FromRawFd, OwnedFd},
-        raw::{c_int, c_long, c_ulong},
+        fd::AsRawFd,
+        raw::{c_int, c_ulong},
         unix::{
             ffi::OsStrExt,
             fs::{MetadataExt, OpenOptionsExt},
@@ -37,9 +37,6 @@ const LOG_LIMIT: u64 = 256 * 1024;
 /// run right now; wait instead of restarting it in a tight loop.
 const MAX_RESTARTS: usize = 5;
 const RESTART_WINDOW: Duration = Duration::from_secs(600);
-/// pidfd_open(2); the same number on every Linux architecture.
-const SYS_PIDFD_OPEN: c_long = 434;
-const POLLIN: i16 = 1;
 const O_NOFOLLOW: i32 = 0o400000;
 /// flock(2) operation: exclusive lock, blocking.
 const LOCK_EX: c_int = 2;
@@ -51,19 +48,10 @@ const WNOHANG: c_int = 1;
 const SIGTERM: c_ulong = 15;
 
 extern "C" {
-    fn syscall(number: c_long, ...) -> c_long;
-    fn poll(fds: *mut PollFd, nfds: c_ulong, timeout: c_int) -> c_int;
     fn geteuid() -> u32;
     fn flock(fd: c_int, operation: c_int) -> c_int;
     fn waitpid(pid: c_int, status: *mut c_int, options: c_int) -> c_int;
     fn prctl(option: c_int, ...) -> c_int;
-}
-
-#[repr(C)]
-struct PollFd {
-    fd: c_int,
-    events: i16,
-    revents: i16,
 }
 
 fn log_path() -> PathBuf {
@@ -178,17 +166,6 @@ pub(crate) fn daemon_pid(name: &str) -> Option<i32> {
     found
 }
 
-fn pidfd(pid: i32) -> Option<OwnedFd> {
-    // SAFETY: pidfd_open takes (pid_t, unsigned int flags) and returns a new
-    // descriptor, or -1 on failure (old kernel, process already gone).
-    let fd = unsafe { syscall(SYS_PIDFD_OPEN, pid, 0_u32) };
-    if fd < 0 {
-        return None;
-    }
-    // SAFETY: the kernel just created this descriptor; nothing else owns it.
-    Some(unsafe { OwnedFd::from_raw_fd(fd as c_int) })
-}
-
 /// The shell that started the watcher is gone (it was reparented), or the
 /// Wayland session has ended.
 fn session_gone(parent: u32) -> bool {
@@ -227,30 +204,21 @@ enum Wait {
 /// Blocks until `pid` exits. Wakes once a minute to notice the end of the
 /// session; polls every 5 s only on kernels without pidfd.
 fn wait_for_exit(pid: i32, parent: u32) -> Wait {
-    let fd = pidfd(pid);
+    let mut exit = ExitEvent::open(pid);
     loop {
         if session_gone(parent) {
             return Wait::SessionGone;
         }
-        match &fd {
-            Some(fd) => {
-                let mut entry = PollFd {
-                    fd: fd.as_raw_fd(),
-                    events: POLLIN,
-                    revents: 0,
-                };
-                // SAFETY: one valid pollfd that outlives the call.
-                let ready = unsafe { poll(&mut entry, 1, 60_000) };
-                if ready > 0 && entry.revents != 0 {
-                    return Wait::Exited;
-                }
-                if ready < 0 {
-                    // EINTR and the like: retry, without spinning.
-                    thread::sleep(Duration::from_secs(1));
-                }
-            }
+        match &exit {
+            Some(event) => match event.wait(Duration::from_secs(60)) {
+                Ok(true) => return Wait::Exited,
+                Ok(false) => {}
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(_) => exit = None,
+            },
             None => {
-                if !Path::new(&format!("/proc/{pid}")).exists() {
+                let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+                if matches!(process_state(&stat), None | Some('Z' | 'X')) {
                     return Wait::Exited;
                 }
                 thread::sleep(Duration::from_secs(5));
