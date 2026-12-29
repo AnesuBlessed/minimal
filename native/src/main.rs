@@ -7,6 +7,7 @@ mod lock_date;
 mod lock_hover;
 mod notify;
 mod palette;
+mod resample;
 mod resident;
 mod rofi_cache_watch;
 mod sensors;

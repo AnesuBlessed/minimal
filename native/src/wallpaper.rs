@@ -809,16 +809,17 @@ fn stage_derivatives(
     };
     // Decode once for the derived images and the palette seed. For a video,
     // `visual` is the same ffmpeg frame the seed used to be taken from.
+    let cached = palette::ImageSeed::lookup(wall);
     let decoded = image::open(&visual)?;
-    let palette = palette::from_seed(palette::seed_from_image(&decoded))?;
+    let image_seed = cached.for_pixels(wall, &decoded);
+    let palette = palette::from_seed(image_seed.clone())?;
     if preview {
         // Only the requesting shell sees this provisional palette. A closed
         // reader must not abort the update after the renderer has changed.
         let _ = writeln!(std::io::stdout().lock(), "PREVIEW={palette}");
     }
-    wallpaper_align::generate_alignment_crops_from(&mut tx, &decoded)?;
-    // Free the full-size pixels before the rest of the transaction.
-    drop(decoded);
+    // The cropper can reuse the full-size pixels for the final lock image.
+    wallpaper_align::generate_alignment_crops_from(&mut tx, decoded)?;
     tx.stage(
         &state().join("current_wallpaper_image"),
         format!("{}\n", published_visual.display()),
@@ -840,7 +841,9 @@ fn stage_derivatives(
     let seed = palette["seed"].as_str().unwrap_or("#a899e6");
     tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
     tx.prepare(Some((previous, monitor)))?;
-    tx.commit()
+    tx.commit()?;
+    cached.remember(wall, &image_seed);
+    Ok(())
 }
 
 /// Puts the previous wallpaper back after a failed update. Best effort: the

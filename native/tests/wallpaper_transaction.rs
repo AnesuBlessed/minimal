@@ -2,7 +2,7 @@
 use image::{Rgb, RgbImage};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -181,6 +181,21 @@ fn short_video_uses_first_frame_and_keeps_only_one_card() {
 }
 
 #[test]
+fn published_lock_images_match_but_do_not_share_an_inode() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let private = f.root.join("cache/minimal/wall.lock.png");
+    let shared = f.root.join("shared/lock-bg.png");
+    let identity = |path: &Path| {
+        let meta = fs::symlink_metadata(path).unwrap();
+        assert!(meta.is_file());
+        (meta.dev(), meta.ino())
+    };
+    assert_eq!(fs::read(&private).unwrap(), fs::read(&shared).unwrap());
+    assert_ne!(identity(&private), identity(&shared));
+}
+
+#[test]
 fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     let f = Fixture::new();
     let success = f.set("old.png");
@@ -242,6 +257,64 @@ fn first_selection_uses_daemon_image_as_rollback_when_unambiguous() {
     assert!(log.lines().last().unwrap().ends_with("old.png"));
     assert!(!f.root.join("state/minimal/current_wallpaper").exists());
     assert!(!f.root.join("state/minimal/pending-transaction").exists());
+}
+
+#[test]
+fn wallpaper_seed_survives_a_custom_palette_and_expires_with_the_source() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.root.join("config/minimal")).unwrap();
+    fs::write(
+        f.root.join("config/minimal/settings.json"),
+        r##"{"appearance":{"themeSourceMode":"color","themeSourceColor":"#be74dd"}}"##,
+    )
+    .unwrap();
+    let palette = || -> String {
+        let doc: serde_json::Value =
+            serde_json::from_slice(&f.read("state/minimal/palette.json")).unwrap();
+        doc["seed"].as_str().unwrap().to_owned()
+    };
+    let memo = f.root.join("cache/minimal/image-seed.json");
+    assert_success(&f.set("old.png"));
+    assert_eq!(palette(), "#be74dd");
+    assert_eq!(f.read("cache/minimal/current_seed"), b"#be74dd\n");
+    let entry = fs::metadata(&memo).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#b05070");
+    assert_eq!(fs::metadata(&memo).unwrap().ino(), entry.ino());
+
+    // Preserve the old mtime, as a file synchronization tool might.
+    let source = f.wallpaper("old.png");
+    let modified = fs::metadata(&source).unwrap().modified().unwrap();
+    fs::rename(f.wallpaper("new.png"), &source).unwrap();
+    fs::File::open(&source)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#10a050");
+
+    // An in-place edit also needs a fresh seed.
+    fs::copy(f.wallpaper("fail.png"), &source).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#3040d0");
+}
+
+#[test]
+fn invalid_or_unwritable_image_seed_cache_is_optional() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let expected = f.read("state/minimal/palette.json");
+    let memo = f.root.join("cache/minimal/image-seed.json");
+    let mut entry: serde_json::Value = serde_json::from_slice(&fs::read(&memo).unwrap()).unwrap();
+    entry["seed"] = "#zzzzzz".into();
+    fs::write(&memo, entry.to_string()).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(f.read("state/minimal/palette.json"), expected);
+    fs::remove_file(&memo).unwrap();
+    fs::create_dir(&memo).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(f.read("state/minimal/palette.json"), expected);
+    assert!(memo.is_dir());
 }
 
 #[test]
