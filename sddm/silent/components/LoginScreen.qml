@@ -123,6 +123,8 @@ Item {
     }
 
     function resetFocus() {
+        if (!loginScreen.enabled)
+            return
         if (!foundUsers)
             userField.input.forceActiveFocus()
         else if (userNeedsPassword)

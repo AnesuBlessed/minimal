@@ -117,6 +117,14 @@ transitions and scrolling separately from idle CPU and memory. Repeat at a
 higher refresh rate when available. Keep interactive transitions responsive
 to the display refresh rate.
 
+The greeter starts a silent media player only for a video background. Test
+the poster with a missing video and a slow decoder. The first usable video
+frame releases the poster. A transition between two screens using the same
+video should keep playing from the current position. Check a still image
+and a solid colour on either side of a transition as well. Enable the
+optional lock screen in a disposable theme copy and check that it receives
+the first key before the login form takes focus.
+
 The desktop shell requests Qt Quick's basic render loop through Quickshell's
 `DefaultEnv` pragma. It keeps GPU rendering and avoids starting a rendering
 thread for each short-lived window. A pre-existing `QSG_RENDER_LOOP` wins.

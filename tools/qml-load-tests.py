@@ -32,7 +32,14 @@ from enum import IntEnum  # noqa: E402
 
 from PySide6.QtCore import Property, QEnum, QLibraryInfo, QObject, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
-from PySide6.QtQml import QmlAttached, QmlElement, QmlUncreatable, QQmlComponent, QQmlEngine  # noqa: E402
+from PySide6.QtQml import (  # noqa: E402
+    QmlAttached,
+    QmlElement,
+    QmlUncreatable,
+    QQmlComponent,
+    QQmlEngine,
+    QQmlExpression,
+)
 from PySide6.QtTest import QTest  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -238,6 +245,32 @@ MODULES = {
         "WifiSecurityType": ENUM.format("Wpa3SuiteB192, Sae, Wpa2Eap, Wpa2Psk, WpaEap, WpaPsk, StaticWep, DynamicWep, Leap, Owe, Open, Unknown, Wpa, Wpa2"),
         "ConnectionState": ENUM.format("Unknown, Connecting, Connected, Disconnecting, Disconnected"),
     },
+    "SddmComponents": {"TextConstants": obj("")},
+    # A controllable first frame, including the empty frame delivered by some
+    # backends on startup. CI uses Qt Essentials without a multimedia backend.
+    "QtMultimedia": {
+        "VideoOutput": obj("""
+            enum Mode { Stretch, PreserveAspectFit, PreserveAspectCrop }
+            property int fillMode
+            property QtObject player
+            property QtObject videoSink: QtObject {
+                property size videoSize: Qt.size(0, 0)
+                signal videoFrameChanged()
+            }
+        """, "Item"),
+        "MediaPlayer": obj("""
+            id: backend
+            enum Status { NoError, Infinite }
+            property url source
+            property int loops
+            property Item videoOutput
+            onVideoOutputChanged: if (videoOutput) videoOutput.player = backend
+            property int activeAudioTrack: 0
+            signal tracksChanged()
+            signal errorOccurred(int error)
+            function play() { tracksChanged() }
+        """),
+    },
 }
 
 
@@ -331,6 +364,87 @@ def singletons(module: str) -> list:
         if parts and parts[0] == "singleton":
             names.append(parts[1])
     return names
+
+
+def check_greeter(engine, base, problems):
+    """Exercise the actual theme's background bindings without a login session."""
+    theme = ROOT / "sddm/silent"
+    folder = base / "greeter"
+    stubs = folder / "components"
+    stubs.mkdir(parents=True)
+    (folder / "backgrounds").symlink_to(theme / "backgrounds", target_is_directory=True)
+    (stubs / "qmldir").write_text("singleton Config Config.qml\n")
+    (stubs / "Config.qml").write_text("pragma Singleton\n" + obj("""
+        property bool enableAnimations: false
+        property bool lockScreenDisplay: true
+        property string animatedBackgroundPlaceholder: "rei.png"
+        property string backgroundFillMode: "fill"
+        property string lockScreenBackground: "rei.png"
+        property string loginScreenBackground: "/tmp/a # b.mp4"
+        property bool lockScreenUseBackgroundColor
+        property bool loginScreenUseBackgroundColor
+        property color loginScreenBackgroundColor: "red"
+        property color lockScreenBackgroundColor: "blue"
+        property int lockScreenBlur; property int loginScreenBlur
+        property real lockScreenSaturation; property real loginScreenSaturation
+        property real lockScreenBrightness; property real loginScreenBrightness
+    """))
+    (stubs / "LockScreen.qml").write_text(obj("signal loginRequested(string text, bool shift)", "Item"))
+    (stubs / "LoginScreen.qml").write_text(obj("""
+        property Item loginContainer: Item {}
+        signal close()
+        function resetFocus() {}
+    """, "Item"))
+    path = folder / "Main.qml"
+    path.write_bytes((theme / "Main.qml").read_bytes())
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(path)))
+    context = engine.rootContext()
+    context.setContextProperty("keyboard", None)
+    model = QQmlComponent(engine)
+    model.setData(obj("property int primary; function geometry(index) { return null }").encode(), QUrl())
+    screen = model.create()
+    context.setContextProperty("screenModel", screen)
+    root = component.create()
+    if root is None:
+        problems.append("SDDM Main.qml: " + component.errorString())
+        return
+
+    def evaluate(code):
+        expression = QQmlExpression(engine.contextForObject(root), root, code)
+        value, _ = expression.evaluate()
+        if expression.hasError():
+            problems.append("SDDM: " + expression.error().toString())
+        return value
+
+    def expect(code):
+        if evaluate(code) is not True:
+            problems.append("SDDM failed: " + code)
+
+    expect('!videoLoader.item && backgroundImage.source.toString().endsWith("rei.png")')
+    evaluate('root.state = "loginState"')
+    QTest.qWait(5)
+    url = evaluate("videoLoader.item.player.source")
+    if url != QUrl.fromLocalFile("/tmp/a # b.mp4"):
+        problems.append(f"SDDM changed the absolute video path to {url!r}")
+    expect("videoLoader.item.player.activeAudioTrack === -1")
+    evaluate("videoLoader.item.videoSink.videoFrameChanged()")
+    expect('!backgroundImage.showingVideo && backgroundImage.source.toString().endsWith("rei.png")')
+    evaluate("videoLoader.item.videoSink.videoSize = Qt.size(640, 360)")
+    evaluate("videoLoader.item.videoSink.videoFrameChanged()")
+    expect('backgroundImage.showingVideo && !backgroundImage.source.toString()')
+    evaluate('Config.lockScreenBackground = Config.loginScreenBackground')
+    evaluate('root.state = "lockState"')
+    expect("backgroundImage.showingVideo")
+    evaluate("Config.lockScreenUseBackgroundColor = true")
+    expect("!videoLoader.item && !backgroundImage.source.toString()")
+    evaluate('root.state = "loginState"')
+    evaluate("videoLoader.item.player.errorOccurred(1)")
+    expect('!videoLoader.item && backgroundImage.source.toString().endsWith("rei.png")')
+    evaluate('Config.loginScreenBackground = "rei.mp4"')
+    expect('videoLoader.active && videoLoader.item.player.source.toString().endsWith("backgrounds/rei.mp4")')
+    evaluate('Config.loginScreenBackground = "default.jpg"')
+    expect('!videoLoader.item && backgroundImage.source.toString().endsWith("default.jpg")')
+    root.deleteLater()
 
 
 def main() -> int:
@@ -536,6 +650,7 @@ Item {{
             causes = [e for e in errors if " unavailable" not in e] or errors
             problems.append(f"{name} does not compile: " + "; ".join(causes))
     # Let Component.onCompleted handlers and zero-interval timers run once.
+    check_greeter(engine, base, problems)
     QTimer.singleShot(200, app.quit)
     app.exec()
 
