@@ -145,13 +145,17 @@ Once artwork and icons settle, a stationary launcher should stop submitting
 frames. Measure the first buffer separately from the last icon. Alternate
 the two builds and compare first opens separately from repeated opens.
 
-The picker, clipboard and hosted launcher share a Qt Quick image provider.
-It reads generated images on demand. The picker writes JPEG
+The picker, clipboard, power menu and hosted launcher share a Qt Quick
+image provider. It reads generated images on demand. The picker writes JPEG
 cards even when a filename ends in `.png`. Clipboard previews and the launcher
 crop use PNG. Giving the worker these formats directly avoids enumerating
 every installed image decoder. Keep the shared QML module under `picker/`
-so the standalone picker can also import it. Arbitrary user files continue
-through Qt's ordinary image loader.
+so the standalone picker can also import it. The power menu uses a fixed
+provider name for the still published in `current_wallpaper_image`. The
+worker reads the path from that marker and only opens regular files.
+Try switching between a JPEG, a PNG video frame and a WebP while the
+menu stays open. Replacing the frame at the same path should refresh it.
+Other user files continue through Qt's ordinary image loader.
 
 Run `bash scripts/build-native.sh "$PWD" "$PWD/build"` to build both
 `minimal-native` and `libminimalquick.so`. The provider needs a C++17 compiler,
@@ -282,9 +286,44 @@ open and closed, using the same motion settings.
 To check wallpaper memory use, run `build/minimal-native align` in an
 isolated home with a private `MINIMAL_SHARED_DIR`, a mock `hyprctl` reporting
 the target monitor and a test image named by the `current_wallpaper` state
-file. Compare peak RSS for portrait, panorama and monitor-sized images.
+file. Alternate builds and compare elapsed time, CPU time and peak RSS for
+portrait, panorama, high-DPI, rotated and monitor-sized images. Measure
+`theme refresh` separately. Alignment measures the work to finish the
+derived files. The renderer shows the new picture earlier during a selection.
+For `wallpaper set --preview-palette`, record the renderer request,
+`PREVIEW` line and `COMMITTED` line separately. The renderer request
+alone cannot tell when an actual compositor displayed the image.
+
+The daemon query and ffmpeg wait for an exit notification using the same
+Linux pidfd support as the daemon watcher. The build uses the target's
+system headers. Keep the timeout, child reaping and bounded polling
+fallback working on kernels that lack or deny pidfds.
+
 The lock screen and launcher use the centred visible region. The clipboard
-tile includes the entire original image.
+tile includes the entire original image. For 8-bit images the Lanczos
+viewport and avatar filters and the triangle palette filter work on a
+borrowed rectangle, with one floating-point row between passes. Large
+reductions still average blocks at twice the output resolution. Only the
+twelve thumbnail lines the filter can revisit stay in memory. Check the
+results pixel for pixel against `image` when changing filters or dependencies.
+Higher bit depths keep the library's full-precision path.
+
+Compare the bytes of the launcher, tile, avatar, lock image and palette
+across builds. The lock encoder writes into private transaction staging.
+Only staged files may share an inode. The published login and lock images
+must have identical bytes and independent files, including after recovery.
+
+The palette keeps a single disposable `image-seed.json` entry for stills.
+It stores the sampled colour before any custom colour override. Its key
+includes file identity, size, modification time and change time. Bump the
+key version if the sampling algorithm changes. Test two successive theme
+refreshes, a replacement at the same path, an in-place edit, and a switch
+from a custom colour back to the image. Video frame extraction stays separate.
+
+The 38 built-in date masks under `assets/lock-date` use plain 8-bit
+grayscale PNGs. The lock date renderer reuses the compressed scanlines
+with a colour table whose index supplies opacity. When regenerating masks,
+check the decoded RGBA values of every pixel, including transparent edges.
 
 Run on the target desktop only, with anyone using the machine aware that the latency test opens and closes matching surfaces:
 
