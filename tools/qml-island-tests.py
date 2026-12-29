@@ -17,7 +17,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow  # register visual item wrappers
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
@@ -408,11 +408,12 @@ Flickable {
                                                "artworkSource": QUrl.fromLocalFile(str(cover))})
     for backdrop in (False, True, False):
         art.setProperty("atmospheric", backdrop)
-        for _ in range(100):
-            if art.property("ready"):
-                break
-            QTest.qWait(10)
-        assert art.property("ready")
+        # The first async file read can load all installed image plugins.
+        # This is a rendering-state assertion, independent of disk warmth.
+        if not art.property("ready"):
+            loaded = QSignalSpy(art.readyChanged)
+            assert loaded.wait(5000), f"cover did not load with atmospheric={backdrop}"
+        assert art.property("ready"), "cover signalled a change without becoming ready"
         QTest.qWait(35)
         assert (find_visual(art, "media-cover-blur") is not None) == backdrop, backdrop
     art.setProperty("atmospheric", True)

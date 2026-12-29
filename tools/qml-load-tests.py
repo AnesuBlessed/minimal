@@ -510,8 +510,20 @@ Item {{
     files = subprocess.run(["git", "-C", str(ROOT), "ls-files", "*.qml"],
                            capture_output=True, text=True, check=True).stdout.split()
     files = ["shell.qml"] + [f for f in files if not f.startswith("sddm/") and f != "shell.qml"]
+    # Compile the same sources as the real-shell probe in the directory
+    # layout it creates. The PySide job has no system Qt plugin build, and
+    # loading a plugin built for a different Qt here would be unsafe.
+    (base / "probe").mkdir()
+    (base / "probe/images").symlink_to(ROOT / "picker/images", target_is_directory=True)
+    (base / "native/images").mkdir(parents=True)
+    (base / "native/images/qmldir").write_text("module Minimal.Images\n")
+    staged = {"native/Images.qml": base / "native/Images.qml",
+              "tests/smoke/images.qml": base / "probe/shell.qml"}
     for name in files:
-        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / name)))
+        path = staged.get(name, ROOT / name)
+        if name in staged:
+            path.write_bytes((ROOT / name).read_bytes())
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(path)))
         if component.status() != QQmlComponent.Status.Ready:
             errors = [e.toString() for e in component.errors()]
             causes = [e for e in errors if " unavailable" not in e] or errors

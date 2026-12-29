@@ -294,8 +294,10 @@ fi
 # --- 3. idle cost -----------------------------------------------------------
 if alive; then
     sleep 10
+    # Count a full minute of process and thread starts. The kernel counter
+    # covers the whole host, including unrelated bursts on shared runners.
     MINIMAL_PERF_SHELL_PID="$shell_pid" MINIMAL_PERF_COMPOSITOR_PID="$sway_pid" \
-        bash "$ROOT/scripts/perf-snapshot.sh" --kv 20 > "$OUT/perf.txt"
+        bash "$ROOT/scripts/perf-snapshot.sh" --kv 60 > "$OUT/perf.txt"
     # shellcheck disable=SC1090
     source <(grep -E '^[a-z_]+=[0-9.a-z]*$' "$OUT/perf.txt")
     budget() { # label value max unit
