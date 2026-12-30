@@ -110,6 +110,9 @@ Back up the configuration first. Avoid changing personal/system files or invokin
 
 ## Measuring desktop performance
 
+See the [optimization tracker](../OPTIMIZATION.md) for current targets, paired
+measurements, unresolved checks and small independent tasks.
+
 Use a low-end machine as the baseline for the default desktop. Keep the same
 code paths across CPU and GPU models. Test at native resolution with normal
 motion enabled. Check input response and frame pacing during playback, panel
