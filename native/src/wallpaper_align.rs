@@ -4,8 +4,12 @@ use crate::{
     transaction::FileTransaction,
 };
 use image::{imageops::FilterType, DynamicImage, GenericImageView};
-use serde_json::Value;
-use std::{borrow::Cow, fs, path::Path};
+use serde_json::{json, Value};
+use std::{
+    borrow::Cow,
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// A monitor as it appears on screen: physical pixels plus the compositor
 /// scale. Rofi lays its windows out in logical pixels (physical / scale).
@@ -226,65 +230,174 @@ fn tint_lock_rows(pixels: &mut [u8], (w, h): (u32, u32), first: u32) {
     }
 }
 
-pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
-    let img = image::open(wall_path)?;
-    generate_alignment_crops_from(tx, img)
+const LOCK: &str = "wall.lock.png";
+const BANNER: &str = "wall.launcher.png";
+const CLIPBOARD: &str = "wall.clipboard.frame.png";
+const AVATAR: &str = "avatar.png";
+const SHARED_LOCK: &str = "lock-bg.png";
+const RECORD: &str = "wall-crops.json";
+
+fn avatar_path() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png")
 }
 
-/// The same derivatives from an image the caller already decoded: decoding a
-/// large wallpaper is the most expensive step of a change (a 4K image is
-/// ~33 MB and hundreds of ms on the N4000), so a change decodes it once and
-/// shares it with the palette seed.
-pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: DynamicImage) -> Result {
-    let mon = active_monitor();
-    let cache_dir = cache();
-    fs::create_dir_all(&cache_dir)?;
+/// A single disposable record covers the last set of published crops. Capture
+/// the inputs before decoding and check them again after the transaction.
+pub struct Alignment<'a> {
+    source: &'a Path,
+    mon: MonitorGeometry,
+    inputs: Option<Value>,
+}
 
-    let (img_w, img_h) = img.dimensions();
-
-    if img_w == 0 || img_h == 0 {
-        return Err(error("Invalid wallpaper dimensions"));
+impl<'a> Alignment<'a> {
+    pub fn new(source: &'a Path, geometry: Option<MonitorGeometry>) -> Self {
+        // Video, explicit align and targeted renderer commands may have
+        // skipped output discovery. Query the monitor once in those cases.
+        let mon = geometry.unwrap_or_else(active_monitor);
+        Self {
+            source,
+            mon,
+            inputs: Self::inputs(source, mon),
+        }
     }
 
-    // The clipboard needs the full source, while the other crops use the
-    // visible viewport. Release the source before encoding the lock screen.
-    let (tile, view) = std::thread::scope(|scope| -> Result<_> {
-        let job = scope.spawn(|| clipboard_tile(&img));
-        let view = fill_screen(&img, mon.width, mon.height);
-        let tile = job
-            .join()
-            .map_err(|_| error("The clipboard worker stopped"))?;
-        Ok((tile, view))
-    })?;
-    let screen = match view {
-        Cow::Borrowed(_) => img,
-        Cow::Owned(resized) => {
-            drop(img);
-            resized
+    fn inputs(source: &Path, mon: MonitorGeometry) -> Option<Value> {
+        // A newly sampled video frame must always be processed.
+        if crate::wallpaper::is_video(source) {
+            return None;
         }
-    };
+        let wall = image_stamp(&source.metadata().ok()?)?;
+        let format = source.extension()?.to_str()?;
+        let avatar = match avatar_path().metadata() {
+            Ok(file) => image_stamp(&file)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Value::Null,
+            Err(_) => return None,
+        };
+        // Bump when changing the crop, tint or encoding rules.
+        const CROP_VERSION: u8 = 1;
+        Some(json!([
+            CROP_VERSION,
+            wall,
+            format,
+            avatar,
+            mon.width,
+            mon.height,
+            mon.scale.to_bits()
+        ]))
+    }
 
-    let launcher = launcher_slice_rect(mon);
-    let banner = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
-    let avatar = avatar_crop(&screen);
-    let lock = tx.stage_path(&cache_dir.join("wall.lock.png"))?;
-    {
-        let mut file = std::io::BufWriter::new(fs::File::create(&lock)?);
-        encode_lock(screen, &mut file, || {
-            stage_small_images(tx, &tile, banner, &avatar, mon)
+    fn record(&self) -> Option<Vec<u8>> {
+        let inputs = self.inputs.as_ref()?;
+        let cache_dir = cache();
+        let mut files = Vec::with_capacity(6);
+        let mut add = |path: PathBuf| {
+            // An output replaced by a symlink needs normal publication.
+            files.push(image_stamp(&path.symlink_metadata().ok()?)?);
+            Some(())
+        };
+        for name in [LOCK, CLIPBOARD, BANNER, AVATAR] {
+            add(cache_dir.join(name))?;
+        }
+        let shared_dir = shared();
+        if shared_dir.is_dir() {
+            add(shared_dir.join(SHARED_LOCK))?;
+            add(shared_dir.join(AVATAR))?;
+        }
+        serde_json::to_vec(&(inputs, files)).ok()
+    }
+
+    pub fn current(&self) -> bool {
+        let Some(expected) = self.record() else {
+            return false;
+        };
+        let path = cache().join(RECORD);
+        path.symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == expected.len() as u64)
+            && fs::read(path).is_ok_and(|data| data == expected)
+            && self.inputs == Self::inputs(self.source, self.mon)
+    }
+
+    pub fn remember(self) {
+        if self.inputs.is_none() || self.inputs != Self::inputs(self.source, self.mon) {
+            return;
+        }
+        if let Some(record) = self.record() {
+            let _ = atomic_runtime(&cache().join(RECORD), record);
+        }
+    }
+
+    /// Rebuild without changing the palette. The caller holds MutationLock.
+    pub fn rebuild(mut self) -> Result {
+        let mut tx = FileTransaction::new(&state())?;
+        self.stage(&mut tx, image::open(self.source)?)?;
+        crate::wallpaper::publish_files(&mut tx)?;
+        self.remember();
+        Ok(())
+    }
+
+    /// Consume the image shared with the palette so the lock encoder can
+    /// reuse its allocation when the source matches the monitor.
+    pub fn stage(&mut self, tx: &mut FileTransaction, img: DynamicImage) -> Result {
+        let mon = self.mon;
+        let cache_dir = cache();
+        fs::create_dir_all(&cache_dir)?;
+
+        let (img_w, img_h) = img.dimensions();
+
+        if img_w == 0 || img_h == 0 {
+            return Err(error("Invalid wallpaper dimensions"));
+        }
+
+        // The clipboard needs the full source, while the other crops use the
+        // visible viewport. Release the source before encoding the lock screen.
+        let (tile, view) = std::thread::scope(|scope| -> Result<_> {
+            let job = scope.spawn(|| clipboard_tile(&img));
+            let view = fill_screen(&img, mon.width, mon.height);
+            let tile = job
+                .join()
+                .map_err(|_| error("The clipboard worker stopped"))?;
+            Ok((tile, view))
         })?;
-        std::io::Write::flush(&mut file)?;
-    }
-    let shared_dir = shared();
-    if shared_dir.is_dir() {
-        let mirror = tx.stage_path(&shared_dir.join("lock-bg.png"))?;
-        // Both staged names are private and immutable. Publication still
-        // creates separate files on each destination filesystem.
-        if fs::hard_link(&lock, &mirror).is_err() {
-            fs::copy(&lock, mirror)?;
+        let screen = match view {
+            Cow::Borrowed(_) => img,
+            Cow::Owned(resized) => {
+                drop(img);
+                resized
+            }
+        };
+
+        let launcher = launcher_slice_rect(mon);
+        let banner = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
+        let avatar = match image::open(avatar_path()) {
+            Ok(custom) => avatar_crop(&custom),
+            Err(image::ImageError::IoError(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                avatar_crop(&screen)
+            }
+            Err(_) => {
+                // Retry unreadable custom images even if the timestamps stay unchanged.
+                self.inputs = None;
+                avatar_crop(&screen)
+            }
+        };
+        let lock = tx.stage_path(&cache_dir.join(LOCK))?;
+        {
+            let mut file = std::io::BufWriter::new(fs::File::create(&lock)?);
+            encode_lock(screen, &mut file, || {
+                stage_small_images(tx, &tile, banner, &avatar, mon)
+            })?;
+            std::io::Write::flush(&mut file)?;
         }
+        let shared_dir = shared();
+        if shared_dir.is_dir() {
+            let mirror = tx.stage_path(&shared_dir.join(SHARED_LOCK))?;
+            // Both staged names are private and immutable. Publication still
+            // creates separate files on each destination filesystem.
+            if fs::hard_link(&lock, &mirror).is_err() {
+                fs::copy(&lock, mirror)?;
+            }
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 /// Crop in source coordinates before resizing. Scaling a panorama to the
@@ -378,11 +491,7 @@ fn clipboard_tile(img: &DynamicImage) -> DynamicImage {
     DynamicImage::ImageRgba8(tile)
 }
 
-fn avatar_crop(screen: &DynamicImage) -> DynamicImage {
-    // The user's custom avatar wins over a centre crop of the wallpaper.
-    let path = xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png");
-    let custom = image::open(path).ok();
-    let source = custom.as_ref().unwrap_or(screen);
+fn avatar_crop(source: &DynamicImage) -> DynamicImage {
     let side = source.width().min(source.height());
     let square = CropRect {
         x: (source.width() - side) / 2,
@@ -401,7 +510,7 @@ fn stage_small_images(
     mon: MonitorGeometry,
 ) -> Result {
     let cache_dir = cache();
-    stage_image(tx, tile, &cache_dir.join("wall.clipboard.frame.png"))?;
+    stage_image(tx, tile, &cache_dir.join(CLIPBOARD))?;
     // Bake the frosted rail into the banner at the same physical scale.
     let rail_width = mon.physical(56).min(banner.width());
     let rail = banner.crop_imm(0, 0, rail_width, banner.height());
@@ -416,17 +525,17 @@ fn stage_small_images(
     stage_image(
         tx,
         &DynamicImage::ImageRgb8(banner),
-        &cache_dir.join("wall.launcher.png"),
+        &cache_dir.join(BANNER),
     )?;
 
     let mut png = Vec::new();
     avatar.write_with_encoder(png_encoder(&mut png))?;
-    tx.stage(&cache_dir.join("avatar.png"), &png)?;
+    tx.stage(&cache_dir.join(AVATAR), &png)?;
     // SDDM's greeter runs as its own user and cannot read $HOME, so the
     // avatar (like the lock background) is mirrored into a shared path.
     let shared_dir = shared();
     if shared_dir.is_dir() {
-        tx.stage(&shared_dir.join("avatar.png"), &png)?;
+        tx.stage(&shared_dir.join(AVATAR), &png)?;
     }
 
     Ok(())
@@ -444,7 +553,6 @@ fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn downsampling_a_view_matches_a_copied_crop() {

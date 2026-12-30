@@ -235,9 +235,7 @@ fn dispatch(args: &[String]) -> Result {
                 } else {
                     PathBuf::from(visual)
                 };
-                let mut tx = transaction::FileTransaction::new(&state())?;
-                wallpaper_align::generate_alignment_crops(&mut tx, &target)?;
-                wallpaper::publish_files(&mut tx)
+                wallpaper_align::Alignment::new(&target, None).rebuild()
             }
         }
         "blur" => {

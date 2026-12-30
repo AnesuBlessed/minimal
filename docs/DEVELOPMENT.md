@@ -326,10 +326,26 @@ across builds. The lock encoder writes into private transaction staging.
 Only staged files may share an inode. The published login and lock images
 must have identical bytes and independent files, including after recovery.
 
+The renderer still receives every login and repaint request. For all
+outputs, the same monitor query supplies the output names and the focused
+screen geometry. A targeted request or a video can query geometry separately.
+
+The disposable `wall-crops.json` record lets unchanged stills reuse their
+published images. It covers the source and custom avatar, screen dimensions
+and scale, and each private and shared output. Only record a successful
+publication. A missing or changed file must cause a rebuild. Bump
+`CROP_VERSION` when changing the image generation rules. The `align`
+command always regenerates the files.
+
+Time a second `wallpaper ensure` with a warm thumbnail index. Check that
+a palette change still takes effect, the renderer receives the image and
+the crop files keep their inodes. Repeat with `wallpaper repaint`, then
+change the focused display scale, rotate it or remove a greeter copy.
+
 The palette keeps a single disposable `image-seed.json` entry for stills.
 It stores the sampled colour before any custom colour override. Its key
-includes file identity, size, modification time and change time. Bump the
-key version if the sampling algorithm changes. Test two successive theme
+includes file identity, size, modification time and change time. Bump
+`STAMP_VERSION` if the sampling algorithm changes. Test two successive theme
 refreshes, a replacement at the same path, an in-place edit, and a switch
 from a custom colour back to the image. Video frame extraction stays separate.
 

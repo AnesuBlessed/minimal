@@ -1,6 +1,6 @@
 use crate::{config::*, transaction::FileTransaction};
 use serde_json::{json, Value};
-use std::{fs, os::unix::fs::MetadataExt, path::Path};
+use std::{fs, path::Path};
 
 /// Minimal palette engine — turns a seed colour into the Material-style token
 /// set that `core/Theme.qml` and the picker both consume.
@@ -279,23 +279,7 @@ impl ImageSeed {
         if crate::wallpaper::is_video(path) {
             return None;
         }
-        let file = path.metadata().ok()?;
-        // Coarse timestamps cannot distinguish rapid in-place edits.
-        if !file.is_file() || file.ino() == 0 || (file.mtime_nsec() == 0 && file.ctime_nsec() == 0)
-        {
-            return None;
-        }
-        const SEED_VERSION: u8 = 1;
-        Some(json!([
-            SEED_VERSION,
-            file.dev(),
-            file.ino(),
-            file.len(),
-            file.mtime(),
-            file.mtime_nsec(),
-            file.ctime(),
-            file.ctime_nsec()
-        ]))
+        image_stamp(&path.metadata().ok()?)
     }
 
     pub fn lookup(path: &Path) -> Self {
@@ -317,13 +301,9 @@ impl ImageSeed {
         Self { source, hit }
     }
 
-    pub fn for_pixels(&self, path: &Path, img: &image::DynamicImage) -> String {
-        if let Some(seed) = &self.hit {
-            if self.source == Self::identity(path) {
-                return seed.clone();
-            }
-        }
-        seed_from_image(img)
+    pub fn get(&self, path: &Path) -> Option<String> {
+        let seed = self.hit.as_ref()?;
+        (self.source == Self::identity(path)).then(|| seed.clone())
     }
 
     pub fn remember(self, path: &Path, seed: &str) {
@@ -337,7 +317,7 @@ impl ImageSeed {
     }
 }
 
-fn seed_from_image(img: &image::DynamicImage) -> String {
+pub fn seed_from_image(img: &image::DynamicImage) -> String {
     let rgb = crate::resample::resize(
         img,
         crate::resample::CropRect::full(img),

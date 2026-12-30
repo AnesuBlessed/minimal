@@ -2,7 +2,7 @@ use crate::{
     config::*,
     palette, thumbs,
     transaction::{self, FileTransaction},
-    wallpaper_align,
+    wallpaper_align::{self, Alignment, MonitorGeometry},
 };
 use std::{
     collections::HashSet,
@@ -19,29 +19,28 @@ use std::{
 /// hotplugged screen would stay black. Returns an empty list outside a
 /// Hyprland session (or when hyprctl is unavailable), leaving the old
 /// unqualified behaviour as fallback.
-fn connected_outputs() -> Vec<String> {
-    let output = match run("hyprctl", &["monitors", "-j"]) {
-        Ok(v) => v,
-        _ => return Vec::new(),
-    };
-    if !output.status.success() {
-        return Vec::new();
+fn connected_outputs() -> (Vec<String>, Option<MonitorGeometry>) {
+    match run("hyprctl", &["monitors", "-j"]) {
+        Ok(output) if output.status.success() => parse_outputs(&output.stdout),
+        _ => (Vec::new(), None),
     }
-    parse_output_names(&output.stdout)
 }
 
-fn parse_output_names(raw: &[u8]) -> Vec<String> {
-    let monitors = match serde_json::from_slice::<serde_json::Value>(raw) {
-        Ok(serde_json::Value::Array(monitors)) => monitors,
-        _ => return Vec::new(),
+fn parse_outputs(raw: &[u8]) -> (Vec<String>, Option<MonitorGeometry>) {
+    let Ok(monitors) = serde_json::from_slice::<serde_json::Value>(raw) else {
+        return (Vec::new(), None);
     };
-    monitors
+    let Some(list) = monitors.as_array().filter(|list| !list.is_empty()) else {
+        return (Vec::new(), None);
+    };
+    let names = list
         .iter()
         .filter(|monitor| monitor.get("disabled").and_then(|value| value.as_bool()) != Some(true))
         .filter_map(|monitor| monitor.get("name").and_then(|value| value.as_str()))
         .filter(|name| !name.is_empty())
         .map(str::to_string)
-        .collect()
+        .collect();
+    (names, Some(wallpaper_align::monitor_geometry(&monitors)))
 }
 
 #[derive(Clone, Debug)]
@@ -555,23 +554,25 @@ fn still_for(path: &Path, still: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Apply a renderer selection without changing any derived files.
+/// Apply the renderer first. When all outputs are requested, keep the
+/// focused geometry from that same query for the subsequent image work.
 fn apply_renderer(
     wall: &Path,
     transition: &str,
     duration: &str,
     monitor: &str,
     reduced: bool,
-) -> Result {
+) -> Result<Option<MonitorGeometry>> {
     if is_video(wall) {
-        return start_video(
+        start_video(
             wall,
             if monitor.is_empty() || monitor == "all" {
                 "ALL"
             } else {
                 monitor
             },
-        );
+        )?;
+        return Ok(None);
     }
     ensure_daemon()?;
     let _ = run("pkill", &["-x", "mpvpaper"]);
@@ -582,13 +583,15 @@ fn apply_renderer(
         "crop".into(),
     ];
     args.extend(transition_flags(transition, duration, reduced));
+    let mut geometry = None;
     if !monitor.is_empty() && monitor != "all" {
         args.push("--outputs".into());
         args.push(monitor.to_string());
     } else {
         // Name every current output so hotplugged screens receive the image
         // too; the daemon's implicit output set can be stale after a hotplug.
-        let outputs = connected_outputs();
+        let (outputs, focused) = connected_outputs();
+        geometry = focused;
         if !outputs.is_empty() {
             args.push("--outputs".into());
             args.push(outputs.join(","));
@@ -604,7 +607,7 @@ fn apply_renderer(
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    Ok(())
+    Ok(geometry)
 }
 
 /// Use a daemon's reported image on first use only when every affected output
@@ -739,11 +742,14 @@ fn set_locked(
     // Resolve "Varied" here so the rotation advances only on success.
     let varied = (transition == "random" && !reduced).then(next_varied_index);
     let shown = varied.map_or(transition, |index| VARIED[index]);
-    if let Err(err) = apply_renderer(&wall, shown, duration, monitor, reduced) {
-        // The daemon may have started drawing the new picture.
-        restore_previous_screen(&previous, monitor);
-        return Err(err);
-    }
+    let geometry = match apply_renderer(&wall, shown, duration, monitor, reduced) {
+        Ok(geometry) => geometry,
+        Err(err) => {
+            // The daemon may have started drawing the new picture.
+            restore_previous_screen(&previous, monitor);
+            return Err(err);
+        }
+    };
     // The transition is drawn by the daemon; let it have the CPU first.
     lower_priority();
 
@@ -753,7 +759,7 @@ fn set_locked(
     // only happens when the colours actually change.
     let palette_path = state().join("palette.json");
     let palette_before = std::fs::read(&palette_path).ok();
-    let result = stage_derivatives(&wall, &wall_str, &previous, monitor, preview);
+    let result = stage_derivatives(&wall, &wall_str, &previous, monitor, geometry, preview);
     if let Err(err) = result {
         // Not published: the journal (if prepared) restores files and screen.
         return match recover_pending() {
@@ -793,6 +799,7 @@ fn stage_derivatives(
     wall_str: &str,
     previous: &str,
     monitor: &str,
+    geometry: Option<MonitorGeometry>,
     preview: bool,
 ) -> Result {
     let mut tx = FileTransaction::new(&state())?;
@@ -807,19 +814,30 @@ fn stage_derivatives(
     } else {
         visual.clone()
     };
-    // Decode once for the derived images and the palette seed. For a video,
-    // `visual` is the same ffmpeg frame the seed used to be taken from.
+    // At login the renderer still needs a request and the palette must
+    // follow current preferences. Reuse only the finished image files.
     let cached = palette::ImageSeed::lookup(wall);
-    let decoded = image::open(&visual)?;
-    let image_seed = cached.for_pixels(wall, &decoded);
+    let mut alignment = Alignment::new(wall, geometry);
+    let (image_seed, decoded) = match cached.get(wall) {
+        Some(seed) if alignment.current() => (seed, None),
+        _ => {
+            let img = image::open(&visual)?;
+            let seed = cached
+                .get(wall)
+                .unwrap_or_else(|| palette::seed_from_image(&img));
+            (seed, Some(img))
+        }
+    };
     let palette = palette::from_seed(image_seed.clone())?;
     if preview {
         // Only the requesting shell sees this provisional palette. A closed
         // reader must not abort the update after the renderer has changed.
         let _ = writeln!(std::io::stdout().lock(), "PREVIEW={palette}");
     }
-    // The cropper can reuse the full-size pixels for the final lock image.
-    wallpaper_align::generate_alignment_crops_from(&mut tx, decoded)?;
+    let rebuilt = decoded.is_some();
+    if let Some(img) = decoded {
+        alignment.stage(&mut tx, img)?;
+    }
     tx.stage(
         &state().join("current_wallpaper_image"),
         format!("{}\n", published_visual.display()),
@@ -842,6 +860,9 @@ fn stage_derivatives(
     tx.stage(&cache().join("current_seed"), format!("{seed}\n"))?;
     tx.prepare(Some((previous, monitor)))?;
     tx.commit()?;
+    if rebuilt {
+        alignment.remember();
+    }
     cached.remember(wall, &image_seed);
     Ok(())
 }
@@ -970,7 +991,7 @@ fn repaint_locked(refresh_alignment: bool, preserve_running_video: bool) -> Resu
         return Ok(());
     }
 
-    apply_renderer(wall, "none", "0", "", false)?;
+    let geometry = apply_renderer(wall, "none", "0", "", false)?;
     if refresh_alignment {
         let visual = text(&state().join("current_wallpaper_image"));
         let source = if !visual.is_empty() && Path::new(&visual).is_file() {
@@ -983,15 +1004,16 @@ fn repaint_locked(refresh_alignment: bool, preserve_running_video: bool) -> Resu
         } else {
             wall.to_path_buf()
         };
-        let mut tx = FileTransaction::new(&state())?;
-        wallpaper_align::generate_alignment_crops(&mut tx, &source)?;
-        publish_files(&mut tx)?;
+        let alignment = Alignment::new(&source, geometry);
+        if !alignment.current() {
+            alignment.rebuild()?;
+        }
     }
     Ok(())
 }
 
-/// Repaint and regenerate monitor-dependent assets after a display topology
-/// change. The crop is rebuilt for the newly focused output geometry.
+/// Repaint after a display topology change, refreshing images for the
+/// newly focused output geometry as needed.
 pub fn repaint() -> Result {
     let _lock = MutationLock::acquire()?;
     repaint_locked(true, false)
@@ -1040,15 +1062,24 @@ mod tests {
     fn connected_outputs_parse_only_enabled_monitors() {
         let raw = br#"[
             {"name":"eDP-1","disabled":false},
-            {"name":"HDMI-A-1"},
+            {"name":"HDMI-A-1","focused":true,"width":2560,"height":1440,"scale":1.25,"transform":1},
             {"name":"DP-2","disabled":true},
             {"name":""},
             {"disabled":false}
         ]"#;
-        assert_eq!(parse_output_names(raw), vec!["eDP-1", "HDMI-A-1"]);
-        assert!(parse_output_names(b"not json").is_empty());
-        assert!(parse_output_names(b"{}").is_empty());
-        assert!(parse_output_names(b"[]").is_empty());
+        let (names, focused) = parse_outputs(raw);
+        assert_eq!(names, vec!["eDP-1", "HDMI-A-1"]);
+        assert_eq!(
+            focused,
+            Some(MonitorGeometry {
+                width: 1440,
+                height: 2560,
+                scale: 1.25
+            })
+        );
+        for invalid in [b"not json".as_slice(), b"{}", b"[]"] {
+            assert_eq!(parse_outputs(invalid), (Vec::new(), None));
+        }
     }
 
     #[test]

@@ -58,6 +58,26 @@ pub fn cache() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache").join("minimal")
 }
 
+/// Identity for disposable image caches. A restored modification time alone
+/// cannot hide a replacement or an in-place edit. Skip coarse timestamps.
+pub fn image_stamp(file: &fs::Metadata) -> Option<serde_json::Value> {
+    use std::os::unix::fs::MetadataExt;
+    if !file.is_file() || file.ino() == 0 || (file.mtime_nsec() == 0 && file.ctime_nsec() == 0) {
+        return None;
+    }
+    const STAMP_VERSION: u8 = 1;
+    Some(serde_json::json!([
+        STAMP_VERSION,
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.mtime(),
+        file.mtime_nsec(),
+        file.ctime(),
+        file.ctime_nsec()
+    ]))
+}
+
 /// Greeter assets normally live in /var/lib; tests can use an isolated root.
 pub fn shared() -> PathBuf {
     env::var_os("MINIMAL_SHARED_DIR")
