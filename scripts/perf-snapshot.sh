@@ -3,7 +3,7 @@
 #  MINIMAL — how much the shell and its managed desktop stack cost right now
 # =============================================================================
 # A few seconds of measuring, nothing changed:
-#   shell memory     RSS, PSS, anonymous PSS and swap PSS of Quickshell (MiB)
+#   shell memory     RSS, PSS, anonymous, file and swap PSS of Quickshell (MiB)
 #   shell CPU        its average CPU use over the sample (% of one core)
 #   shell helpers    direct child processes at the end of the sample
 #   session memory   summed PSS for Quickshell + its helpers, compositor,
@@ -33,15 +33,28 @@ proc=${MINIMAL_PROC:-/proc}
 # of the current desktop and its separately supervised services.
 profile_shell=${MINIMAL_PERF_SHELL_PID:-}
 profile_compositor=${MINIMAL_PERF_COMPOSITOR_PID:-}
-uid=$(id -u)
+uid=$EUID
 
 declare -A parent_of=() selected_pids=() expanded_pids=() session_ticks_before=()
 declare -a session_pids=()
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# Read NUL-delimited arguments directly. Avoid launching tr and grep
+# per process, and keep spaces in the checkout path intact.
+desktop_shell() {
+    local arg previous=""
+    while IFS= read -r -d '' arg; do
+        if [[ $previous == -p && ${arg%/} =~ /(safe|picker)$ ]]; then
+            return 1
+        fi
+        previous=$arg
+    done < "$proc/$1/cmdline" || return 1
+    [[ -n $previous ]]
+}
+
 shell_pid() {
-    local pid cmdline
+    local pid
     if [[ -n $profile_shell ]]; then
         [[ $profile_shell =~ ^[1-9][0-9]*$ && -r $proc/$profile_shell/stat ]] || return 1
         printf '%s\n' "$profile_shell"
@@ -49,8 +62,7 @@ shell_pid() {
     fi
     for pid in $(pgrep -u "$uid" -x quickshell 2>/dev/null; pgrep -u "$uid" -x qs 2>/dev/null); do
         # The real shell, not safe mode or the standalone picker.
-        cmdline=$(tr '\0' ' ' < "$proc/$pid/cmdline" 2>/dev/null || true)
-        if ! grep -Eq -- '-p [^ ]*/(safe|picker)/? *$' <<< "$cmdline"; then
+        if desktop_shell "$pid" 2>/dev/null; then
             echo "$pid"
             return 0
         fi
@@ -73,7 +85,7 @@ read_cpu_ticks() {
 
 read_memory_kb() {
     local key amount rest
-    pss="" anon_pss="" swap_pss="" rss=""
+    pss="" anon_pss="" file_pss="" swap_pss="" rss=""
     if [[ -r $proc/$1/smaps_rollup ]]; then
         while read -r key amount rest; do
             [[ $amount =~ ^[0-9]+$ ]] || continue
@@ -81,6 +93,7 @@ read_memory_kb() {
                 Rss:) rss=$amount ;;
                 Pss:) pss=$amount ;;
                 Pss_Anon:) anon_pss=$amount ;;
+                Pss_File:) file_pss=$amount ;;
                 SwapPss:) swap_pss=$amount ;;
             esac
         done < "$proc/$1/smaps_rollup"
@@ -112,7 +125,8 @@ add_tree() { # Add a process and descendants using the /proc parent snapshot.
 }
 
 collect_session_pids() {
-    local statfile pid raw parent cmdline comm matches
+    local statfile pid raw parent comm matches
+    local -a args
     parent_of=(); selected_pids=(); expanded_pids=(); session_pids=()
     for statfile in "$proc"/[0-9]*/stat; do
         [[ -r $statfile ]] || continue
@@ -160,14 +174,13 @@ collect_session_pids() {
                     selected_pids[$pid]=1
                     ;;
                 quickshell|qs)
-                    cmdline=$(tr '\0' ' ' < "$proc/$pid/cmdline" 2>/dev/null || true)
-                    if ! grep -Eq -- '-p [^ ]*/(safe|picker)/? *$' <<< "$cmdline"; then
+                    if desktop_shell "$pid" 2>/dev/null; then
                         add_tree "$pid"
                     fi
                     ;;
                 wl-paste)
-                    cmdline=$(tr '\0' ' ' < "$proc/$pid/cmdline" 2>/dev/null || true)
-                    if [[ $cmdline == *--watch* && $cmdline == *cliphist* ]]; then
+                    mapfile -t -d '' args 2>/dev/null < "$proc/$pid/cmdline" || continue
+                    if [[ ${args[*]} == *--watch* && ${args[*]} == *cliphist* ]]; then
                         add_tree "$pid"
                     fi
                     ;;
@@ -233,8 +246,8 @@ forks_before=$forks
 sleep "$seconds"
 read_forks
 new_per_minute=$(( (forks - forks_before) * 60 / seconds ))
-load=$(cut -d' ' -f1 "$proc/loadavg" 2>/dev/null || echo "?")
-memory="" shell_pss="" shell_anon="" shell_swap="" cpu="" helpers="" session_memory="" session_cpu=""
+read -r load _ 2>/dev/null < "$proc/loadavg" || load="?"
+memory="" shell_pss="" shell_anon="" shell_file="" shell_swap="" cpu="" helpers="" session_memory="" session_cpu=""
 if [[ -n $main_pid ]]; then
     helpers=0
 fi
@@ -275,6 +288,7 @@ for session_pid in "${session_pids[@]}"; do
         [[ -n $rss ]] && memory=$((rss / 1024))
         [[ -n $pss ]] && shell_pss=$((pss / 1024))
         [[ -n $anon_pss ]] && shell_anon=$((anon_pss / 1024))
+        [[ -n $file_pss ]] && shell_file=$((file_pss / 1024))
         [[ -n $swap_pss ]] && shell_swap=$((swap_pss / 1024))
     fi
     if [[ -n $pss ]]; then
@@ -291,10 +305,11 @@ if (( session_count > 0 )); then
 fi
 
 if $kv; then
-    printf 'shell_running=%s\n' "$([[ -n $main_pid ]] && echo yes || echo no)"
+    if [[ -n $main_pid ]]; then echo shell_running=yes; else echo shell_running=no; fi
     printf 'shell_memory_mb=%s\n' "${memory:-}"
     printf 'shell_pss_mb=%s\n' "$shell_pss"
     printf 'shell_anon_pss_mb=%s\n' "$shell_anon"
+    printf 'shell_file_pss_mb=%s\n' "$shell_file"
     printf 'shell_swap_pss_mb=%s\n' "$shell_swap"
     printf 'session_rss_fallbacks=%s\n' "$rss_fallbacks"
     printf 'shell_cpu_percent=%s\n' "${cpu:-}"
@@ -310,7 +325,7 @@ if [[ -z $main_pid ]]; then
     printf 'shell           not running\n'
 else
     printf 'shell memory    %s MiB RSS\n' "${memory:-?}"
-    printf 'shell share     %s MiB PSS (%s MiB anonymous)\n' "${shell_pss:-?}" "${shell_anon:-?}"
+    printf 'shell share     %s MiB PSS (%s MiB anonymous, %s MiB file-backed)\n' "${shell_pss:-?}" "${shell_anon:-?}" "${shell_file:-?}"
     printf 'shell swap      %s MiB swap PSS\n' "${shell_swap:-?}"
     printf 'shell CPU       %s%% of one core (over %ss)\n' "${cpu:-?}" "$seconds"
     printf 'shell helpers   %s direct children\n' "${helpers:-?}"

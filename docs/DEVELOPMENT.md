@@ -209,10 +209,15 @@ updates only. Check the visible result and compositor frame times live.
 
 Use `./scripts/perf-snapshot.sh 20` to inspect the running shell and managed
 session. RSS includes shared pages at full size. PSS divides shared pages
-among their users. The snapshot reports anonymous PSS and swap PSS separately
-and counts processes where it had to use RSS for the session total. Watch
-swap PSS alongside resident PSS on long sessions. A drop in resident memory
-can mean that pages moved into swap.
+among their users. The snapshot separates anonymous, file-backed and swap
+PSS and counts any RSS fallbacks in the session total. A second Qt desktop
+can reduce the file-backed share without freeing any anonymous memory.
+Keep other applications consistent between runs and watch swap PSS too.
+
+The headless smoke test saves `startup.pss` before opening panels and
+`settled.pss` after the idle minute when the kernel exposes `smaps_rollup`.
+These contain the shell's raw KiB values. Compare like stages and renderers.
+The software renderer in CI and the desktop GPU have different costs.
 
 For a retention check, take a baseline after startup. Open Home, Weather,
 System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close

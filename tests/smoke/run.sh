@@ -177,6 +177,16 @@ awk -v s="$startup" -v max="$STARTUP_MAX_SECONDS" 'BEGIN { exit !(s <= max) }' \
     || fail "startup took ${startup}s (budget ${STARTUP_MAX_SECONDS}s)"
 # The deferred login chores run 4 s in; let them finish.
 sleep 8
+# Store both idle points at kernel precision. PSS can shift by several
+# MiB when another process starts sharing the same Qt or graphics libraries.
+record_shell_memory() {
+    local stage=$1 rollup=/proc/$shell_pid/smaps_rollup
+    if [[ -r $rollup ]]; then
+        awk '/^(Rss|Pss|Pss_Anon|Pss_File|Pss_Shmem|SwapPss):/ {print $1, $2, $3}' \
+            "$rollup" > "$OUT/$stage.pss"
+    fi
+}
+record_shell_memory startup
 shot 00-rest || fail "screenshot failed"
 rest_spread=$(magick "$OUT/00-rest.png" -format '%[fx:standard_deviation]' info: 2>/dev/null || echo 0)
 if awk -v s="$rest_spread" 'BEGIN { exit !(s > 0.005) }'; then
@@ -298,6 +308,7 @@ if alive; then
     # covers the whole host, including unrelated bursts on shared runners.
     MINIMAL_PERF_SHELL_PID="$shell_pid" MINIMAL_PERF_COMPOSITOR_PID="$sway_pid" \
         bash "$ROOT/scripts/perf-snapshot.sh" --kv 60 > "$OUT/perf.txt"
+    record_shell_memory settled
     # shellcheck disable=SC1090
     source <(grep -E '^[a-z_]+=[0-9.a-z]*$' "$OUT/perf.txt")
     budget() { # label value max unit

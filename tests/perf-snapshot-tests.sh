@@ -9,7 +9,7 @@ proc="$tmp/proc"
 export MINIMAL_SYSFS="$tmp/sys"
 export TEST_THROTTLE="$MINIMAL_SYSFS/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count"
 mkdir -p "$tmp/bin"
-for pid in 123 124 200 201; do mkdir -p "$proc/$pid"; done
+for pid in 121 122 123 124 200 201; do mkdir -p "$proc/$pid"; done
 
 # /proc stat fields after the command name: state, PPID, ... utime, stime.
 cat > "$proc/123/stat" <<'STAT'
@@ -30,13 +30,23 @@ printf 'Hyprland\n' > "$proc/200/comm"
 printf 'hypridle\n' > "$proc/201/comm"
 printf 'quickshell\0-n\0-p\0/home/test/minimal\0' > "$proc/123/cmdline"
 
+# Other Quickshell processes can appear before the desktop shell. Paths
+# may contain spaces and the config argument may have trailing options.
+for pid in 121 122; do
+    printf '%s (quickshell) S 1 1 1 0 0 0 0 0 0 0 1 0 0\n' "$pid" > "$proc/$pid/stat"
+    printf 'quickshell\n' > "$proc/$pid/comm"
+    printf 'Pss: 8192 kB\n' > "$proc/$pid/smaps_rollup"
+done
+printf 'quickshell\0-p\0/home/test/my minimal/picker/\0-n\0' > "$proc/121/cmdline"
+printf 'quickshell\0-p\0/home/test/my minimal/safe\0' > "$proc/122/cmdline"
+
 # PSS adds to exactly 16 MiB; RSS is deliberately a different total.
 for spec in '123 5120 20480' '124 2048 8192' '200 8192 32768' '201 1024 4096'; do
     read -r pid pss rss <<< "$spec"
     printf 'Pss: %s kB\n' "$pss" > "$proc/$pid/smaps_rollup"
     printf 'VmRSS: %s kB\n' "$rss" > "$proc/$pid/status"
 done
-printf 'Pss_Anon: 3072 kB\nSwapPss: 2048 kB\n' >> "$proc/123/smaps_rollup"
+printf 'Pss_Anon: 3072 kB\nPss_File: 2048 kB\nSwapPss: 2048 kB\n' >> "$proc/123/smaps_rollup"
 printf 'processes 100\n' > "$proc/stat"
 printf '0.00 0.00 0.00 1/1 1\n' > "$proc/loadavg"
 
@@ -47,10 +57,10 @@ cat > "$tmp/bin/pgrep" <<'MOCK'
 read -r _ count < "$MINIMAL_PROC/stat"
 printf 'processes %s\n' "$((count + 1))" > "$MINIMAL_PROC/stat"
 case "$*" in
-    *'-x quickshell') echo 123 ;;
+    *'-x quickshell') printf '121\n122\n123\n' ;;
     *'-x qs') exit 1 ;;
     *'-P 123') echo 124 ;;
-    *'Hyprland|sway|quickshell|qs|hypridle'*) printf '123\n200\n201\n' ;;
+    *'Hyprland|sway|quickshell|qs|hypridle'*) printf '121\n122\n123\n200\n201\n210\n211\n' ;;
     *'-x awww-daemon|swww-daemon') printf '202\n203\n' ;;
     *) exit 1 ;;
 esac
@@ -70,6 +80,7 @@ grep -qx 'shell_running=yes' <<< "$output"
 grep -qx 'shell_memory_mb=20' <<< "$output"
 grep -qx 'shell_pss_mb=5' <<< "$output"
 grep -qx 'shell_anon_pss_mb=3' <<< "$output"
+grep -qx 'shell_file_pss_mb=2' <<< "$output"
 grep -qx 'shell_swap_pss_mb=2' <<< "$output"
 grep -qx 'session_rss_fallbacks=0' <<< "$output"
 grep -qx 'session_memory_mb=16' <<< "$output"
@@ -109,7 +120,21 @@ fallback=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
 grep -qx 'shell_memory_mb=20' <<< "$fallback"
 grep -qx 'shell_pss_mb=' <<< "$fallback"
 grep -qx 'shell_anon_pss_mb=' <<< "$fallback"
+grep -qx 'shell_file_pss_mb=' <<< "$fallback"
 grep -qx 'shell_swap_pss_mb=' <<< "$fallback"
 grep -qx 'session_rss_fallbacks=1' <<< "$fallback"
 grep -qx 'session_memory_mb=31' <<< "$fallback"
+# Count the cliphist watcher, excluding unrelated clipboard commands.
+for pid in 210 211; do
+    mkdir "$proc/$pid"
+    printf '%s (wl-paste) S 1 1 1 0 0 0 0 0 0 0 3 1 0\n' "$pid" > "$proc/$pid/stat"
+    printf 'wl-paste\n' > "$proc/$pid/comm"
+    printf 'Pss: 1024 kB\n' > "$proc/$pid/smaps_rollup"
+done
+printf 'wl-paste\0--watch\0cliphist\0store\0' > "$proc/210/cmdline"
+printf 'wl-paste\0--watch\0other\0' > "$proc/211/cmdline"
+watcher=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
+    bash "$ROOT/scripts/perf-snapshot.sh" --kv 1)
+grep -qx 'session_processes=5' <<< "$watcher"
+grep -qx 'session_memory_mb=32' <<< "$watcher"
 printf 'Performance snapshot aggregation tests passed.\n'
