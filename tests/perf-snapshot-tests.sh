@@ -68,7 +68,8 @@ MOCK
 cat > "$tmp/bin/sleep" <<'MOCK'
 #!/usr/bin/env bash
 if [[ -f $TEST_THROTTLE ]]; then echo 15 > "$TEST_THROTTLE"; fi
-# Simulate five unrelated process starts during the one-second sample.
+# Simulate five unrelated starts regardless of the requested sample length.
+printf '%s\n' "$*" >> "$MINIMAL_PROC/sleep-log"
 read -r _ count < "$MINIMAL_PROC/stat"
 printf 'processes %s\n' "$((count + 5))" > "$MINIMAL_PROC/stat"
 MOCK
@@ -88,6 +89,14 @@ grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
 grep -qx 'new_processes_per_minute=300' <<< "$output"
 grep -qx 'shell_helpers=1' <<< "$output"
+
+minute=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
+    bash "$ROOT/scripts/perf-snapshot.sh" --kv 60)
+diff -u <(printf '1\n60\n') "$proc/sleep-log"
+grep -qx 'new_processes_per_minute=5' <<< "$minute"
+grep -qx 'shell_helpers=1' <<< "$minute"
+grep -qx 'session_processes=4' <<< "$minute"
+
 fan=$MINIMAL_SYSFS/class/hwmon/hwmon0/fan1
 zone=$MINIMAL_SYSFS/class/thermal/thermal_zone0
 mkdir -p "${TEST_THROTTLE%/*}" "${fan%/*}" "$zone"
