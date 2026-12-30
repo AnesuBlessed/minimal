@@ -13,11 +13,16 @@ touch quickshell-build.lock thumbs.lock
 # Simulate large totals without allocating hundreds of MiB on CI.
 cat > "$tmp/bin/du" <<'MOCK'
 #!/usr/bin/env bash
-printf '%s\t.\0' "$((CACHE_MIB * 1048576))"
+if [[ " $* " != *" -0 "* ]]; then
+    printf '%s\t.\n' "${DU_VALUE:-$((CACHE_MIB * 1048576))}"
+else
+    printf '4096\t./thumbs\0%s\t.\0' "$((CACHE_MIB * 1048576))"
+fi
+exit "${DU_STATUS:-0}"
 MOCK
 cat > "$tmp/bin/df" <<'MOCK'
 #!/usr/bin/env bash
-echo "$((FREE_GIB * 1073741824))"
+printf '     Avail\n%12d\n' "$((FREE_GIB * 1073741824))"
 MOCK
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" CACHE_MIB=128 FREE_GIB=20
@@ -52,6 +57,13 @@ touch thumbs/fresh.png
 export CACHE_MIB=150
 report=$(care --report)
 [[ $report == *"Would remove 4 files"* && -f thumbs/retired.png && -f quickshell-build/src/build/preview.o ]] || fail "$report"
+[[ $report == *"Wallpaper previews"*" 4 KiB (indexed cards kept)"* ]] || fail "$report"
+
+section 'An incomplete or invalid usage scan never triggers cleanup'
+if DU_STATUS=1 care --auto >/dev/null; then fail 'accepted a failed scan'; fi
+if DU_VALUE=unknown care --auto >/dev/null; then fail 'accepted an invalid total'; fi
+if DU_VALUE=$'9999999999\t.partial' care --auto >/dev/null; then fail 'accepted a partial record'; fi
+[[ -f thumbs/retired.png && -f video-seed-999999999.png ]]
 
 section 'A running build and thumbnail generator hold their own locks'
 (
