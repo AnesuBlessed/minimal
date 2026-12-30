@@ -1,6 +1,6 @@
 # Minimal optimization tracker
 
-**30 December 2026 · `perf/extreme-isolation` · tested through `7e110a1`**
+**30 December 2026 · `perf/extreme-isolation` · latest hardware samples on `7e110a1`**
 
 Keep the desktop responsive on low-end hardware with the usual visuals, motion and
 features enabled. The first priority is **consistent fresh idle shell memory at or
@@ -22,7 +22,7 @@ informed the targets. The automated smoke limits live in [budget.sh](tests/smoke
 | 1 | Explain idle task starts | Limit 50/min across the host. Local tests measured 118 and 65, a separate minute without the test shell measured 53, and GitHub measured 20. | Record host and isolated session activity together for a full minute. Attribute starts before changing a service. Keep the existing limit. |
 | 2 | Settings first visible frame <200 ms | 259.5 → 234 ms in four paired runs from `b72bfb6` to `df27983`. Offscreen construction used 102 ms of CPU. | Measure the request through the first frame showing content, including the opening animation. Check focus, direct section requests and reduced motion. |
 | 2 | Repeat Island page switches <80 ms | Full per-page coverage is missing. | Record first opens, warm switches and returns after eviction for each page. Keep these cases separate. |
-| 2 | Launcher, clipboard and picker layer mapped in <50 ms | Repeat medians met the goal. The picker's first-open median was 58.15 ms across six trials on `edf9a53`. | Inspect the slow first opens and repeat on the current branch. Record the first usable content separately from the layer event. |
+| 2 | Launcher, clipboard and picker layer mapped in <50 ms | Repeat medians met the goal. On `edf9a53` all six first picker opens missed it (median 58.15 ms), while all 48 repeats passed (median 25.8 ms). | Profile the first open on the current branch. Record the first usable content separately from the layer event. |
 | 3 | Foot startup <100 ms | An earlier local series measured 167 ms. | Recheck cold and warm launches on the same configuration through the first usable prompt. |
 | 3 | Lock screen visible in <500 ms | The December audit recorded 657 ms. The lock path has changed since then. | Recheck the visible lock screen on an authorized test login with a recovery path. Record the compositor lock event separately. |
 
@@ -68,15 +68,22 @@ file-backed pages. The tests shared libraries with a running desktop.
 
 ## Small independent tasks
 
-These can be reviewed separately. A report records evidence for review. Leave
-the corresponding goal open until the result has been checked against the branch.
+The review used the phase 3 archive and source at `7e110a1`. These checks leave
+the hardware memory, first-open latency and host task-rate goals open.
 
-| Task | Deliverable | Acceptance check |
+| Task | Review outcome | Verified evidence |
 | --- | --- | --- |
-| 01 · Picker | Analyze paired first and repeat opens in the phase 3 data. | Match trials across revisions and identify slow opens without mixing map time and content readiness. |
-| 02 · Idle counter | Exercise a 60-second interval with the existing fake process counters and fake sleep. | Verify the host rate, shell helpers and session process count independently. |
-| 03 · Benchmark cost | Remove the two redundant `tr` calls per sampled PID in the idle benchmark. | Prove the arithmetic and output still match using the mock benchmark test. This saves work only during measurement. |
-| 04 · Timers | Review the system, weather and wallpaper service timers. | Cite the guard and action for each repeating timer. Separate normal idle work from recovery. |
+| 01 · Picker | Verified all 108 layer timings. | `edf9a53` beat `8b1ea10` on 6/6 paired first opens. The slowest pair was `f5maps1` (273.6 → 104.8 ms). Repeat misses at ≥50 ms fell from 32/48 to 0/48. |
+| 02 · Idle counter | Extended the [mock snapshot test](tests/perf-snapshot-tests.sh) in `25dccc7`. | Five starts yield 300/min over one second and 5/min over 60 seconds. Both waits are checked. Each sample has one direct helper and four session processes. |
+| 03 · Benchmark cost | Completed separately in `5ff6562`. | The [idle diagnostic test](tests/bench-tests.sh) saw two `tr` calls per sampled PID fall to zero. The fixture still reports 2.00% CPU, 10 voluntary switches and 42.0 MiB PSS. Only the diagnostic saves work. |
+| 04 · Timers | Clarified the report's weather condition and added [offscreen tests](tools/qml-load-tests.py) in `514f356`. | With the Island closed, [graph history](services/SystemService.qml#L489-L516) reloads CPU and network every 20 s on AC or 30 s on battery. Temperature polling stops. Weather updates and wallpaper recovery can each start a process. |
+
+[Weather](services/WeatherService.qml#L46-L49) requires an enabled service,
+a location name and valid coordinates. The 20-minute refresh also supplies the
+[closed Island](island/IslandDormant.qml#L60-L70) and [automatic Night Light](services/NightLightService.qml#L18-L19).
+The [wallpaper probe](services/WallpaperService.qml#L390-L399) runs on a 20-second
+timer only while the backend is unavailable and no operation is in progress.
+The tests use fake processes and file reads. Live CPU cost remains unmeasured.
 
 Use one task folder per handoff. Save `REPORT.md` there with the source revision,
 files changed, exact commands and outcomes, findings, and anything unverified.
