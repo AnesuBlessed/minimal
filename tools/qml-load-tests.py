@@ -138,6 +138,8 @@ MODULES = {
         """, "DataStreamParser"),
         "Process": obj("""
             property bool running; property var processId; property list<string> command
+            property int startCount: 0
+            onRunningChanged: if (running) startCount++
             property string workingDirectory; property var environment; property bool clearEnvironment
             property DataStreamParser stdout; property DataStreamParser stderr; property bool stdinEnabled
             signal started(); signal exited(int exitCode, int exitStatus)
@@ -153,7 +155,9 @@ MODULES = {
             signal loaded(); signal loadFailed(int error); signal saved(); signal saveFailed(int error)
             signal fileChanged(); signal adapterUpdated()
             function text() { return "" } function data() { return null } function setText(t) {}
-            function setData(d) {} function reload() {} function writeAdapter() {} function waitForJob() { return true }
+            property int reloadCount: 0
+            function setData(d) {} function reload() { reloadCount++ }
+            function writeAdapter() {} function waitForJob() { return true }
         """),
         "FileViewError": ENUM.format("Success, Unknown, NotFound, PermissionDenied, NotAFile"),
         "IpcHandler": obj("property bool enabled: true; property string target"),
@@ -448,6 +452,56 @@ def check_greeter(engine, base, problems):
     root.deleteLater()
 
 
+def check_hidden_timers(island, evaluate, expect):
+    """Check the real services after closing the Island, with all I/O stubbed."""
+    metrics = evaluate(island, "SystemService")
+    # Fire one hidden tick synchronously. Only graph history needs new data.
+    expect(metrics, "metricsTimer.running && metricsTimer.interval === 10 * Config.system.metricsInterval")
+    for view in ("cpuStats", "networkStats", "memoryStats", "uptimeStats"):
+        evaluate(metrics, f"{view}.reloadCount = 0")
+    evaluate(metrics, "metricsTimer.triggered()")
+    expect(metrics, "cpuStats.reloadCount === 1 && networkStats.reloadCount === 1")
+    expect(metrics, "memoryStats.reloadCount === 0 && uptimeStats.reloadCount === 0")
+    battery = evaluate(island, "BatteryService")
+    evaluate(battery, """
+        UPower.onBattery = true
+        UPower.devices.values = [{ ready: true, isLaptopBattery: true, isPresent: true,
+            energy: 25, energyCapacity: 50, state: UPowerDeviceState.Discharging }]
+    """)
+    expect(metrics, "metricsTimer.running && metricsTimer.interval === 15 * Config.system.metricsInterval")
+    evaluate(battery, "UPower.devices.values = []; UPower.onBattery = false")
+
+    # Weather also feeds the closed Island. Require a complete location.
+    weather = evaluate(island, "WeatherService")
+    expect(weather, "!configured && !refreshTimer.running")
+    evaluate(weather, 'SettingsStore.setValue("weather", "locationName", "Test")')
+    evaluate(weather, 'SettingsStore.setValue("weather", "latitude", 1)')
+    expect(weather, "!configured && !refreshTimer.running && weatherRequest.startCount === 0")
+    expect(weather, 'SettingsStore.setWeatherLocation("Test", 1, 2)')
+    expect(weather, "configured && refreshTimer.running && !weatherRequest.running")
+    evaluate(weather, "refreshTimer.triggered()")
+    expect(weather, 'weatherRequest.startCount === 1 && weatherRequest.command[0] === "curl"')
+    evaluate(weather, "SettingsStore.clearWeatherLocation()")
+    evaluate(weather, "weatherRequest.running = false")
+    expect(weather, "!refreshTimer.running")
+
+    # Recovery polling pauses during an operation and stops when ready.
+    wallpaper = evaluate(island, "WallpaperService")
+    expect(wallpaper, "!healthTimer.running && !busy")
+    evaluate(wallpaper, 'parseStatus("STATE=missing")')
+    evaluate(wallpaper, "applying = true")
+    expect(wallpaper, "!healthTimer.running")
+    evaluate(wallpaper, "applying = false")
+    expect(wallpaper, "healthTimer.running")
+    evaluate(wallpaper, "healthTimer.triggered()")
+    expect(wallpaper, 'busy && !healthTimer.running && operationKind === "probe"')
+    expect(wallpaper, "operationProcess.startCount === 1")
+    expect(wallpaper, 'operationProcess.command.join(" ") === helperPath + " wallpaper probe"')
+    evaluate(wallpaper, 'operationLine("STATE=ready")')
+    evaluate(wallpaper, "operationProcess.running = false; operationProcess.exited(0, 0)")
+    expect(wallpaper, 'backendState === "ready" && !healthTimer.running && !busy')
+
+
 def check_expansion(engine, problems):
     """Exercise the real page Loaders with the desktop services stubbed out."""
     def evaluate(item, code):
@@ -481,6 +535,8 @@ def check_expansion(engine, problems):
     island.setParentItem(window.contentItem())
     window.show()
     try:
+        # Simulate a successful startup probe before waiting on page loaders.
+        evaluate(island, 'WallpaperService.parseStatus("STATE=ready")')
         wait_for(island, "settingsLoader.status === Loader.Ready")
         settings = evaluate(island, "settingsLoader.item")
         expect(settings, '!appearanceLoader.item && sectionLoader.item && section === "apps"')
@@ -594,6 +650,7 @@ def check_expansion(engine, problems):
         expect(metrics, "!consumerVisible && !hardwareProbed && !systemProbed")
         island.setProperty("page", "overview")
         expect(metrics, "storageVisible && !temperatureTimer.running && !hardwareProbed && !systemProbed")
+        expect(metrics, "metricsTimer.running && metricsTimer.interval === Config.system.metricsInterval")
         evaluate(metrics, 'setConsumerPage(root, "power")')
         expect(metrics, "storageVisible && temperatureTimer.running && hardwareProbed && !systemProbed")
         island.setProperty("page", "settings")
@@ -606,6 +663,8 @@ def check_expansion(engine, problems):
         expect(metrics, "storageVisible && !temperatureTimer.running")
         island.setProperty("active", False)
         expect(metrics, "!consumerVisible && !temperatureTimer.running && !storageTimer.running")
+
+        check_hidden_timers(island, evaluate, expect)
 
     except AssertionError as error:
         problems.append("Island expansion: " + str(error))
