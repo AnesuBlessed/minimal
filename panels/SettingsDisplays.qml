@@ -13,6 +13,9 @@ ColumnLayout {
 
     spacing: Theme.space2
 
+    // The active bindings can fire before Component.onCompleted, even on
+    // different event-loop turns. Each helper waits for its initial values
+    // before issuing the first query, then follows subsequent activations.
     DisplayOverview {
         id: displayOverview
         Layout.fillWidth: true
@@ -91,22 +94,26 @@ ColumnLayout {
         onToggled: root.advancedToggled()
         summary: "Exact position, automatic restore, saved layouts"
 
-        DisplayAutoControl {
-            Layout.fillWidth: true
-            active: root.visible
-            busy: displayControl.previewing || displayControl.inFlight
-        }
+        ColumnLayout {
+            spacing: Theme.space2
 
-        DisplayProfileControl {
-            Layout.fillWidth: true
-            active: root.visible
-            display: displayOverview.selected
-            snapshotValid: displayOverview.errorMessage.length === 0
-            previewing: displayControl.previewing
-            controllerBusy: displayControl.inFlight
-            onPreviewRequested: name => displayControl.run("preview-profile", [name])
-        }
+            DisplayAutoControl {
+                Layout.fillWidth: true
+                active: root.visible && root.advancedOpen
+                busy: displayControl.previewing || displayControl.inFlight
+            }
 
-        SettingsPage.ResetRow { onReset: HyprlandService.resetDisplayPreferences() }
+            DisplayProfileControl {
+                Layout.fillWidth: true
+                active: root.visible && root.advancedOpen
+                display: displayOverview.selected
+                snapshotValid: displayOverview.errorMessage.length === 0
+                previewing: displayControl.previewing
+                controllerBusy: displayControl.inFlight
+                onPreviewRequested: name => displayControl.run("preview-profile", [name])
+            }
+
+            SettingsPage.ResetRow { onReset: HyprlandService.resetDisplayPreferences() }
+        }
     }
 }

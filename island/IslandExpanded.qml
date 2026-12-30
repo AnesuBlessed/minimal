@@ -68,8 +68,7 @@ Item {
         repeat: false
         onTriggered: gc()
     }
-    // Stored on the root (not aliased) so Island can write it even while
-    // the settings page is unloaded; the page binds to it on creation.
+    // Remember the destination while the settings page is unloaded.
     // Default to Appearance: the gear opens this page directly, and an empty
     // section id fell through to the "unknown section" header, which rendered
     // a titled but completely blank panel.
@@ -97,18 +96,19 @@ Item {
     signal pageSelected(string selectedPage)
     signal dismissRequested(bool forceDormant)
 
-    // Track each Island independently so hidden pages do not keep the
-    // memory, disk and temperature timers running on a second monitor.
-    readonly property bool metricsVisible: active && (
-        (overviewOpen && Config.dashboard.showSystem)
-        || page === "system" || (page === "battery" && !BatteryService.available))
-    onMetricsVisibleChanged: SystemService.setConsumerVisible(root, metricsVisible)
+    // Different displays can have different pages open. A change between
+    // two visible pages can also change the set of readings needed.
+    readonly property string metricsPage: !active ? ""
+        : overviewOpen && Config.dashboard.showSystem ? "overview"
+        : page === "system" ? "system"
+        : page === "battery" && !BatteryService.available ? "power" : ""
+    onMetricsPageChanged: SystemService.setConsumerPage(root, metricsPage)
     Component.onCompleted: {
         if (keepHome) markWarm("overview")
         if (active) markWarm(warmSlot(page))
-        SystemService.setConsumerVisible(root, metricsVisible)
+        SystemService.setConsumerPage(root, metricsPage)
     }
-    Component.onDestruction: SystemService.setConsumerVisible(root, false)
+    Component.onDestruction: SystemService.setConsumerPage(root, "")
 
     function closeTransientUi(): bool {
         const control = controlCenterLoader.item
@@ -301,8 +301,22 @@ Item {
                 anchors.fill: parent
                 asynchronous: true
                 id: settingsLoader
-                active: (root.isWarm("settings") || (root.active && root.settingsOpen))
+                readonly property bool requested: (root.isWarm("settings") || (root.active && root.settingsOpen))
                     && root.retryingPage !== "settings"
+                active: false
+                onRequestedChanged: {
+                    // Start on the requested section without building Appearance first.
+                    if (requested)
+                        setSource(Qt.resolvedUrl("../panels/SettingsPage.qml"), { section: root.settingsSection })
+                    active = requested
+                }
+                // Sidebar clicks assign page.section directly. A one-way binding
+                // would break on the first click and ignore later IPC requests.
+                readonly property string destination: root.settingsSection
+                onDestinationChanged: {
+                    if (status === Loader.Ready && item.section !== destination)
+                        item.section = destination
+                }
                 visible: root.settingsOpen && status === Loader.Ready
                 // The Loader owns visibility, but the loaded page also needs its
                 // own visible property to change: several pages refresh, reset
@@ -312,11 +326,11 @@ Item {
                 onLoaded: {
                     const page = item
                     page.visible = Qt.binding(() => root.settingsOpen)
-                    page.section = Qt.binding(() => root.settingsSection)
+                    // Another request may have arrived during compilation.
+                    page.section = destination
                     page.sectionChanged.connect(() => root.settingsSection = page.section)
                     page.monitor = Qt.binding(() => root.monitor)
                 }
-                source: Qt.resolvedUrl("../panels/SettingsPage.qml")
             }
 
             Loader {

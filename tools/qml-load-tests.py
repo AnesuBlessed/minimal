@@ -40,6 +40,7 @@ from PySide6.QtQml import (  # noqa: E402
     QQmlEngine,
     QQmlExpression,
 )
+from PySide6.QtQuick import QQuickWindow  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -447,6 +448,170 @@ def check_greeter(engine, base, problems):
     root.deleteLater()
 
 
+def check_expansion(engine, problems):
+    """Exercise the real page Loaders with the desktop services stubbed out."""
+    def evaluate(item, code):
+        expression = QQmlExpression(engine.contextForObject(item), item, code)
+        value, _ = expression.evaluate()
+        if expression.hasError():
+            raise AssertionError(expression.error().toString())
+        return value
+
+    def expect(item, code):
+        if evaluate(item, code) is not True:
+            raise AssertionError(code)
+
+    def wait_for(item, code):
+        for _ in range(200):
+            if evaluate(item, code) is True:
+                return
+            QTest.qWait(10)
+        raise AssertionError("Timed out waiting for " + code)
+
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "island/IslandExpanded.qml")))
+    island = component.createWithInitialProperties({
+        "width": 800, "height": 550, "active": True,
+        "page": "settings", "settingsSection": "apps",
+    })
+    if island is None:
+        problems.append("Could not expand the Island: " + component.errorString())
+        return
+    window = QQuickWindow()
+    window.resize(800, 550)
+    island.setParentItem(window.contentItem())
+    window.show()
+    try:
+        wait_for(island, "settingsLoader.status === Loader.Ready")
+        settings = evaluate(island, "settingsLoader.item")
+        expect(settings, '!appearanceLoader.item && sectionLoader.item && section === "apps"')
+        # Clicking a sidebar item must not break a future request from the shell.
+        settings.setProperty("section", "media")
+        expect(island, 'settingsSection === "media"')
+        island.setProperty("settingsSection", "appearance")
+        expect(settings, 'section === "appearance" && appearanceLoader.item !== null && !sectionLoader.item')
+        swatches = settings.findChild(QObject, "accent-palette")
+        advanced = settings.findChild(QObject, "advanced-settings")
+        if swatches is None or swatches.property("count") != 0 or advanced is None or advanced.property("active"):
+            raise AssertionError("The closed palette or Advanced section was built on entry")
+        settings.setProperty("accentPaletteOpen", True)
+        if swatches.property("count") != 45:
+            raise AssertionError("Missing palette colors")
+        settings.setProperty("accentPaletteOpen", False)
+        settings.setProperty("sectionQuery", "style")
+        if not advanced.property("active") or swatches.property("count") != 0:
+            raise AssertionError("Search should reveal Advanced and closing the palette should free its rows")
+        for section in ("account", "idle", "apps", "notifications", "sounds", "media",
+                        "wallpaper", "dashboard", "shortcuts", "integrations", "island"):
+            settings.setProperty("section", section)
+            wait_for(settings, "sectionLoader.status === Loader.Ready")
+            expect(settings, f'sectionLoader.source.toString().endsWith("/Settings{section.capitalize()}.qml")')
+            expect(settings, "!appearanceLoader.item && sectionLoader.item.page === root")
+            settings.setProperty("advancedOpen", True)
+        for editor in ("geometry", "placement", "content", "overview"):
+            settings.setProperty("islandEditor", editor)
+            name = "" if editor == "overview" else editor.capitalize()
+            expect(settings, f'sectionLoader.source.toString().endsWith("/SettingsIsland{name}.qml")')
+            if editor == "content":
+                order = settings.findChild(QObject, "hover-order-editor")
+                if order is None or order.property("item") is not None:
+                    raise AssertionError("Resting content should not build draggable slots")
+                settings.setProperty("pillPreviewMode", "hover")
+                wait_for(order, 'item !== null && item.context === "hover" && item.width > 0')
+                editor_item = evaluate(order, "item")
+                expect(editor_item, "availableItems.count === 0")
+                evaluate(editor_item, 'root.remove("Clock")')
+                expect(editor_item, 'availableItems.count === 1 && availableItems.itemAt(0).itemId === "Clock"')
+                evaluate(editor_item, 'availableItems.itemAt(0).clicked()')
+                expect(editor_item, 'availableItems.count === 0 && root.order.includes("Clock")')
+                settings.setProperty("pillPreviewMode", "expanded")
+                expect(order, "item === null")
+        # Evict immediately, then change the destination while the new page loads.
+        island.setProperty("active", False)
+        evaluate(island, "root.warmPages = ({})")
+        expect(island, "!settingsLoader.item")
+        island.setProperty("settingsSection", "account")
+        island.setProperty("active", True)
+        island.setProperty("settingsSection", "dashboard")
+        wait_for(island, "settingsLoader.status === Loader.Ready")
+        expect(island, 'settingsLoader.item.section === "dashboard"')
+
+        island.setProperty("page", "control-center")
+        wait_for(island, "controlCenterLoader.status === Loader.Ready")
+        controls = evaluate(island, "controlCenterLoader.item")
+        expect(controls, "!detailLoader.item")
+        evaluate(controls, 'root.toggleSection("output")')
+        expect(controls, 'detailLoader.item !== null && root.displayedSection === "output"')
+        info = controls.findChild(QObject, "device-information")
+        if info is None or info.property("active") or controls.findChild(QObject, "wifi-password"):
+            raise AssertionError("Device editors were created for audio outputs")
+        evaluate(controls, 'root.toggleSection("bluetooth")')
+        wait_for(controls, 'root.displayedSection === "bluetooth"')
+        evaluate(controls, 'root.showInformation({ name: "Example", paired: true })')
+        if not info.property("active"):
+            raise AssertionError("Bluetooth information did not open")
+        evaluate(controls, "root.closeExpandedSection()")
+        expect(controls, "root.detailOpen && !root.informationViewActive")
+        evaluate(controls, "root.closeExpandedSection()")
+        expect(controls, "!root.detailOpen && detailLoader.item !== null")
+        wait_for(controls, "!detailLoader.item")
+
+        network = evaluate(controls, "NetworkService")
+        evaluate(network, """
+            Networking.devices.values = [{
+                type: DeviceType.Wifi, scannerEnabled: false,
+                networks: { values: [
+                    { name: "Test", security: WifiSecurityType.Wpa2Psk, signalStrength: 0.8 },
+                    { name: "Guest", security: WifiSecurityType.Open, signalStrength: 0.5 }
+                ] }
+            }]
+        """)
+        evaluate(controls, 'root.toggleSection("wifi")')
+        expect(controls, "root.detailModel.length === 2")
+        wait_for(controls, "!root.detailTransitionActive")
+        # ListView manages its delegates outside the QObject parent chain.
+        # Follow visual children to check that only the selected row has an editor.
+        fields = """(function editors(item) {
+            if (item.objectName === "wifi-password") return [item]
+            return item.children.reduce((result, child) => result.concat(editors(child)), [])
+        })(root)"""
+        expect(controls, fields + ".length === 0")
+        evaluate(controls, "root.activateOption(root.detailModel[0])")
+        wait_for(controls, fields + ".length === 1 && " + fields + "[0].focus")
+        evaluate(controls, fields + "[0].text = 'test-only'")
+        expect(controls, 'root.wifiPassword === "test-only"')
+        evaluate(controls, "root.clearWifiCredentials()")
+        expect(controls, 'root.wifiPassword === "" && !root.wifiCredentialsActive')
+        wait_for(controls, fields + ".length === 0")
+        evaluate(controls, "root.resetDetails()")
+        evaluate(network, "Networking.devices.values = []")
+
+        # Each screen can change pages independently. Home should not start
+        # temperature monitoring or a PCI scan just to show CPU, RAM and disk.
+        metrics = evaluate(island, "SystemService")
+        expect(metrics, "!consumerVisible && !hardwareProbed && !systemProbed")
+        island.setProperty("page", "overview")
+        expect(metrics, "storageVisible && !temperatureTimer.running && !hardwareProbed && !systemProbed")
+        evaluate(metrics, 'setConsumerPage(root, "power")')
+        expect(metrics, "storageVisible && temperatureTimer.running && hardwareProbed && !systemProbed")
+        island.setProperty("page", "settings")
+        expect(metrics, "!storageVisible && temperatureTimer.running")
+        island.setProperty("page", "system")
+        expect(metrics, "systemProbed && storageVisible && temperatureTimer.running")
+        evaluate(metrics, 'setConsumerPage(root, "")')
+        expect(metrics, "visibleConsumers.length === 1 && temperatureTimer.running")
+        island.setProperty("page", "overview")
+        expect(metrics, "storageVisible && !temperatureTimer.running")
+        island.setProperty("active", False)
+        expect(metrics, "!consumerVisible && !temperatureTimer.running && !storageTimer.running")
+
+    except AssertionError as error:
+        problems.append("Island expansion: " + str(error))
+    finally:
+        window.hide()
+        island.deleteLater()
+        window.deleteLater()
+
+
 def main() -> int:
     app = QGuiApplication([])
     base = Path(tempfile.mkdtemp(prefix="minimal-qml-load-"))
@@ -584,6 +749,8 @@ Item {{
         if got != want:
             problems.append(f"MediaRing levels: got {got!r}, want {want!r}")
 
+        check_expansion(engine, problems)
+
         # The display helper is a stub. Simulate a pending status request,
         # then a preview finishing after the user has left the section.
         component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "panels/SettingsPage.qml")))
@@ -606,6 +773,10 @@ Item {{
             if controller is None:
                 problems.append("Displays did not load on entry")
             else:
+                # The stub leaves the initial status request in flight. A second
+                # activation during construction would queue another status read.
+                if not controller.property("inFlight") or controller.property("refreshAfter"):
+                    problems.append("Displays should issue one initial status query")
                 settings.setProperty("advancedOpen", True)
                 if not controller.property("showAdvanced"):
                     problems.append("Displays lost the Advanced disclosure binding")

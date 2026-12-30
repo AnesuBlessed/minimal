@@ -8,6 +8,7 @@ import "../components"
 Rectangle {
     id: root
     property bool active: false
+    property bool initialized: false
     property bool busy: false
     property bool enabledAuto: false
     property string displayName: ""
@@ -24,8 +25,11 @@ Rectangle {
         query.command = [Quickshell.shellDir + "/scripts/displayctl.sh", action]
         query.running = true
     }
-    onActiveChanged: if (active) run("auto-status")
-    Component.onCompleted: if (active) run("auto-status")
+    onActiveChanged: if (initialized && active) run("auto-status")
+    Component.onCompleted: {
+        initialized = true
+        if (active) run("auto-status")
+    }
     Process {
         id: query
         stdout: StdioCollector { onStreamFinished: root.output = text }

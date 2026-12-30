@@ -11,6 +11,7 @@ import "DisplayModel.js" as DisplayModel
 Rectangle {
     id: root
     property bool active: false
+    property bool initialized: false
     // Exact alignment and coordinates live under Settings › Advanced.
     property bool showAdvanced: false
     readonly property bool selectedOutputEditable: display !== null && !display.mirrored
@@ -139,8 +140,11 @@ Rectangle {
         if (!selectedOutputEditable || !snapshotValid || previewing) return
         run("preview", [display.name, value])
     }
-    onActiveChanged: if (active) refresh()
-    Component.onCompleted: if (active) refresh()
+    onActiveChanged: if (initialized && active) refresh()
+    Component.onCompleted: {
+        initialized = true
+        if (active) refresh()
+    }
 
     Process {
         id: process

@@ -233,9 +233,21 @@ The optional quick controls only load when enabled. Changing a level should
 leave keyboard focus on its tile.
 
 Settings, Weather and Controls compile asynchronously on first use. Only
-the selected detail tab loads. Settings loads the display controls from
-`SettingsDisplays.qml` on entry. Leave Displays during a pending change and
-verify that Keep and Revert still work from another section. Weather and
+the selected detail tab loads. Settings opens directly to the requested
+section. Check that sidebar navigation followed by another IPC request
+changes the section, including after page eviction. Advanced rows first load
+on expansion or search. In Island → Content, check that Hover still lets
+you remove and restore a slot. Displays keeps its controller during a
+pending change so Keep and Revert work from another section.
+
+Home needs disk usage but no sensor scan. System requests both, and the
+desktop Power page requests temperatures without disk usage. Check these
+pages on separate outputs, closing one while the other stays open.
+Controls builds the device list when opened and releases it after the
+closing animation. Check the Wi-Fi password field gains focus on the
+selected row and clears on dismissal.
+
+Weather and
 Alerts share an attached Qt Quick Templates scrollbar with the Island's
 own appearance. Test wheel scrolling and dragging with overflowing content.
 

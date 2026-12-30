@@ -10,6 +10,7 @@ import "DisplayModel.js" as DisplayModel
 Rectangle {
     id: root
     property bool active: false
+    property bool initialized: false
     property var display: null
     property bool snapshotValid: false
     property bool previewing: false
@@ -65,7 +66,7 @@ Rectangle {
         profileQuery.running = true
     }
     function reload(): void {
-        if (active && selectedName) run("profile-get")
+        if (initialized && active && selectedName) run("profile-get")
     }
     function requestSave(): void {
         if (saved) pendingConfirmation = "profile-save"
@@ -85,8 +86,11 @@ Rectangle {
         pendingConfirmation = ""
         reload()
     }
-    onActiveChanged: if (active) reload()
-    Component.onCompleted: if (active) reload()
+    onActiveChanged: reload()
+    Component.onCompleted: {
+        initialized = true
+        reload()
+    }
 
     Process {
         id: profileQuery

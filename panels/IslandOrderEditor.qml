@@ -143,12 +143,14 @@ Item {
             Layout.preferredHeight: 54
             spacing: Theme.space1
             Repeater {
-                model: root.definitions
+                id: availableItems
+                // The default order uses every slot. Avoid a second set of
+                // hidden tiles, drag handlers and text layouts below it.
+                model: root.definitions.filter(item => !root.order.includes(item.id))
                 delegate: DragTile {
                     required property var modelData
                     Layout.fillWidth: true
                     Layout.preferredHeight: 52
-                    visible: root.order.indexOf(modelData.id) < 0
                     itemId: modelData.id
                     icon: modelData.icon
                     label: modelData.label
@@ -156,7 +158,7 @@ Item {
                 }
             }
             Item {
-                visible: root.order.length === root.definitions.length
+                visible: availableItems.count === 0
                 Layout.fillWidth: true
                 Layout.preferredHeight: 52
                 Text {

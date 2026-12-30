@@ -2601,7 +2601,7 @@ metrics.cpuUsage = 0.7; metrics.recordHistory(0);
 assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.7]);
 const hardware = {console, storageAvailable:false, temperatureAvailable:false,
   cpuTemperaturePath:'', gpuTemperaturePath:'', gpuLoadPath:'', gpuUsageAvailable:false,
-  gpuTemperatureAvailable:false, lastStorageRead:0, consumerVisible:true,
+  gpuTemperatureAvailable:false, lastStorageRead:0, storageVisible:true,
   Config:{system:{storageInterval:30000}}, Date:{now:()=>100000},
   storageTimer:{stop(){},start(){this.scheduled=true;}}, diskQuery:{running:false}};
 vm.createContext(hardware);
@@ -2629,10 +2629,10 @@ hardware.scheduleStorage();
 assert(!hardware.diskQuery.running && hardware.storageTimer.scheduled);
 assert.equal(hardware.storageTimer.interval,25000);
 hardware.lastStorageRead=70000;
-hardware.consumerVisible=false;
+hardware.storageVisible=false;
 hardware.scheduleStorage();
 assert(!hardware.diskQuery.running);
-hardware.consumerVisible=true;
+hardware.storageVisible=true;
 hardware.scheduleStorage();
 assert(hardware.diskQuery.running);
 // The standalone wallpaper picker follows the same persisted corner choice.
