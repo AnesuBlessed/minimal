@@ -144,6 +144,7 @@ Item {
             spacing: Theme.space1
             Repeater {
                 id: availableItems
+                objectName: "available-items"
                 // The default order uses every slot. Avoid a second set of
                 // hidden tiles, drag handlers and text layouts below it.
                 model: root.definitions.filter(item => !root.order.includes(item.id))

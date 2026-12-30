@@ -68,13 +68,8 @@ ColumnLayout {
             objectName: "hover-order-editor"
             anchors.fill: parent
             // The slot delegates and drag handlers only apply to Hover.
-            readonly property bool editing: page.pillPreviewMode === "hover"
-            onEditingChanged: {
-                if (editing)
-                    setSource(Qt.resolvedUrl("IslandOrderEditor.qml"), { context: "hover" })
-                else
-                    source = ""
-            }
+            active: page.pillPreviewMode === "hover"
+            sourceComponent: IslandOrderEditor { context: "hover" }
         }
     }
 
