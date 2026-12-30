@@ -169,6 +169,12 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             monitor: ({ activeWorkspace: { id: 1 } })
             function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
             function setArtwork(value) { MediaService.artwork = value }
+            function setDevices(value) {
+                BatteryService.available = value
+                BluetoothService.available = value
+                NetworkService.available = value
+                MediaService.hoverVisible = value
+            }
             function setAwake(value) { IdleService.inhibited = value }
         }
     ''')
@@ -442,9 +448,29 @@ Flickable {
     assert artwork.property("source").isEmpty()
     hover.setVisible(True)
     assert artwork.property("source").toLocalFile() == str(cover)
+    # Availability changes should not recreate unrelated slots or leave
+    # artwork, device labels or their bindings alive behind hidden items.
+    def slot_content(name):
+        slot = find_visual(hover, "hover-item-" + name)
+        return slot.childItems()[0].property("item")
+
+    clock = slot_content("Clock")
+    assert clock is not None and slot_content("KeepAwake") is None
+    for available in (False, True, False, True):
+        hover.setDevices(available)
+        app.processEvents()
+        for device in ("Media", "Network", "Bluetooth", "Battery"):
+            assert (slot_content(device) is not None) == available, device
+        assert slot_content("Clock") is clock
+        image = find_visual(hover, "hover-media-artwork")
+        if available:
+            assert image.property("source").toLocalFile() == str(cover)
+        else:
+            assert image is None
     # Keep awake only takes hover space while it is actually on.
     assert not find_visual(hover, "hover-item-KeepAwake").property("visible"), "idle keep-awake shown"
     hover.setAwake(True)
+    assert slot_content("KeepAwake") is not None
     QTest.qWait(50)
     for width, height in ((470, 54), (760, 86), (220, 35)):
         hover.setProperty("width", width)

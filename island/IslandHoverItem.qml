@@ -43,6 +43,9 @@ Item {
 
     Loader {
         id: contentLoader
+        // Preserve the other slots and their measured widths on hotplug.
+        // Only the unavailable slot drops its bindings and visual children.
+        active: root.available
         anchors.fill: parent
         sourceComponent: root.itemId === "Workspaces" ? workspacesComponent
             : root.itemId === "Clock" ? clockComponent
