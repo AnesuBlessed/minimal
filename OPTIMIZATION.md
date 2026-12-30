@@ -1,6 +1,6 @@
 # Minimal optimization tracker
 
-**30 December 2026 · `perf/extreme-isolation` · latest hardware samples on `7e110a1`**
+**30 December 2026 · `perf/extreme-isolation` · latest GPU memory samples on `7e110a1`**
 
 Keep the desktop responsive on low-end hardware with the usual visuals, motion and
 features enabled. The first priority is **consistent fresh idle shell memory at or
@@ -19,7 +19,7 @@ informed the targets. The automated smoke limits live in [budget.sh](tests/smoke
 | --- | --- | --- | --- |
 | 1 | Fresh idle shell ≤80 MiB PSS | First pair of lab runs 75.5 and 72.5 MiB. Five hours later 89.7 and 90.0 MiB. | Repeat both run orders with comparable app loads. Keep every reading and the memory breakdown. A single low reading leaves this open. |
 | 1 | Reduce memory retained after use | 104.1 MiB after three tours, up 30.1 MiB from fresh idle in that set. | Profile which allocations survive closing the panels. Repeat the tour and check for drift over hours with notifications. |
-| 1 | Explain idle task starts | Limit 50/min across the host. Local tests measured 118 and 65, a separate minute without the test shell measured 53, and GitHub measured 20. | Record host and isolated session activity together for a full minute. Attribute starts before changing a service. Keep the existing limit. |
+| 1 | Explain idle task starts | The latest local smoke test measured 503/min against a host limit of 50. A separate minute traced 399 of 496 starts to the installed desktop's audio checks. | Repeat with the lab audio watcher in a test login, check for fallback and identify the remaining activity. Keep the existing limit. |
 | 2 | Settings first visible frame <200 ms | 259.5 → 234 ms in four paired runs from `b72bfb6` to `df27983`. Offscreen construction used 102 ms of CPU. | Measure the request through the first frame showing content, including the opening animation. Check focus, direct section requests and reduced motion. |
 | 2 | Repeat Island page switches <80 ms | Full per-page coverage is missing. | Record first opens, warm switches and returns after eviction for each page. Keep these cases separate. |
 | 2 | Launcher, clipboard and picker layer mapped in <50 ms | Repeat medians met the goal. On `edf9a53` all six first picker opens missed it (median 58.15 ms), while all 48 repeats passed (median 25.8 ms). | Profile the first open on the current branch. Record the first usable content separately from the layer event. |
@@ -58,6 +58,28 @@ file-backed pages. The tests shared libraries with a running desktop.
 - [x] Reduce resident helpers from five to three in the isolated desktop. Reuse wallpaper crops and load artwork and greeter video on demand.
 - [x] Reduce the scheduled cache check from nine task starts to four in 12 paired trials. Keep the detailed manual report and abort cleanup on an invalid size scan.
 - [x] Save startup and settled PSS breakdowns in smoke artifacts. All 26 local suites and [GitHub Checks](https://github.com/AnesuBlessed/minimal/actions/runs/52748288935) passed on `7e110a1`. The separate local smoke test exceeded the host-wide task limit.
+
+### Idle activity during the review
+
+All 26 local suites passed on the code in `3fb38aa`. The separate headless
+test failed only the host task limit. Earlier host readings were 118 and 65/min
+locally and 20/min on GitHub. This time the host recorded 503 starts. During
+59.8 seconds inside that minute, the host recorded 502 starts while the private
+test session's last assigned PID advanced by one. The host counts processes
+and threads from every login.
+
+With the test shell closed, a separate 60-second sample observed 67 calls to
+`audioctl.sh state` from the installed Quickshell. The calls and their
+descendants accounted for at least 399 of 496 starts in that sample. The
+trigger for those calls remains unverified.
+
+To isolate the cost, we ran the [audio service](services/AudioService.qml#L774-L821)
+against a private PipeWire server with a virtual sink. Eight volume changes
+produced 56 task starts with the service from `8b1ea10`, eight with `3fb38aa`
+and eight with just the commands generating those changes. Reversing the order
+gave the same counts. Both services detected adding and removing a second sink.
+The lab watcher already existed in `d70bb42`. Its fallback still uses the
+old helper. These tests leave the live hardware and Bluetooth behavior open.
 
 ## How to verify a change
 
