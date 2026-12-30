@@ -11,17 +11,13 @@ import "../services"
 // ring. It is a glance; the controls live on the Media page.
 Item {
     id: root
-    MediaPositionWatch { active: root.visible && root.active }
-
-    // The Island keeps all presentation items alive. Drop the image source
-    // once the media presentation has faded out.
-    property bool active: true
+    MediaPositionWatch { active: root.visible }
     // The cover's most vivid colour draws the progress ring.
     readonly property color accent: artPalette.ready ? artPalette.accent : Theme.surfaceText
 
     ArtworkPalette {
         id: artPalette
-        source: root.active ? MediaService.artwork : ""
+        source: MediaService.artwork
     }
 
     function formatTime(seconds: real): string {
@@ -52,7 +48,7 @@ Item {
             Image {
                 id: islandArtwork
                 anchors.fill: parent
-                source: root.active ? MediaService.artwork : ""
+                source: MediaService.artwork
                 sourceSize.width: 128
                 sourceSize.height: 128
                 visible: status === Image.Ready

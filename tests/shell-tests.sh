@@ -1698,6 +1698,31 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
 const frameSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+// Settings IPC can arrive before the first expansion has finished loading.
+// Later requests should navigate in place even if the user changed tabs.
+const firstExpansion = vm.createContext({
+  window: {presentationTarget: true},
+  expandedHost: {item: null, initialSection: 'appearance'},
+  islandController: {openPage(page) { this.page = page; }},
+});
+vm.runInContext(methods('/island/Island.qml', 'function onSettingsOpenRequested(',
+  'function onSettingsCloseRequested('), firstExpansion);
+firstExpansion.onSettingsOpenRequested('apps');
+firstExpansion.onSettingsOpenRequested('displays');
+assert.equal(firstExpansion.islandController.page, 'settings');
+assert.equal(firstExpansion.expandedHost.initialSection, 'displays');
+assert(frameSource.includes('settingsSection: expandedHost.initialSection'));
+firstExpansion.expandedHost.item = {settingsSection: 'account'};
+firstExpansion.onSettingsOpenRequested('island');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'island');
+firstExpansion.onSettingsOpenRequested('');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'appearance');
+firstExpansion.window.presentationTarget = false;
+firstExpansion.onSettingsOpenRequested('apps');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'appearance');
+assert(pageLoadingSource.includes('source: Qt.resolvedUrl("../panels/Dashboard.qml")'));
+assert(!pageLoadingSource.includes('Qt.createComponent(Qt.resolvedUrl("../panels/Dashboard.qml")'),
+  'do not compile the dashboard just because the navigation is present');
 const tallLayer = frameSource.match(/readonly property bool needsTallSurface:([\s\S]*?)\n    readonly property/)[1];
 function needsTall(state, height, y = 0, extra = {}) {
   return vm.runInNewContext(tallLayer, {compactHeight:76, surface:{height,y}, liveEditActive:false,

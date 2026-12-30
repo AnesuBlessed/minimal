@@ -91,9 +91,9 @@ PanelWindow {
             ? Math.max(1, window.screenWidth - (Config.appearance.islandAttached ? 44 : 0)) : 0
         availableExpandedHeight: window.screenHeight > 0
             ? Math.max(1, window.screenHeight - window.margins.top - window.liveEditOffset) : 0
-        expandedDetailProgress: expandedContent.controlCenterDetailProgress
+        expandedDetailProgress: expandedHost.item ? expandedHost.item.controlCenterDetailProgress : 0
         expandedDetailTransitionActive:
-            expandedContent.controlCenterDetailTransitionActive
+            !!expandedHost.item && expandedHost.item.controlCenterDetailTransitionActive
     }
 
     HyprlandFocusGrab {
@@ -120,8 +120,8 @@ PanelWindow {
     margins.top: islandController.revealOnly || Config.appearance.islandAttached
         ? 0 : Config.island.topMargin
     readonly property bool liveEditActive:
-        expandedContent.settingsLivePreviewActive
-    readonly property string liveEditMode: expandedContent.settingsPreviewMode
+        !!expandedHost.item && expandedHost.item.settingsLivePreviewActive
+    readonly property string liveEditMode: expandedHost.item ? expandedHost.item.settingsPreviewMode : ""
     readonly property int liveEditPreviewHeight: liveEditMode === "hover"
         ? Config.island.hoverHeight + Config.island.hoverHeightIncrease
         : Config.island.dormantHeight + Config.island.restHeightIncrease
@@ -319,7 +319,7 @@ PanelWindow {
             width: surface.bodyWidth
             focus: islandController.expandedActive
             Keys.onEscapePressed: {
-                if (!expandedContent.closeTransientUi())
+                if (!expandedHost.item || !expandedHost.item.closeTransientUi())
                     islandController.dismiss(true)
             }
 
@@ -381,18 +381,31 @@ PanelWindow {
                 // Opacity alone leaves the pages visible to Qt. Let the
                 // exit fade finish, then stop artwork, rings and page timers.
                 visible: islandController.expandedActive || opacity > 0
-                IslandExpanded {
-                    id: expandedContent
+                Loader {
+                    id: expandedHost
                     anchors.fill: parent
-                    monitor: window.monitor
-                    presentationTarget: window.presentationTarget
-                    contentVisible: expandedFrame.enabled
-                    page: islandController.expandedPage
-                    active: islandController.expandedActive
-                    onPageSelected: selectedPage =>
-                        islandController.expandedPage = selectedPage
-                    onDismissRequested: forceDormant =>
-                        islandController.dismiss(forceDormant)
+                    focus: true
+                    // The first expansion leaves time to build the navigation
+                    // and page loaders. Keep them for later visits so the
+                    // pages retain their own eviction timers and focus.
+                    property string initialSection: "appearance"
+                    readonly property bool requested: islandController.expandedActive
+                        || (window.presentationTarget && Config.appearance.reducedMotion)
+                    active: false
+                    asynchronous: !expandedFrame.fitsSurface && !Config.appearance.reducedMotion
+                    onRequestedChanged: if (requested) active = true
+                    sourceComponent: IslandExpanded {
+                        monitor: window.monitor
+                        presentationTarget: window.presentationTarget
+                        contentVisible: expandedFrame.enabled
+                        settingsSection: expandedHost.initialSection
+                        page: islandController.expandedPage
+                        active: islandController.expandedActive
+                        onPageSelected: selectedPage =>
+                            islandController.expandedPage = selectedPage
+                        onDismissRequested: forceDormant =>
+                            islandController.dismiss(forceDormant)
+                    }
                 }
                 Behavior on opacity {
                     enabled: islandController.dismissing || expandedFrame.fitsSurface
@@ -431,9 +444,13 @@ PanelWindow {
                 height: Config.island.mediaHeight
                 enabled: islandController.visualState === islandController.media
                 opacity: enabled ? 1 : 0
-                IslandMedia {
+                // Load during the fade in. Releasing the whole card after
+                // the fade out also drops its artwork and position watcher.
+                Loader {
                     anchors.fill: parent
                     active: parent.enabled || parent.opacity > 0
+                    asynchronous: !Config.appearance.reducedMotion && parent.opacity < 1
+                    source: Qt.resolvedUrl("IslandMedia.qml")
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
@@ -671,7 +688,10 @@ PanelWindow {
         }
         function onSettingsOpenRequested(section): void {
             if (window.presentationTarget) {
-                expandedContent.settingsSection = section || "appearance"
+                if (expandedHost.item)
+                    expandedHost.item.settingsSection = section || "appearance"
+                else
+                    expandedHost.initialSection = section || "appearance"
                 islandController.openPage("settings")
             }
         }

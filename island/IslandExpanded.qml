@@ -258,10 +258,8 @@ Item {
                 NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic }
             }
 
-            // Common surfaces are prewarmed; other pages load on demand and stay
-            // warm briefly after use. Each comes from its file (source:, not an inline type), so a
-            // mistake in one page shows "Unable to load this page" there instead
-            // of stopping the whole Island from loading.
+            // Keep each page in a separate file. A page that fails to load
+            // can then show its own error and leave the other pages working.
 
             Loader {
                 anchors.fill: parent
@@ -324,11 +322,8 @@ Item {
             Loader {
                 anchors.fill: parent
                 id: overviewLoader
-                // Compile Home on the presentation screen without creating
-                // its cards. Build them during expansion and finish any
-                // pending work when the surface is large enough to show them.
-                readonly property bool prepare: root.retryingPage !== "overview"
-                    && (root.presentationTarget || active)
+                // Start building Home as the Island grows. Finish any pending
+                // cards once there is room to show the page.
                 asynchronous: !root.contentVisible || !root.overviewOpen
                 active: (root.isWarm("overview") || (root.active && root.overviewOpen))
                     && root.retryingPage !== "overview"
@@ -342,9 +337,7 @@ Item {
                     item.visible = Qt.binding(() => root.overviewOpen)
                     item.pageRequested.connect(page => root.pageSelected(page))
                 }
-                sourceComponent: prepare
-                    ? Qt.createComponent(Qt.resolvedUrl("../panels/Dashboard.qml"), Component.Asynchronous)
-                    : null
+                source: Qt.resolvedUrl("../panels/Dashboard.qml")
             }
 
             Loader {

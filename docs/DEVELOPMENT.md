@@ -220,12 +220,17 @@ them, then wait 20 seconds before each sample. Repeat three times with the
 same display resolution and library. Compare at-rest samples separately from
 peaks while the picker is open.
 
-The Island prepares the Home component on the presentation screen, creates
-its cards during expansion and releases idle pages after 15 seconds. With
-reduced motion it keeps Home ready because the panel appears immediately.
-Check both paths and switching back to Home from another page. The optional
-quick controls only load when enabled. Changing a level should leave keyboard
-focus on its tile.
+The Island keeps hover ready. The first expansion loads the navigation and
+the requested page during the opening animation. Subsequent visits reuse
+the navigation and release idle pages after 15 seconds. With reduced motion
+the presentation screen keeps Home ready because the panel appears immediately.
+Check both paths, opening a specific Settings section first, Escape during
+expansion and switching back to Home after eviction. The track-change card
+loads during its fade and releases the cover and position watcher after it
+fades out. Test consecutive tracks and a notification interrupting a track.
+
+The optional quick controls only load when enabled. Changing a level should
+leave keyboard focus on its tile.
 
 Settings, Weather and Controls compile asynchronously on first use. Only
 the selected detail tab loads. Settings loads the display controls from
