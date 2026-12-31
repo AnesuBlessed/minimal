@@ -103,6 +103,7 @@ the hardware memory, first-open latency and host task-rate goals open.
 | 02 · Idle counter | Extended the [mock snapshot test](tests/perf-snapshot-tests.sh) in `25dccc7`. | Five starts yield 300/min over one second and 5/min over 60 seconds. Both waits are checked. Each sample has one direct helper and four session processes. |
 | 03 · Benchmark cost | Completed separately in `5ff6562`. | The [idle diagnostic test](tests/bench-tests.sh) saw two `tr` calls per sampled PID fall to zero. The fixture still reports 2.00% CPU, 10 voluntary switches and 42.0 MiB PSS. Only the diagnostic saves work. |
 | 04 · Timers | Clarified the report's weather condition and added [offscreen tests](tools/qml-load-tests.py) in `514f356`. | With the Island closed, [graph history](services/SystemService.qml#L489-L516) reloads CPU and network every 20 s on AC or 30 s on battery. Temperature polling stops. Weather updates and wallpaper recovery can each start a process. |
+| 05 · Timer inventory gate | Added [tools/island-inventory.py](tools/island-inventory.py) and a `--check` step in the QML suite (`perf/island-finish` redesign). | The inventory lists every timer, process and loader per file with its gate; `--check` fails on a repeating timer that runs ungated forever. One-shot startup timers and the self-stopping Polkit reconnect pass. Current count: 0 ungated. Static evidence: [tools-inventory.md](docs/island-handoff/evidence/tools-inventory.md). |
 
 [Weather](services/WeatherService.qml#L46-L49) requires an enabled service,
 a location name and valid coordinates. The 20-minute refresh also supplies the
@@ -122,6 +123,9 @@ on the same branch as the changes. Link each result to reproducible evidence.
   idle counts and the [offscreen Settings comparison](docs/island-handoff/settings-comparison.md).
 - [Phase 5 measurements](docs/island-handoff/optimization-phase5.csv) accompany
   the [latest analysis](docs/island-handoff/optimization-phase5.md).
+- [Static timer/process/loader inventory](docs/island-handoff/evidence/tools-inventory.md)
+  accompanies the `perf/island-finish` redesign; hardware re-measurement on the
+  laptop is still open (see [REPORT.md](docs/island-handoff/REPORT.md)).
 
 Historical references include the [timing goals](https://github.com/AnesuBlessed/minimal/blob/30184c332c0a3a8b5badc99370ce081bac3eab15/PERFORMANCE_PLAN.md#L141-L146),
 [benchmark proposals](https://github.com/AnesuBlessed/minimal/blob/fc30ed8b2007dadbc20f22b351f70c174cf72c00/PERFORMANCE.md#L129-L137)
