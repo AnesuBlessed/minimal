@@ -35,12 +35,21 @@ Item {
         return Config.island.expandedPixelSize(size, false)
     }
 
-    // The history is only gathered while this page is on screen.
-    Binding {
-        target: BatteryService
-        property: "historyWanted"
-        value: root.visible
+    // Each output can have its own page. A hidden or evicted page only
+    // releases its own request, even if a different output is still open.
+    property bool historyHeld: false
+    function updateHistoryHold(): void {
+        if (visible === historyHeld)
+            return
+        historyHeld = visible
+        if (historyHeld)
+            BatteryService.acquireHistory()
+        else
+            BatteryService.releaseHistory()
     }
+    onVisibleChanged: updateHistoryHold()
+    Component.onCompleted: updateHistoryHold()
+    Component.onDestruction: if (historyHeld) BatteryService.releaseHistory()
 
     RowLayout {
         anchors.fill: parent

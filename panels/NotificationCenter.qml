@@ -16,20 +16,24 @@ Item {
         const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
         if (timestamp >= start)
             return "Today"
-        if (timestamp >= start - 86400000)
+        if (timestamp >= new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime())
             return "Yesterday"
         return "Earlier"
     }
 
-    // How many in a row come from one app, starting at `index`: the cards
-    // below stack under one app name, and the group header says how deep
-    // the stack runs.
-    function appRunLength(index: int): int {
-        const app = NotificationService.history[index]?.appName || ""
+    // A stack ends at the next app or date heading. Only its first
+    // card scans ahead, so a long burst does not repeat work per row.
+    function appRunLength(index: int, group: string): int {
+        const history = NotificationService.history
+        const app = history[index]?.appName || ""
         let count = 1
-        while (index + count < NotificationService.history.length
-                && (NotificationService.history[index + count]?.appName || "") === app)
-            count += 1
+        while (index + count < history.length) {
+            const next = history[index + count]
+            if ((next?.appName || "") !== app
+                    || dayGroup(next?.timestamp || 0, ShellState.now) !== group)
+                break
+            count++
+        }
         return count
     }
 
@@ -146,44 +150,23 @@ Item {
                 width: historyList.width - Theme.space2
                 spacing: Theme.space1
 
-                Item {
+                Text {
                     visible: historyRow.startsGroup
-                    width: historyRow.width
-                    height: headerRow.implicitHeight
-                        + (historyRow.index > 0 ? Theme.space2 : 0)
-
-                    Row {
-                        id: headerRow
-                        y: historyRow.index > 0 ? Theme.space2 : 0
-                        x: 2
-                        spacing: Theme.space1
-
-                        Text {
-                            text: historyRow.group
-                            color: Theme.surfaceVariantText
-                            font.family: Config.appearance.fontFamily
-                            font.weight: Font.DemiBold
-                            font.pixelSize: Config.island.expandedPixelSize(11, false)
-                            font.letterSpacing: 0.4
-                        }
-                        Text {
-                            readonly property int run: root.appRunLength(historyRow.index)
-                            visible: run > 1
-                            text: "· " + run + " from "
-                                + (historyRow.modelData?.appName || "one app")
-                            color: Qt.alpha(Theme.surfaceVariantText, 0.75)
-                            elide: Text.ElideRight
-                            font.family: Config.appearance.fontFamily
-                            font.pixelSize: Config.island.expandedPixelSize(11, false)
-                            font.features: { "tnum": 1 }
-                        }
-                    }
+                    topPadding: historyRow.index > 0 ? Theme.space2 : 0
+                    leftPadding: 2
+                    text: historyRow.group
+                    color: Theme.surfaceVariantText
+                    font.family: Config.appearance.fontFamily
+                    font.weight: Font.DemiBold
+                    font.pixelSize: Config.island.expandedPixelSize(11, false)
+                    font.letterSpacing: 0.4
                 }
                 NotificationCard {
                     width: historyRow.width
                     entry: historyRow.modelData
                     continued: !historyRow.startsGroup && !!historyRow.previous
                         && (historyRow.previous.appName || "") === (historyRow.modelData?.appName || "")
+                    groupSize: continued ? 1 : root.appRunLength(historyRow.index, historyRow.group)
                 }
             }
 

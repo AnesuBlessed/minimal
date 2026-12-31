@@ -8,6 +8,7 @@ Item {
 
     property string selectedPage: ""
     signal pageRequested(string page)
+    property var calendarState: null
 
     readonly property var pages: [
         { id: "weather", label: "Weather", icon: Icons.cloud },
@@ -113,6 +114,7 @@ Item {
                 active: root.selectedPage === "calendar"
                 visible: root.selectedPage === "calendar"
                 source: Qt.resolvedUrl("CalendarPage.qml")
+                onLoaded: item.calendarState = root.calendarState
             }
 
             PageLoader {

@@ -37,8 +37,8 @@ Item {
     // the cover ring draws (services/AudioSpectrum.qml). It asks for levels
     // only while it can be seen and music is playing, so the generator's
     // timer stops when the page hides or the music pauses.
-    readonly property bool spectrumLive: root.visible && MediaService.available
-        && MediaService.playing
+    readonly property bool spectrumLive: waveform.visible && MediaService.playing
+        && !Config.appearance.reducedMotion
     property bool spectrumHolding: false
     function updateSpectrumHold(): void {
         const want = spectrumLive
@@ -300,31 +300,27 @@ Item {
                 // The waveform: one bar per spectrum band, in the cover's
                 // colour. It settles to a dotted line when paused or when
                 // reduced motion stills the spectrum.
-                RowLayout {
+                Item {
+                    id: waveform
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 14
                     Layout.topMargin: Theme.space1
                     visible: MediaService.available && !root.compact
-                    spacing: 3
+                    readonly property real step: width / AudioSpectrum.bands
                     Accessible.ignored: true
 
                     Repeater {
-                        model: MediaService.available ? AudioSpectrum.bands : 0
+                        model: waveform.visible ? AudioSpectrum.bands : 0
                         delegate: Rectangle {
                             required property int index
                             readonly property real level: root.spectrumLive
                                 ? (AudioSpectrum.levels[index] || 0) : 0
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 14
-                            Layout.alignment: Qt.AlignVCenter
-                            height: 14
-                            color: "transparent"
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: Math.max(2, parent.width)
-                                height: 3 + level * 11
-                                radius: width / 2
-                                color: Qt.alpha(root.accent, 0.35 + 0.5 * level)
-                            }
+                            x: (index + 0.5) * waveform.step - width / 2
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.max(2, waveform.step - 3)
+                            height: 3 + level * 11
+                            radius: width / 2
+                            color: Qt.alpha(root.accent, 0.35 + 0.5 * level)
                         }
                     }
                 }

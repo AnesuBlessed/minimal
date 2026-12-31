@@ -226,7 +226,11 @@ QtObject {
     // instead of leaving it empty.
     readonly property int historyWindow: 3 * 3600
     readonly property int historyBuckets: 72
-    property bool historyWanted: false
+    property int historyUsers: 0
+    readonly property bool historyWanted: historyUsers > 0
+    function acquireHistory(): void { historyUsers += 1 }
+    function releaseHistory(): void { historyUsers = Math.max(0, historyUsers - 1) }
+
     property var chargeLog: []
     // Up to historyBuckets charge levels (0..1), oldest first, one per
     // window / buckets seconds; shorter while less history is known.

@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import "../components"
 import "../core"
 import "../services"
@@ -7,10 +8,16 @@ import "../services"
 Item {
     id: root
 
-    property date displayedMonth: new Date(ShellState.now.getFullYear(),
-        ShellState.now.getMonth(), 1)
-    property date selectedDate: new Date(ShellState.now.getFullYear(),
+    // An empty choice follows the current date across midnight. Explicit
+    // choices survive tab changes without keeping this page or its events.
+    property var calendarState: null
+    property var chosenDate: null
+    onCalendarStateChanged: chosenDate = calendarState?.date ?? null
+    onChosenDateChanged: if (calendarState) calendarState.date = chosenDate
+    readonly property date today: new Date(ShellState.now.getFullYear(),
         ShellState.now.getMonth(), ShellState.now.getDate())
+    readonly property date selectedDate: chosenDate ?? today
+    readonly property date displayedMonth: new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
     // Future calendar providers can populate this without changing the month UI.
     property var events: []
 
@@ -66,56 +73,74 @@ Item {
                 date: date,
                 day: date.getDate(),
                 inMonth: date.getMonth() === month,
-                today: sameDay(date, ShellState.now),
-                selected: sameDay(date, selectedDate)
+                key: dateKey(date)
             })
         }
         return cells
     }
 
     function changeMonth(offset): void {
-        displayedMonth = new Date(displayedMonth.getFullYear(),
-            displayedMonth.getMonth() + offset, 1)
+        const year = displayedMonth.getFullYear()
+        const month = displayedMonth.getMonth() + offset
+        const last = new Date(year, month + 1, 0).getDate()
+        chosenDate = new Date(year, month, Math.min(last, selectedDate.getDate()))
     }
 
     // Keyboard selection walks by day or week and keeps the visible month
     // on the selected day, exactly as tapping an out-of-month cell does.
     function shiftSelected(days): void {
-        const next = new Date(selectedDate.getFullYear(), selectedDate.getMonth(),
+        chosenDate = new Date(selectedDate.getFullYear(), selectedDate.getMonth(),
             selectedDate.getDate() + days)
-        selectedDate = next
-        if (next.getMonth() !== displayedMonth.getMonth()
-                || next.getFullYear() !== displayedMonth.getFullYear())
-            displayedMonth = new Date(next.getFullYear(), next.getMonth(), 1)
     }
 
-    // Entries arrive in whatever shape a future calendar source produces:
-    // a plain title, or an object with title/summary, an optional time and
-    // an optional date. Anything without a date counts for the selected
-    // day, matching the count this page has always shown.
+    function dateKey(date): string {
+        return Qt.formatDate(date, "yyyy-MM-dd")
+    }
+
+    // Calendar dates are local civil dates. Parsing a bare ISO date as a JS
+    // timestamp would move it to the preceding day west of UTC.
+    readonly property var eventsByDay: {
+        const byDay = {}
+        for (const entry of events) {
+            if (!entry)
+                continue
+            let key = "undated"
+            const raw = entry.date ?? entry.start
+            if (raw !== undefined && raw !== null && raw !== "") {
+                if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw))
+                    key = raw
+                else if (typeof raw !== "string" || !/^\d{1,2}:\d{2}/.test(raw)) {
+                    const date = new Date(raw)
+                    if (!Number.isFinite(date.getTime()))
+                        continue
+                    key = dateKey(date)
+                }
+            }
+            if (!byDay[key])
+                byDay[key] = []
+            byDay[key].push(entry)
+        }
+        return byDay
+    }
+    readonly property var selectedEvents: (eventsByDay[dateKey(selectedDate)] || [])
+        .concat(eventsByDay.undated || [])
+
     function eventTitle(entry): string {
-        if (typeof entry === "string")
-            return entry
-        return entry?.title || entry?.summary || "Event"
+        return typeof entry === "string" ? entry : entry.title || entry.summary || "Event"
     }
+
     function eventTime(entry): string {
-        if (!entry || typeof entry !== "object")
+        const raw = entry.time ?? entry.start
+        if (raw === undefined || raw === null || raw === "" || /^\d{4}-\d{2}-\d{2}$/.test(raw))
             return ""
-        const raw = entry.time || entry.start || ""
-        return raw ? String(raw) : ""
+        if (typeof raw === "string" && /^\d{1,2}:\d{2}/.test(raw))
+            return raw
+        const date = new Date(raw)
+        return Number.isFinite(date.getTime()) ? Qt.formatTime(date, "HH:mm") : String(raw)
     }
-    readonly property var selectedEvents: root.events.filter(entry => {
-        if (!entry || typeof entry !== "object" || !entry.date)
-            return true
-        const when = new Date(entry.date)
-        return Number.isFinite(when.getTime()) && sameDay(when, selectedDate)
-    })
 
     function returnToToday(): void {
-        selectedDate = new Date(ShellState.now.getFullYear(),
-            ShellState.now.getMonth(), ShellState.now.getDate())
-        displayedMonth = new Date(ShellState.now.getFullYear(),
-            ShellState.now.getMonth(), 1)
+        chosenDate = null
     }
 
     RowLayout {
@@ -145,20 +170,21 @@ Item {
                     // about 0.85 times as wide as the font size.
                     readonly property real numberSize: Math.min(
                         Config.island.expandedPixelSize(200, false),
-                        Math.max(56, (width - inset) / 0.85))
+                        Math.max(1, (width - inset) / 0.85),
+                        Math.max(1, height / (0.7 * stretch)))
                     readonly property real monthSize: Config.island.expandedPixelSize(26, false)
                     readonly property real inset: weekdayColumn.width + Theme.space2
                     readonly property real stretch: 1.5
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(weekdayColumn.y + weekdayColumn.height,
-                        dayNumber.height, yearText.y + yearText.implicitHeight)
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 1
                     Accessible.role: Accessible.StaticText
                     Accessible.name: Qt.formatDate(root.selectedDate, "dddd d MMMM yyyy")
 
                     Column {
                         id: weekdayColumn
                         x: 0
-                        y: Math.round(dayNumber.height * 0.3)
+                        y: Math.max(0, Math.min(hero.height - height, Math.round(dayNumber.height * 0.3)))
                         spacing: 0
                         Repeater {
                             model: Qt.formatDate(root.selectedDate, "dddd").toUpperCase().split("")
@@ -216,8 +242,6 @@ Item {
                         font.letterSpacing: 2
                     }
                 }
-
-                Item { Layout.fillHeight: true }
 
                 // A few facts about the day in the space under the poster:
                 // the sun (today, from the weather), the weekend and how far
@@ -280,60 +304,6 @@ Item {
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
                 }
-                // The selected day's timeline. Until a calendar source
-                // fills `events` it is an honest empty state: the day's
-                // facts above (sun, weekend, year) are what a date with
-                // nothing in it still has to say.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Theme.space1
-
-                    Kicker { text: "Timeline" }
-                    Repeater {
-                        model: Math.min(root.selectedEvents.length, 4)
-                        delegate: RowLayout {
-                            required property int index
-                            readonly property var entry: root.selectedEvents[index]
-                            Layout.fillWidth: true
-                            spacing: Theme.space2
-
-                            Rectangle {
-                                Layout.preferredWidth: 5
-                                Layout.preferredHeight: 5
-                                Layout.alignment: Qt.AlignTop | Qt.AlignHCenter
-                                Layout.topMargin: 4
-                                radius: 2.5
-                                color: Theme.primary
-                            }
-                            Text {
-                                Layout.preferredWidth: 44
-                                visible: text.length > 0
-                                text: root.eventTime(entry)
-                                color: Theme.surfaceVariantText
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                                font.features: { "tnum": 1 }
-                            }
-                            Text {
-                                Layout.fillWidth: true
-                                text: root.eventTitle(entry)
-                                color: Theme.surfaceText
-                                elide: Text.ElideRight
-                                font.family: Config.appearance.fontFamily
-                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                            }
-                        }
-                    }
-                    Text {
-                        visible: root.selectedEvents.length === 0
-                        Layout.fillWidth: true
-                        text: "Nothing scheduled"
-                        color: Theme.surfaceVariantText
-                        elide: Text.ElideRight
-                        font.family: Typefaces.soft
-                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
-                    }
-                }
 
                 Rectangle {
                     Layout.fillWidth: true
@@ -353,6 +323,12 @@ Item {
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
                         font.weight: Font.Medium
                     }
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Back to today"
+                    Accessible.onPressAction: root.returnToToday()
+                    Keys.onReturnPressed: root.returnToToday()
+                    Keys.onSpacePressed: root.returnToToday()
                     HoverHandler { id: todayHover }
                     TapHandler { onTapped: root.returnToToday() }
                     Behavior on color { ColorAnimation { duration: Animations.fast } }
@@ -362,6 +338,7 @@ Item {
 
         Rectangle {
             id: monthPanel
+            objectName: "calendar-month"
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radiusLarge
@@ -369,15 +346,13 @@ Item {
             border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
             border.color: activeFocus ? Theme.primary : Theme.hairline
             activeFocusOnTab: true
-            Accessible.role: Accessible.StaticText
-            Accessible.name: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
-            Accessible.description: "Arrow keys move the selected day, Home returns to today"
+            Accessible.role: Accessible.Pane
+            Accessible.name: Qt.formatDate(root.selectedDate, "dddd d MMMM yyyy")
+            Accessible.description: "Arrow keys move by day or week. Page Up and Page Down change month. Home returns to today."
             Keys.onLeftPressed: root.shiftSelected(-1)
             Keys.onRightPressed: root.shiftSelected(1)
             Keys.onUpPressed: root.shiftSelected(-7)
             Keys.onDownPressed: root.shiftSelected(7)
-            // Qt's Keys type has no Home/PageUp/PageDown signals; the
-            // generic handler covers them.
             Keys.onPressed: event => {
                 if (event.key === Qt.Key_Home) {
                     root.returnToToday()
@@ -427,6 +402,14 @@ Item {
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(16, true)
                             }
+                            activeFocusOnTab: true
+                            border.width: activeFocus ? 1 : 0
+                            border.color: Theme.primary
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.offset < 0 ? "Previous month" : "Next month"
+                            Accessible.onPressAction: root.changeMonth(modelData.offset)
+                            Keys.onReturnPressed: root.changeMonth(modelData.offset)
+                            Keys.onSpacePressed: root.changeMonth(modelData.offset)
                             HoverHandler { id: monthHover }
                             TapHandler { onTapped: root.changeMonth(modelData.offset) }
                         }
@@ -462,13 +445,16 @@ Item {
                     rowSpacing: 4
 
                     Repeater {
+                        id: days
                         model: root.monthCells
-                        delegate: Rectangle {
+                        delegate: Item {
                             id: dayCell
                             required property var modelData
+                            readonly property bool isToday: modelData.date.getTime() === root.today.getTime()
+                            readonly property bool selected: modelData.date.getTime() === root.selectedDate.getTime()
+                            readonly property bool hasEvents: !!root.eventsByDay[modelData.key]
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            color: "transparent"
 
                             // Today is the one accent on the page; a different
                             // selected day gets a neutral disc.
@@ -477,8 +463,8 @@ Item {
                                 width: Math.min(parent.width, parent.height, 32)
                                 height: width
                                 radius: width / 2
-                                color: dayCell.modelData.today ? Theme.primary
-                                    : dayCell.modelData.selected ? Theme.fillSelected
+                                color: dayCell.isToday ? Theme.primary
+                                    : dayCell.selected ? Theme.fillSelected
                                     : dayHover.hovered ? Theme.fillHover
                                     : "transparent"
                                 Behavior on color { ColorAnimation { duration: Animations.fast } }
@@ -487,27 +473,105 @@ Item {
                             Text {
                                 anchors.centerIn: parent
                                 text: modelData.day
-                                color: modelData.today ? Theme.primaryText
+                                color: dayCell.isToday ? Theme.primaryText
                                     : modelData.inMonth ? Theme.surfaceText
                                     : Qt.alpha(Theme.surfaceVariantText, 0.45)
                                 font.family: Config.appearance.fontFamily
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
-                                font.weight: modelData.today || modelData.selected
+                                font.weight: dayCell.isToday || dayCell.selected
                                     ? Font.DemiBold : Font.Normal
                                 font.features: { "tnum": 1 }
+                            }
+                            Rectangle {
+                                visible: dayCell.hasEvents
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                width: 4
+                                height: 4
+                                radius: 2
+                                color: dayCell.isToday ? Theme.primaryText : Theme.primary
                             }
                             HoverHandler { id: dayHover }
                             TapHandler {
                                 onTapped: {
-                                    root.selectedDate = dayCell.modelData.date
-                                    if (!dayCell.modelData.inMonth)
-                                        root.displayedMonth = new Date(
-                                            dayCell.modelData.date.getFullYear(),
-                                            dayCell.modelData.date.getMonth(), 1)
+                                    monthPanel.forceActiveFocus(Qt.MouseFocusReason)
+                                    root.chosenDate = dayCell.modelData.date
                                 }
                             }
-                            Behavior on color {
-                                ColorAnimation { duration: Animations.fast }
+                        }
+                    }
+                }
+
+                // Reserve space under the grid instead of squeezing the date
+                // poster. A full day remains scrollable without growing the page.
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 1
+                    color: Theme.hairline
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space3
+                    Kicker {
+                        Layout.alignment: Qt.AlignTop
+                        text: root.selectedEvents.length > 0 ? "Timeline · " + root.selectedEvents.length : "Timeline"
+                    }
+                    Text {
+                        visible: !root.selectedEvents.length
+                        Layout.fillWidth: true
+                        text: "Nothing scheduled"
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                    }
+                    ListView {
+                        id: timeline
+                        objectName: "calendar-timeline"
+                        visible: count > 0
+                        readonly property int rowHeight: Config.island.expandedPixelSize(Theme.textSmall, false) + 8
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: rowHeight * Math.min(count, 3)
+                        model: root.selectedEvents
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        activeFocusOnTab: count > 3
+                        keyNavigationEnabled: true
+                        T.ScrollBar.vertical: IslandScrollBar {}
+                        WheelScrollHandler { scrollArea: timeline }
+
+                        delegate: RowLayout {
+                            required property var modelData
+                            required property int index
+                            width: timeline.width - Theme.space2
+                            height: timeline.rowHeight
+                            spacing: Theme.space2
+
+                            Rectangle {
+                                Layout.preferredWidth: 5
+                                Layout.preferredHeight: 5
+                                radius: 2.5
+                                color: Theme.primary
+                            }
+                            Text {
+                                Layout.preferredWidth: Config.island.expandedPixelSize(48, false)
+                                text: root.eventTime(modelData)
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                color: Theme.surfaceVariantText
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                font.features: { "tnum": 1 }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.eventTitle(modelData)
+                                textFormat: Text.PlainText
+                                color: timeline.activeFocus && index === timeline.currentIndex
+                                    ? Theme.primary : Theme.surfaceText
+                                elide: Text.ElideRight
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
                             }
                         }
                     }
