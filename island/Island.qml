@@ -289,19 +289,27 @@ PanelWindow {
                 : (Theme.dark ? 0.62 : 0.48)),
             Qt.alpha(powerPulseColor, powerPulse * 0.82))
 
+        // Reach the page's empty margins sooner on expansion. Keep the full
+        // settling time, and the existing curve for hover, OSDs and closing.
+        readonly property int sizeEasing: islandController.expandedActive
+            ? Easing.OutQuint : Animations.emphasizedEase
+        // Switching pages moves a much shorter distance than opening the
+        // Island. A full opening morph here holds a ready page behind the clip.
+        readonly property int sizeDuration: islandController.expandedActive && expandedFrame.presented
+            ? Math.round(Animations.fast * 0.6) : Config.animations.surfaceMorph
         Behavior on bodyWidth {
             enabled: islandController.visualState !== islandController.notification
             NumberAnimation {
-                duration: Config.animations.surfaceMorph
-                easing.type: Animations.emphasizedEase
+                duration: surface.sizeDuration
+                easing.type: surface.sizeEasing
             }
         }
         Behavior on height {
             enabled: !islandController.expandedDetailTransitionActive
                 && islandController.visualState !== islandController.notification
             NumberAnimation {
-                duration: Config.animations.surfaceMorph
-                easing.type: Animations.emphasizedEase
+                duration: surface.sizeDuration
+                easing.type: surface.sizeEasing
             }
         }
 
@@ -379,6 +387,9 @@ PanelWindow {
                 // The surface clips its children while growing. Fade in only
                 // once that clip is inside the page's empty outer margins.
                 id: expandedFrame
+                property bool presented: false
+                onEnabledChanged: if (enabled) presented = true
+                onVisibleChanged: if (!visible) presented = false
                 readonly property bool fitsSurface:
                     surface.bodyWidth >= (width - 2 * Theme.space3) * scale
                     && surface.height >= (height - Theme.space3) * scale

@@ -502,6 +502,31 @@ def check_hidden_timers(island, evaluate, expect):
     expect(wallpaper, 'backendState === "ready" && !healthTimer.running && !busy')
 
 
+def check_island_transitions(engine, screen, evaluate, expect, wait_for):
+    """Exercise the outer Island with the compositor and desktop services stubbed."""
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "island/Island.qml")))
+    window = component.createWithInitialProperties({"screen": screen, "width": 800, "height": 550})
+    if window is None:
+        raise AssertionError(component.errorString())
+    try:
+        # The PanelWindow stub has no compositor to parent visual children.
+        evaluate(window, "contentItem.width = width; contentItem.height = height; surface.parent = contentItem")
+        expect(window, "!hoverContent.item && !expandedFrame.presented")
+        evaluate(window, "islandController.enter()")
+        expect(window, "hoverContent.item !== null && hoverContent.measuredWidth > 0")
+        evaluate(window, 'islandController.leave(); islandController.openPage("control-center")')
+        expect(window, "surface.sizeDuration === Config.animations.surfaceMorph")
+        wait_for(window, "expandedFrame.enabled && expandedFrame.presented && !hoverContent.item")
+        evaluate(window, 'islandController.openPage("settings")')
+        expect(window, "surface.sizeDuration < Config.animations.surfaceMorph")
+        wait_for(window, "expandedFrame.enabled && expandedFrame.opacity === 1")
+        evaluate(window, "islandController.dismiss(true)")
+        expect(window, "surface.sizeDuration === Config.animations.surfaceMorph")
+        wait_for(window, "!expandedFrame.visible && !expandedFrame.presented")
+    finally:
+        window.deleteLater()
+
+
 def check_clipboard_previews(engine, screen, evaluate, expect):
     """Feed the real panel synthetic rows without touching the clipboard."""
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "panels/ClipboardPanel.qml")))
@@ -768,6 +793,7 @@ def check_expansion(engine, problems):
         expect(metrics, "!consumerVisible && !temperatureTimer.running && !storageTimer.running")
 
         check_hidden_timers(island, evaluate, expect)
+        check_island_transitions(engine, island, evaluate, expect, wait_for)
 
     except AssertionError as error:
         problems.append("Island expansion: " + str(error))
