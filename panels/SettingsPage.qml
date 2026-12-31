@@ -292,6 +292,20 @@ Item {
                                         Keys.onEnterPressed: root.section = modelData.id
                                         Keys.onSpacePressed: root.section = modelData.id
 
+                                        // The current section is marked in
+                                        // shape as well as fill and weight,
+                                        // so it reads without colour.
+                                        Rectangle {
+                                            visible: root.section === modelData.id
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 3
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 3
+                                            height: 16
+                                            radius: 1.5
+                                            color: Theme.primary
+                                        }
+
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: Theme.space2

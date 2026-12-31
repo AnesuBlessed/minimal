@@ -17,6 +17,7 @@ Item {
     // Bars move only while this is true and the ring is visible.
     property bool active: true
     readonly property bool live: visible && active && MediaService.playing
+        && !Config.appearance.reducedMotion
 
     readonly property int count: 48
     readonly property real centre: Math.min(width, height) / 2

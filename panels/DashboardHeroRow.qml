@@ -33,75 +33,88 @@ RowLayout {
         return hours < 24 ? hours + "h" : Math.floor(hours / 24) + "d"
     }
 
-    // Date as a small poster, echoing the Calendar page and the lock
-    // screen: a big day number (Bebas Neue) fading out towards the bottom,
-    // with the weekday, month and week laid over its right half. The header
-    // shows the time.
+    // Keep the clock and week in their own column beside the day poster.
     DashboardCard {
         id: dateCard
         Layout.preferredWidth: 196
         Layout.fillHeight: true
-        accessibleName: "Open calendar, " + Qt.formatDate(ShellState.now, "dddd d MMMM")
+        accessibleName: "Open calendar, " + ShellState.time + ", "
+            + Qt.formatDate(ShellState.now, "dddd d MMMM")
         onActivated: root.pageRequested("calendar")
 
         Item {
             id: poster
             anchors.fill: parent
-            anchors.margins: Theme.space3 + 2
+            anchors.leftMargin: Theme.space3
+            anchors.rightMargin: Theme.space3
+            anchors.topMargin: Theme.space2
+            anchors.bottomMargin: Theme.space2
             clip: true
-
-            // Sized to the card's height and centred on the digits' ink.
-            readonly property real numberSize: Math.min(
-                Config.island.expandedPixelSize(120, false), height / 0.76)
 
             PosterNumber {
                 id: dayNumber
-                x: -Math.round(poster.numberSize * 0.02)
-                y: Math.round((poster.height - height) / 2)
+                anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDate(ShellState.now, "dd")
-                pixelSize: poster.numberSize
+                pixelSize: Math.max(1, Math.min(poster.width * 0.45, poster.height * 0.92))
+                stretch: 1.32
                 fadeFrom: 0.3
                 fadeTo: 1
-                color: Qt.alpha(Theme.primary, Theme.dark ? 0.62 : 0.5)
+                color: Qt.alpha(Theme.primary, Theme.dark ? 0.72 : 0.58)
             }
 
-            ColumnLayout {
-                anchors.left: parent.left
-                anchors.leftMargin: Math.round(dayNumber.implicitWidth * 0.6)
+            // The hero row is fixed at 104 logical pixels. Bound the four
+            // lines as a group even at large text scales and in 12-hour mode.
+            Column {
+                id: dateLines
+                objectName: "dashboard-date-lines"
+                anchors.left: dayNumber.right
+                anchors.leftMargin: Theme.space2
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: Math.round(poster.numberSize * 0.04)
-                spacing: 1
+                height: Math.min(84, parent.height)
 
-                Text {
-                    Layout.fillWidth: true
-                    text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
+                component Line: Text {
+                    width: parent.width
+                    verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.Fit
+                    minimumPixelSize: 9
+                    maximumLineCount: 1
                     color: Theme.surfaceVariantText
                     elide: Text.ElideRight
+                }
+
+                Line {
+                    objectName: "dashboard-clock"
+                    height: Math.round(dateLines.height * 0.38)
+                    text: ShellState.time
+                    color: Theme.surfaceText
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(28, false)
+                    font.letterSpacing: 0.8
+                    font.features: { "tnum": 1 }
+                }
+                Line {
+                    height: Math.round(dateLines.height * 0.18)
+                    text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
                     font.family: Typefaces.headingSemiBold
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption - 1, false)
                     font.weight: Font.DemiBold
-                    font.letterSpacing: 1.5
+                    font.letterSpacing: 1
                 }
-                Text {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: Config.island.expandedPixelSize(24, false)
+                Line {
+                    height: Math.round(dateLines.height * 0.25)
                     text: Qt.formatDate(ShellState.now, "MMMM").toUpperCase()
                     color: Theme.surfaceText
-                    fontSizeMode: Text.HorizontalFit
-                    minimumPixelSize: 11
-                    verticalAlignment: Text.AlignVCenter
                     font.family: Typefaces.heading
-                    font.pixelSize: Config.island.expandedPixelSize(19, false)
+                    font.pixelSize: Config.island.expandedPixelSize(17, false)
                     font.weight: Font.Bold
                     font.letterSpacing: 0.6
                 }
-                Text {
-                    Layout.fillWidth: true
+                Line {
+                    objectName: "dashboard-week"
+                    height: Math.floor(dateLines.height * 0.19)
                     text: Qt.formatDate(ShellState.now, "yyyy") + "  ·  Week "
                         + root.isoWeek(ShellState.now)
-                    color: Theme.surfaceVariantText
-                    elide: Text.ElideRight
                     font.family: Typefaces.soft
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption + 1, false)
                 }

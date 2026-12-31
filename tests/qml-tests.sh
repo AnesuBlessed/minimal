@@ -292,6 +292,13 @@ else
     skip "qmlformat not found: QML syntax check (pip install PySide6-Essentials)"
 fi
 
+section "no ungated repeating timers"
+# A repeating timer that runs from `running: true` with no gate wakes the
+# shell forever, hidden page or not. tools/island-inventory.py lists every
+# timer, process and loader per file; --check fails on the ungated kind.
+python3 "$ROOT/tools/island-inventory-tests.py"
+python3 "$ROOT/tools/island-inventory.py" --check >/dev/null
+
 section "PySide6 behavioral tests"
 if python3 -c 'import PySide6.QtQml' >/dev/null 2>&1; then
     LC_ALL=C.UTF-8 python3 "$ROOT/tools/qml-settings-tests.py"

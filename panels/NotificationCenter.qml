@@ -16,9 +16,25 @@ Item {
         const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
         if (timestamp >= start)
             return "Today"
-        if (timestamp >= start - 86400000)
+        if (timestamp >= new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime())
             return "Yesterday"
         return "Earlier"
+    }
+
+    // A stack ends at the next app or date heading. Only its first
+    // card scans ahead, so a long burst does not repeat work per row.
+    function appRunLength(index: int, group: string): int {
+        const history = NotificationService.history
+        const app = history[index]?.appName || ""
+        let count = 1
+        while (index + count < history.length) {
+            const next = history[index + count]
+            if ((next?.appName || "") !== app
+                    || dayGroup(next?.timestamp || 0, ShellState.now) !== group)
+                break
+            count++
+        }
+        return count
     }
 
     // Opening the center is the "seen" moment: the bell/chip clear here.
@@ -150,6 +166,7 @@ Item {
                     entry: historyRow.modelData
                     continued: !historyRow.startsGroup && !!historyRow.previous
                         && (historyRow.previous.appName || "") === (historyRow.modelData?.appName || "")
+                    groupSize: continued ? 1 : root.appRunLength(historyRow.index, historyRow.group)
                 }
             }
 

@@ -73,6 +73,8 @@ Item {
     // section id fell through to the "unknown section" header, which rendered
     // a titled but completely blank panel.
     property string settingsSection: "appearance"
+    // Per output. Only the chosen day survives page and tab eviction.
+    readonly property var calendarState: ({ date: null })
     readonly property bool overviewOpen: page === "overview"
     readonly property bool notificationsOpen: page === "notifications"
     readonly property bool captureOpen: page === "capture"
@@ -384,6 +386,7 @@ Item {
                 // "visible" while its Loader is hidden.
                 onLoaded: {
                     item.visible = Qt.binding(() => root.insightOpen)
+                    item.calendarState = root.calendarState
                     item.selectedPage = Qt.binding(() => root.page)
                     item.pageRequested.connect(page => root.pageSelected(page))
                 }

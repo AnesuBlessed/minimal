@@ -332,6 +332,9 @@ Item {
         color: Theme.surfaceVariantText
         font.family: Config.appearance.fontFamily
         font.pixelSize: Config.island.expandedPixelSize(11, false)
+        // Every reading on an instrument panel is tabular: numbers that
+        // change in place must not make the line breathe around them.
+        font.features: { "tnum": 1 }
     }
 
     component RateReading: ColumnLayout {
