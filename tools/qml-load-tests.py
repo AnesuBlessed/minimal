@@ -671,7 +671,7 @@ def check_island_pages(engine, window, evaluate, expect, wait_for):
     media.setWidth(740)
     expect(media, "spectrumHolding")
     evaluate(media, 'SettingsStore.setValue("appearance", "reducedMotion", true)')
-    expect(media, "!spectrumHolding && !AudioSpectrum.wanted")
+    expect(media, "spectrumHolding && AudioSpectrum.wanted")
     evaluate(media, 'SettingsStore.setValue("appearance", "reducedMotion", false)')
     evaluate(service, "activePlayer.playbackState = MprisPlaybackState.Paused")
     expect(media, "!spectrumHolding && !AudioSpectrum.wanted")

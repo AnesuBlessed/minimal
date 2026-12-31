@@ -38,7 +38,6 @@ Item {
     // only while it can be seen and music is playing, so the generator's
     // timer stops when the page hides or the music pauses.
     readonly property bool spectrumLive: waveform.visible && MediaService.playing
-        && !Config.appearance.reducedMotion
     property bool spectrumHolding: false
     function updateSpectrumHold(): void {
         const want = spectrumLive
@@ -298,8 +297,7 @@ Item {
                 }
 
                 // The waveform: one bar per spectrum band, in the cover's
-                // colour. It settles to a dotted line when paused or when
-                // reduced motion stills the spectrum.
+                // colour. It settles to a dotted line when paused.
                 Item {
                     id: waveform
                     Layout.fillWidth: true
