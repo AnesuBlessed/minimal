@@ -78,6 +78,39 @@ Item {
             displayedMonth.getMonth() + offset, 1)
     }
 
+    // Keyboard selection walks by day or week and keeps the visible month
+    // on the selected day, exactly as tapping an out-of-month cell does.
+    function shiftSelected(days): void {
+        const next = new Date(selectedDate.getFullYear(), selectedDate.getMonth(),
+            selectedDate.getDate() + days)
+        selectedDate = next
+        if (next.getMonth() !== displayedMonth.getMonth()
+                || next.getFullYear() !== displayedMonth.getFullYear())
+            displayedMonth = new Date(next.getFullYear(), next.getMonth(), 1)
+    }
+
+    // Entries arrive in whatever shape a future calendar source produces:
+    // a plain title, or an object with title/summary, an optional time and
+    // an optional date. Anything without a date counts for the selected
+    // day, matching the count this page has always shown.
+    function eventTitle(entry): string {
+        if (typeof entry === "string")
+            return entry
+        return entry?.title || entry?.summary || "Event"
+    }
+    function eventTime(entry): string {
+        if (!entry || typeof entry !== "object")
+            return ""
+        const raw = entry.time || entry.start || ""
+        return raw ? String(raw) : ""
+    }
+    readonly property var selectedEvents: root.events.filter(entry => {
+        if (!entry || typeof entry !== "object" || !entry.date)
+            return true
+        const when = new Date(entry.date)
+        return Number.isFinite(when.getTime()) && sameDay(when, selectedDate)
+    })
+
     function returnToToday(): void {
         selectedDate = new Date(ShellState.now.getFullYear(),
             ShellState.now.getMonth(), ShellState.now.getDate())
@@ -247,14 +280,59 @@ Item {
                     font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall + 1, false)
                     font.weight: Font.Medium
                 }
-                // Shown only once a calendar source fills `events`.
-                Text {
-                    visible: root.events.length > 0
+                // The selected day's timeline. Until a calendar source
+                // fills `events` it is an honest empty state: the day's
+                // facts above (sun, weekend, year) are what a date with
+                // nothing in it still has to say.
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: root.events.length === 1 ? "1 event" : root.events.length + " events"
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    spacing: Theme.space1
+
+                    Kicker { text: "Timeline" }
+                    Repeater {
+                        model: Math.min(root.selectedEvents.length, 4)
+                        delegate: RowLayout {
+                            required property int index
+                            readonly property var entry: root.selectedEvents[index]
+                            Layout.fillWidth: true
+                            spacing: Theme.space2
+
+                            Rectangle {
+                                Layout.preferredWidth: 5
+                                Layout.preferredHeight: 5
+                                Layout.alignment: Qt.AlignTop | Qt.AlignHCenter
+                                Layout.topMargin: 4
+                                radius: 2.5
+                                color: Theme.primary
+                            }
+                            Text {
+                                Layout.preferredWidth: 44
+                                visible: text.length > 0
+                                text: root.eventTime(entry)
+                                color: Theme.surfaceVariantText
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                                font.features: { "tnum": 1 }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: root.eventTitle(entry)
+                                color: Theme.surfaceText
+                                elide: Text.ElideRight
+                                font.family: Config.appearance.fontFamily
+                                font.pixelSize: Config.island.expandedPixelSize(Theme.textSmall, false)
+                            }
+                        }
+                    }
+                    Text {
+                        visible: root.selectedEvents.length === 0
+                        Layout.fillWidth: true
+                        text: "Nothing scheduled"
+                        color: Theme.surfaceVariantText
+                        elide: Text.ElideRight
+                        font.family: Typefaces.soft
+                        font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)
+                    }
                 }
 
                 Rectangle {
@@ -283,12 +361,36 @@ Item {
         }
 
         Rectangle {
+            id: monthPanel
             Layout.fillWidth: true
             Layout.fillHeight: true
             radius: Theme.radiusLarge
             color: Theme.fillSubtle
-            border.width: Config.island.expandedItemBordersEnabled ? 1 : 0
-            border.color: Theme.hairline
+            border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
+            border.color: activeFocus ? Theme.primary : Theme.hairline
+            activeFocusOnTab: true
+            Accessible.role: Accessible.StaticText
+            Accessible.name: Qt.formatDate(root.displayedMonth, "MMMM yyyy")
+            Accessible.description: "Arrow keys move the selected day, Home returns to today"
+            Keys.onLeftPressed: root.shiftSelected(-1)
+            Keys.onRightPressed: root.shiftSelected(1)
+            Keys.onUpPressed: root.shiftSelected(-7)
+            Keys.onDownPressed: root.shiftSelected(7)
+            // Qt's Keys type has no Home/PageUp/PageDown signals; the
+            // generic handler covers them.
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Home) {
+                    root.returnToToday()
+                    event.accepted = true
+                } else if (event.key === Qt.Key_PageUp) {
+                    root.changeMonth(-1)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_PageDown) {
+                    root.changeMonth(1)
+                    event.accepted = true
+                }
+            }
+            Behavior on border.color { ColorAnimation { duration: Animations.fast } }
 
             ColumnLayout {
                 anchors.fill: parent

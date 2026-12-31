@@ -260,7 +260,7 @@ RowLayout {
             }
             Behavior on color { ColorAnimation { duration: Animations.fast } }
             Behavior on border.color { ColorAnimation { duration: Animations.fast } }
-            Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Animations.press; easing.type: Animations.emphasizedEase } }
         }
     }
 }

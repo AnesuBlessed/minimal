@@ -354,12 +354,24 @@ Item {
             }
 
             Text {
+                id: chargingBolt
                 anchors.centerIn: parent
                 visible: gauge.charging
                 text: Icons.zap
                 color: gauge.level > 0.5 ? Theme.foregroundFor(gauge.accent) : Theme.surfaceText
                 font.family: Icons.family
                 font.pixelSize: Math.round(body.height * 0.5)
+                // Charging breathes, slowly and only while it is true: the
+                // pulse stops when the gauge hides, charging ends or
+                // reduced motion asks for stillness.
+                SequentialAnimation on opacity {
+                    running: chargingBolt.visible && gauge.visible && gauge.charging
+                        && !Config.appearance.reducedMotion
+                    loops: Animation.Infinite
+                    NumberAnimation { to: 0.45; duration: Animations.breathe / 2; easing.type: Animations.standardEase }
+                    NumberAnimation { to: 1; duration: Animations.breathe / 2; easing.type: Animations.standardEase }
+                    onStopped: chargingBolt.opacity = 1
+                }
             }
         }
         Rectangle {

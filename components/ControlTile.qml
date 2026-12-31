@@ -19,7 +19,16 @@ Rectangle {
 
     activeFocusOnTab: available
     opacity: available ? 1 : 0.42
+    // Pressed feedback matches the dashboard tiles: a small settle under
+    // the finger, on the shared press timing.
+    property bool pressedNow: false
+    scale: pressedNow && available ? 0.98 : 1
     radius: Theme.radiusMedium
+    Accessible.role: Accessible.Button
+    Accessible.name: title + ": " + detail
+        + (checked ? ", on" : ", off")
+        + (available ? "" : ", unavailable")
+    Accessible.onPressAction: if (available) root.activated()
     // Quiet: state is carried by the icon disc, not by tinting the tile.
     color: tileHover.hovered || activeFocus ? Theme.fillHover : Theme.fillSubtle
     border.width: activeFocus || Config.island.expandedItemBordersEnabled ? 1 : 0
@@ -95,9 +104,14 @@ Rectangle {
         }
     }
 
-    HoverHandler { id: tileHover; enabled: root.available }
+    HoverHandler {
+        id: tileHover
+        enabled: root.available
+        cursorShape: root.available ? Qt.PointingHandCursor : Qt.ArrowCursor
+    }
     TapHandler {
         enabled: root.available
+        onPressedChanged: root.pressedNow = pressed
         onTapped: eventPoint => {
             root.forceActiveFocus()
             const point = eventPoint.position
@@ -126,4 +140,5 @@ Rectangle {
 
     Behavior on color { ColorAnimation { duration: Animations.fast } }
     Behavior on border.color { ColorAnimation { duration: Animations.fast } }
+    Behavior on scale { NumberAnimation { duration: Animations.press; easing.type: Animations.emphasizedEase } }
 }
