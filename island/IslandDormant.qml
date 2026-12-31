@@ -493,7 +493,8 @@ Item {
                 id: bars
                 objectName: "rest-media-bars"
                 readonly property bool animate: root.enabled && root.motionVisible
-                    && visible && MediaService.playing && !Config.appearance.reducedMotion
+                    && bars.visible && root.visible && MediaService.playing
+                    && !Config.appearance.reducedMotion
                 // Sample the three transforms together. A fast display should
                 // not have to repaint the Island at its full refresh rate.
                 property real elapsed: 0
