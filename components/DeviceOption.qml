@@ -34,17 +34,20 @@ Rectangle {
         spacing: Theme.space2
 
         Text {
+            id: deviceIcon
             text: root.busy ? Icons.spinner : root.icon
             color: root.selected ? root.accent : Theme.surfaceVariantText
             font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
             RotationAnimation on rotation {
-                running: root.busy && !Config.appearance.reducedMotion
+                id: busyAnimation
+                running: deviceIcon.visible && root.busy && !Config.appearance.reducedMotion
                 loops: Animation.Infinite
                 from: 0
                 to: 360
                 duration: 900
+                onStopped: deviceIcon.rotation = 0
             }
         }
 

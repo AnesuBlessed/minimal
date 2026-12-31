@@ -760,7 +760,8 @@ Item {
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(10, false)
                                 RotationAnimation on rotation {
-                                    running: !Config.appearance.reducedMotion
+                                    id: scanSpin
+                                    running: scanIcon.visible && !Config.appearance.reducedMotion
                                         && (root.displayedSection === "wifi"
                                             ? NetworkService.scanning
                                             : BluetoothService.discovering)

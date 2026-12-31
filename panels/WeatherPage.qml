@@ -225,16 +225,19 @@ Item {
                                     ? Theme.surfaceText : Theme.surfaceVariantText
                             }
                             Text {
+                                id: refreshIcon
                                 text: WeatherService.loading ? Icons.spinner : Icons.refresh
                                 color: refreshHover.hovered || refreshForecast.activeFocus
                                     ? Theme.surfaceText : Theme.surfaceVariantText
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, true)
                                 RotationAnimation on rotation {
-                                    running: WeatherService.loading
+                                    id: refreshSpin
+                                    running: refreshIcon.visible && WeatherService.loading
                                         && !Config.appearance.reducedMotion
                                     loops: Animation.Infinite
                                     from: 0; to: 360; duration: 900
+                                    onStopped: refreshIcon.rotation = 0
                                 }
                             }
                         }
@@ -500,18 +503,21 @@ Item {
         spacing: Theme.space3
 
         Text {
+            id: loadingIcon
             Layout.alignment: Qt.AlignHCenter
             text: WeatherService.loading ? Icons.spinner : Icons.cloud
             color: Theme.surfaceVariantText
             font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(36, true)
             RotationAnimation on rotation {
-                running: WeatherService.loading
+                id: loadingSpin
+                running: loadingIcon.visible && WeatherService.loading
                     && !Config.appearance.reducedMotion
                 loops: Animation.Infinite
                 from: 0
                 to: 360
                 duration: 900
+                onStopped: loadingIcon.rotation = 0
             }
         }
         Kicker {

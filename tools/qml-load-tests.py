@@ -502,6 +502,43 @@ def check_hidden_timers(island, evaluate, expect):
     expect(wallpaper, 'backendState === "ready" && !healthTimer.running && !busy')
 
 
+def check_busy_animations(engine, island, evaluate, expect, wait_for):
+    """A hidden ancestor should pause busy indicators, even during a request."""
+    for name in ("ConnectivityRow", "DeviceOption", "TextButton"):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / f"components/{name}.qml")))
+        item = component.createWithInitialProperties({"busy": True})
+        if item is None:
+            raise AssertionError(component.errorString())
+        item.setParentItem(island)
+        expect(item, "busyAnimation.running")
+        island.setProperty("visible", False)
+        expect(item, "!busyAnimation.running")
+        island.setProperty("visible", True)
+        expect(item, "busyAnimation.running")
+        item.setProperty("busy", False)
+        expect(item, "!busyAnimation.running")
+        item.deleteLater()
+
+    island.setProperty("page", "weather")
+    wait_for(island, "insightLoader.status === Loader.Ready")
+    insight = evaluate(island, "insightLoader.item")
+    wait_for(insight, "weatherLoader.status === Loader.Ready")
+    page = evaluate(insight, "weatherLoader.item")
+    evaluate(page, "WeatherService.loading = true")
+    expect(page, "loadingSpin.running && !refreshSpin.running")
+    evaluate(page, "WeatherService.available = true")
+    expect(page, "!loadingSpin.running && refreshSpin.running")
+    island.setProperty("visible", False)
+    expect(page, "!loadingSpin.running && !refreshSpin.running && !clockTimer.running")
+    island.setProperty("visible", True)
+    expect(page, "refreshSpin.running && clockTimer.running")
+    evaluate(page, 'SettingsStore.setValue("appearance", "reducedMotion", true)')
+    expect(page, "!loadingSpin.running && !refreshSpin.running && refreshIcon.rotation === 0")
+    evaluate(page, 'SettingsStore.setValue("appearance", "reducedMotion", false)')
+    evaluate(page, "WeatherService.loading = false; WeatherService.available = false")
+    expect(page, "!loadingSpin.running && !refreshSpin.running")
+
+
 def check_expansion(engine, problems):
     """Exercise the real page Loaders with the desktop services stubbed out."""
     def evaluate(item, code):
@@ -617,7 +654,7 @@ def check_expansion(engine, problems):
         network = evaluate(controls, "NetworkService")
         evaluate(network, """
             Networking.devices.values = [{
-                type: DeviceType.Wifi, scannerEnabled: false,
+                type: DeviceType.Wifi, scannerEnabled: true,
                 networks: { values: [
                     { name: "Test", security: WifiSecurityType.Wpa2Psk, signalStrength: 0.8 },
                     { name: "Guest", security: WifiSecurityType.Open, signalStrength: 0.5 }
@@ -627,6 +664,12 @@ def check_expansion(engine, problems):
         evaluate(controls, 'root.toggleSection("wifi")')
         expect(controls, "root.detailModel.length === 2")
         wait_for(controls, "!root.detailTransitionActive")
+        detail = evaluate(controls, "detailLoader.item")
+        expect(detail, "scanSpin.running")
+        detail.setProperty("visible", False)
+        expect(detail, "!scanSpin.running && scanIcon.rotation === 0")
+        detail.setProperty("visible", True)
+        expect(detail, "scanSpin.running")
         # ListView manages its delegates outside the QObject parent chain.
         # Follow visual children to check that only the selected row has an editor.
         fields = """(function editors(item) {
@@ -643,6 +686,7 @@ def check_expansion(engine, problems):
         wait_for(controls, fields + ".length === 0")
         evaluate(controls, "root.resetDetails()")
         evaluate(network, "Networking.devices.values = []")
+        check_busy_animations(engine, island, evaluate, expect, wait_for)
 
         # Each screen can change pages independently. Home should not start
         # temperature monitoring or a PCI scan just to show CPU, RAM and disk.
