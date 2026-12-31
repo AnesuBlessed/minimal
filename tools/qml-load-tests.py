@@ -30,7 +30,7 @@ os.environ["QT_QUICK_BACKEND"] = "software"
 import subprocess  # noqa: E402
 from enum import IntEnum  # noqa: E402
 
-from PySide6.QtCore import Property, QEnum, QLibraryInfo, QObject, QTimer, QUrl, Signal  # noqa: E402
+from PySide6.QtCore import Property, QEnum, QLibraryInfo, QObject, Qt, QTimer, QUrl, Signal  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtQml import (  # noqa: E402
     QmlAttached,
@@ -196,7 +196,14 @@ MODULES = {
     },
     "Quickshell.Services.Mpris": {
         "Mpris!": obj("property QtObject players: QtObject { property var values: [] }"),
-        "MprisPlayer": obj("property bool isPlaying; property int playbackState"),
+        "MprisPlayer": obj("""
+            property bool isPlaying; property int playbackState
+            property real position; property real length
+            property string trackTitle; property string trackArtist
+            property bool canControl; property bool positionSupported
+            signal metadataChanged()
+            signal trackChanged()
+        """),
         "MprisPlaybackState": ENUM.format("Stopped, Playing, Paused"),
         "MprisLoopState": ENUM.format("None, Track, Playlist"),
     },
@@ -621,6 +628,122 @@ def check_busy_animations(engine, island, evaluate, expect, wait_for):
     expect(page, "!loadingSpin.running && !refreshSpin.running")
 
 
+def check_island_pages(engine, window, evaluate, expect, wait_for):
+    """Exercise the pages with overlapping consumers and synthetic content."""
+    components = []
+
+    def page(name, width=740, height=380):
+        component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / f"panels/{name}.qml")))
+        components.append(component)
+        item = component.createWithInitialProperties({"width": width, "height": height})
+        if item is None:
+            raise AssertionError(component.errorString())
+        item.setParentItem(window.contentItem())
+        return item
+
+    # Mirrored outputs can show Battery simultaneously. Closing or replacing
+    # either page must leave the other in control of the history sampler.
+    first = page("BatteryPage")
+    second = page("BatteryPage")
+    battery = evaluate(first, "BatteryService")
+    expect(battery, "historyWanted && historyUsers === 2")
+    first.setVisible(False)
+    expect(battery, "historyWanted && historyUsers === 1")
+    first.setVisible(True)
+    second.setVisible(False)
+    expect(battery, "historyWanted && historyUsers === 1")
+    second.deleteLater()
+    first.deleteLater()
+    wait_for(battery, "!historyWanted && !historySampler.running && historyUsers === 0")
+
+    # A real QML MprisPlayer stub exercises the bindings shared by the cover
+    # ring and the strip. Compact mode still has room for the cover.
+    media = page("MediaPage")
+    service = evaluate(media, "MediaService")
+    evaluate(service, """
+        activePlayer = Qt.createQmlObject(
+            'import Quickshell.Services.Mpris; MprisPlayer { playbackState: MprisPlaybackState.Playing }',
+            root)
+    """)
+    expect(media, "spectrumHolding && AudioSpectrum.wanted")
+    media.setWidth(420)
+    expect(media, "compact && !spectrumHolding")
+    media.setWidth(740)
+    expect(media, "spectrumHolding")
+    evaluate(media, 'SettingsStore.setValue("appearance", "reducedMotion", true)')
+    expect(media, "!spectrumHolding && !AudioSpectrum.wanted")
+    evaluate(media, 'SettingsStore.setValue("appearance", "reducedMotion", false)')
+    evaluate(service, "activePlayer.playbackState = MprisPlaybackState.Paused")
+    expect(media, "!spectrumHolding && !AudioSpectrum.wanted")
+    evaluate(service, "activePlayer.playbackState = MprisPlaybackState.Playing")
+    expect(media, "spectrumHolding && AudioSpectrum.wanted")
+    media.setVisible(False)
+    expect(media, "!spectrumHolding && AudioSpectrum.users === 0")
+    evaluate(service, "activePlayer.destroy(); activePlayer = null")
+    media.deleteLater()
+
+    calendar = page("CalendarPage", 700, 340)
+    evaluate(calendar, """
+        chosenDate = new Date(2028, 0, 31)
+        events = [
+            {date: "2028-02-29", title: "One", time: "08:00"},
+            {start: new Date(2028, 1, 29, 9, 30), title: "Two"},
+            {date: "2028-02-29", title: "Three"},
+            {date: "2028-02-29", title: "Four"},
+            {date: "2028-02-29", title: "Five"},
+            {date: "2028-03-01", title: "Other"},
+            {date: "invalid", title: "Bad date"}
+        ]
+        monthPanel.forceActiveFocus()
+    """)
+    expect(calendar, "monthPanel.activeFocus && !timeline.visible")
+    QTest.keyClick(window, Qt.Key_PageDown)
+    expect(calendar, 'dateKey(selectedDate) === "2028-02-29" && displayedMonth.getMonth() === 1')
+    expect(calendar, "monthCells.some((c, i) => days.itemAt(i).selected && days.itemAt(i).hasEvents)")
+    expect(calendar, 'selectedEvents.length === 5 && eventTime(selectedEvents[1]) === "09:30"')
+    wait_for(calendar, "timeline.visible && timeline.clip && timeline.contentHeight > timeline.height && timeline.height > 0")
+    QTest.keyClick(window, Qt.Key_Right)
+    expect(calendar, 'dateKey(selectedDate) === "2028-03-01" && selectedEvents.length === 1')
+    QTest.keyClick(window, Qt.Key_Down)
+    expect(calendar, 'dateKey(selectedDate) === "2028-03-08" && !timeline.visible')
+    QTest.keyClick(window, Qt.Key_Home)
+    expect(calendar, "selectedIsToday && displayedMonth.getMonth() === ShellState.now.getMonth()")
+    calendar.deleteLater()
+
+    center = page("NotificationCenter")
+    evaluate(center, """
+        const now = ShellState.now
+        const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12)
+        NotificationService.history = ["Notes","Notes","Notes","Mail","Mail"].map((appName, i) => ({
+            id: i + 1, appName, title: "Test", body: "", actions: [],
+            timestamp: (i < 2 ? now : yesterday).getTime()
+        }))
+    """)
+    expect(center, 'appRunLength(0, "Today") === 2 && appRunLength(2, "Yesterday") === 1')
+    expect(center, 'appRunLength(3, "Yesterday") === 2')
+    evaluate(center, "NotificationService.history = []")
+    center.deleteLater()
+
+    weather = page("WeatherPage")
+    evaluate(weather, "WeatherService.available = true")
+    for code, tint in [(61, "water"), (82, "water"), (85, "mint"), (86, "mint"), (95, "primary")]:
+        evaluate(weather, f"WeatherService.weatherCode = {code}")
+        expect(weather, f"Qt.colorEqual(atmosphereTint, Theme.{tint})")
+    evaluate(weather, "WeatherService.available = false")
+    weather.deleteLater()
+
+    hero = page("DashboardHeroRow", 690, 104)
+    for scale, clock in [(100, "true"), (120, "false")]:
+        evaluate(hero, f'SettingsStore.setValue("island", "expandedScale", {scale})')
+        evaluate(hero, f'SettingsStore.setValue("appearance", "use24HourClock", {clock})')
+        wait_for(hero, "dateLines.width > 0 && dateLines.height > 0 && dateLines.implicitHeight > 0")
+        expect(hero, "dateLines.x >= dayNumber.x + dayNumber.width")
+        expect(hero, "dateLines.y >= 0 && dateLines.y + dateLines.implicitHeight <= poster.height")
+    evaluate(hero, 'SettingsStore.setValue("island", "expandedScale", 100)')
+    evaluate(hero, 'SettingsStore.setValue("appearance", "use24HourClock", true)')
+    hero.deleteLater()
+
+
 def check_expansion(engine, problems):
     """Exercise the real page Loaders with the desktop services stubbed out."""
     def evaluate(item, code):
@@ -792,7 +915,30 @@ def check_expansion(engine, problems):
         island.setProperty("active", False)
         expect(metrics, "!consumerVisible && !temperatureTimer.running && !storageTimer.running")
 
+        # A lightweight date survives destruction of both nested Loaders.
+        island.setProperty("page", "calendar")
+        island.setProperty("active", True)
+        wait_for(island, "insightLoader.status === Loader.Ready")
+        insight = evaluate(island, "insightLoader.item")
+        wait_for(insight, "calendarLoader.status === Loader.Ready")
+        evaluate(insight, "calendarLoader.item.chosenDate = new Date(2028, 1, 29)")
+        island.setProperty("active", False)
+        evaluate(island, "evictionTimer.triggered()")
+        wait_for(island, "!insightLoader.item")
+        island.setProperty("active", True)
+        wait_for(island, "insightLoader.status === Loader.Ready")
+        insight = evaluate(island, "insightLoader.item")
+        wait_for(insight, "calendarLoader.status === Loader.Ready")
+        calendar = evaluate(insight, "calendarLoader.item")
+        expect(calendar, 'dateKey(selectedDate) === "2028-02-29"')
+        evaluate(calendar, "returnToToday()")
+        expect(island, "calendarState.date === null")
+        island.setProperty("active", False)
+
         check_hidden_timers(island, evaluate, expect)
+        island.setVisible(False)  # The real outer frame is hidden after the close transition.
+        check_island_pages(engine, window, evaluate, expect, wait_for)
+        island.setVisible(True)
         check_island_transitions(engine, island, evaluate, expect, wait_for)
 
     except AssertionError as error:
@@ -939,6 +1085,9 @@ Item {{
         want = "1|0|true|true|true|0|true"
         if got != want:
             problems.append(f"MediaRing levels: got {got!r}, want {want!r}")
+
+        if check:
+            check.setVisible(False)
 
         check_expansion(engine, problems)
 

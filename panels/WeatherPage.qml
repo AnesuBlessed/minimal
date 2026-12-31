@@ -74,7 +74,7 @@ Item {
     // The page's weather: a quiet wash, chosen by the real condition and
     // whether it is day or night there. One static gradient, recomputed
     // only when the condition itself changes; the readings stay monochrome
-    // on top of it. Rain and snow take the water tone, thunder the primary,
+    // on top of it. Rain uses the water tone, snow uses mint, thunder the primary,
     // a clear night deepens while a clear day warms toward honey.
     readonly property color atmosphereTint: {
         if (!WeatherService.available)
@@ -82,7 +82,7 @@ Item {
         const code = WeatherService.weatherCode
         if (code >= 95)
             return Theme.primary
-        if (code >= 80 || (code >= 51 && code <= 67))
+        if ((code >= 80 && code <= 82) || (code >= 51 && code <= 67))
             return Theme.water
         if ((code >= 71 && code <= 77) || code === 85 || code === 86)
             return Theme.mint

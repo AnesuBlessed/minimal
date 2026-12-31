@@ -11,6 +11,7 @@ Rectangle {
     // The same app again, right below its previous card: the app name is
     // not repeated, so a burst from one app reads as a stack.
     property bool continued: false
+    property int groupSize: 1
     readonly property color accent: entry?.critical ? Theme.error : Theme.surfaceVariantText
     readonly property var visibleActions: NotificationService.visibleActions(entry)
     // Only path-like images are content (album art, screenshots); bare names
@@ -91,9 +92,10 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     text: root.continued ? "" : (root.entry?.appName || "Application")
+                        + (root.groupSize > 1 ? "  ·  " + root.groupSize : "")
                     textFormat: Text.PlainText
                     color: entry?.critical ? Theme.error : Theme.surfaceVariantText
-                    elide: Text.ElideRight
+                    elide: root.groupSize > 1 ? Text.ElideMiddle : Text.ElideRight
                     font.family: Config.appearance.fontFamily
                     font.weight: Font.DemiBold
                     font.pixelSize: Config.island.expandedPixelSize(11, false)
