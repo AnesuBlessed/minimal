@@ -102,7 +102,7 @@ cd ~/minimal
 ```
 
 For a smaller installation, run `./install.sh --lean` in place of
-`./install.sh`. It keeps the shell, Firefox, Thunar and screen recording.
+`./install.sh`. It keeps the shell, Brave, Thunar and screen recording.
 See [package profiles](INSTALL.md#package-profiles) for the omitted extras
 and the trade-off in rebuild time.
 

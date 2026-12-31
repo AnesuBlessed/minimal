@@ -131,8 +131,8 @@ hl.bind(mainMod .. " + SHIFT + C", hl.dsp.exec_cmd(paths.script("clipboard-wipe.
 -- File Manager (Thunar with Phone Cable Sharing Stack)
 hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("thunar"))
 
--- Web Browser (Firefox)
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("firefox"))
+-- Web Browser (Brave)
+hl.bind(mainMod .. " + B", hl.dsp.exec_cmd("brave"))
 
 -- Code Editor (Codium - Dedicated Conflict-Free Keybind)
 hl.bind(mainMod .. " + O", hl.dsp.exec_cmd(shell("codium || code")))

@@ -234,7 +234,7 @@ out=$(bash "$ROOT/scripts/default-apps.sh" check)
 
 section "default apps: every everyday type, and scripts run"
 rm -f "$list"
-for app in org.xfce.mousepad.desktop firefox.desktop; do
+for app in org.xfce.mousepad.desktop brave-browser.desktop; do
     : > "$tmp/data/applications/$app"
 done
 mkdir -p "$XDG_CONFIG_HOME/minimal/scripts"
@@ -243,8 +243,8 @@ printf '[Default Applications]\napplication/x-shellscript=org.xfce.mousepad.desk
 # As on an account from before scripts ran: nothing taken over yet.
 rm -f "$XDG_STATE_HOME/minimal/default-apps-claimed"
 bash "$ROOT/scripts/default-apps.sh" apply
-for want in audio/flac=mpv.desktop application/pdf=firefox.desktop \
-        text/plain=org.xfce.mousepad.desktop x-scheme-handler/https=firefox.desktop \
+for want in audio/flac=mpv.desktop application/pdf=brave-browser.desktop \
+        text/plain=org.xfce.mousepad.desktop x-scheme-handler/https=brave-browser.desktop \
         application/x-shellscript=minimal-run.desktop application/vnd.appimage=minimal-run.desktop; do
     grep -qx "$want;" "$list" || fail "missing default $want"
 done

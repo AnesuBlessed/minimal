@@ -108,7 +108,7 @@ apply_clock() {
 }
 
 # earlyoom acts only when both RAM and swap (zram) are nearly gone. It then
-# prefers Firefox/Chromium content processes and editors, and never picks
+# prefers Brave/Chromium content processes and editors, and never picks
 # the compositor, the shell, the lock screen or the sound server.
 apply_memory() {
     local guard tmp

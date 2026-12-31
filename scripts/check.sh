@@ -98,9 +98,9 @@ log_info "Checking runtime commands..."
 # tests/installer-tests.sh fails if one lists a core command the other does not.
 core_commands=(Hyprland quickshell jq rofi foot wl-copy cliphist)
 # Everything else Minimal uses. A missing optional program is a warning: people
-# remove Firefox, Thunar or a screenshot tool on purpose, and that must not be
+# remove Brave, Thunar or a screenshot tool on purpose, and that must not be
 # reported as a failed installation.
-optional_commands=(hyprctl thunar firefox zenity awww grim slurp wf-recorder
+optional_commands=(hyprctl thunar brave zenity awww grim slurp wf-recorder
     magick hyprlock hypridle brightnessctl playerctl notify-send sddm wpctl pactl
     pavucontrol)
 missing_core=0
