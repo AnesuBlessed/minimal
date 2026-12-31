@@ -64,15 +64,15 @@ cache_dir=$LOCK_DIR
 cache="$cache_dir/minimal-lock-env-cache"
 stamp="$cache_dir/minimal-lock-env-stamp"
 # Read through symlinks before computing the layout, so a concurrent edit
-# invalidates the next lookup. Keep nanoseconds and the delimiter in stat's
-# output. Missing inputs (often the monitor stamp) produce no field.
-env_key=$(LC_ALL=C stat -L --printf='%.9Y:' -- "$settings" "$palette" \
+# invalidates the next lookup. %y keeps nanoseconds even on implementations
+# that round %.9Y. Separate cache fields with | since %y includes spaces.
+env_key=$(LC_ALL=C stat -L --printf='%y:' -- "$settings" "$palette" \
     "$monitors_conf" "$stamp" 2>/dev/null) || :
 env_cache_ok=false
 # The layout tests vary monitors through a mock without a compositor to touch
 # the stamp, so never reuse a cached scale in that harness.
 if [ -z "${MOCK_MONITORS:-}" ] && [ -r "$cache" ]; then
-    read -r ck cr cc cs ca < "$cache" || true
+    IFS='|' read -r ck cr cc cs ca < "$cache" || true
     if [ -n "$env_key" ] && [ "$ck" = "$env_key" ]; then
         case $cr in true|false) reduced=$cr ;; esac
         case $cc in 12|24) MINIMAL_LOCK_CLOCK=$cc ;; esac
@@ -103,7 +103,7 @@ EOF
         env_tmp=
         [ -n "$env_key" ] && env_tmp=$(umask 077; mktemp "$cache.XXXXXX" 2>/dev/null)
         if [ -n "$env_tmp" ]; then
-            if ! { printf '%s %s %s %s %s\n' "$env_key" "$reduced" "$MINIMAL_LOCK_CLOCK" \
+            if ! { printf '%s|%s|%s|%s|%s\n' "$env_key" "$reduced" "$MINIMAL_LOCK_CLOCK" \
                     "$scale" "$MINIMAL_LOCK_ACCENT" > "$env_tmp" \
                     && mv -f -- "$env_tmp" "$cache"; }; then
                 rm -f -- "$env_tmp"
