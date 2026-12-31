@@ -81,11 +81,12 @@ PanelWindow {
         fullscreen: HyprlandService.trueFullscreenOn(
             window.monitor?.activeWorkspace)
         mediaVisible: MediaService.hoverVisible && Config.island.hoverShowMedia
-        // Attached shoulders occupy up to 22 px on each side.
+        // Until the row is built, reserve its configured width. The row can
+        // grow to fit the chosen slots, leaving room for attached shoulders.
         hoverContentWidth: window.screenWidth > 0
-            ? Math.min(hoverContent.implicitWidth, Math.max(1, window.screenWidth
+            ? Math.min(hoverContent.measuredWidth, Math.max(1, window.screenWidth
                 - (Config.appearance.islandAttached ? 44 : 0)))
-            : hoverContent.implicitWidth
+            : hoverContent.measuredWidth
         recordingActive: CaptureService.recording
         availableExpandedWidth: window.screenWidth > 0
             ? Math.max(1, window.screenWidth - (Config.appearance.islandAttached ? 44 : 0)) : 0
@@ -183,10 +184,11 @@ PanelWindow {
     }
     readonly property real notificationHeadHeight: Config.island.dormantHeight
         + Config.island.restHeightIncrease
+    readonly property real restingShoulders: Config.appearance.islandAttached
+        ? 2 * Math.min(22, Math.max(12, notificationHeadHeight * 0.46)) : 0
     readonly property real notificationHeadWidth: Math.min(Config.island.mediaWidth,
         Math.max(Config.island.dormantWidth, Config.island.restMinimumWidth))
-        + (Config.appearance.islandAttached
-            ? 2 * Math.min(22, Math.max(12, notificationHeadHeight * 0.46)) : 0)
+        + restingShoulders
     mask: Region {
         item: window.notificationInput || window.parked ? null
             : islandController.revealOnly ? revealTarget : surface
@@ -343,20 +345,24 @@ PanelWindow {
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
 
-            Item {
+            Loader {
+                id: hoverContent
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
+                readonly property real measuredWidth: item?.implicitWidth ?? Config.island.hoverWidth
                 width: islandController.hoverContentWidth
                 height: Config.island.hoverHeight
                     + Config.island.hoverHeightIncrease
                 enabled: !islandController.dismissing
                     && islandController.visualState === islandController.hover
                 opacity: enabled ? 1 : 0
-                IslandHover {
-                    id: hoverContent
-                    anchors.fill: parent
+                // Keep the measured width through the exit fade and while the
+                // editor needs it. Only the visible row should load artwork.
+                active: enabled || opacity > 0
+                    || (window.liveEditActive && window.liveEditMode === "hover")
+                sourceComponent: IslandHover {
                     monitor: window.monitor
-                    artworkActive: parent.enabled || parent.opacity > 0
+                    artworkActive: hoverContent.enabled || hoverContent.opacity > 0
                 }
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
@@ -466,6 +472,8 @@ PanelWindow {
                     && !islandController.notificationDismissing ? 1 : 0
                 NotifyStack {
                     id: notificationStack
+                    visible: parent.enabled || parent.opacity > 0
+                    restSlot: dormantContent.slotKind
                     anchors.fill: parent
                     onOpenHistory: islandController.openPage("notifications")
                 }
@@ -477,14 +485,15 @@ PanelWindow {
                 }
             }
 
-            Item {
+            Loader {
                 anchors.top: parent.top
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Config.island.osdWidth
                 height: Config.island.osdHeight
                 enabled: islandController.visualState === islandController.screenshot
                 opacity: enabled ? 1 : 0
-                IslandCaptureFeedback { anchors.fill: parent }
+                active: enabled || opacity > 0
+                source: Qt.resolvedUrl("IslandCaptureFeedback.qml")
                 Behavior on opacity { NumberAnimation { duration: Animations.fast } }
             }
 
@@ -534,8 +543,7 @@ PanelWindow {
         visible: islandController.revealOnly && !window.liveEditActive
         x: Math.round((parent.width - width) / 2)
         y: 0
-        width: Config.appearance.islandAttached
-            ? attachedReveal.width : restingBodyWidth
+        width: restingBodyWidth + window.restingShoulders
         height: Config.island.revealHeight
         color: "transparent"
         clip: Config.appearance.islandAttached
@@ -545,93 +553,93 @@ PanelWindow {
                 : islandController.leave()
         }
 
-        Surface {
-            id: revealStrip
-            anchors.fill: parent
-            visible: Config.island.showRevealLip && !islandController.fullscreen
-                && !Config.appearance.islandAttached
-            radius: height / 2
-            solidColor: Qt.alpha(Theme.surfaceContainer, 0.88)
-            solidBorderColor: Qt.alpha(Theme.outlineVariant,
-                Theme.dark ? 0.38 : 0.32)
-        }
-
-        // Show the top slice of the resting attached surface, preserving its
-        // shoulder curves without increasing the reveal target's height.
-        IslandSurface {
-            id: attachedReveal
-            anchors.top: parent.top
+        Loader {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: Config.island.showRevealLip && !islandController.fullscreen
-                && Config.appearance.islandAttached
-            bodyWidth: revealTarget.restingBodyWidth
-            height: Config.island.dormantHeight
-                + Config.island.restHeightIncrease
-            attached: true
-            radius: Theme.radiusLarge
-            outlineWidth: Config.island.borderEnabled
-                ? Config.island.borderThickness : 0
-            compactGlass: 1
-            fillColor: Qt.alpha(Theme.surfaceContainer, 0.88)
-            outlineColor: Qt.alpha(Theme.outlineVariant,
-                Theme.dark ? 0.38 : 0.32)
+            active: revealTarget.visible && Config.island.showRevealLip && !islandController.fullscreen
+            sourceComponent: Config.appearance.islandAttached ? attachedReveal : revealStrip
+        }
+        Component {
+            id: revealStrip
+            Surface {
+                width: revealTarget.width
+                height: revealTarget.height
+                radius: height / 2
+                solidColor: Qt.alpha(Theme.surfaceContainer, 0.88)
+                solidBorderColor: Qt.alpha(Theme.outlineVariant,
+                    Theme.dark ? 0.38 : 0.32)
+            }
+        }
+        // Clip the resting surface to the top slice, keeping the same shoulders.
+        Component {
+            id: attachedReveal
+            IslandSurface {
+                bodyWidth: revealTarget.restingBodyWidth
+                height: window.notificationHeadHeight
+                attached: true
+                radius: Theme.radiusLarge
+                outlineWidth: Config.island.borderEnabled
+                    ? Config.island.borderThickness : 0
+                compactGlass: 1
+                fillColor: Qt.alpha(Theme.surfaceContainer, 0.88)
+                outlineColor: Qt.alpha(Theme.outlineVariant,
+                    Theme.dark ? 0.38 : 0.32)
+            }
         }
     }
 
-    IslandSurface {
-        id: liveEditPreview
-        visible: window.liveEditActive
+    // The editor is the only place that needs a second full preview surface.
+    Loader {
+        anchors.horizontalCenter: parent.horizontalCenter
+        active: window.liveEditActive
         enabled: false
-        x: Math.round((parent.width - width) / 2)
-        y: 0
-        bodyWidth: window.liveEditMode === "hover"
-            ? islandController.hoverContentWidth
-            : Math.max(Config.island.dormantWidth,
-                Config.island.restMinimumWidth)
-        height: window.liveEditPreviewHeight
-        attached: Config.appearance.islandAttached
-        radius: Theme.radiusLarge
-        outlineWidth: Config.island.borderEnabled
-            ? Config.island.borderThickness : 0
-        compactGlass: window.liveEditMode === "rest" ? 1 : 0
-        fillColor: Qt.alpha(Theme.surfaceContainer,
-            Config.appearance.surfaceOpacity)
-        outlineColor: Qt.alpha(Theme.outlineVariant,
-            Theme.dark ? 0.62 : 0.48)
-        opacity: visible ? 1 : 0
-
-        // A second resting/hover island exists only while Settings edits
-        // the island live; it used to be built at startup and kept for good.
-        Loader {
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.horizontalCenter: parent.horizontalCenter
-            width: liveEditPreview.bodyWidth
-            active: window.liveEditActive
-            sourceComponent: window.liveEditMode === "hover" ? hoverPreview : restPreview
-        }
-        Component {
-            id: restPreview
-            IslandDormant {}
-        }
-        Component {
-            id: hoverPreview
-            IslandHover { monitor: window.monitor }
-        }
-
-        Behavior on bodyWidth {
-            NumberAnimation {
-                duration: Config.animations.surfaceMorph
-                easing.type: Animations.emphasizedEase
-            }
-        }
-        Behavior on height {
-            NumberAnimation {
-                duration: Config.animations.surfaceMorph
-                easing.type: Animations.emphasizedEase
-            }
-        }
+        opacity: active ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Animations.normal } }
+        sourceComponent: IslandSurface {
+            id: liveEditPreview
+            bodyWidth: window.liveEditMode === "hover"
+                ? islandController.hoverContentWidth
+                : Math.max(Config.island.dormantWidth,
+                    Config.island.restMinimumWidth)
+            height: window.liveEditPreviewHeight
+            attached: Config.appearance.islandAttached
+            radius: Theme.radiusLarge
+            outlineWidth: Config.island.borderEnabled
+                ? Config.island.borderThickness : 0
+            compactGlass: window.liveEditMode === "rest" ? 1 : 0
+            fillColor: Qt.alpha(Theme.surfaceContainer,
+                Config.appearance.surfaceOpacity)
+            outlineColor: Qt.alpha(Theme.outlineVariant,
+                Theme.dark ? 0.62 : 0.48)
+
+            Loader {
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: liveEditPreview.bodyWidth
+                sourceComponent: window.liveEditMode === "hover" ? hoverPreview : restPreview
+            }
+            Component {
+                id: restPreview
+                IslandDormant {}
+            }
+            Component {
+                id: hoverPreview
+                IslandHover { monitor: window.monitor }
+            }
+
+            Behavior on bodyWidth {
+                NumberAnimation {
+                    duration: Config.animations.surfaceMorph
+                    easing.type: Animations.emphasizedEase
+                }
+            }
+            Behavior on height {
+                NumberAnimation {
+                    duration: Config.animations.surfaceMorph
+                    easing.type: Animations.emphasizedEase
+                }
+            }
+        }
     }
 
     Connections {

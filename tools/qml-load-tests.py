@@ -502,6 +502,31 @@ def check_hidden_timers(island, evaluate, expect):
     expect(wallpaper, 'backendState === "ready" && !healthTimer.running && !busy')
 
 
+def check_notification_head(engine, island, evaluate, expect):
+    """The temporary notification head mirrors even short-lived resting states."""
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "island/NotifyStack.qml")))
+    stack = component.createWithInitialProperties({
+        "width": 460, "height": 300, "visible": False, "restSlot": "charging",
+    })
+    if stack is None:
+        raise AssertionError(component.errorString())
+    stack.setParentItem(island)
+    expect(stack, "!notificationHead.item")
+    stack.setProperty("visible", True)
+    expect(stack, "notificationHead.item !== null")
+    head = evaluate(stack, "notificationHead.item")
+    expect(head, 'restingContent.slotKind === "charging"')
+    stack.setProperty("restSlot", "media")
+    expect(head, 'restingContent.slotKind === "media"')
+    evaluate(stack, 'SettingsStore.setValue("island", "autoHide", true)')
+    expect(stack, "detached && !notificationHead.item")
+    evaluate(stack, 'SettingsStore.setValue("island", "autoHide", false)')
+    expect(stack, "notificationHead.item !== null")
+    stack.setProperty("visible", False)
+    expect(stack, "!notificationHead.item")
+    stack.deleteLater()
+
+
 def check_busy_animations(engine, island, evaluate, expect, wait_for):
     """A hidden ancestor should pause busy indicators, even during a request."""
     for name in ("ConnectivityRow", "DeviceOption", "TextButton"):
@@ -686,6 +711,7 @@ def check_expansion(engine, problems):
         wait_for(controls, fields + ".length === 0")
         evaluate(controls, "root.resetDetails()")
         evaluate(network, "Networking.devices.values = []")
+        check_notification_head(engine, island, evaluate, expect)
         check_busy_animations(engine, island, evaluate, expect, wait_for)
 
         # Each screen can change pages independently. Home should not start

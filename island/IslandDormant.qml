@@ -60,7 +60,8 @@ Item {
     readonly property var rainSoon: upcomingPrecipitation(
         WeatherService.hourlyForecast, WeatherService.weatherCode)
 
-    readonly property string slotKind: CaptureService.countdownRemaining > 0 ? "countdown"
+    // A temporary notification head can mirror the resting slot directly.
+    property string slotKind: CaptureService.countdownRemaining > 0 ? "countdown"
         : CaptureService.recording ? "recording"
         : batteryCritical ? "battery"
         : MediaService.playing ? "media"
