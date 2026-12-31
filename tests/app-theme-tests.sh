@@ -135,6 +135,12 @@ env XDG_STATE_HOME="$pal/state" XDG_DATA_HOME="$pal/data" FAKE_SETTINGS="$pal/se
     bash "$root/scripts/app-theme.sh" icons >/dev/null
 grep -q 'stroke="#7bd3ff"' "$pal_live/scalable/mimetypes/text-x-generic.svg"
 grep -qx "'Tela-circle-dracula'" "$pal/settings/icon-theme"
+# The icons subcommand also refreshes the live link on its own, so a pull
+# plus 'icons' updates Thunar's icons without a full apply/update cycle.
+rm -f -- "$pal/data/icons/minimal-lucide"
+env XDG_STATE_HOME="$pal/state" XDG_DATA_HOME="$pal/data" FAKE_SETTINGS="$pal/settings" \
+    bash "$root/scripts/app-theme.sh" icons >/dev/null
+[[ $(readlink "$pal/data/icons/minimal-lucide") == "$pal_live" ]]
 # Refuse symlinked state and leave its target untouched.
 mkdir -p "$tmp/unsafe/minimal" "$tmp/target"
 ln -s "$tmp/target" "$tmp/unsafe/minimal/app-theme"

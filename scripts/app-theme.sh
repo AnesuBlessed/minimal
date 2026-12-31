@@ -3,8 +3,9 @@
 # (Adwaita-dark plus a translucent Thunar) and the launcher's icon theme.
 # Does not edit existing GTK/Qt config files.
 # 'disable' restores GSettings only if they still contain Minimal's values.
-# 'icons' only rebuilds the generated wallpaper-tinted icon theme (used by
-# export-theme.sh after a palette change); it touches no settings.
+# 'icons' only rebuilds the generated wallpaper-tinted icon theme and
+# refreshes its link (used by export-theme.sh after a palette change, and
+# standalone to refresh icons without a full update); no settings change.
 set -u
 umask 077
 command=${1:-apply}
@@ -233,6 +234,7 @@ restore_qt() {
 }
 if [[ $command == icons ]]; then
     build_live_icon_theme || true
+    icon_link || true
     exit 0
 fi
 if [[ $command == disable ]]; then
