@@ -1,11 +1,15 @@
 # Minimal optimization tracker
 
-**30 December 2026 · `perf/extreme-isolation` · latest GPU memory samples on `7e110a1`**
+**31 December 2026 · [Island assignment](docs/island-handoff/TASK.md) · [Baseline report](docs/island-handoff/optimization-phase5.md) · [Implementation report](docs/island-handoff/REPORT.md)**
 
 Keep the desktop responsive on low-end hardware with the usual visuals, motion and
 features enabled. The first priority is **consistent fresh idle shell memory at or
-below 80 MiB**. The branch reached that goal in two of four hardware runs.
-The comparison used `main` at `8b1ea10`. The changes have yet to reach the live desktop.
+below 80 MiB**. The latest two GPU readings were 81.01 and 80.41 MiB.
+Settings first visibility improved from 233 to 206.5 ms in six paired launches.
+All 30 repeat switches stayed below 80 ms on one ten-page route.
+
+The historical measurements below include comparisons with `main` at `8b1ea10`.
+Use the linked baseline for the latest run conditions and open targets.
 
 ## What still needs work
 
@@ -17,14 +21,14 @@ informed the targets. The automated smoke limits live in [budget.sh](tests/smoke
 
 | Priority | Goal | Evidence so far | Next check |
 | --- | --- | --- | --- |
-| 1 | Fresh idle shell ≤80 MiB PSS | First pair of lab runs 75.5 and 72.5 MiB. Five hours later 89.7 and 90.0 MiB. | Repeat both run orders with comparable app loads. Keep every reading and the memory breakdown. A single low reading leaves this open. |
-| 1 | Reduce memory retained after use | 104.1 MiB after three tours, up 30.1 MiB from fresh idle in that set. | Profile which allocations survive closing the panels. Repeat the tour and check for drift over hours with notifications. |
-| 1 | Explain idle task starts | The latest local smoke test measured 503/min against a host limit of 50. A separate minute traced 399 of 496 starts to the installed desktop's audio checks. | Repeat with the lab audio watcher in a test login, check for fallback and identify the remaining activity. Keep the existing limit. |
-| 2 | Settings first visible frame <200 ms | 259.5 → 234 ms in four paired runs from `b72bfb6` to `df27983`. Offscreen construction used 102 ms of CPU. | Measure the request through the first frame showing content, including the opening animation. Check focus, direct section requests and reduced motion. |
-| 2 | Repeat Island page switches <80 ms | Full per-page coverage is missing. | Record first opens, warm switches and returns after eviction for each page. Keep these cases separate. |
-| 2 | Launcher, clipboard and picker layer mapped in <50 ms | Repeat medians met the goal. On `edf9a53` all six first picker opens missed it (median 58.15 ms), while all 48 repeats passed (median 25.8 ms). | Profile the first open on the current branch. Record the first usable content separately from the layer event. |
-| 3 | Foot startup <100 ms | An earlier local series measured 167 ms. | Recheck cold and warm launches on the same configuration through the first usable prompt. |
-| 3 | Lock screen visible in <500 ms | The December audit recorded 657 ms. The lock path has changed since then. | Recheck the visible lock screen on an authorized test login with a recovery path. Record the compositor lock event separately. |
+| 1 | Fresh idle shell ≤80 MiB PSS | Latest readings 81.01 and 80.41 MiB. Earlier pairs ranged from 72.5 to 90.0 MiB. | Alternate run order on comparable hardware. Keep every sample, including huge pages and swap. |
+| 1 | Reduce memory retained after use | Median 111.50 MiB after three tours in the latest pair of runs. An earlier set reached 104.1 MiB under different conditions. | Profile surviving allocations after eviction and check for drift over hours with notifications. |
+| 1 | Explain idle task starts | The headless CI run at `288c342` recorded 41/min against a whole-host limit of 50. An earlier local test recorded 503/min. A separate minute traced 399 of 496 starts to installed audio checks. | Exercise the event watcher and fallback in isolation. Keep host and private-session activity separate. |
+| 2 | Settings first visible frame <200 ms | Median 233 → 206.5 ms in six paired runs. Two of six were under 200 ms. | Check slow requests, direct sections, focus and reduced motion separately. |
+| 2 | Repeat Island page switches <80 ms | 30 of 30 passed on one ten-page route. Slowest repeat was 68 ms. | Rotate routes and loads. Measure the first visit and return after eviction separately. |
+| 2 | Launcher, clipboard and picker layer mapped in <50 ms | Normal picker medians were 55.95 ms on first map and 25.45 ms on repeats. First focused image took 149 ms. | Remeasure all three. Keep mapping, usable content and input separate. |
+| 3 | Foot startup <100 ms | First input reached the Fish binding in 775.3 ms. Median repeat input took 102.2 ms. | Trace configured shell startup through prompt emission and first accepted input. |
+| 3 | Lock screen visible in <500 ms | The December audit recorded 657 ms. A later launcher test reached a mock locker in 36.3 ms. Real visibility remains unverified. | Require a disposable authorized test login and a recovery path for visibility. Time compositor lock separately. |
 
 ### Verification still open
 
@@ -107,16 +111,17 @@ The [wallpaper probe](services/WallpaperService.qml#L390-L399) runs on a 20-seco
 timer only while the backend is unavailable and no operation is in progress.
 The tests use fake processes and file reads. Live CPU cost remains unmeasured.
 
-Use one task folder per handoff. Save `REPORT.md` there with the source revision,
-files changed, exact commands and outcomes, findings, and anything unverified.
-Keep proposed edits with the report for review before integration.
+See the [review of those four tasks](docs/island-handoff/REVIEW.md). For the
+new assignment, keep the [implementation report](docs/island-handoff/REPORT.md)
+on the same branch as the changes. Link each result to reproducible evidence.
 
 ## Evidence
 
-Local measurements live under the ignored `build/` directory in the benchmark
-checkout. See `optimization-phase3.csv` for layer timings, `optimization-phase4.csv`
-and `optimization-phase4.html` for the two GPU sets and idle counts, and
-`settings-comparison.md` for offscreen tests. These files are local to that machine.
+- [Phase 3 timings](docs/island-handoff/optimization-phase3.csv) include layer mapping.
+- [Phase 4 data](docs/island-handoff/optimization-phase4.csv) include two GPU sets,
+  idle counts and the [offscreen Settings comparison](docs/island-handoff/settings-comparison.md).
+- [Phase 5 measurements](docs/island-handoff/optimization-phase5.csv) accompany
+  the [latest analysis](docs/island-handoff/optimization-phase5.md).
 
 Historical references include the [timing goals](https://github.com/AnesuBlessed/minimal/blob/30184c332c0a3a8b5badc99370ce081bac3eab15/PERFORMANCE_PLAN.md#L141-L146),
 [benchmark proposals](https://github.com/AnesuBlessed/minimal/blob/fc30ed8b2007dadbc20f22b351f70c174cf72c00/PERFORMANCE.md#L129-L137)
