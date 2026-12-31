@@ -48,9 +48,22 @@ function __minimal_submit
 end
 
 if status is-interactive
+    # The greeting runs fastfetch (including a package scan) and jq. Show it
+    # once per login — the runtime directory is cleared at logout — so later
+    # terminals reach the prompt immediately. MINIMAL_GREETING=0 disables it.
     function fish_greeting --inherit-variable minimal_scripts
         if isatty stdout
-            MINIMAL_GREETING_SHELL=fish "$minimal_scripts/minimal-fastfetch.sh"
+            set -l show 1
+            test "$MINIMAL_GREETING" = 0; and set show 0
+            set -l marker ""
+            test -n "$XDG_RUNTIME_DIR"; and set marker "$XDG_RUNTIME_DIR/minimal-greeting-shown"
+            if test -n "$marker"; and test -e "$marker"
+                set show 0
+            end
+            if test $show -eq 1
+                test -n "$marker"; and touch "$marker" 2>/dev/null
+                MINIMAL_GREETING_SHELL=fish "$minimal_scripts/minimal-fastfetch.sh"
+            end
         end
     end
     # Match Bash's compact directory view. Keep the separate ll/la/lt tools.

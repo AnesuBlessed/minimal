@@ -129,6 +129,11 @@ PanelWindow {
             Image {
                 anchors.fill: parent
                 source: root.visible ? ManagedImages.url(root.cache + "/minimal/wall.launcher.png", 0) : ""
+                // Decode at the pane's physical size, not the crop's native
+                // size: the banner is generated per monitor, and the pane is
+                // at most half the launcher.
+                sourceSize.width: Math.ceil(width * Math.max(1, Screen.devicePixelRatio || 1))
+                sourceSize.height: Math.ceil(height * Math.max(1, Screen.devicePixelRatio || 1))
                 asynchronous: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop

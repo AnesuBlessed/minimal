@@ -111,6 +111,12 @@ def inventory():
     return [row for row in rows if any(row[k] for k in ("timers", "processes", "loaders", "unbounded_images"))]
 
 
+def unbounded_images(rows):
+    return [f"{row['file']} has {row['unbounded_images']} unbounded image "
+            f"declaration(s) (no sourceSize)"
+            for row in rows if row["unbounded_images"]]
+
+
 def ungated_timers(rows):
     # Match the literal case only, including parenthesized true.
     bad = []
@@ -148,8 +154,12 @@ def main():
         print(f"\nFound {len(bad)} unconditional repeating timers without a stop call.")
         for item in bad:
             print(f"- {item}")
+        loose = unbounded_images(rows)
+        print(f"Found {len(loose)} file(s) with unbounded image declarations.")
+        for item in loose:
+            print(f"- {item}")
     if "--check" in sys.argv:
-        bad = ungated_timers(rows)
+        bad = ungated_timers(rows) + unbounded_images(rows)
         if bad:
             print("\n".join(bad), file=sys.stderr)
             return 1

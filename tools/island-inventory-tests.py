@@ -36,4 +36,7 @@ assert row["loaders"] == row["processes"] == row["unbounded_images"] == 1, row
 assert ungated([row]) == [
     f"inline.qml:{line} timer runs unconditionally" for line in (5, 6, 19)
 ], row["timers"]
+assert module["unbounded_images"]([row]) == [
+    "inline.qml has 1 unbounded image declaration(s) (no sourceSize)"
+], row
 print("QML inventory handles inline timers, nested objects, comments and per-image bounds.")
