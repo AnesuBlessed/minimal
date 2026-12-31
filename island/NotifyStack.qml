@@ -22,33 +22,40 @@ Item {
         : Config.island.dormantHeight + Config.island.restHeightIncrease
             + Config.notifications.cardGap
 
-    IslandSurface {
+    // Match short-lived states (charger connected or music just paused)
+    // even when the notification arrives partway through one.
+    required property string restSlot
+    Loader {
         id: notificationHead
-        visible: !root.detached
-        anchors.top: parent.top
         anchors.horizontalCenter: parent.horizontalCenter
-        bodyWidth: Math.min(root.width, Math.max(Config.island.dormantWidth,
-            Config.island.restMinimumWidth))
-        height: Config.island.dormantHeight + Config.island.restHeightIncrease
-        attached: Config.appearance.islandAttached
-        radius: Theme.radiusLarge
-        fillColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
-        plainMaterial: true
-        outlineWidth: Config.island.borderEnabled
-            && !(NotificationBridge.cards.length > 0
-                && Number(NotificationBridge.cards[0]?.morph || 0) < 0.62)
-            ? Config.island.borderThickness : 0
-        // Keep the familiar resting content visible above the drip instead of
-        // replacing it with an empty bar. The head itself opens history.
-        IslandDormant {
-            anchors.centerIn: parent
-            width: parent.bodyWidth
-            height: parent.height
-            enabled: false
+        visible: !root.detached
+        active: visible
+        sourceComponent: IslandSurface {
+            bodyWidth: Math.min(root.width, Math.max(Config.island.dormantWidth,
+                Config.island.restMinimumWidth))
+            height: Config.island.dormantHeight + Config.island.restHeightIncrease
+            attached: Config.appearance.islandAttached
+            radius: Theme.radiusLarge
+            fillColor: Qt.alpha(Theme.surfaceContainerHigh, 0.98)
+            plainMaterial: true
+            outlineWidth: Config.island.borderEnabled
+                && !(NotificationBridge.cards.length > 0
+                    && Number(NotificationBridge.cards[0]?.morph || 0) < 0.62)
+                ? Config.island.borderThickness : 0
+            // Keep the familiar resting content visible above the drip instead of
+            // replacing it with an empty bar. The head itself opens history.
+            IslandDormant {
+                id: restingContent
+                slotKind: root.restSlot
+                anchors.centerIn: parent
+                width: parent.bodyWidth
+                height: parent.height
+                enabled: false
+            }
+            Accessible.role: Accessible.Button
+            Accessible.name: "Open notification history"
+            TapHandler { onTapped: root.openHistory() }
         }
-        Accessible.role: Accessible.Button
-        Accessible.name: "Open notification history"
-        TapHandler { onTapped: root.openHistory() }
     }
 
     Repeater {

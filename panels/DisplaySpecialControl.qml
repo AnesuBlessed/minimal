@@ -9,6 +9,7 @@ import "../services"
 Rectangle {
     id: root
     property bool active: false
+    property bool initialized: false
     property bool previewing: false
     property bool controllerBusy: false
     property var display: null
@@ -74,9 +75,12 @@ Rectangle {
         }
     }
     onDisplayChanged: mirrorChooserOpen = false
-    onActiveChanged: if (active) refresh()
-    onPreviewingChanged: if (!previewing) refresh()
-    Component.onCompleted: if (active) refresh()
+    onActiveChanged: if (initialized && active) refresh()
+    onPreviewingChanged: if (initialized && !previewing) refresh()
+    Component.onCompleted: {
+        initialized = true
+        if (active) refresh()
+    }
     Process {
         id: query
         command: [Quickshell.shellDir + "/scripts/displayctl.sh", "special-list"]

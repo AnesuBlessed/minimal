@@ -76,10 +76,17 @@ log_info "Verifying native build sources..."
 [[ -f "$MINIMAL_ROOT/native/minimal-bench.c" ]] || log_fail "Missing native/minimal-bench.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-usbd.c" ]] || log_fail "Missing native/minimal-usbd.c"
 [[ -f "$MINIMAL_ROOT/native/minimal-polkit.c" ]] || log_fail "Missing native/minimal-polkit.c"
+[[ -f "$MINIMAL_ROOT/native/minimal-audio.c" ]] || log_fail "Missing native/minimal-audio.c"
+[[ -f "$MINIMAL_ROOT/native/pidfd.c" ]] || log_fail "Missing native/pidfd.c"
+for asset in native/audio-routes.h native/minimal-quick.cpp native/Images.qml native/Listener.qml native/quick/qmldir picker/images/ManagedImages.qml picker/images/qmldir; do
+    [[ -f "$MINIMAL_ROOT/$asset" ]] || log_fail "Missing $asset"
+done
 [[ -f "$MINIMAL_ROOT/native/Cargo.toml" ]]   || log_fail "Missing native/Cargo.toml"
 [[ -f "$MINIMAL_ROOT/native/src/main.rs" ]]  || log_fail "Missing native/src/main.rs"
 [[ -f "$MINIMAL_ROOT/native/src/notify.rs" ]] || log_fail "Missing native/src/notify.rs"
 [[ -f "$MINIMAL_ROOT/picker/shell.qml" ]]    || log_fail "Missing picker/shell.qml"
+[[ -s "$MINIMAL_ROOT/picker/layouts/card.frag.qsb" ]] || log_fail "Missing wallpaper card shader"
+[[ -s "$MINIMAL_ROOT/assets/empty-icon.svg" ]] || log_fail "Missing launcher icon fallback"
 log_ok "All native source targets are present."
 
 # 5. Runtime Commands (installed desktop only)
@@ -242,9 +249,12 @@ fi
 
 # 7. Build Artefacts
 log_info "Checking compiled artefacts..."
-# All five C helpers are linked into the one native executable.
+# All C helpers are linked into the one native executable.
 if [[ -f "$MINIMAL_ROOT/build/minimal-native" && -x "$MINIMAL_ROOT/build/minimal-native" ]]; then log_ok "build/minimal-native present"
 else log_warn "build/minimal-native missing; run ./install.sh"; required_failures=$((required_failures + 1)); fi
+if [[ ! -s "$MINIMAL_ROOT/build/libminimalquick.so" ]]; then
+    log_warn "Qt extension missing. Using file URLs and udevadm until the next native rebuild."
+fi
 
 # A source/build check alone cannot prove which files the desktop uses. This
 # audit is informational: customized configs are valid and never overwritten.

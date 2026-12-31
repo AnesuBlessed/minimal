@@ -4,6 +4,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Hyprland
 import "../core"
+import "../picker/images"
 import "LauncherSearch.js" as Search
 
 PanelWindow {
@@ -23,6 +24,9 @@ PanelWindow {
     }
     readonly property string cache: Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache"
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    // A known fallback keeps incomplete icon themes from logging a lookup
+    // failure on every search. The row draws its own initial on a miss.
+    readonly property string iconFallback: Quickshell.shellDir + "/assets/empty-icon.svg"
     property var recent: []
     // Seed the first opening from Rofi's existing frequency order. Store
     // only a bounded list of desktop IDs for subsequent launches.
@@ -37,7 +41,20 @@ PanelWindow {
                 .replace(/\.desktop$/i, "")).filter(Boolean).slice(0, 32)
         }
     }
-    readonly property var catalog: Search.catalog(DesktopEntries.applications.values)
+    // Quickshell announces each desktop entry separately during discovery.
+    // Take one snapshot per event-loop turn so the expensive field joins and
+    // sort run once per batch. Reading each entry in the catalog binding also
+    // keeps in-place changes (name, keywords, visibility) live.
+    property var entries: []
+    function syncEntries(): void {
+        entries = Array.from(DesktopEntries.applications.values)
+    }
+    Component.onCompleted: Qt.callLater(syncEntries)
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged(): void { Qt.callLater(root.syncEntries) }
+    }
+    readonly property var catalog: Search.catalog(entries)
     readonly property var apps: Search.order(catalog, recent)
     readonly property var results: Search.search(apps, query.text)
     property int clients: 0
@@ -111,7 +128,7 @@ PanelWindow {
             bottomLeftRadius: root.width >= 700 ? 11 : 0
             Image {
                 anchors.fill: parent
-                source: root.visible ? "file://" + root.cache + "/minimal/wall.launcher.png" : ""
+                source: root.visible ? ManagedImages.url(root.cache + "/minimal/wall.launcher.png", 0) : ""
                 asynchronous: true
                 cache: false
                 fillMode: Image.PreserveAspectCrop
@@ -126,6 +143,9 @@ PanelWindow {
                 height: 1
                 opacity: 0
                 focus: true
+                // Qt re-enables the caret on focus. Even behind a transparent
+                // input its blink submits a new buffer twice a second.
+                onCursorVisibleChanged: if (cursorVisible) cursorVisible = false
                 Accessible.name: "Search applications"
                 onTextChanged: {
                     list.currentIndex = 0
@@ -152,7 +172,14 @@ PanelWindow {
             keyNavigationWraps: true
             highlightMoveDuration: 0
             reuseItems: true
-            model: root.visible ? root.results : null
+            // Prefetch a single row past each edge. An entire extra page of
+            // offscreen lookups can delay the visible icons on a cold theme.
+            readonly property int rowHeight: Math.max(38, Math.floor((height + spacing) / 8) - spacing)
+            cacheBuffer: rowHeight + spacing
+            // The layer starts at zero size. Populating the list before its
+            // margins fit starts a long, invisible scroll correction. A count
+            // model also lets delegates survive each change of search terms.
+            model: root.visible && width > 0 && height > 0 ? root.results.length : 0
             Text {
                 font.family: Typefaces.soft
                 anchors.centerIn: parent
@@ -163,9 +190,9 @@ PanelWindow {
             delegate: Rectangle {
                 id: row
                 required property int index
-                required property var modelData
+                readonly property var entry: root.results[index]?.app
                 width: list.width
-                height: Math.max(38, Math.floor((list.height + 2) / 8) - 2)
+                height: list.rowHeight
                 radius: 8
                 color: ListView.isCurrentItem ? Theme.primary : hover.hovered ? Theme.fillHover : "transparent"
                 Accessible.role: Accessible.Button
@@ -173,20 +200,25 @@ PanelWindow {
                 Accessible.onPressAction: root.launch(index)
                 Image {
                     id: iconImage
+                    readonly property string iconName: row.entry?.icon || "application-x-executable"
+                    readonly property bool localIcon: iconName.startsWith("/")
                     x: 12
                     anchors.verticalCenter: parent.verticalCenter
                     asynchronous: true
                     width: 28; height: 28
                     sourceSize: Qt.size(28, 28)
-                    source: {
-                        const icon = row.modelData.app?.icon || "application-x-executable"
-                        return icon.startsWith("/") ? "file://" + icon : Quickshell.iconPath(icon, true) || ""
-                    }
+                    // Let the image worker do the first theme lookup. Checking
+                    // in source blocks the first frame on a cold icon theme.
+                    source: localIcon ? "file://" + iconName.split("/").map(encodeURIComponent).join("/")
+                        : Quickshell.iconPath(iconName, root.iconFallback)
+                    // The provider returns a ready image even on a miss.
+                    // Check the warmed theme before replacing the initial.
+                    visible: status === Image.Ready && (localIcon || Quickshell.hasThemeIcon(iconName))
                 }
                 Text {
                     font.family: Typefaces.soft
                     anchors.centerIn: iconImage
-                    visible: iconImage.status === Image.Null || iconImage.status === Image.Error
+                    visible: !iconImage.visible
                     text: title.text.slice(0, 1).toUpperCase()
                     color: title.color
                     font.bold: true
@@ -197,7 +229,7 @@ PanelWindow {
                     x: 54
                     width: parent.width - 66
                     anchors.verticalCenter: parent.verticalCenter
-                    text: row.modelData.app?.name || ""
+                    text: row.entry?.name || ""
                     textFormat: Text.PlainText
                     color: row.ListView.isCurrentItem ? Theme.primaryText : Theme.surfaceText
                     elide: Text.ElideRight

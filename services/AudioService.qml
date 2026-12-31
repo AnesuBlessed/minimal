@@ -516,8 +516,8 @@ QtObject {
         knownOutputKeys = keys
     }
 
-    // Jack and profile state from audioctl.sh: wired headphones plugged into
-    // a card that is not the current output take over, like a headset does.
+    // The stream and audioctl.sh use the same jack and profile records.
+    // Headphones plugged into another card can take over the output.
     function applyRoutingState(text: string): void {
         const lines = String(text || "").split("\n")
         // No "end" line: the query failed. Keep the last good state.
@@ -562,6 +562,13 @@ QtObject {
     }
 
     function refreshRoutingState(): void {
+        // Ask again when PipeWire has published a new node or switched
+        // profiles. An unchanged port can now have a matching node.
+        if (nativeRouting) {
+            if (routingWatcher.running)
+                routingWatcher.write("refresh\n")
+            return
+        }
         if (stateProcess.running) {
             stateRefreshQueued = true
             return
@@ -764,30 +771,54 @@ QtObject {
         onTriggered: root.refreshRoutingState()
     }
 
-    // pactl reports jack plugs and profile changes as card/sink events.
+    // Keep one Pulse connection. The native stream coalesces sink, card
+    // and server events, then only publishes a changed routing snapshot.
+    property bool nativeRouting: true
+    property string routingRows: ""
     property int watcherRestarts: 0
-    property Process routingWatcher: Process {
-        command: ["pactl", "subscribe"]
-        running: Pipewire.ready
-        stdout: SplitParser {
-            onRead: line => {
-                root.watcherRestarts = 0
-                if (/ on (sink|card|server) /.test(line))
-                    root.stateDebounce.restart()
-            }
+    function readRoutingLine(line: string): void {
+        if (!nativeRouting) {
+            watcherRestarts = 0
+            if (/ on (sink|card|server) /.test(line))
+                stateDebounce.restart()
+            return
         }
-        // pipewire-pulse restarting ends the subscription; come back a few
-        // times, but never respawn forever when pactl is not installed.
-        onExited: if (Pipewire.ready && root.watcherRestarts < 5) watcherRestart.restart()
+        if (line === "unavailable") {
+            nativeRouting = false
+            stateDebounce.restart()
+        } else if (line === "end") {
+            watcherRestarts = 0
+            applyRoutingState(routingRows + "end\n")
+            routingRows = ""
+        } else if (line.startsWith("sink\t") || line.startsWith("card\t")) {
+            routingRows += line + "\n"
+        }
     }
 
-    property Timer watcherRestart: Timer {
-        interval: 3000
-        onTriggered: {
+    property Process routingWatcher: Process {
+        command: root.nativeRouting
+            ? [Quickshell.shellDir + "/build/minimal-native", "audio-watch"]
+            : ["pactl", "subscribe"]
+        running: Pipewire.ready && !watcherRestart.running
+        stdinEnabled: root.nativeRouting
+        environment: root.nativeRouting ? ({}) : ({ LC_ALL: "C" })
+        stdout: SplitParser { onRead: line => root.readRoutingLine(line) }
+        onExited: {
+            root.routingRows = ""
+            if (!Pipewire.ready || root.watcherRestarts >= 5)
+                return
+            watcherRestart.restart()
+            // Retry a server restart. Repeated failures fall back to the
+            // pactl subscription and the existing one-shot state helper.
             root.watcherRestarts += 1
-            root.routingWatcher.running = true
+            if (root.watcherRestarts >= 2 && root.nativeRouting) {
+                root.nativeRouting = false
+                root.stateDebounce.restart()
+            }
         }
     }
+
+    property Timer watcherRestart: Timer { interval: 3000 }
 
     property Timer bluetoothOutputTimeout: Timer {
         // BlueZ profile connection and WirePlumber node publication are

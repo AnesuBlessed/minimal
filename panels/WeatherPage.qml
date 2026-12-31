@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls as Controls
+import QtQuick.Templates as T
 import "../components"
 import "../core"
 import "../services"
@@ -109,17 +109,7 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
-        Controls.ScrollBar.vertical: Controls.ScrollBar {
-            policy: weatherScroll.contentHeight > weatherScroll.height
-                ? Controls.ScrollBar.AlwaysOn : Controls.ScrollBar.AlwaysOff
-            width: 6
-            padding: 1
-            background: null
-            contentItem: Rectangle {
-                radius: 2
-                color: Qt.alpha(Theme.surfaceVariantText, 0.35)
-            }
-        }
+        T.ScrollBar.vertical: IslandScrollBar {}
         WheelScrollHandler { scrollArea: weatherScroll }
 
         ColumnLayout {
@@ -235,16 +225,19 @@ Item {
                                     ? Theme.surfaceText : Theme.surfaceVariantText
                             }
                             Text {
+                                id: refreshIcon
                                 text: WeatherService.loading ? Icons.spinner : Icons.refresh
                                 color: refreshHover.hovered || refreshForecast.activeFocus
                                     ? Theme.surfaceText : Theme.surfaceVariantText
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, true)
                                 RotationAnimation on rotation {
-                                    running: WeatherService.loading
+                                    id: refreshSpin
+                                    running: refreshIcon.visible && WeatherService.loading
                                         && !Config.appearance.reducedMotion
                                     loops: Animation.Infinite
                                     from: 0; to: 360; duration: 900
+                                    onStopped: refreshIcon.rotation = 0
                                 }
                             }
                         }
@@ -510,18 +503,21 @@ Item {
         spacing: Theme.space3
 
         Text {
+            id: loadingIcon
             Layout.alignment: Qt.AlignHCenter
             text: WeatherService.loading ? Icons.spinner : Icons.cloud
             color: Theme.surfaceVariantText
             font.family: Icons.family
             font.pixelSize: Config.island.expandedPixelSize(36, true)
             RotationAnimation on rotation {
-                running: WeatherService.loading
+                id: loadingSpin
+                running: loadingIcon.visible && WeatherService.loading
                     && !Config.appearance.reducedMotion
                 loops: Animation.Infinite
                 from: 0
                 to: 360
                 duration: 900
+                onStopped: loadingIcon.rotation = 0
             }
         }
         Kicker {

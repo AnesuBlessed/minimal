@@ -19,25 +19,34 @@ flock -n 8 || { echo 'Cache check already running.'; exit 0; }
 mib=1048576
 high=128
 low=96
-free=$(df -B1 --output=avail . 2>/dev/null | tail -1 | tr -d ' ')
+# Redirect outside the substitution so Bash can exec df and du directly.
+{ free=$(df -B1 --output=avail .); } 2>/dev/null || free=""
+free=${free##*$'\n'}
+free=${free// /}
 if [[ $free =~ ^[0-9]+$ ]] && (( free < 2 * 1024 * mib )); then
     high=32
     low=24
 fi
-# One filesystem walk, with a fixed set of labels. Do not put filenames,
-# clipboard IDs or private image titles in a shareable report.
-usage=$(du -x -B1 --max-depth=1 -0 -- . 2>/dev/null | awk -v RS='\0' -F '\t' '
-    $2 == "."                   { total=$1 }
-    $2 == "./thumbs"            { cards=$1 }
-    $2 == "./picker"            { picker=$1 }
-    $2 == "./clipboard-thumbs"  { clips=$1 }
-    $2 == "./lock-date"         { dates=$1 }
-    $2 == "./quickshell-build"  { build=$1 }
-    END {
-        if (total == "") exit 1
-        printf "%.0f %.0f %.0f %.0f %.0f %.0f", total, cards, picker, clips, dates, build
-    }') || exit 1
-read -r size cards picker clips dates build <<< "$usage"
+# The scheduled pass needs just one total. Only the manual report needs
+# a breakdown by directory, with fixed labels to keep private names out.
+if [[ $mode == --auto ]]; then
+    { usage=$(du -sx -B1 -- .); } 2>/dev/null || exit 1
+    size=${usage%%$'\t'*}
+    [[ $usage == "$size"$'\t.' && $size =~ ^[0-9]+$ ]] || exit 1
+else
+    usage=$(du -x -B1 --max-depth=1 -0 -- . 2>/dev/null | awk -v RS='\0' -F '\t' '
+        $2 == "."                   { total=$1 }
+        $2 == "./thumbs"            { cards=$1 }
+        $2 == "./picker"            { picker=$1 }
+        $2 == "./clipboard-thumbs"  { clips=$1 }
+        $2 == "./lock-date"         { dates=$1 }
+        $2 == "./quickshell-build"  { build=$1 }
+        END {
+            if (total == "") exit 1
+            printf "%.0f %.0f %.0f %.0f %.0f %.0f", total, cards, picker, clips, dates, build
+        }') || exit 1
+    read -r size cards picker clips dates build <<< "$usage"
+fi
 printf 'Minimal cache   %d KiB, trim above %d MiB toward %d MiB\n' "$((size/1024))" "$high" "$low"
 if [[ $mode == --report ]]; then
     printf '  Wallpaper previews   %8d KiB (indexed cards kept)\n' "$((cards/1024))"

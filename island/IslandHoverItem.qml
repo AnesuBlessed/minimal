@@ -8,6 +8,7 @@ import "../services"
 Item {
     id: root
     required property string itemId
+    required property bool artworkActive
     objectName: "hover-item-" + itemId
     property var monitor
     readonly property bool available: itemId === "Media" ? MediaService.hoverVisible
@@ -42,6 +43,9 @@ Item {
 
     Loader {
         id: contentLoader
+        // Preserve the other slots and their measured widths on hotplug.
+        // Only the unavailable slot drops its bindings and visual children.
+        active: root.available
         anchors.fill: parent
         sourceComponent: root.itemId === "Workspaces" ? workspacesComponent
             : root.itemId === "Clock" ? clockComponent
@@ -130,7 +134,13 @@ Item {
                             id: artworkImage
                             objectName: "hover-media-artwork"
                             anchors.fill: parent
-                            source: mediaArtwork.visible ? MediaService.artwork : ""
+                            // Keep a loaded cover across hovers. A new track while
+                            // collapsed drops the old image and defers the next read.
+                            readonly property url cover: mediaArtwork.visible ? MediaService.artwork : ""
+                            readonly property bool requested: root.artworkActive
+                            onCoverChanged: source = requested ? cover : ""
+                            onRequestedChanged: if (requested) source = cover
+                            Component.onCompleted: if (requested) source = cover
                             cache: false
                             sourceSize.width: 96
                             sourceSize.height: 96

@@ -97,129 +97,105 @@ Item {
         // height: geometry.height
 		anchors.fill: parent
 
-        // AnimatedImage { // `.gif`s are seg faulting with multi monitors... QT/SDDM issue?
         Image {
-            // Background
             id: backgroundImage
-            property string tsource: root.state === "lockState" ? Config.lockScreenBackground : Config.loginScreenBackground
-
-            property bool isVideo: {
-                if (!tsource || tsource.toString().length === 0)
-                    return false;
-                var parts = tsource.toString().split(".");
-                if (parts.length === 0)
-                    return false;
-                var ext = parts[parts.length - 1].toLowerCase();
-                return ["avi", "mp4", "mov", "mkv", "m4v", "webm"].indexOf(ext) !== -1;
-            }
-            property bool displayColor: root.state === "lockState" && Config.lockScreenUseBackgroundColor || root.state === "loginState" && Config.loginScreenUseBackgroundColor
-            property string placeholder: Config.animatedBackgroundPlaceholder // Idea stolen from astronaut-theme. Not a fan of it, but works...
-            // The placeholder is only needed until the video draws its first
-            // frames; afterwards it would be a second full-screen texture
-            // under every video frame.
-            property bool videoShowing: false
-
             anchors.fill: parent
-            source: !isVideo ? "backgrounds/" + tsource
-                : (videoShowing || placeholder.length === 0 ? "" : "backgrounds/" + placeholder)
-            cache: true
+
+            readonly property bool locked: root.state === "lockState"
+            readonly property string selected: locked ? Config.lockScreenBackground : Config.loginScreenBackground
+            readonly property bool useColor: locked ? Config.lockScreenUseBackgroundColor : Config.loginScreenUseBackgroundColor
+            readonly property bool isVideo: /\.(avi|mp4|mov|mkv|m4v|webm)$/i.test(selected)
+            readonly property string poster: isVideo ? Config.animatedBackgroundPlaceholder : selected
+            readonly property bool showingVideo: !!videoLoader.item && videoLoader.item.hasFrame
+            property bool useDefault: false
+            property bool imageFailed: false
+            property bool videoFailed: false
+
+            // Minimal publishes its selection as a shared file. Bundled
+            // images and videos remain relative to the theme directory.
+            function mediaUrl(name) {
+                if (!name)
+                    return "";
+                return name.startsWith("/")
+                    ? "file://" + name.split("/").map(encodeURIComponent).join("/")
+                    : Qt.resolvedUrl("backgrounds/" + name);
+            }
+
+            onSelectedChanged: videoFailed = false
+            onPosterChanged: {
+                useDefault = false;
+                imageFailed = false;
+            }
+            source: useColor || showingVideo || imageFailed ? ""
+                : mediaUrl(useDefault ? "default.jpg" : poster)
+            cache: !isVideo
             mipmap: true
-            fillMode: {
-                if (Config.backgroundFillMode === "stretch") {
-                    return Image.Stretch;
-                } else if (Config.backgroundFillMode === "fit") {
-                    return Image.PreserveAspectFit;
-                } else {
-                    return Image.PreserveAspectCrop;
-                }
-            }
-
-            function updateVideo() {
-                if (isVideo && tsource.toString().length > 0) {
-                    // Minimal's selected video is a greeter-readable shared copy;
-                    // bundled themes continue to use paths under backgrounds/.
-                    const url = tsource.startsWith("/")
-                        ? "file://" + tsource : Qt.resolvedUrl("backgrounds/" + tsource);
-                    if (backgroundVideo.source.toString() !== url.toString())
-                        backgroundVideo.source = url;
-                }
-            }
-
-            onSourceChanged: {
-                updateVideo();
-            }
-            Component.onCompleted: {
-                updateVideo();
-            }
+            fillMode: Config.backgroundFillMode === "stretch" ? Image.Stretch
+                : Config.backgroundFillMode === "fit" ? Image.PreserveAspectFit
+                : Image.PreserveAspectCrop
             onStatusChanged: {
-                if (status === Image.Error) {
-                    if (source !== "backgrounds/default.jpg" && source !== "") {
-                        source = "backgrounds/default.jpg";
-                    } else if (source === "backgrounds/default.jpg") {
-                        // If even default fails, show color background
-                        displayColor = true;
-                    }
-                }
+                if (status !== Image.Error)
+                    return;
+                if (useDefault || poster === "default.jpg")
+                    imageFailed = true;
+                else
+                    useDefault = true;
             }
 
             Rectangle {
-                id: backgroundColor
                 anchors.fill: parent
-                anchors.margins: 0
-                color: root.state === "lockState" && Config.lockScreenUseBackgroundColor ? Config.lockScreenBackgroundColor : root.state === "loginState" && Config.loginScreenUseBackgroundColor ? Config.loginScreenBackgroundColor : "black"
-                visible: parent.displayColor || (backgroundVideo.visible && parent.placeholder.length === 0)
+                visible: backgroundImage.useColor || (!backgroundImage.showingVideo
+                    && (backgroundImage.imageFailed || !backgroundImage.poster))
+                color: backgroundImage.useColor
+                    ? (backgroundImage.locked ? Config.lockScreenBackgroundColor : Config.loginScreenBackgroundColor)
+                    : "black"
             }
 
-            // TODO: This is slow af. Removing the property bindings and doing everything at startup should help.
-            Video {
-                id: backgroundVideo
+            // Still and solid backgrounds never construct a media player.
+            // Keep one player when Lock and Login use the same video.
+            Loader {
+                id: videoLoader
                 anchors.fill: parent
-                visible: parent.isVideo && !parent.displayColor
-                enabled: visible
-                autoPlay: false
-                loops: MediaPlayer.Infinite
-                muted: true
-                fillMode: {
-                    if (Config.backgroundFillMode === "stretch") {
-                        return VideoOutput.Stretch;
-                    } else if (Config.backgroundFillMode === "fit") {
-                        return VideoOutput.PreserveAspectFit;
-                    } else {
-                        return VideoOutput.PreserveAspectCrop;
-                    }
-                }
+                active: backgroundImage.isVideo && !backgroundImage.useColor && !backgroundImage.videoFailed
+                sourceComponent: VideoOutput {
+                    id: movie
+                    property bool hasFrame: false
+                    opacity: hasFrame ? 1 : 0
+                    fillMode: Config.backgroundFillMode === "stretch" ? VideoOutput.Stretch
+                        : Config.backgroundFillMode === "fit" ? VideoOutput.PreserveAspectFit
+                        : VideoOutput.PreserveAspectCrop
 
-                onSourceChanged: {
-                    if (source && source.toString().length > 0) {
-                        Qt.callLater(backgroundVideo.play);
+                    // Playback can start before there are pixels. Drop the
+                    // poster and disconnect once a real frame arrives.
+                    Connections {
+                        target: movie.hasFrame ? null : movie.videoSink
+                        function onVideoFrameChanged() {
+                            if (movie.videoSink.videoSize.width > 0 && movie.videoSink.videoSize.height > 0)
+                                movie.hasFrame = true;
+                        }
                     }
-                }
-                onPlaybackStateChanged: {
-                    if (playbackState === MediaPlayer.PlayingState)
-                        placeholderRelease.restart();
-                }
-                onErrorOccurred: function (error) {
-                    placeholderRelease.stop();
-                    backgroundImage.videoShowing = false;
-                    if (error !== MediaPlayer.NoError && (!backgroundImage.placeholder || backgroundImage.placeholder.length === 0)) {
-                        backgroundImage.displayColor = true;
+
+                    MediaPlayer {
+                        id: player
+                        source: backgroundImage.mediaUrl(backgroundImage.selected)
+                        loops: MediaPlayer.Infinite
+                        videoOutput: movie
+                        // The greeter is silent. Do not create an audio
+                        // output or keep decoding an unused audio track.
+                        onTracksChanged: {
+                            if (activeAudioTrack >= 0)
+                                activeAudioTrack = -1;
+                        }
+                        onSourceChanged: {
+                            movie.hasFrame = false;
+                            if (source.toString())
+                                Qt.callLater(player.play);
+                        }
+                        onErrorOccurred: function(error) {
+                            if (error !== MediaPlayer.NoError)
+                                backgroundImage.videoFailed = true;
+                        }
                     }
-                }
-            }
-
-            // PlayingState arrives before the first frame is on screen; give
-            // the decoder a moment so the switch never flashes black.
-            Timer {
-                id: placeholderRelease
-                interval: 700
-                onTriggered: backgroundImage.videoShowing = backgroundVideo.playbackState === MediaPlayer.PlayingState
-            }
-
-            // Overkill, but fine...
-            Component.onDestruction: {
-                if (backgroundVideo) {
-                    backgroundVideo.stop();
-                    backgroundVideo.source = "";
                 }
             }
         }

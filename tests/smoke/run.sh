@@ -105,7 +105,7 @@ cleanup() {
         done
         [[ -s $OUT/ipc.log ]] && annotate warning "ipc.log" "$(head -n 20 "$OUT/ipc.log")"
         [[ -s $OUT/ipc-targets.txt ]] && annotate warning "ipc targets" "$(head -n 30 "$OUT/ipc-targets.txt")"
-        for log in sway shell safe; do
+        for log in sway shell safe provider files devices-provider devices-files; do
             [[ -s $OUT/$log.log ]] && annotate warning "$log.log (tail)" "$(tail -n 50 "$OUT/$log.log")"
         done
     fi
@@ -177,6 +177,16 @@ awk -v s="$startup" -v max="$STARTUP_MAX_SECONDS" 'BEGIN { exit !(s <= max) }' \
     || fail "startup took ${startup}s (budget ${STARTUP_MAX_SECONDS}s)"
 # The deferred login chores run 4 s in; let them finish.
 sleep 8
+# Store both idle points at kernel precision. PSS can shift by several
+# MiB when another process starts sharing the same Qt or graphics libraries.
+record_shell_memory() {
+    local stage=$1 rollup=/proc/$shell_pid/smaps_rollup
+    if [[ -r $rollup ]]; then
+        awk '/^(Rss|Pss|Pss_Anon|Pss_File|Pss_Shmem|SwapPss):/ {print $1, $2, $3}' \
+            "$rollup" > "$OUT/$stage.pss"
+    fi
+}
+record_shell_memory startup
 shot 00-rest || fail "screenshot failed"
 rest_spread=$(magick "$OUT/00-rest.png" -format '%[fx:standard_deviation]' info: 2>/dev/null || echo 0)
 if awk -v s="$rest_spread" 'BEGIN { exit !(s > 0.005) }'; then
@@ -191,6 +201,11 @@ if [[ -S $XDG_RUNTIME_DIR/minimal-launcher.sock ]]; then
     "$ROOT/build/minimal-native" ctl toggle launcher
     sleep 1
     shot launcher
+    if grep -Fq '/libminimalquick.so' "/proc/$shell_pid/maps"; then
+        pass "the launcher loaded the cache reader"
+    else
+        fail "the launcher did not load the cache reader"
+    fi
     if (( $(changed launcher) > 50000 )) && magick "$OUT/launcher.png" -crop 360x100+540+355 \
             -scale '1x1!' -format '%[fx:b-r]' info: | awk '{exit !($1 > 0.15)}'; then
         pass "launcher opens with its wallpaper banner"
@@ -289,8 +304,11 @@ fi
 # --- 3. idle cost -----------------------------------------------------------
 if alive; then
     sleep 10
+    # Count a full minute of process and thread starts. The kernel counter
+    # covers the whole host, including unrelated bursts on shared runners.
     MINIMAL_PERF_SHELL_PID="$shell_pid" MINIMAL_PERF_COMPOSITOR_PID="$sway_pid" \
-        bash "$ROOT/scripts/perf-snapshot.sh" --kv 20 > "$OUT/perf.txt"
+        bash "$ROOT/scripts/perf-snapshot.sh" --kv 60 > "$OUT/perf.txt"
+    record_shell_memory settled
     # shellcheck disable=SC1090
     source <(grep -E '^[a-z_]+=[0-9.a-z]*$' "$OUT/perf.txt")
     budget() { # label value max unit
@@ -308,9 +326,55 @@ if alive; then
     budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
 fi
 
-# --- 4. safe mode -----------------------------------------------------------
+# --- 4. thumbnail replacement and safe mode ---------------------------------
 if [[ -n $shell_pid ]]; then kill "$shell_pid" 2>/dev/null; wait "$shell_pid" 2>/dev/null; fi
 shell_pid=""
+# The file loader keeps checkouts without a rebuilt plugin usable.
+cache=$XDG_CACHE_HOME/minimal
+mkdir -p "$work/probe"
+cp -R "$ROOT/picker/images" "$work/probe/"
+cp "$ROOT/tests/smoke/images.qml" "$work/probe/shell.qml"
+mkdir -p "$cache/thumbs" "$cache/clipboard-thumbs" "$work/without-plugin/native/quick"
+cp "$ROOT/native/Images.qml" "$ROOT/native/Listener.qml" "$work/without-plugin/native/"
+cp "$ROOT/native/quick/qmldir" "$work/without-plugin/native/quick/"
+mkdir -p "$work/device-probe"
+cp "$ROOT/services/DeviceWatch.qml" "$work/device-probe/"
+cp "$ROOT/tests/smoke/devices.qml" "$work/device-probe/shell.qml"
+cat > "$work/bin/udevadm" <<'MOCK'
+#!/bin/bash
+case "$*" in
+    'monitor --kernel --subsystem-match=backlight')
+        printf 'KERNEL[1] add /lab (backlight)\nKERNEL[2] change /lab (backlight)\n' ;;
+    'monitor --udev --subsystem-match=usb/usb_device')
+        printf 'UDEV  [1] change /lab (usb)\nUDEV  [2] add /lab (usb)\nUDEV  [3] remove /lab (usb)\n' ;;
+    *) exit 1 ;;
+esac
+MOCK
+chmod +x "$work/bin/udevadm"
+magick -size 64x64 xc:green "$cache/clipboard-thumbs/42.png" || exit 1
+for reader in provider files; do
+    repo=$ROOT
+    [[ $reader == provider ]] || repo=$work/without-plugin
+    magick -size 180x320 xc:blue "jpg:$cache/thumbs/空 %23 #?.png" || exit 1
+    magick -size 320x180 xc:red "$cache/next.jpg" || exit 1
+    magick -size 320x180 xc:green "$cache/frame % #.png" || exit 1
+    magick -size 240x180 xc:blue "$cache/frame-2.png" || exit 1
+    printf '%s\n' "$cache/frame % #.png" > "$XDG_STATE_HOME/minimal/current_wallpaper_image"
+    if MINIMAL_ROOT=$repo timeout 15 quickshell -n -p "$work/probe" > "$OUT/$reader.log" 2>&1 \
+        && grep -Fq "reloaded thumbnails via $reader" "$OUT/$reader.log"; then
+        pass "thumbnail replacement via $reader"
+    else
+        fail "thumbnail replacement via $reader"
+    fi
+    events=udevadm
+    if [[ $reader == provider ]] && pkg-config --exists libudev; then events=native; fi
+    if MINIMAL_ROOT=$repo timeout 15 quickshell -n -p "$work/device-probe" > "$OUT/devices-$reader.log" 2>&1 \
+        && grep -Fq "device events passed via $events" "$OUT/devices-$reader.log"; then
+        pass "device events and listener shutdown via $events"
+    else
+        fail "device events and listener shutdown via $events"
+    fi
+done
 MINIMAL_SAFE_ROOT=$ROOT MINIMAL_SAFE_REASON="smoke test" \
     quickshell -n -p "$ROOT/safe" > "$OUT/safe.log" 2>&1 &
 shell_pid=$!

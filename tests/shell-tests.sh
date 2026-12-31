@@ -333,7 +333,7 @@ printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
     [[ $(sh "$ROOT/scripts/lock-day.sh" path) == "$set_dir/day-07.png" ]] || fail "path must name today's day"
     [[ $(sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$set_dir/weekday-3.png" ]] \
         || fail "weekday-path must name today's weekday"
-    sh "$ROOT/scripts/lock-day.sh" link
+    sh "$ROOT/scripts/lock-day.sh" link-if-fresh || fail "a painted pair should link without repainting"
     [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "$set_dir/day-07.png" ]] || fail "lock-day.png must link today's day"
     [[ $(readlink "$HOME/.cache/minimal/lock-weekday.png") == "$set_dir/weekday-3.png" ]] \
         || fail "lock-weekday.png must link today's weekday"
@@ -343,6 +343,9 @@ printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
     # behind it (that build used to swap the number while locked).
     rm -f "$set_dir/day-07.png"
     sh "$ROOT/scripts/lock-day.sh" fresh && fail "a set without today must not be fresh"
+    day_code=0
+    sh "$ROOT/scripts/lock-day.sh" link-if-fresh || day_code=$?
+    [[ $day_code == 1 ]] || fail "a missing date needs one repaint"
     [[ $(sh "$ROOT/scripts/lock-date.sh" day) == *'>07<'* ]] || fail "the plain number must fill in"
     [[ ! -e "$set_dir/day-07.png" ]] || fail "lock-date.sh must not paint"
     exit 0
@@ -798,9 +801,14 @@ printf 'env\n' >> "$ENV_CALLS"
 [ -z "${LAYOUT_FAIL:-}" ] || exit 1
 printf 'false 24 1 #bbc9e7\n'
 MOCK
-for script in lock-avatar.sh lock-status.sh lock-day.sh; do
+for script in lock-avatar.sh lock-status.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/scripts/$script"
 done
+cat > "$tmp/cachelock/scripts/lock-day.sh" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "${1:-paint}" >> "$ENV_CALLS.day"
+if [ "$1" = link-if-fresh ]; then exit "${DAY_STATUS:-0}"; fi
+MOCK
 cat > "$tmp/cachelock/scripts/lock-hover.sh" <<'MOCK'
 #!/bin/sh
 if flock -n 9 2>/dev/null; then printf 'hover-fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'hover-fd9-free\n' >> "$ENV_LOCK_LOG"; fi
@@ -814,6 +822,7 @@ if flock -n 9 2>/dev/null; then printf 'fd9-held\n' >> "$ENV_LOCK_LOG"; else pri
 MOCK
 chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-native" "$tmp/cachelock/bin/hyprlock"
 printf '{}\n' > "$tmp/cachelock/config/minimal/settings.json"
+touch -d '@1700000000.000000001' "$tmp/cachelock/config/minimal/settings.json"
 printf '{}\n' > "$tmp/cachelock/config/hypr/monitors.lua"
 printf '{}\n' > "$tmp/cachelock/state/minimal/palette.json"
 : > "$tmp/cachelock/env-calls"; : > "$tmp/cachelock/env-lock-log"
@@ -827,7 +836,8 @@ env_cache_run
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 1 ]] || fail 'lock layout env cache missed a warm lock'
 [[ -f "$tmp/cachelock/run/minimal-lock-env-cache" ]] || fail 'no lock env cache file'
-touch "$tmp/cachelock/config/minimal/settings.json"
+# A second edit in the same second must be visible to the cache.
+touch -d '@1700000000.000000002' "$tmp/cachelock/config/minimal/settings.json"
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 2 ]] || fail 'settings change did not invalidate lock env cache'
 touch "$tmp/cachelock/run/minimal-lock-env-stamp"
@@ -844,6 +854,13 @@ LAYOUT_FAIL=1 env_cache_run
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 5 ]] || fail 'lock after a failed pass did not recompute'
 [[ -f $tmp/cachelock/run/minimal-lock-env-cache ]] || fail 'successful pass after a failure was not cached'
+
+# A warm launch uses one helper. Only missing images warrant painting.
+[[ $(wc -l < "$tmp/cachelock/env-calls.day") == 6 ]] || fail 'warm locks repeated date preparation'
+DAY_STATUS=1 env_cache_run
+DAY_STATUS=124 env_cache_run
+diff -u <(printf '%s\n' link-if-fresh paint link-if-fresh link) \
+    <(tail -n 4 "$tmp/cachelock/env-calls.day") || fail 'unexpected lock image fallback'
 # The stamp callback in hyprland.lua runs on monitor changes; a nil `paths`
 # there fails silently and leaves the cache stale after a hotplug.
 python3 - "$ROOT/hypr/hyprland.lua" <<'PY'
@@ -1063,10 +1080,20 @@ ocr_bind=$(grep -F '" + SHIFT + O"' "$ROOT/hypr/keybinds.lua")
 grep -q '^ *Backdrop {' "$ROOT/picker/layouts/shell-floating.qml"
 if grep -q 'sans-serif' "$ROOT/picker/layouts/shell-floating.qml"; then fail "picker layout floating falls back to sans-serif"; fi
 grep -q 'width: Math.round(width / 4)\|lowWidth: Math.max(96, Math.round(width / 4))' "$ROOT/picker/theme/Backdrop.qml"
-grep -q 'sourceSize.width: root.lowWidth' "$ROOT/picker/theme/Backdrop.qml"
-grep -q 'transform: Scale { yScale: -1' "$ROOT/picker/layouts/shell-floating.qml"
+grep -Fq 'sourceSize: Qt.size(root.lowWidth, root.lowHeight)' "$ROOT/picker/theme/Backdrop.qml"
+gallery="$ROOT/picker/layouts/shell-floating.qml"
+grep -Fq 'fragmentShader: "card.frag.qsb"' "$gallery"
+[[ -s "$ROOT/picker/layouts/card.frag.qsb" ]] || fail "missing picker card shader"
+grep -Fq 'uv.y = 1.0 - uv.y' "$ROOT/picker/layouts/card.frag"
+grep -Fq 'mirror: 1' "$gallery"
+grep -Fq 'active: main.unit > 0 && card.fileName.length > 0' "$gallery"
+grep -Fq 'ManagedImages.url(Zn.thumbDir + "/" + thumbnailFileName, Zn.thumbRevision)' "$gallery"
+grep -Fq 'root.visible ? ManagedImages.url(' "$ROOT/panels/AppLauncher.qml"
+grep -Fq 'ManagedImages.url(root.icons[row.clipRow.id], 0)' "$ROOT/panels/ClipboardPanel.qml"
+[[ $(grep -Fc 'source: cardImage' "$gallery") -eq 2 ]] || fail "card and mirror must share the thumbnail"
+grep -Fq 'visible: !contentRoot.shaders || texture.status === ShaderEffect.Error' "$gallery"
+if grep -Eq 'layer.enabled:|OpacityMask' "$gallery"; then fail "card masks must not allocate offscreen layers"; fi
 grep -q 'Qt.formatDateTime(clock.date, "dddd").toUpperCase()' "$ROOT/picker/layouts/shell-floating.qml"
-grep -q 'layer.effect: OpacityMask { maskSource: reflectionMask }' "$ROOT/picker/layouts/shell-floating.qml"
 # The picker lives in the desktop shell: a layout that quits, or reads its
 # config relative to the Quickshell root, would take the shell down or read
 # the wrong file once hosted there.
@@ -1194,7 +1221,8 @@ grep -Fq 'function applyProjection(kind: string)' "$ROOT/panels/DisplaySpecialCo
 grep -Fq 'signal activated()' "$ROOT/panels/DisplaySpecialControl.qml"
 grep -Fq 'enabled: choice.available' "$ROOT/panels/DisplaySpecialControl.qml"
 grep -Fq 'text: "Duplicate on "' "$ROOT/panels/DisplaySpecialControl.qml"
-python3 - "$ROOT/panels/SettingsPage.qml" <<'PY'
+grep -Fq 'source: "SettingsDisplays.qml"' "$ROOT/panels/SettingsPage.qml"
+python3 - "$ROOT/panels/SettingsDisplays.qml" <<'PY'
 import sys
 text = open(sys.argv[1]).read()
 projection = text.index("DisplaySpecialControl {")
@@ -1298,6 +1326,75 @@ function methods(path, begin, end) {
     .replace(/function (\w+)\(([^)]*)\): (?:void|var|bool|string|int|real)/g, 'function $1($2)')
     .replace(/(\w+): (?:int|double|real|string|bool|var|Notification)/g, '$1');
 }
+// Resolve the current file before requesting any thumbnails. A late
+// index result must leave a manual selection alone.
+const galleryPath = '/picker/layouts/shell-floating.qml';
+const gallerySource = fs.readFileSync(process.env.ROOT + galleryPath, 'utf8');
+const gallery = {position: 0, fileCount: 12, didInitialSync: false, selectionReady: false,
+  activeWallpaperFile: {text: () => '/index/Sun #1.jpg\n'},
+  folderModel: {indexOf(url) { assert.equal(url, 'file:///index/Sun%20%231.jpg'); return 8; }},
+  Carousel: carousel};
+vm.createContext(gallery);
+vm.runInContext(methods(galleryPath, 'function syncSelection()', 'function activateCurrent()'), gallery);
+const galleryCards = gallerySource.match(/readonly property var cards: (.+)/)[1];
+gallery.syncSelection();
+assert.equal(vm.runInContext(galleryCards, gallery).length, 0);
+gallery.selectionReady = true;
+gallery.syncSelection();
+const firstWindow = vm.runInContext(galleryCards, gallery);
+assert.equal(firstWindow.length, 7);
+assert.equal(firstWindow.find(c => !c.offset).row, 8, 'picker first shows the current wallpaper');
+gallery.position = 0;
+gallery.didInitialSync = false;
+gallery.step(1);
+gallery.syncSelection();
+assert.equal(gallery.position, 1, 'manual navigation wins a race with initial selection');
+gallery.didInitialSync = false;
+gallery.position = 0;
+gallery.folderModel.indexOf = () => -1;
+gallery.syncSelection();
+assert(gallery.didInitialSync && gallery.position === 0, 'deleted file falls back to the first item');
+// A hidden selector should neither inspect the workspace nor retain titles
+// from the last capture. The chosen geometry survives for the capture helper.
+const regionSource = fs.readFileSync(process.env.ROOT + '/panels/RegionSelect.qml', 'utf8');
+const windowList = regionSource.match(/readonly property var windows: ([\s\S]*?)\n    readonly property/)[1];
+assert.equal(vm.runInNewContext(windowList, {active:false}).length, 0);
+const capturePath = '/services/CaptureService.qml';
+const captureSource = fs.readFileSync(process.env.ROOT + capturePath, 'utf8');
+const selectionHandler = captureSource.match(/onSelectingChanged: (.+)/)[1];
+const selectorNeeded = captureSource.match(/readonly property bool selectorNeeded: ([^\n]+(?:\n\s+\|\|[^\n]+)*)/)[1];
+const selector = {HyprlandService:{toplevels:[{title:'Test window',
+  lastIpcObject:{at:[0,0],size:[320,180],workspace:{id:1}}}]}, selecting:false,
+  screenshotDelay:{running:false}, recordingDelay:{running:false}, toolDelay:{running:false},
+  selectionTimeout:{restart(){},stop(){}}, afterSelection:{restart(){}}, selectionTitle:'Test'};
+vm.createContext(selector);
+vm.runInContext(methods(capturePath, 'function beginSelection(', 'function refreshAvailability('), selector);
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
+for (const [timer, mode] of [['screenshotDelay','pendingScreenshotMode'], ['recordingDelay','pendingRecordingMode']]) {
+  selector[timer].running = true;
+  selector[mode] = 'monitor';
+  assert.equal(vm.runInContext(selectorNeeded, selector), false);
+  selector[mode] = 'region';
+  assert.equal(vm.runInContext(selectorNeeded, selector), true, 'prepare the overlay before selection starts');
+  selector[timer].running = false;
+}
+selector.toolDelay.running = true;
+assert.equal(vm.runInContext(selectorNeeded, selector), true);
+selector.toolDelay.running = false;
+selector.beginSelection('record');
+assert.equal(vm.runInContext(selectorNeeded, selector), true);
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 1);
+selector.finishSelection('-320,0 320x180');
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 0);
+assert.equal(selector.selectionGeometry, '-320,0 320x180');
+selector.beginSelection('record');
+selector.cancelSelection();
+assert.equal(vm.runInContext(selectorNeeded, selector), false);
+vm.runInContext(selectionHandler, selector);
+assert.equal(selector.selectionWindows.length, 0);
 const wheel = {scrollArea:{contentY:100, contentHeight:800, height:200}, stepSize:48};
 vm.createContext(wheel);
 vm.runInContext(methods('/components/WheelScrollHandler.qml', 'function applyScroll(', 'onWheel:'), wheel);
@@ -1576,6 +1673,41 @@ assert.equal(launcher.search(apps,'[').length,0);
 assert.deepStrictEqual(Array.from(launcher.search(apps,'alc'),r=>r.key),['exact','calc','sheet']);
 assert.equal(launcher.search(apps,'numbers')[0].key,'calc');
 assert.equal(launcher.search(apps,'sheet')[0].key,'sheet');
+const launcherSource = fs.readFileSync(process.env.ROOT + '/panels/AppLauncher.qml', 'utf8');
+assert(launcherSource.includes('Qt.callLater(root.syncEntries)'));
+assert(!launcherSource.includes('Search.catalog(DesktopEntries.applications.values)'));
+// A cold theme lookup belongs to the asynchronous image provider. The
+// cached check only decides whether its result should replace the initial.
+const iconBlock = launcherSource.split('id: iconImage')[1].split('anchors.centerIn: iconImage')[0];
+assert(iconBlock.includes('asynchronous: true'));
+const iconUrl = iconBlock.match(/source: ([^\n]+\n\s+: [^\n]+)/)[1];
+const iconVisible = iconBlock.match(/visible: (.+)/)[1];
+let probes = 0;
+const fallback = process.env.ROOT + '/assets/empty-icon.svg';
+assert(fs.statSync(fallback).size > 0);
+const iconCtx = {root:{iconFallback:fallback}, Image:{Ready:1}, status:2, localIcon:false, iconName:'paper', Quickshell:{
+  iconPath(...args) { assert.deepStrictEqual(args, ['paper', fallback]); return 'image://icon/paper'; },
+  hasThemeIcon(name) { probes++; return name === 'paper'; }
+}};
+assert.equal(vm.runInNewContext(iconUrl, iconCtx), 'image://icon/paper');
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), false);
+assert.equal(probes, 0);
+iconCtx.status = 1;
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), true);
+iconCtx.iconName = 'unknown';
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), false);
+iconCtx.localIcon = true;
+iconCtx.iconName = '/tmp/cover #1%.svg';
+assert.equal(vm.runInNewContext(iconUrl, iconCtx), 'file:///tmp/cover%20%231%25.svg');
+assert.equal(vm.runInNewContext(iconVisible, iconCtx), true);
+assert.equal(probes, 2);
+const listCount = launcherSource.match(/^\s+model: (.+)$/m)[1];
+const viewport = {root: {visible:true, results:apps}, width:-36, height:384};
+assert.equal(vm.runInNewContext(listCount, viewport), 0, 'no list before the layer is sized');
+viewport.width = 443;
+assert.equal(vm.runInNewContext(listCount, viewport), apps.length);
+viewport.root.visible = false;
+assert.equal(vm.runInNewContext(listCount, viewport), 0, 'closing releases the launcher rows');
 const pageLoadingSource = fs.readFileSync(process.env.ROOT + '/island/IslandExpanded.qml', 'utf8');
 const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
   line.includes('currentLoader.') && !line.includes('property var currentLoader')
@@ -1583,6 +1715,43 @@ const unqualifiedLoaderReferences = pageLoadingSource.split('\n').filter(line =>
 assert.equal(unqualifiedLoaderReferences.length, 0,
   'nested Island loading-state references must qualify their loader owner');
 const frameSource = fs.readFileSync(process.env.ROOT + '/island/Island.qml', 'utf8');
+// Settings IPC can arrive before the first expansion has finished loading.
+// Later requests should navigate in place even if the user changed tabs.
+const firstExpansion = vm.createContext({
+  window: {presentationTarget: true},
+  expandedHost: {item: null, initialSection: 'appearance'},
+  islandController: {openPage(page) { this.page = page; }},
+});
+vm.runInContext(methods('/island/Island.qml', 'function onSettingsOpenRequested(',
+  'function onSettingsCloseRequested('), firstExpansion);
+firstExpansion.onSettingsOpenRequested('apps');
+firstExpansion.onSettingsOpenRequested('displays');
+assert.equal(firstExpansion.islandController.page, 'settings');
+assert.equal(firstExpansion.expandedHost.initialSection, 'displays');
+assert(frameSource.includes('settingsSection: expandedHost.initialSection'));
+firstExpansion.expandedHost.item = {settingsSection: 'account'};
+firstExpansion.onSettingsOpenRequested('island');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'island');
+firstExpansion.onSettingsOpenRequested('');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'appearance');
+firstExpansion.window.presentationTarget = false;
+firstExpansion.onSettingsOpenRequested('apps');
+assert.equal(firstExpansion.expandedHost.item.settingsSection, 'appearance');
+assert(pageLoadingSource.includes('source: Qt.resolvedUrl("../panels/Dashboard.qml")'));
+assert(!pageLoadingSource.includes('Qt.createComponent(Qt.resolvedUrl("../panels/Dashboard.qml")'),
+  'do not compile the dashboard just because the navigation is present');
+const tallLayer = frameSource.match(/readonly property bool needsTallSurface:([\s\S]*?)\n    readonly property/)[1];
+function needsTall(state, height, y = 0, extra = {}) {
+  return vm.runInNewContext(tallLayer, {compactHeight:76, surface:{height,y}, liveEditActive:false,
+    islandController:{visualState:state, notification:'notification',
+      expandedPresentationActive:state === 'expanded', notificationDismissing:false, ...extra}});
+}
+assert(!needsTall('dormant',28) && !needsTall('hover',54) && !needsTall('media',76));
+assert(needsTall('expanded',28) && needsTall('notification',28), 'grow before opening');
+assert(needsTall('dormant',260) && needsTall('dormant',54,30),
+  'retain room for the closing morph and the live preview offset');
+assert(needsTall('dormant',28,0,{notificationDismissing:true}));
+assert(!needsTall('dormant',28,-28), 'auto-hide keeps a compact edge target');
 const clipCheck = frameSource.match(/readonly property bool fitsSurface:([\s\S]*?)\n +enabled:/)[1];
 function fits(bodyWidth, height, scale) {
   return vm.runInNewContext(clipCheck, {surface:{bodyWidth,height},width:800,height:500,
@@ -1603,6 +1772,10 @@ assert(!pageLoadingSource.includes('prewarmTimer'), 'hidden pages must not prewa
 const shellSource = fs.readFileSync(process.env.ROOT + '/shell.qml', 'utf8');
 assert(!/createComponent\(.*panels\//.test(shellSource),
   'large pages must compile asynchronously on demand, not eagerly at startup');
+assert(pageLoadingSource.includes('keepHome: presentationTarget && Config.appearance.reducedMotion'),
+  'only reduced motion needs Home constructed before opening');
+assert(pageLoadingSource.includes('asynchronous: !root.contentVisible || !root.overviewOpen'),
+  'finish building Home when the expanding Island can display it');
 assert(pageLoadingSource.includes('root.warmPages = root.keepHome ? { "overview": true } : {}'),
   'closing the Island must evict secondary pages after the grace period');
 assert(pageLoadingSource.includes('root.retryCurrentPage()'), 'real page load failures need recovery');
@@ -1852,6 +2025,38 @@ const audio = {Config: {audio: {autoSwitchOutput: true, pauseOnDisconnect: true}
 audio.root = audio; vm.createContext(audio);
 vm.runInContext(methods('/services/AudioService.qml', 'function displayName(', 'function setVolume('), audio);
 vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevice(', 'function refreshRoutingState('), audio);
+// The stream must only commit complete snapshots. A delayed PipeWire node
+// can require an explicit repeat even if the Pulse routing is unchanged.
+const routes = {nativeRouting: true, watcherRestarts: 1, routingRows: '',
+  frames: [], requests: [], deferred: 0,
+  routingWatcher: {running: true, write(line) { routes.requests.push(line); }},
+  stateDebounce: {restart() { routes.deferred++; }}, stateProcess: {running: false},
+  applyRoutingState(data) { routes.frames.push(data); }};
+vm.createContext(routes);
+vm.runInContext(methods('/services/AudioService.qml', 'function refreshRoutingState(', 'function normalizedIdentity('), routes);
+vm.runInContext(methods('/services/AudioService.qml', 'function readRoutingLine(', 'property Process routingWatcher:'), routes);
+routes.readRoutingLine('sink\tusb\tHeadphones\t1');
+routes.readRoutingLine('card\tAA:BB:CC:DD:EE:FF\t1\t0');
+assert.equal(routes.frames.length, 0);
+routes.readRoutingLine('end');
+assert.equal(routes.watcherRestarts, 0);
+routes.readRoutingLine('end');
+assert.deepStrictEqual(routes.frames, ['sink\tusb\tHeadphones\t1\ncard\tAA:BB:CC:DD:EE:FF\t1\t0\nend\n', 'end\n']);
+routes.refreshRoutingState();
+assert.deepStrictEqual(routes.requests, ['refresh\n']);
+assert(!routes.stateProcess.running);
+routes.readRoutingLine('unavailable');
+assert(!routes.nativeRouting);
+assert.equal(routes.deferred, 1);
+routes.deferred = 0;
+routes.readRoutingLine("Event 'new' on client #1");
+assert.equal(routes.deferred, 0);
+routes.readRoutingLine("Event 'change' on sink #3");
+assert.equal(routes.deferred, 1);
+routes.refreshRoutingState();
+assert(routes.stateProcess.running);
+routes.refreshRoutingState();
+assert(routes.stateRefreshQueued);
 audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
 const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
 const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');
@@ -2283,7 +2488,7 @@ assert.equal(wallpaper.currentWallpaper, '/wall/standalone.jpg',
 const powerOverlaySource = fs.readFileSync(process.env.ROOT + '/panels/PowerOverlay.qml', 'utf8');
 assert(powerOverlaySource.includes('current_wallpaper_image')
   && powerOverlaySource.includes('source: overlay.visible')
-  && powerOverlaySource.includes('WallpaperService.imageSource(stillPath.text().trim())')
+  && powerOverlaySource.includes('ManagedImages.publishedStill(stillPath.text().trim(), stillPath.revision)')
   && powerOverlaySource.includes('cache: false') && powerOverlaySource.includes('asynchronous: true'),
   'the power menu should decode the published still only while visible');
 assert(fs.readFileSync(process.env.ROOT + '/hypr/hyprlock.conf', 'utf8')
@@ -2413,7 +2618,7 @@ metrics.cpuUsage = 0.7; metrics.recordHistory(0);
 assert.deepStrictEqual(metrics.cpuHistory, [0.5, 0.5, 0.7]);
 const hardware = {console, storageAvailable:false, temperatureAvailable:false,
   cpuTemperaturePath:'', gpuTemperaturePath:'', gpuLoadPath:'', gpuUsageAvailable:false,
-  gpuTemperatureAvailable:false, lastStorageRead:0, consumerVisible:true,
+  gpuTemperatureAvailable:false, lastStorageRead:0, storageVisible:true,
   Config:{system:{storageInterval:30000}}, Date:{now:()=>100000},
   storageTimer:{stop(){},start(){this.scheduled=true;}}, diskQuery:{running:false}};
 vm.createContext(hardware);
@@ -2441,10 +2646,10 @@ hardware.scheduleStorage();
 assert(!hardware.diskQuery.running && hardware.storageTimer.scheduled);
 assert.equal(hardware.storageTimer.interval,25000);
 hardware.lastStorageRead=70000;
-hardware.consumerVisible=false;
+hardware.storageVisible=false;
 hardware.scheduleStorage();
 assert(!hardware.diskQuery.running);
-hardware.consumerVisible=true;
+hardware.storageVisible=true;
 hardware.scheduleStorage();
 assert(hardware.diskQuery.running);
 // The standalone wallpaper picker follows the same persisted corner choice.

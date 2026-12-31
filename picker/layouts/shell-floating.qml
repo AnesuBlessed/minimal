@@ -2,9 +2,9 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import Qt.labs.folderlistmodel
-import Qt5Compat.GraphicalEffects
 import Quickshell.Wayland
 import "../theme"
+import "../images"
 import "Carousel.js" as Carousel
 
 // Floating gallery: one straight row of wallpapers standing on a shared
@@ -15,8 +15,8 @@ import "Carousel.js" as Carousel
 // of circling round. A frosted pill at the top shows the day, date and time.
 //
 // Seven reusable cards cover the visible row and both off-screen neighbours.
-// Card and reflection share one decoded texture (same source and
-// sourceSize with caching on), and the backdrop blurs at quarter resolution.
+// Both faces sample the same image directly. No per-card render targets
+// or mask textures. The backdrop blurs at quarter resolution.
 PanelWindow {
     id: main
 
@@ -37,7 +37,9 @@ PanelWindow {
     readonly property var folderModel: Zn.shownModel
     readonly property int fileCount: folderModel ? folderModel.count : 0
     readonly property int selectedIndex: Carousel.wrap(position, fileCount)
-    readonly property var cards: Carousel.windowFor(position, fileCount)
+    // Don't decode the first seven files and start the backdrop transition
+    // while the picker is still finding the current wallpaper.
+    readonly property var cards: didInitialSync ? Carousel.windowFor(position, fileCount) : []
     // get() doesn't notify bindings when a rename leaves count unchanged.
     property var names: []
     function refreshNames(): void {
@@ -67,7 +69,10 @@ PanelWindow {
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
 
-    Component.onCompleted: Zn.generateThumbs()
+    Component.onCompleted: {
+        Zn.generateThumbs()
+        Qt.callLater(syncSelection)
+    }
 
     FileView {
         path: Zn.configPath
@@ -90,10 +95,15 @@ PanelWindow {
         blockLoading: true
     }
 
-    onFileCountChanged: {
-        position = Carousel.wrap(position, fileCount)
-        initTimer.restart()
-    }
+    onFileCountChanged: position = Carousel.wrap(position, fileCount)
+    // The two folders finish independently. A non-empty fallback kind may
+    // appear briefly while the preferred kind is still being listed.
+    readonly property bool selectionReady: fileCount > 0 && (contentRevealed
+        || (folderModel?.status === FolderListModel.Ready
+            && (Zn.shownKind === Zn.mediaKind
+                || (Zn.pictureCounter.item?.status === FolderListModel.Ready
+                    && Zn.videoCounter.item?.status === FolderListModel.Ready))))
+    onSelectionReadyChanged: if (selectionReady && !didInitialSync) Qt.callLater(syncSelection)
     Connections {
         target: main.folderModel
         function onDataChanged(): void { main.refreshNames() }
@@ -103,6 +113,7 @@ PanelWindow {
     // Switching between pictures and videos starts at the first item.
     Connections {
         target: Zn
+        function onMediaKindChanged(): void { main.didInitialSync = true }
         function onShownKindChanged(): void {
             main.position = 0
         }
@@ -134,7 +145,7 @@ PanelWindow {
             if (lastDot > 0)
                 thumbnailFileName = fileName.substring(0, lastDot) + ".jpg"
         }
-        return Zn.thumbBase + encodeURIComponent(thumbnailFileName) + "?revision=" + Zn.thumbRevision
+        return ManagedImages.url(Zn.thumbDir + "/" + thumbnailFileName, Zn.thumbRevision)
     }
 
     // Every card stands on this line; reflections start here.
@@ -173,21 +184,17 @@ PanelWindow {
         stage.forceActiveFocus()
     }
 
-    Timer {
-        id: initTimer
-        interval: 50
-        onTriggered: {
-            if (main.fileCount === 0 || main.didInitialSync)
-                return
-            main.didInitialSync = true
-            const activePath = String(activeWallpaperFile.text() || "").trim()
-            if (activePath) {
-                const url = "file://" + activePath.split("/").map(encodeURIComponent).join("/")
-                const row = main.folderModel.indexOf(url)
-                if (row >= 0)
-                    main.position = row
-            }
+    function syncSelection(): void {
+        if (!selectionReady || didInitialSync)
+            return
+        const activePath = String(activeWallpaperFile.text() || "").trim()
+        if (activePath) {
+            const url = "file://" + activePath.split("/").map(encodeURIComponent).join("/")
+            const row = folderModel.indexOf(url)
+            if (row >= 0)
+                position = row
         }
+        didInitialSync = true
     }
 
     function step(delta) {
@@ -204,9 +211,23 @@ PanelWindow {
             Zn.close()
     }
 
+    // A texture provider exposes the whole thumbnail. PreserveAspectCrop
+    // gives us the painted bounds for matching Qt's centred crop.
+    component CardTexture: ShaderEffect {
+        required property Image source
+        property real mirror: 0
+        readonly property real pixelRatio: Screen.devicePixelRatio || 1
+        readonly property real corner: Zn.radiusLarge * pixelRatio
+        readonly property vector2d extent: Qt.vector2d(width * pixelRatio, height * pixelRatio)
+        readonly property vector2d crop: Qt.vector2d(
+            Math.min(1, width / Math.max(1, source.paintedWidth)),
+            Math.min(1, height / Math.max(1, source.paintedHeight)))
+        fragmentShader: "card.frag.qsb"
+    }
+
     Item {
         id: contentRoot
-        // Qt's software renderer cannot draw the opacity masks. Keep the
+        // Qt's software renderer cannot run the card shader. Keep the
         // cards usable without allocating offscreen layers on that backend.
         readonly property bool shaders: GraphicsInfo.api !== GraphicsInfo.Software
         anchors.fill: parent
@@ -216,7 +237,7 @@ PanelWindow {
         Backdrop {
             id: backdrop
             anchors.fill: parent
-            source: contentRoot.shaders
+            source: contentRoot.shaders && main.unit > 0
                 ? main.getThumbnailSource(main.names[Carousel.wrap(main.position, main.names.length)])
                 : ""
             onReadyChanged: if (ready) main.reveal()
@@ -280,55 +301,9 @@ PanelWindow {
 
                     Loader {
                         anchors.fill: parent
-                        active: card.fileName.length > 0
+                        active: main.unit > 0 && card.fileName.length > 0
                         asynchronous: true
                         sourceComponent: Item {
-                            // Mirror reflection: the same texture flipped
-                            // below the card, fading out over its first
-                            // two-thirds. Fainter for side cards; none for
-                            // the cards waiting off-screen.
-                            Item {
-                                id: reflection
-                                y: parent.height + Math.round(2 * main.uiScale)
-                                width: parent.width
-                                height: parent.height
-                                visible: contentRoot.shaders && card.distance <= 2
-                                opacity: card.distance === 0 ? 1 : (card.distance === 1 ? 0.7 : 0.45)
-                                layer.enabled: visible
-                                layer.effect: OpacityMask { maskSource: reflectionMask }
-
-                                Image {
-                                    anchors.fill: parent
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
-                                    cache: true
-                                    source: reflection.visible && cardImage.status === Image.Ready ? card.thumb : ""
-                                    sourceSize.width: main.cardSourceW
-                                    sourceSize.height: main.cardSourceH
-                                    transform: Scale { yScale: -1; origin.y: reflection.height / 2 }
-                                }
-                            }
-
-                            Rectangle {
-                                id: reflectionMask
-                                width: reflection.width
-                                height: reflection.height
-                                radius: Zn.radiusLarge
-                                visible: false
-                                gradient: Gradient {
-                                    GradientStop { position: 0.0; color: "#73ffffff" }
-                                    GradientStop { position: 0.35; color: "#26ffffff" }
-                                    GradientStop { position: 0.7; color: "#00ffffff" }
-                                }
-                            }
-
-                            Rectangle {
-                                id: cardMask
-                                anchors.fill: parent
-                                radius: Zn.radiusLarge
-                                visible: false
-                            }
-
                             Rectangle {
                                 anchors.fill: parent
                                 radius: Zn.radiusLarge
@@ -342,16 +317,15 @@ PanelWindow {
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true
                                 cache: true
+                                mipmap: contentRoot.shaders
                                 property string requested: card.thumb
                                 onRequestedChanged: {
                                     retryTimer.stop()
                                     attempts = 0
                                 }
                                 source: retryTimer.running ? "" : requested
-                                sourceSize.width: main.cardSourceW
-                                sourceSize.height: main.cardSourceH
-                                layer.enabled: contentRoot.shaders
-                                layer.effect: OpacityMask { maskSource: cardMask }
+                                sourceSize: Qt.size(main.cardSourceW, main.cardSourceH)
+                                visible: !contentRoot.shaders || texture.status === ShaderEffect.Error
 
                                 // The thumbnailer may still be writing new
                                 // files; retry a few times, then give up.
@@ -369,6 +343,24 @@ PanelWindow {
                                     id: retryTimer
                                     interval: 1000
                                 }
+                            }
+
+                            CardTexture {
+                                id: texture
+                                anchors.fill: parent
+                                visible: contentRoot.shaders && cardImage.status === Image.Ready
+                                source: cardImage
+                            }
+
+                            // The reflection reads the same texture upside down.
+                            CardTexture {
+                                y: parent.height + Math.round(2 * main.uiScale)
+                                width: parent.width
+                                height: parent.height
+                                visible: texture.visible && card.distance <= 2
+                                opacity: card.distance === 0 ? 1 : (card.distance === 1 ? 0.7 : 0.45)
+                                source: cardImage
+                                mirror: 1
                             }
 
                             // Hairline rim, brighter on the selection.

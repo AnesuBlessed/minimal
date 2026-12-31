@@ -13,11 +13,11 @@ from pathlib import Path
 # keyboard state (and needs a compositor) into these deterministic tests.
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 os.environ["QT_QUICK_BACKEND"] = "software"
-from PySide6.QtCore import QObject, QPointF, QUrl
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow  # register visual item wrappers
-from PySide6.QtTest import QTest
+from PySide6.QtTest import QSignalSpy, QTest
 
 root = Path(__file__).resolve().parents[1]
 app = QGuiApplication([])
@@ -28,8 +28,11 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         (base / folder).mkdir(parents=True)
     for src in ("island/IslandDormant.qml", "island/IslandHover.qml",
                 "island/IslandHoverItem.qml", "components/CompactStatus.qml", "components/StatusDot.qml",
-                "components/MediaArtwork.qml", "components/ControlTile.qml", "core/FrostedCard.qml",
-                "panels/InsightCenter.qml", "panels/SessionPage.qml", "services/Greetings.js",
+                "components/MediaArtwork.qml", "components/ControlTile.qml", "components/IslandScrollBar.qml",
+                "core/FrostedCard.qml",
+                "panels/InsightCenter.qml", "panels/SessionPage.qml",
+                "panels/Dashboard.qml", "panels/DashboardQuickStrip.qml",
+                "services/Greetings.js",
                 "core/Icons.qml", "assets/fonts/lucide-shell.ttf"):
         shutil.copy(root / src, base / src)
     with (base / "core" / "qmldir").open("a") as f:
@@ -61,6 +64,12 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
         property QtObject weather: QtObject { property bool enabled: true }
         property QtObject insights: QtObject { property int pageTransition: 0 }
+        property QtObject dashboard: QtObject {
+            property bool showHero: true
+            property bool showMedia: true
+            property bool showSystem: true
+            property bool showQuickStrip: false
+        }
         property QtObject appearance: QtObject { property string fontFamily: "Sans"; property string monoFontFamily: "Monospace"; property bool reducedMotion: true }
     ''')
     singleton("core", "Theme", '''
@@ -97,13 +106,15 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
-    singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"')
-    singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"')
+    singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
+    singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
+    singleton("services", "BrightnessService", 'property bool available: true; property int percentage: 60')
+    singleton("services", "WallpaperService", 'property string currentName: "Lab"')
     singleton("services", "IdleService", 'property bool inhibited: false')
     singleton("services", "HyprlandService", 'property var occupiedWorkspaces: []; property var urgentWorkspaces: []')
     singleton("services", "CaptureService", 'property bool recording: false; property string elapsedLabel: "0:42"; property int countdownRemaining: 0; property int cancels: 0; function cancelCountdown() { cancels++; countdownRemaining = 0; return true }')
     singleton("services", "NotificationService", 'property bool doNotDisturb: false')
-    singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"')
+    singleton("services", "PowerProfileService", 'property string icon: "P"; property string profileName: "Balanced"; property string profileId: "balanced"; property bool available: true; property real visualLevel: 0.5')
     singleton("services", "BatteryService", 'property bool available: true; property string icon: "B"; property int percentageInt: 100; property bool onBattery: true; property bool charging: false; property bool readingValid: true; property bool dischargeMeasured: true')
     write("components/RecordingDot.qml", 'import QtQuick\nItem { property bool active; property int dotSize }')
     (base / "Quickshell/Widgets").mkdir(parents=True)
@@ -158,10 +169,34 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             monitor: ({ activeWorkspace: { id: 1 } })
             function setScales(value) { Config.island.hoverTextScale = value; Config.island.hoverIconScale = value }
             function setArtwork(value) { MediaService.artwork = value }
+            function setDevices(value) {
+                BatteryService.available = value
+                BluetoothService.available = value
+                NetworkService.available = value
+                MediaService.hoverVisible = value
+            }
             function setAwake(value) { IdleService.inhibited = value }
         }
     ''')
     write("core/IconsProbe.qml", 'import QtQuick\nQtObject { property string moon: Icons.moon; property string bell: Icons.bell }\n')
+    for card in ("HeroRow", "MediaCard", "SystemCard"):
+        write(f"panels/Dashboard{card}.qml", "import QtQuick\nItem { signal pageRequested(string page) }")
+    write("panels/StripHarness.qml", """
+        import QtQuick
+        import "../core"
+        import "../services"
+        Dashboard {
+            width: 850; height: 360
+            property string requested: ""
+            onPageRequested: page => requested = page
+            function showStrip(enabled) { Config.dashboard.showQuickStrip = enabled }
+            function changeVolume(value) {
+                AudioService.muted = false
+                AudioService.volumePercent = value
+            }
+            function changePanel(available) { BrightnessService.available = available }
+        }
+    """)
     write("panels/SessionHarness.qml", """
         import QtQuick
         import "../services"
@@ -232,6 +267,15 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         }
     ''')
     engine = QQmlEngine()
+    write("components/ScrollHarness.qml", """import QtQuick
+import QtQuick.Templates as T
+Flickable {
+    width: 120; height: 120
+    contentHeight: 120
+    boundsBehavior: Flickable.StopAtBounds
+    T.ScrollBar.vertical: IslandScrollBar { objectName: "bar" }
+}
+""")
     engine.addImportPath(str(base))
     # Every test object stays alive (parented here) until the engine goes
     # away; deferred deletes between cases removed live objects on Qt 6.12.
@@ -340,12 +384,29 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
     window.resize(900, 150)
-    hover.setParentItem(window.contentItem())
+    viewport = make("components/ScrollHarness.qml", {})
+    viewport.setParentItem(window.contentItem())
     window.show()
+    QTest.qWait(40)
+    bar = viewport.findChild(QObject, "bar")
+    assert bar is not None and not bar.property("visible"), "scrollbar on a fitting page"
+    viewport.setProperty("contentHeight", 480)
+    QTest.qWait(30)
+    assert bar.property("visible") and bar.property("size") == 0.25
+    assert bar.property("width") == 6 and bar.property("x") == 114
+    QTest.mousePress(window, Qt.LeftButton, Qt.NoModifier, QPoint(117, 14))
+    QTest.mouseMove(window, QPoint(117, 78))
+    QTest.mouseRelease(window, Qt.LeftButton, Qt.NoModifier, QPoint(117, 78))
+    assert viewport.property("contentY") > 120, "dragging the thumb must scroll the page"
+    viewport.setProperty("contentHeight", 0)
+    QTest.qWait(30)
+    assert not bar.property("visible"), "scrollbar on an empty page"
+    viewport.setVisible(False)
+    hover.setParentItem(window.contentItem())
     hover.setScales(1.3)
     QTest.qWait(50)  # let Qt Quick polish RowLayout geometry
-    # Artwork starts hidden until the first image loads. Only its container
-    # should gate the source, so closing and reopening hover can load it again.
+    # Artwork starts hidden until the first image loads. Gate the source
+    # independently of the Image's own visibility.
     artwork = find_visual(hover, "hover-media-artwork")
     cover = base / "cover.ppm"
     cover.write_bytes(b"P6\n1 1\n255\nabc")
@@ -353,26 +414,63 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                                                "artworkSource": QUrl.fromLocalFile(str(cover))})
     for backdrop in (False, True, False):
         art.setProperty("atmospheric", backdrop)
-        for _ in range(100):
-            if art.property("ready"):
-                break
-            QTest.qWait(10)
-        assert art.property("ready")
+        # The first async file read can load all installed image plugins.
+        # This is a rendering-state assertion, independent of disk warmth.
+        if not art.property("ready"):
+            loaded = QSignalSpy(art.readyChanged)
+            assert loaded.wait(5000), f"cover did not load with atmospheric={backdrop}"
+        assert art.property("ready"), "cover signalled a change without becoming ready"
         QTest.qWait(35)
         assert (find_visual(art, "media-cover-blur") is not None) == backdrop, backdrop
     art.setProperty("atmospheric", True)
     art.setProperty("active", False)
     app.processEvents()
     assert find_visual(art, "media-cover-blur") is None
+    hover.setProperty("artworkActive", False)
+    hover.setArtwork(cover.as_uri())
+    assert artwork.property("source").isEmpty(), "collapsed hover fetched the first cover"
+    hover.setProperty("artworkActive", True)
+    assert artwork.property("source").toLocalFile() == str(cover)
+    hover.setProperty("artworkActive", False)
+    assert artwork.property("source").toLocalFile() == str(cover), "lost current cover on close"
+    next_cover = base / "next.ppm"
+    next_cover.write_bytes(b"P6\n1 1\n255\ndef")
+    hover.setArtwork(next_cover.as_uri())
+    assert artwork.property("source").isEmpty(), "collapsed hover fetched a new track"
+    hover.setProperty("artworkActive", True)
+    assert artwork.property("source").toLocalFile() == str(next_cover)
+    # Settings shows a disabled, noninteractive copy of the hover Island.
+    hover.setEnabled(False)
     hover.setArtwork(cover.as_uri())
     assert artwork.property("source").toLocalFile() == str(cover)
+    hover.setEnabled(True)
     hover.setVisible(False)
     assert artwork.property("source").isEmpty()
     hover.setVisible(True)
     assert artwork.property("source").toLocalFile() == str(cover)
+    # Availability changes should not recreate unrelated slots or leave
+    # artwork, device labels or their bindings alive behind hidden items.
+    def slot_content(name):
+        slot = find_visual(hover, "hover-item-" + name)
+        return slot.childItems()[0].property("item")
+
+    clock = slot_content("Clock")
+    assert clock is not None and slot_content("KeepAwake") is None
+    for available in (False, True, False, True):
+        hover.setDevices(available)
+        app.processEvents()
+        for device in ("Media", "Network", "Bluetooth", "Battery"):
+            assert (slot_content(device) is not None) == available, device
+        assert slot_content("Clock") is clock
+        image = find_visual(hover, "hover-media-artwork")
+        if available:
+            assert image.property("source").toLocalFile() == str(cover)
+        else:
+            assert image is None
     # Keep awake only takes hover space while it is actually on.
     assert not find_visual(hover, "hover-item-KeepAwake").property("visible"), "idle keep-awake shown"
     hover.setAwake(True)
+    assert slot_content("KeepAwake") is not None
     QTest.qWait(50)
     for width, height in ((470, 54), (760, 86), (220, 35)):
         hover.setProperty("width", width)
@@ -404,6 +502,31 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
         assert abs(centre.x() - box.width() / 2) <= 0.51, (glyph, centre.x(), box.width())
         assert abs(centre.y() - box.height() / 2) <= 0.51, (glyph, centre.y(), box.height())
         assert icon.property("width") * icon.property("scale") <= box.width() + 0.1, glyph
+    strip = make("panels/StripHarness.qml", {})
+    strip.setParentItem(window.contentItem())
+    assert find_visual(strip, "quick-audio") is None, "disabled tiles should be unloaded"
+    strip.showStrip(True)
+    QTest.qWait(40)
+    audio = find_visual(strip, "quick-audio")
+    network = find_visual(strip, "quick-network")
+    audio.forceActiveFocus()
+    for volume in (35, 40, 45):
+        strip.changeVolume(volume)
+        QTest.qWait(20)
+        assert find_visual(strip, "quick-audio") is audio and audio.hasActiveFocus()
+        assert find_visual(strip, "quick-network") is network
+        assert audio.property("modelData").toVariant()["value"] == f"{volume}%"
+    for panel in (False, True):
+        strip.changePanel(panel)
+        QTest.qWait(20)
+        assert find_visual(strip, "quick-brightness").isVisible() == panel
+        assert find_visual(strip, "quick-wallpaper").isVisible() != panel
+    network.activate()
+    assert strip.property("requested") == "control-center"
+    strip.showStrip(False)
+    QTest.qWait(20)
+    assert find_visual(strip, "quick-audio") is None
+    strip.setVisible(False)
     session = make("panels/SessionHarness.qml", {})
     session.setParentItem(window.contentItem())
     QTest.qWait(50)

@@ -6,6 +6,8 @@ import "../services"
 Item {
     id: root
     property var monitor
+    // The live Settings preview is intentionally disabled but still visible.
+    property bool artworkActive: true
     property real requestedItemSpacing: Config.island.hoverItemSpacing
     readonly property real edgePadding: Config.island.hoverEdgePadding
     readonly property var visibleOrder: Config.island.hoverItemOrder.filter(itemId =>
@@ -66,6 +68,7 @@ Item {
                         height: parent.height
                         itemId: modelData
                         monitor: root.monitor
+                        artworkActive: root.artworkActive
                     }
                 }
             }

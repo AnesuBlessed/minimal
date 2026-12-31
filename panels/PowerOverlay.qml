@@ -5,6 +5,7 @@ import Quickshell.Io
 import Quickshell.Hyprland
 import Quickshell.Wayland
 import "../core"
+import "../picker/images"
 import "../services"
 
 // Full-screen power menu. Like the lock screen, it shows the wallpaper
@@ -27,10 +28,10 @@ PanelWindow {
     function show(): void {
         if (!presentationTarget || open)
             return
-        // SessionPage resets on visibility changes. A reopen during the
-        // exit fade is the one case where it never became hidden.
+        // A reopen during the exit fade reuses the same page. Disarm
+        // any confirmation as we would on a fresh open.
         if (visible)
-            page.reset()
+            actions.item?.reset()
         open = true
     }
 
@@ -86,10 +87,14 @@ PanelWindow {
     // while currentWallpaper itself points at an unplayable movie for Image.
     FileView {
         id: stillPath
+        property int revision: 0
         path: overlay.visible ? WallpaperService.stateHome + "/minimal/current_wallpaper_image" : ""
         preload: true
         watchChanges: overlay.visible
-        onFileChanged: reload()
+        onFileChanged: {
+            revision++
+            reload()
+        }
         printErrors: false
     }
 
@@ -104,7 +109,7 @@ PanelWindow {
         // Release the screen-sized texture after the fade. Do not decode
         // wallpaper changes behind a closed menu or retain them in Qt's cache.
         source: overlay.visible && width > 0 && height > 0
-            ? WallpaperService.imageSource(stillPath.text().trim()) : ""
+            ? ManagedImages.publishedStill(stillPath.text().trim(), stillPath.revision) : ""
         cache: false
         sourceSize: Qt.size(Math.ceil(overlay.width * overlay.pixelRatio),
             Math.ceil(overlay.height * overlay.pixelRatio))
@@ -175,20 +180,28 @@ PanelWindow {
         onClicked: overlay.hide()
     }
 
-    SessionPage {
-        id: page
-        anchors.fill: parent
-        reveal: overlay.reveal
-        visible: overlay.visible
+    // Keep the actions and keyboard focus through the exit fade. Only
+    // the window handling IPC needs to exist between uses.
+    Loader {
+        id: actions
+        active: overlay.visible
         focus: overlay.open
-        enabled: overlay.open
-        scale: 0.96 + overlay.reveal * 0.04
-        onDismissRequested: overlay.hide()
+        anchors.fill: parent
+        onLoaded: item.reset()
+        sourceComponent: SessionPage {
+            id: page
+            anchors.fill: parent
+            reveal: overlay.reveal
+            focus: overlay.open
+            enabled: overlay.open
+            scale: 0.96 + overlay.reveal * 0.04
+            onDismissRequested: overlay.hide()
 
-        Keys.onEscapePressed: event => {
-            if (!page.cancelConfirmation())
-                overlay.hide()
-            event.accepted = true
+            Keys.onEscapePressed: event => {
+                if (!page.cancelConfirmation())
+                    overlay.hide()
+                event.accepted = true
+            }
         }
     }
 }

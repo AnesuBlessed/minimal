@@ -57,7 +57,8 @@ Rectangle {
                         font.pixelSize: Config.island.expandedPixelSize(Theme.iconSmall, true)
 
                         RotationAnimation on rotation {
-                            running: root.busy && !Config.appearance.reducedMotion
+                            id: busyAnimation
+                            running: connectionIcon.visible && root.busy && !Config.appearance.reducedMotion
                             loops: Animation.Infinite
                             from: 0
                             to: 360

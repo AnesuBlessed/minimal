@@ -110,6 +110,9 @@ Back up the configuration first. Avoid changing personal/system files or invokin
 
 ## Measuring desktop performance
 
+See the [optimization tracker](../OPTIMIZATION.md) for current targets, paired
+measurements, unresolved checks and small independent tasks.
+
 Use a low-end machine as the baseline for the default desktop. Keep the same
 code paths across CPU and GPU models. Test at native resolution with normal
 motion enabled. Check input response and frame pacing during playback, panel
@@ -117,29 +120,149 @@ transitions and scrolling separately from idle CPU and memory. Repeat at a
 higher refresh rate when available. Keep interactive transitions responsive
 to the display refresh rate.
 
+The greeter starts a silent media player only for a video background. Test
+the poster with a missing video and a slow decoder. The first usable video
+frame releases the poster. A transition between two screens using the same
+video should keep playing from the current position. Check a still image
+and a solid colour on either side of a transition as well. Enable the
+optional lock screen in a disposable theme copy and check that it receives
+the first key before the login form takes focus.
+
+The desktop shell requests Qt Quick's basic render loop through Quickshell's
+`DefaultEnv` pragma. It keeps GPU rendering and avoids starting a rendering
+thread for each short-lived window. A pre-existing `QSG_RENDER_LOOP` wins.
+Compare with `QSG_RENDER_LOOP=threaded` on a fresh test shell. Check repeated
+opens, scrolling, mixed-scale displays and multi-screen motion. Leave the
+render loop out of the session environment so launched apps keep their own
+defaults.
+
+The Island keeps the same width, input mask rules and reserved workspace
+while switching between two backing heights. The small one fits all compact
+states. The tall one accommodates expanding pages, the settings preview and
+notifications until dismissal finishes. Record graphics buffer residency
+separately from PSS. A transparent part of a layer still occupies buffer space.
+
+The hosted launcher batches desktop entry discovery once per event-loop
+turn. Its list starts when the viewport has positive dimensions. Resolve
+theme icons on the image worker. Checking for their existence before
+requesting the image stalls the UI while Qt reads a cold theme. Rows show
+the initial until a valid icon arrives. Include a missing theme icon and
+an absolute filename containing spaces, `#` and `%` in tests.
+
+In a private Wayland session with test entries, check the first open, type to filter,
+use the arrow keys, launch a harmless entry and verify the recent order.
+Check that installing, renaming and removing entries updates an open search.
+Once artwork and icons settle, a stationary launcher should stop submitting
+frames. Measure the first buffer separately from the last icon. Alternate
+the two builds and compare first opens separately from repeated opens.
+
+The picker, clipboard, power menu and hosted launcher share a Qt Quick
+image provider. It reads generated images on demand. The picker writes JPEG
+cards even when a filename ends in `.png`. Clipboard previews and the launcher
+crop use PNG. Giving the worker these formats directly avoids enumerating
+every installed image decoder. Keep the shared QML module under `picker/`
+so the standalone picker can also import it. The power menu uses a fixed
+provider name for the still published in `current_wallpaper_image`. The
+worker reads the path from that marker and only opens regular files.
+Try switching between a JPEG, a PNG video frame and a WebP while the
+menu stays open. Replacing the frame at the same path should refresh it.
+Other user files continue through Qt's ordinary image loader.
+
+Run `bash scripts/build-native.sh "$PWD" "$PWD/build"` to build both
+`minimal-native` and `libminimalquick.so`. The provider needs a C++17 compiler,
+pkg-config, Qt 6 Quick headers and moc (`qt6-declarative` and `qt6-base` on
+Arch). An older updater may have installed only the executable. In that
+case the shell uses file URLs until the next full native build. Test both
+paths with a replacement at the same filename, encoded punctuation and
+portrait and landscape cards. Compare the shell's PSS and mapped image
+plugins before opening any panels and again after closing them.
+
+When pkg-config finds libudev, the same extension listens for device events
+using Qt socket notifiers. Listen for kernel backlight changes only on
+machines with a brightness device. Listen for processed USB device events
+only after startup settles and while device sounds are enabled. Check that a
+multi-interface device produces one sound and that a remove/add burst stays
+silent. Each listener independently falls back to its original `udevadm`
+monitor if its subscription fails or the backend is missing. Test both
+listeners through enable, disable and re-enable.
+
+Audio routing uses one `minimal-native audio-watch` connection while PipeWire
+is ready. It subscribes to sink, card and server changes and sends complete
+snapshots in the same format as `scripts/audioctl.sh state`. A volume change
+that leaves the routes untouched needs no UI update. An explicit request
+on stdin forces a snapshot when a delayed PipeWire node appears. Test an
+unchanged jack with a new node as well as unplugging headphones. After two
+consecutive failures the shell switches back to `pactl subscribe` and the
+state helper. Profile changes still use `audioctl.sh profile`.
+
+Arch's `libpulse` package supplies the Pulse headers (`libpulse-dev` on
+Ubuntu). The native stream needs version 14 or later. Builds without those
+headers use the existing `pactl` backend. Only the audio watcher loads Pulse.
+Keep this separation when benchmarking short commands such as `ctl`.
+
 The three decorative resting playback bars share one 50 ms timer. Each
 samples its own rise and fall curve from elapsed time. With the Island
 hidden, disabled or parked, or with reduced motion enabled, the timer stops.
+The hover strip fetches album art when it opens. It keeps the current cover
+across brief visits and drops it if the track changes while collapsed. Check
+the disabled Settings preview as well as a track change during hover.
 Plain covers need no blur effect. An active backdrop needs one after loading
 and may need two during crossfade. Offscreen transform counts measure QML
 updates only. Check the visible result and compositor frame times live.
 
 Use `./scripts/perf-snapshot.sh 20` to inspect the running shell and managed
 session. RSS includes shared pages at full size. PSS divides shared pages
-among their users. The snapshot reports anonymous PSS and swap PSS separately
-and counts processes where it had to use RSS for the session total. Watch
-swap PSS alongside resident PSS on long sessions. A drop in resident memory
-can mean that pages moved into swap.
+among their users. The snapshot separates anonymous, file-backed and swap
+PSS and counts any RSS fallbacks in the session total. A second Qt desktop
+can reduce the file-backed share without freeing any anonymous memory.
+Keep other applications consistent between runs and watch swap PSS too.
+
+The headless smoke test saves `startup.pss` before opening panels and
+`settled.pss` after the idle minute when the kernel exposes `smaps_rollup`.
+These contain the shell's raw KiB values. Compare like stages and renderers.
+The software renderer in CI and the desktop GPU have different costs.
 
 For a retention check, take a baseline after startup. Open Home, Weather,
 System, Calendar, Settings, Alerts, Controls and the wallpaper picker, close
 them, then wait 20 seconds before each sample. Repeat three times with the
-same display resolution and library. The Island keeps Home ready, releases
-secondary views 15 seconds after closing, and loads only the selected detail
-tab. Pages compile asynchronously on first use instead of eager background
-compilation of Settings, Weather and Controls after startup, so a page that
-is never opened costs no parse work or retained object. Compare at-rest
-samples separately from peaks while the picker is open.
+same display resolution and library. Compare at-rest samples separately from
+peaks while the picker is open.
+
+The Island keeps hover ready. The first expansion loads the navigation and
+the requested page during the opening animation. Subsequent visits reuse
+the navigation and release idle pages after 15 seconds. With reduced motion
+the presentation screen keeps Home ready because the panel appears immediately.
+Check both paths, opening a specific Settings section first, Escape during
+expansion and switching back to Home after eviction. The track-change card
+loads during its fade and releases the cover and position watcher after it
+fades out. Test consecutive tracks and a notification interrupting a track.
+
+The optional quick controls only load when enabled. Changing a level should
+leave keyboard focus on its tile.
+
+Settings, Weather and Controls compile asynchronously on first use. Only
+the selected detail tab loads. Settings opens directly to the requested
+section. Check that sidebar navigation followed by another IPC request
+changes the section, including after page eviction. Advanced rows first load
+on expansion or search. In Island → Content, check that Hover still lets
+you remove and restore a slot. Displays keeps its controller during a
+pending change so Keep and Revert work from another section.
+
+Home needs disk usage but no sensor scan. System requests both, and the
+desktop Power page requests temperatures without disk usage. Check these
+pages on separate outputs, closing one while the other stays open.
+Controls builds the device list when opened and releases it after the
+closing animation. Check the Wi-Fi password field gains focus on the
+selected row and clears on dismissal.
+
+Weather and
+Alerts share an attached Qt Quick Templates scrollbar with the Island's
+own appearance. Test wheel scrolling and dragging with overflowing content.
+
+The power menu creates the action row while its window is visible. Reopening
+during the exit fade must disarm any previous confirmation. The area selector
+creates one overlay per screen during the existing capture delay. Check
+Escape and repeated selections, including cancellation on a second monitor.
 
 The supervisor sets a jemalloc policy for Quickshell and its child processes.
 It uses one arena, limits thread caching to allocations up to 4 KiB,
@@ -149,10 +272,26 @@ Builds using other allocators may see no benefit. An existing `MALLOC_CONF`
 takes precedence, including an empty value for allocator defaults.
 
 The picker shares its picture and video indexes across monitors while open.
+It resolves the active file before creating the first card set. Try an active
+file outside the first seven entries, a missing selection, a videos-only
+library and a manual step during startup. The first visible selection should
+stay in place unless the user moves it or the library changes.
 Each monitor reuses at most seven card delegates, including the two neighbours
 just outside the viewport. The closed shell retains a preview revision counter
 and leaves the library on disk. To check this, compare the same session with a
 small and a large library, including a replacement under the same filename.
+
+Each card and reflection sample a single mipmapped image. The fragment
+shader rounds the corners and mirrors and fades the reflection without
+allocating separate offscreen masks. Check square, wide and tall pictures
+as well as the plain image fallback under `QT_QUICK_BACKEND=software`.
+The shader source and its portable Qt 6 bundle live together in the tree.
+Only shader edits need Qt Shader Tools. Rebuild from the repository root
+and commit the source and bundle together.
+
+```sh
+/usr/lib/qt6/bin/qsb --qt6 --qsbversion 64 -o picker/layouts/card.frag.qsb picker/layouts/card.frag
+```
 
 The watcher ignores unrelated file changes. A scan keeps one JPEG preview per
 indexed wallpaper, bounded to 900 × 500 pixels. It invalidates replaced files
@@ -180,9 +319,60 @@ open and closed, using the same motion settings.
 To check wallpaper memory use, run `build/minimal-native align` in an
 isolated home with a private `MINIMAL_SHARED_DIR`, a mock `hyprctl` reporting
 the target monitor and a test image named by the `current_wallpaper` state
-file. Compare peak RSS for portrait, panorama and monitor-sized images.
+file. Alternate builds and compare elapsed time, CPU time and peak RSS for
+portrait, panorama, high-DPI, rotated and monitor-sized images. Measure
+`theme refresh` separately. Alignment measures the work to finish the
+derived files. The renderer shows the new picture earlier during a selection.
+For `wallpaper set --preview-palette`, record the renderer request,
+`PREVIEW` line and `COMMITTED` line separately. The renderer request
+alone cannot tell when an actual compositor displayed the image.
+
+The daemon query and ffmpeg wait for an exit notification using the same
+Linux pidfd support as the daemon watcher. The build uses the target's
+system headers. Keep the timeout, child reaping and bounded polling
+fallback working on kernels that lack or deny pidfds.
+
 The lock screen and launcher use the centred visible region. The clipboard
-tile includes the entire original image.
+tile includes the entire original image. For 8-bit images the Lanczos
+viewport and avatar filters and the triangle palette filter work on a
+borrowed rectangle, with one floating-point row between passes. Large
+reductions still average blocks at twice the output resolution. Only the
+twelve thumbnail lines the filter can revisit stay in memory. Check the
+results pixel for pixel against `image` when changing filters or dependencies.
+Higher bit depths keep the library's full-precision path.
+
+Compare the bytes of the launcher, tile, avatar, lock image and palette
+across builds. The lock encoder writes into private transaction staging.
+Only staged files may share an inode. The published login and lock images
+must have identical bytes and independent files, including after recovery.
+
+The renderer still receives every login and repaint request. For all
+outputs, the same monitor query supplies the output names and the focused
+screen geometry. A targeted request or a video can query geometry separately.
+
+The disposable `wall-crops.json` record lets unchanged stills reuse their
+published images. It covers the source and custom avatar, screen dimensions
+and scale, and each private and shared output. Only record a successful
+publication. A missing or changed file must cause a rebuild. Bump
+`CROP_VERSION` when changing the image generation rules. The `align`
+command always regenerates the files.
+
+Time a second `wallpaper ensure` with a warm thumbnail index. Check that
+a palette change still takes effect, the renderer receives the image and
+the crop files keep their inodes. Repeat with `wallpaper repaint`, then
+change the focused display scale, rotate it or remove a greeter copy.
+
+The palette keeps a single disposable `image-seed.json` entry for stills.
+It stores the sampled colour before any custom colour override. Its key
+includes file identity, size, modification time and change time. Bump
+`STAMP_VERSION` if the sampling algorithm changes. Test two successive theme
+refreshes, a replacement at the same path, an in-place edit, and a switch
+from a custom colour back to the image. Video frame extraction stays separate.
+
+The 38 built-in date masks under `assets/lock-date` use plain 8-bit
+grayscale PNGs. The lock date renderer reuses the compressed scanlines
+with a colour table whose index supplies opacity. When regenerating masks,
+check the decoded RGBA values of every pixel, including transparent edges.
 
 Run on the target desktop only, with anyone using the machine aware that the latency test opens and closes matching surfaces:
 

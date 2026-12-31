@@ -84,7 +84,7 @@ run_idle() {
     [[ $ticks_per_second =~ ^[1-9][0-9]*$ ]] || { echo 'bench: invalid CLK_TCK' >&2; return 1; }
     printf '\nIdle cost over %s s (leave the pointer alone)\n' "$IDLE"
     printf '%-16s %8s %10s %10s\n' process '%cpu' vol_cs pss_mb
-    local names name pid t1 v1 pss
+    local names name pid entry ticks0 voluntary0 t1 v1 pss
     names="quickshell Hyprland minimal-native awww-daemon hypridle"
     local pids=()
     for name in $names; do
@@ -97,14 +97,15 @@ run_idle() {
     fi
     local start=()
     for pid in "${pids[@]}"; do
-        start+=("$pid $(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat" \
-            | tr -d ' ') $(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")")
+        ticks0=$(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat")
+        voluntary0=$(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")
+        start+=("$pid $ticks0 $voluntary0")
     done
     sleep "$IDLE"
     for entry in "${start[@]}"; do
         read -r pid ticks0 voluntary0 <<< "$entry"
         [[ -r /proc/$pid/stat ]] || continue
-        t1=$(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat" | tr -d ' ')
+        t1=$(awk '{ sub(/.*\) /, ""); print $12 + $13 }' "/proc/$pid/stat")
         v1=$(awk '/^voluntary_ctxt_switches/{print $2}' "/proc/$pid/status")
         pss=$(awk '/^Pss:/{printf "%.1f", $2 / 1024}' "/proc/$pid/smaps_rollup" 2>/dev/null)
         printf '%-16s %8.2f %10d %10s\n' "$(cat "/proc/$pid/comm")" \

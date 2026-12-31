@@ -23,7 +23,9 @@ Item {
     // old wallpaper fades out while the new one fades in.
     property bool showB: false
 
-    onSourceChanged: {
+    // Let the window settle both dimensions before starting a decode.
+    onSourceChanged: Qt.callLater(loadSource)
+    function loadSource(): void {
         if (String(source) === "")
             return
         if (showB) {
@@ -56,8 +58,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: false
-            sourceSize.width: root.lowWidth
-            sourceSize.height: root.lowHeight
+            sourceSize: Qt.size(root.lowWidth, root.lowHeight)
         }
 
         Image {
@@ -66,8 +67,7 @@ Item {
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             visible: false
-            sourceSize.width: root.lowWidth
-            sourceSize.height: root.lowHeight
+            sourceSize: Qt.size(root.lowWidth, root.lowHeight)
         }
 
         MultiEffect {

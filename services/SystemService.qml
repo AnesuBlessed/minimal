@@ -84,6 +84,9 @@ QtObject {
         target: "system-metrics"
 
         function status(): string {
+            // Report the latest sample and start discovery on a direct
+            // request even if no page has needed temperatures yet.
+            root.probeSensors()
             return "CPU=" + root.cpuPercent
                 + " CPU_TEMP=" + (root.temperatureAvailable
                     ? root.temperatureInt : "NA")
@@ -408,7 +411,7 @@ QtObject {
     }
 
     property FileView cpuInfo: FileView {
-        path: "/proc/cpuinfo"
+        path: root.hardwareProbed ? "/proc/cpuinfo" : ""
         preload: true
         watchChanges: false
         printErrors: false
@@ -416,7 +419,7 @@ QtObject {
     }
 
     property FileView kernelInfo: FileView {
-        path: "/proc/sys/kernel/osrelease"
+        path: root.systemProbed ? "/proc/sys/kernel/osrelease" : ""
         preload: true
         watchChanges: false
         printErrors: false
@@ -424,7 +427,7 @@ QtObject {
     }
 
     property FileView osRelease: FileView {
-        path: "/etc/os-release"
+        path: root.systemProbed ? "/etc/os-release" : ""
         preload: true
         watchChanges: false
         printErrors: false
@@ -461,17 +464,21 @@ QtObject {
         onLoadFailed: root.gpuUsageAvailable = false
     }
 
-    // Set by IslandExpanded: true while the overview Dashboard or one of the
-    // insight pages is on screen. While false the memory, temperature and
-    // disk timers below are fully dormant; only metricsTimer keeps sampling.
+    // Keep one entry per Island. Home and System show disk usage, while
+    // only System and the desktop Power page show a temperature.
     property var visibleConsumers: []
     readonly property bool consumerVisible: visibleConsumers.length > 0
-    function setConsumerVisible(consumer, visible: bool): void {
-        const next = visibleConsumers.filter(item => item !== consumer)
-        if (visible) next.push(consumer)
-        if (next.length !== visibleConsumers.length
-                || (visible && visibleConsumers.indexOf(consumer) < 0))
-            visibleConsumers = next
+    readonly property bool systemVisible: visibleConsumers.some(entry => entry.page === "system")
+    readonly property bool storageVisible: systemVisible
+        || visibleConsumers.some(entry => entry.page === "overview")
+    readonly property bool temperatureVisible: systemVisible
+        || visibleConsumers.some(entry => entry.page === "power")
+    function setConsumerPage(consumer, page: string): void {
+        const current = visibleConsumers.find(entry => entry.consumer === consumer)
+        if ((current?.page ?? "") === page) return
+        const next = visibleConsumers.filter(entry => entry.consumer !== consumer)
+        if (page) next.push({ consumer, page })
+        visibleConsumers = next
     }
 
     // The one metrics timer: when a graph is on screen it wakes every
@@ -495,7 +502,7 @@ QtObject {
 
     property Timer temperatureTimer: Timer {
         interval: Config.system.temperatureInterval
-        running: root.consumerVisible
+        running: root.temperatureVisible
         repeat: true
         triggeredOnStart: true
         onTriggered: {
@@ -513,7 +520,7 @@ QtObject {
     property real lastStorageRead: 0
     function scheduleStorage(): void {
         storageTimer.stop()
-        if (!consumerVisible || diskQuery.running)
+        if (!storageVisible || diskQuery.running)
             return
         const age = Date.now() - lastStorageRead
         if (lastStorageRead === 0 || age < 0 || age >= Config.system.storageInterval) {
@@ -542,15 +549,22 @@ QtObject {
         }
     }
 
-    // The GPU and sensor probes feed only what a visible reading shows, so
-    // they run the first time one appears instead of at every login.
+    onStorageVisibleChanged: scheduleStorage()
+
     property bool hardwareProbed: false
-    onConsumerVisibleChanged: {
-        scheduleStorage()
-        if (consumerVisible && !hardwareProbed) {
-            hardwareProbed = true
+    function probeSensors(): void {
+        if (hardwareProbed) return
+        hardwareProbed = true
+        sensorPathQuery.running = true
+    }
+    onTemperatureVisibleChanged: if (temperatureVisible) probeSensors()
+
+    // Only System shows the GPU model, OS and kernel release.
+    property bool systemProbed: false
+    onSystemVisibleChanged: {
+        if (systemVisible && !systemProbed) {
+            systemProbed = true
             gpuQuery.running = true
-            sensorPathQuery.running = true
         }
     }
 

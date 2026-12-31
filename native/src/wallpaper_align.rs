@@ -1,7 +1,15 @@
-use crate::{config::*, transaction::FileTransaction};
+use crate::{
+    config::*,
+    resample::{self, CropRect},
+    transaction::FileTransaction,
+};
 use image::{imageops::FilterType, DynamicImage, GenericImageView};
-use serde_json::Value;
-use std::{borrow::Cow, fs, path::Path};
+use serde_json::{json, Value};
+use std::{
+    borrow::Cow,
+    fs,
+    path::{Path, PathBuf},
+};
 
 /// A monitor as it appears on screen: physical pixels plus the compositor
 /// scale. Rofi lays its windows out in logical pixels (physical / scale).
@@ -10,14 +18,6 @@ pub struct MonitorGeometry {
     pub width: u32,
     pub height: u32,
     pub scale: f64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct CropRect {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
 }
 
 const LAUNCHER_WINDOW_WIDTH: u32 = 960;
@@ -156,16 +156,6 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// How much of the text shade applies at (x, y): 1 behind the lock screen's
-/// left column (date, time, weather), easing to 0 by the middle of the
-/// screen and towards the top and bottom edges.
-fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
-    let across = 1.0 - smoothstep(0.30, 0.50, x / w);
-    let fy = y / h;
-    let down = smoothstep(0.05, 0.18, fy) * (1.0 - smoothstep(0.78, 0.92, fy));
-    across * down
-}
-
 /// Finish the lock image like looking at the wallpaper through the
 /// terminal: a dark glass tint in foot's background colour, a little less
 /// opaque than foot's 0.70 so the wallpaper keeps its detail, with the same
@@ -179,7 +169,7 @@ fn text_column_weight(x: f32, y: f32, w: f32, h: f32) -> f32 {
 /// wallpaper. Dark wallpapers are left as they are. Baking this in costs
 /// nothing at lock time, unlike Hyprlock label shadows (each one is a
 /// full-screen framebuffer drawn on every frame).
-fn tint_lock_background(image: &mut image::RgbImage) {
+fn tint_lock_rows(pixels: &mut [u8], (w, h): (u32, u32), first: u32) {
     const TEXT_SHADE: f32 = 0.42;
     const VIBRANCY: f32 = 0.18;
     // Full contrast: lowering it lifts the blacks towards grey, which read
@@ -190,80 +180,224 @@ fn tint_lock_background(image: &mut image::RgbImage) {
     // foot's background is alpha 0.70; the lock sits a step lighter.
     const GLASS: f32 = 0.55;
     const GLASS_TINT: [f32; 3] = [10.0 / 255.0, 10.0 / 255.0, 16.0 / 255.0];
-    let (w, h) = image.dimensions();
     let cx = w as f32 / 2.0;
     let cy = h as f32 / 2.0;
     let max_r2 = (cx * cx + cy * cy).max(1.0);
-    for (x, y, p) in image.enumerate_pixels_mut() {
-        let rgb = [p[0], p[1], p[2]].map(|c| c as f32 / 255.0);
-        let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-        let max = rgb[0].max(rgb[1]).max(rgb[2]);
-        let min = rgb[0].min(rgb[1]).min(rgb[2]);
-        // Vibrancy lifts muted colours more than already vivid ones.
-        let boost = 1.0 + VIBRANCY * (1.0 - (max - min));
-        let dx = x as f32 - cx;
+    // The vignette and text shade are separable. Keep the horizontal
+    // terms for one row and evaluate the vertical terms only once per row.
+    let columns: Vec<_> = (0..w)
+        .map(|x| {
+            let dx = x as f32 - cx;
+            (dx * dx, 1.0 - smoothstep(0.30, 0.50, x as f32 / w as f32))
+        })
+        .collect();
+    let levels: [f32; 256] = std::array::from_fn(|i| i as f32 / 255.0);
+    let (pixels, _) = pixels.as_chunks_mut::<3>();
+    for (index, row) in pixels.chunks_exact_mut(w as usize).enumerate() {
+        let y = first + index as u32;
         let dy = y as f32 - cy;
-        let vignette = 1.0 - 0.16 * ((dx * dx + dy * dy) / max_r2).min(1.0);
-        let noise = (grain(x, y) - 0.5) * 2.0 * NOISE;
-        let finished = rgb.map(|channel| {
-            let vivid = luma + (channel - luma) * boost;
-            let shaped = ((vivid - 0.5) * CONTRAST + 0.5) * BRIGHTNESS;
-            shaped * (1.0 - GLASS)
-        });
-        let mut out = [0.0; 3];
-        for (i, value) in finished.iter().enumerate() {
-            out[i] = (value + GLASS_TINT[i] * GLASS) * vignette;
-        }
-        let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
-        let weight = text_column_weight(x as f32, y as f32, w as f32, h as f32);
-        let shade = 1.0 - TEXT_SHADE * weight * smoothstep(0.25, 0.55, out_luma);
-        for (i, value) in out.iter().enumerate() {
-            p[i] = ((value * shade + noise).clamp(0.0, 1.0) * 255.0).round() as u8;
+        let fy = y as f32 / h as f32;
+        let down = smoothstep(0.05, 0.18, fy) * (1.0 - smoothstep(0.78, 0.92, fy));
+        for (x, (p, &(dx2, across))) in row.iter_mut().zip(&columns).enumerate() {
+            let rgb = p.map(|c| levels[c as usize]);
+            let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+            let max = levels[p[0].max(p[1]).max(p[2]) as usize];
+            let min = levels[p[0].min(p[1]).min(p[2]) as usize];
+            // Vibrancy lifts muted colours more than already vivid ones.
+            let boost = 1.0 + VIBRANCY * (1.0 - (max - min));
+            let vignette = 1.0 - 0.16 * ((dx2 + dy * dy) / max_r2).min(1.0);
+            let noise = (grain(x as u32, y) - 0.5) * 2.0 * NOISE;
+            let finished = rgb.map(|channel| {
+                let vivid = luma + (channel - luma) * boost;
+                let shaped = ((vivid - 0.5) * CONTRAST + 0.5) * BRIGHTNESS;
+                shaped * (1.0 - GLASS)
+            });
+            let mut out = [0.0; 3];
+            for (i, value) in finished.iter().enumerate() {
+                out[i] = (value + GLASS_TINT[i] * GLASS) * vignette;
+            }
+            let weight = across * down;
+            let shade = if weight > 0.0 {
+                let out_luma = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+                1.0 - TEXT_SHADE * weight * smoothstep(0.25, 0.55, out_luma)
+            } else {
+                1.0
+            };
+            for (i, value) in out.iter().enumerate() {
+                p[i] = resample::round_channel((value * shade + noise) * 255.0);
+            }
         }
     }
 }
 
-pub fn generate_alignment_crops(tx: &mut FileTransaction, wall_path: &Path) -> Result {
-    let img = image::open(wall_path)?;
-    generate_alignment_crops_from(tx, &img)
+const LOCK: &str = "wall.lock.png";
+const BANNER: &str = "wall.launcher.png";
+const CLIPBOARD: &str = "wall.clipboard.frame.png";
+const AVATAR: &str = "avatar.png";
+const SHARED_LOCK: &str = "lock-bg.png";
+const RECORD: &str = "wall-crops.json";
+
+fn avatar_path() -> PathBuf {
+    xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png")
 }
 
-/// The same derivatives from an image the caller already decoded: decoding a
-/// large wallpaper is the most expensive step of a change (a 4K image is
-/// ~33 MB and hundreds of ms on the N4000), so a change decodes it once and
-/// shares it with the palette seed.
-pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImage) -> Result {
-    let mon = active_monitor();
-    let cache_dir = cache();
-    fs::create_dir_all(&cache_dir)?;
+/// A single disposable record covers the last set of published crops. Capture
+/// the inputs before decoding and check them again after the transaction.
+pub struct Alignment<'a> {
+    source: &'a Path,
+    mon: MonitorGeometry,
+    inputs: Option<Value>,
+}
 
-    let (img_w, img_h) = img.dimensions();
-
-    if img_w == 0 || img_h == 0 {
-        return Err(error("Invalid wallpaper dimensions"));
+impl<'a> Alignment<'a> {
+    pub fn new(source: &'a Path, geometry: Option<MonitorGeometry>) -> Self {
+        // Video, explicit align and targeted renderer commands may have
+        // skipped output discovery. Query the monitor once in those cases.
+        let mon = geometry.unwrap_or_else(active_monitor);
+        Self {
+            source,
+            mon,
+            inputs: Self::inputs(source, mon),
+        }
     }
 
-    let screen = fill_screen(img, mon.width, mon.height);
+    fn inputs(source: &Path, mon: MonitorGeometry) -> Option<Value> {
+        // A newly sampled video frame must always be processed.
+        if crate::wallpaper::is_video(source) {
+            return None;
+        }
+        let wall = image_stamp(&source.metadata().ok()?)?;
+        let format = source.extension()?.to_str()?;
+        let avatar = match avatar_path().metadata() {
+            Ok(file) => image_stamp(&file)?,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Value::Null,
+            Err(_) => return None,
+        };
+        // Bump when changing the crop, tint or encoding rules.
+        const CROP_VERSION: u8 = 1;
+        Some(json!([
+            CROP_VERSION,
+            wall,
+            format,
+            avatar,
+            mon.width,
+            mon.height,
+            mon.scale.to_bits()
+        ]))
+    }
 
-    // The lock background is the largest image (tinted and encoded at full
-    // monitor size), so it is built on a second core while this one makes
-    // the launcher, clipboard and avatar images.
-    std::thread::scope(|scope| -> Result {
-        let lock_job = scope.spawn(|| lock_background_png(&screen));
-        let staged = stage_small_images(tx, img, &screen, mon);
-        let lock_png = lock_job
-            .join()
-            .map_err(|_| error("The lock background worker stopped"))?
-            .map_err(error)?;
-        staged?;
-        // Encoded once; the SDDM greeter gets the same bytes.
-        tx.stage(&cache_dir.join("wall.lock.png"), &lock_png)?;
+    fn record(&self) -> Option<Vec<u8>> {
+        let inputs = self.inputs.as_ref()?;
+        let cache_dir = cache();
+        let mut files = Vec::with_capacity(6);
+        let mut add = |path: PathBuf| {
+            // An output replaced by a symlink needs normal publication.
+            files.push(image_stamp(&path.symlink_metadata().ok()?)?);
+            Some(())
+        };
+        for name in [LOCK, CLIPBOARD, BANNER, AVATAR] {
+            add(cache_dir.join(name))?;
+        }
         let shared_dir = shared();
         if shared_dir.is_dir() {
-            tx.stage(&shared_dir.join("lock-bg.png"), &lock_png)?;
+            add(shared_dir.join(SHARED_LOCK))?;
+            add(shared_dir.join(AVATAR))?;
+        }
+        serde_json::to_vec(&(inputs, files)).ok()
+    }
+
+    pub fn current(&self) -> bool {
+        let Some(expected) = self.record() else {
+            return false;
+        };
+        let path = cache().join(RECORD);
+        path.symlink_metadata()
+            .is_ok_and(|m| m.is_file() && m.len() == expected.len() as u64)
+            && fs::read(path).is_ok_and(|data| data == expected)
+            && self.inputs == Self::inputs(self.source, self.mon)
+    }
+
+    pub fn remember(self) {
+        if self.inputs.is_none() || self.inputs != Self::inputs(self.source, self.mon) {
+            return;
+        }
+        if let Some(record) = self.record() {
+            let _ = atomic_runtime(&cache().join(RECORD), record);
+        }
+    }
+
+    /// Rebuild without changing the palette. The caller holds MutationLock.
+    pub fn rebuild(mut self) -> Result {
+        let mut tx = FileTransaction::new(&state())?;
+        self.stage(&mut tx, image::open(self.source)?)?;
+        crate::wallpaper::publish_files(&mut tx)?;
+        self.remember();
+        Ok(())
+    }
+
+    /// Consume the image shared with the palette so the lock encoder can
+    /// reuse its allocation when the source matches the monitor.
+    pub fn stage(&mut self, tx: &mut FileTransaction, img: DynamicImage) -> Result {
+        let mon = self.mon;
+        let cache_dir = cache();
+        fs::create_dir_all(&cache_dir)?;
+
+        let (img_w, img_h) = img.dimensions();
+
+        if img_w == 0 || img_h == 0 {
+            return Err(error("Invalid wallpaper dimensions"));
+        }
+
+        // The clipboard needs the full source, while the other crops use the
+        // visible viewport. Release the source before encoding the lock screen.
+        let (tile, view) = std::thread::scope(|scope| -> Result<_> {
+            let job = scope.spawn(|| clipboard_tile(&img));
+            let view = fill_screen(&img, mon.width, mon.height);
+            let tile = job
+                .join()
+                .map_err(|_| error("The clipboard worker stopped"))?;
+            Ok((tile, view))
+        })?;
+        let screen = match view {
+            Cow::Borrowed(_) => img,
+            Cow::Owned(resized) => {
+                drop(img);
+                resized
+            }
+        };
+
+        let launcher = launcher_slice_rect(mon);
+        let banner = screen.crop_imm(launcher.x, launcher.y, launcher.width, launcher.height);
+        let avatar = match image::open(avatar_path()) {
+            Ok(custom) => avatar_crop(&custom),
+            Err(image::ImageError::IoError(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                avatar_crop(&screen)
+            }
+            Err(_) => {
+                // Retry unreadable custom images even if the timestamps stay unchanged.
+                self.inputs = None;
+                avatar_crop(&screen)
+            }
+        };
+        let lock = tx.stage_path(&cache_dir.join(LOCK))?;
+        {
+            let mut file = std::io::BufWriter::new(fs::File::create(&lock)?);
+            encode_lock(screen, &mut file, || {
+                stage_small_images(tx, &tile, banner, &avatar, mon)
+            })?;
+            std::io::Write::flush(&mut file)?;
+        }
+        let shared_dir = shared();
+        if shared_dir.is_dir() {
+            let mirror = tx.stage_path(&shared_dir.join(SHARED_LOCK))?;
+            // Both staged names are private and immutable. Publication still
+            // creates separate files on each destination filesystem.
+            if fs::hard_link(&lock, &mirror).is_err() {
+                fs::copy(&lock, mirror)?;
+            }
         }
         Ok(())
-    })
+    }
 }
 
 /// Crop in source coordinates before resizing. Scaling a panorama to the
@@ -271,36 +405,24 @@ pub fn generate_alignment_crops_from(tx: &mut FileTransaction, img: &DynamicImag
 /// consumers need the same centred viewport, including the lock screen.
 fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> Cow<'_, DynamicImage> {
     let (w, h) = img.dimensions();
+    if (w, h) == (width, height) {
+        return Cow::Borrowed(img);
+    }
     let scale = (f64::from(w) / f64::from(width)).min(f64::from(h) / f64::from(height));
     let crop_w = ((f64::from(width) * scale).round() as u32).clamp(1, w);
     let crop_h = ((f64::from(height) * scale).round() as u32).clamp(1, h);
     let x = (w - crop_w) / 2;
     let y = (h - crop_h) / 2;
-    // Downsample directly from a borrowed viewport. A 5K source can
-    // otherwise keep another ~40 MiB crop alive during the final resize.
-    let source = if crop_w > width.saturating_mul(2) && crop_h > height.saturating_mul(2) {
-        let (tw, th) = (width * 2, height * 2);
-        let small =
-            match img {
-                DynamicImage::ImageRgb8(pixels) => DynamicImage::ImageRgb8(
-                    image::imageops::thumbnail(&*pixels.view(x, y, crop_w, crop_h), tw, th),
-                ),
-                DynamicImage::ImageRgba8(pixels) => DynamicImage::ImageRgba8(
-                    image::imageops::thumbnail(&*pixels.view(x, y, crop_w, crop_h), tw, th),
-                ),
-                _ if (crop_w, crop_h) == (w, h) => img.thumbnail_exact(tw, th),
-                _ => img.crop_imm(x, y, crop_w, crop_h).thumbnail_exact(tw, th),
-            };
-        Cow::Owned(small)
-    } else if (crop_w, crop_h) == (w, h) {
-        Cow::Borrowed(img)
-    } else {
-        Cow::Owned(img.crop_imm(x, y, crop_w, crop_h))
-    };
-    if source.dimensions() == (width, height) {
-        return source;
-    }
-    Cow::Owned(source.resize_exact(width, height, FilterType::Lanczos3))
+    Cow::Owned(resample::viewport(
+        img,
+        CropRect {
+            x,
+            y,
+            width: crop_w,
+            height: crop_h,
+        },
+        (width, height),
+    ))
 }
 
 /// Lock screen background: the full monitor, sharp, tinted like the
@@ -309,16 +431,30 @@ fn fill_screen(img: &DynamicImage, width: u32, height: u32) -> Cow<'_, DynamicIm
 /// whole treatment is baked in here so the lock screen and the SDDM greeter
 /// (which reads the same bytes) cannot drift apart, and so hyprlock only has
 /// to draw one texture: blur_passes = 0 in hyprlock.conf.
-fn lock_background_png(screen: &DynamicImage) -> std::result::Result<Vec<u8>, String> {
-    // The final PNG is opaque. Tint RGB directly to avoid a second
-    // full-screen crop and an intermediate RGBA buffer.
-    let mut lock_image = screen.to_rgb8();
-    tint_lock_background(&mut lock_image);
-    let mut png = Vec::new();
-    lock_image
-        .write_with_encoder(png_encoder(&mut png))
-        .map_err(|err| err.to_string())?;
-    Ok(png)
+fn encode_lock(
+    screen: DynamicImage,
+    writer: impl std::io::Write,
+    stage_others: impl FnOnce() -> Result,
+) -> Result {
+    let mut lock_image = screen.into_rgb8();
+    // The other crops finish much earlier than a full screen tint. Share
+    // the rows between those same two workers, using global coordinates
+    // for the grain and vignette so there is no seam at the split.
+    let size = lock_image.dimensions();
+    let middle = size.1 / 2;
+    let (top, bottom) = lock_image
+        .as_mut()
+        .split_at_mut(middle as usize * size.0 as usize * 3);
+    std::thread::scope(|scope| -> Result {
+        let job =
+            std::thread::Builder::new().spawn_scoped(scope, || tint_lock_rows(top, size, 0))?;
+        stage_others()?;
+        tint_lock_rows(bottom, size, middle);
+        job.join()
+            .map_err(|_| error("The lock background worker stopped"))
+    })?;
+    lock_image.write_with_encoder(png_encoder(writer))?;
+    Ok(())
 }
 
 /// PNG with one fixed row filter instead of the default adaptive choice,
@@ -332,23 +468,10 @@ fn png_encoder<W: std::io::Write>(writer: W) -> image::codecs::png::PngEncoder<W
     )
 }
 
-/// The clipboard tile, the launcher banner and the avatar.
-fn stage_small_images(
-    tx: &mut FileTransaction,
-    img: &DynamicImage,
-    screen: &DynamicImage,
-    mon: MonitorGeometry,
-) -> Result {
-    let cache_dir = cache();
+// The whole wallpaper fits within a 106 x 60 frame at double resolution.
+// Letterboxing is transparent so it blends with the panel's own colour.
+fn clipboard_tile(img: &DynamicImage) -> DynamicImage {
     let (img_w, img_h) = img.dimensions();
-
-    // -------------------------------------------------------------------------
-    // 2. Clipboard header tile (106x60 frame in rofi/clipboard.rasi)
-    //    A real preview of the whole wallpaper, fitted into the frame and
-    //    centred on transparency, at 2x so rofi downsamples instead of
-    //    upscaling a corner slice. Transparent letterboxing lets the panel's
-    //    own palette colour show through for non-16:9 wallpapers.
-    // -------------------------------------------------------------------------
     let tile_w = 212u32;
     let tile_h = 120u32;
     // Lanczos over a full 4K image for a 212 px tile is wasted work: shrink
@@ -365,26 +488,33 @@ fn stage_small_images(
     let tile_x = (tile_w.saturating_sub(fitted.width())) / 2;
     let tile_y = (tile_h.saturating_sub(fitted.height())) / 2;
     image::imageops::overlay(&mut tile, &fitted, tile_x as i64, tile_y as i64);
-    stage_image(
-        tx,
-        &DynamicImage::ImageRgba8(tile),
-        &cache_dir.join("wall.clipboard.frame.png"),
-    )?;
+    DynamicImage::ImageRgba8(tile)
+}
 
-    // -------------------------------------------------------------------------
-    // 2. Dual-Pane Launcher Crop. Rofi's border is 1px on every side; crop
-    //    only the banner's interior so `background-image: ..., height` does
-    //    not rescale the slice and shift its seam against the desktop.
-    // -------------------------------------------------------------------------
-    let launcher = launcher_slice_rect(mon);
+fn avatar_crop(source: &DynamicImage) -> DynamicImage {
+    let side = source.width().min(source.height());
+    let square = CropRect {
+        x: (source.width() - side) / 2,
+        y: (source.height() - side) / 2,
+        width: side,
+        height: side,
+    };
+    resample::resize(source, square, (256, 256), FilterType::Lanczos3)
+}
 
+fn stage_small_images(
+    tx: &mut FileTransaction,
+    tile: &DynamicImage,
+    banner: DynamicImage,
+    avatar: &DynamicImage,
+    mon: MonitorGeometry,
+) -> Result {
+    let cache_dir = cache();
+    stage_image(tx, tile, &cache_dir.join(CLIPBOARD))?;
     // Bake the frosted rail into the banner at the same physical scale.
-    // Rofi can decode and paint one image with no separate rail texture.
-    let mut banner = screen
-        .crop_imm(launcher.x, launcher.y, launcher.width, launcher.height)
-        .into_rgb8();
-    let rail_width = mon.physical(56).min(launcher.width);
-    let rail = screen.crop_imm(launcher.x, launcher.y, rail_width, launcher.height);
+    let rail_width = mon.physical(56).min(banner.width());
+    let rail = banner.crop_imm(0, 0, rail_width, banner.height());
+    let mut banner = banner.into_rgb8();
     let mut rail = blur_sharpness_respecting_size(&rail, 10.0 * mon.scale as f32).into_rgb8();
     for pixel in rail.pixels_mut() {
         pixel[0] = ((pixel[0] as f32 * 0.75) + 12.0) as u8;
@@ -395,41 +525,17 @@ fn stage_small_images(
     stage_image(
         tx,
         &DynamicImage::ImageRgb8(banner),
-        &cache_dir.join("wall.launcher.png"),
+        &cache_dir.join(BANNER),
     )?;
 
-    // A user avatar override at ~/.config/minimal/avatar.png wins over the
-    // wallpaper crop, so a custom face survives every wallpaper transaction.
-    // The lock screen reads ~/.cache/minimal/avatar.png; lock-avatar.sh applies
-    // the same rule when the screen is locked without a wallpaper change.
-    let avatar_override = xdg("XDG_CONFIG_HOME", ".config").join("minimal/avatar.png");
-    let avatar = match image::open(&avatar_override) {
-        Ok(img) => {
-            let side = img.width().min(img.height());
-            let x = (img.width() - side) / 2;
-            let y = (img.height() - side) / 2;
-            img.crop_imm(x, y, side, side)
-                .resize_exact(256, 256, FilterType::Lanczos3)
-        }
-        // No override: use a square centre-crop of the same wallpaper, so
-        // both the lock screen and SDDM show the rice instead of a monogram.
-        Err(_) => {
-            let side = screen.width().min(screen.height());
-            let avatar_x = (screen.width() - side) / 2;
-            let avatar_y = (screen.height() - side) / 2;
-            screen
-                .crop_imm(avatar_x, avatar_y, side, side)
-                .resize_exact(256, 256, FilterType::Lanczos3)
-        }
-    };
     let mut png = Vec::new();
     avatar.write_with_encoder(png_encoder(&mut png))?;
-    tx.stage(&cache_dir.join("avatar.png"), &png)?;
+    tx.stage(&cache_dir.join(AVATAR), &png)?;
     // SDDM's greeter runs as its own user and cannot read $HOME, so the
     // avatar (like the lock background) is mirrored into a shared path.
     let shared_dir = shared();
     if shared_dir.is_dir() {
-        tx.stage(&shared_dir.join("avatar.png"), &png)?;
+        tx.stage(&shared_dir.join(AVATAR), &png)?;
     }
 
     Ok(())
@@ -447,7 +553,6 @@ fn stage_image(tx: &mut FileTransaction, image: &DynamicImage, path: &Path) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn downsampling_a_view_matches_a_copied_crop() {
@@ -476,12 +581,32 @@ mod tests {
                 img.get_pixel((w - 4) / 2, (h - 4) / 2)
             );
             assert_eq!(matches!(screen, Cow::Borrowed(_)), w == 4 && h == 4);
-            let lock = image::load_from_memory(&lock_background_png(&screen).unwrap()).unwrap();
+            let mut png = Vec::new();
+            encode_lock(screen.into_owned(), &mut png, || Ok(())).unwrap();
+            let lock = image::load_from_memory(&png).unwrap();
             assert_eq!(lock.color(), image::ColorType::Rgb8);
             assert_eq!(lock.dimensions(), (4, 4));
         }
         let thin = DynamicImage::new_rgb8(1, 500);
         assert_eq!(fill_screen(&thin, 16, 9).dimensions(), (16, 9));
+    }
+
+    fn tint_lock_background(image: &mut image::RgbImage) {
+        let size = image.dimensions();
+        tint_lock_rows(image, size, 0);
+    }
+
+    #[test]
+    fn parallel_lock_rows_keep_the_same_global_coordinates() {
+        for h in [1, 2, 53, 110] {
+            let mut rgb = image::RgbImage::from_fn(67, h, |x, y| {
+                image::Rgb([(x * 4) as u8, (x + y) as u8, (y * 7) as u8])
+            });
+            let mut png = Vec::new();
+            encode_lock(DynamicImage::ImageRgb8(rgb.clone()), &mut png, || Ok(())).unwrap();
+            tint_lock_background(&mut rgb);
+            assert_eq!(image::load_from_memory(&png).unwrap().into_rgb8(), rgb);
+        }
     }
 
     #[test]

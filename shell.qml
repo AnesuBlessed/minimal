@@ -1,3 +1,6 @@
+//@ pragma DefaultEnv QSG_RENDER_LOOP=basic
+// Share the GUI thread across short-lived panel windows. DefaultEnv keeps
+// explicit overrides and leaves launched applications' environments alone.
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -307,7 +310,10 @@ ShellRoot {
 
     // Area selector for the capture keys and the Capture page.
     Variants {
-        model: Quickshell.screens
+        Binding on model {
+            delayed: true
+            value: CaptureService.selectorNeeded ? Quickshell.screens : []
+        }
 
         SafePanel {
             required property var modelData

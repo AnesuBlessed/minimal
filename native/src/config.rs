@@ -1,7 +1,10 @@
 use std::{
     collections::HashSet,
     env, fs, io,
-    os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::fs::OpenOptionsExt,
+    },
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     time::{Duration, Instant},
@@ -53,6 +56,26 @@ pub fn state() -> PathBuf {
 
 pub fn cache() -> PathBuf {
     xdg("XDG_CACHE_HOME", ".cache").join("minimal")
+}
+
+/// Identity for disposable image caches. A restored modification time alone
+/// cannot hide a replacement or an in-place edit. Skip coarse timestamps.
+pub fn image_stamp(file: &fs::Metadata) -> Option<serde_json::Value> {
+    use std::os::unix::fs::MetadataExt;
+    if !file.is_file() || file.ino() == 0 || (file.mtime_nsec() == 0 && file.ctime_nsec() == 0) {
+        return None;
+    }
+    const STAMP_VERSION: u8 = 1;
+    Some(serde_json::json!([
+        STAMP_VERSION,
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.mtime(),
+        file.mtime_nsec(),
+        file.ctime(),
+        file.ctime_nsec()
+    ]))
 }
 
 /// Greeter assets normally live in /var/lib; tests can use an isolated root.
@@ -162,20 +185,70 @@ pub fn ffmpeg_frame(source: &Path, target: &Path, seek: &str, filters: &[&str]) 
     ok && target.is_file()
 }
 
+extern "C" {
+    fn minimal_pidfd_open(pid: i32) -> i32;
+    fn minimal_pidfd_poll(fd: i32, timeout_ms: i32) -> i32;
+}
+
+/// A Linux exit notification for a process we can identify by pid.
+pub(crate) struct ExitEvent(OwnedFd);
+
+impl ExitEvent {
+    pub fn open(pid: i32) -> Option<Self> {
+        // SAFETY: the wrapper takes a pid and returns a fresh fd or -1.
+        let fd = unsafe { minimal_pidfd_open(pid) };
+        // SAFETY: ownership of a successful pidfd_open passes to us.
+        (fd >= 0).then(|| Self(unsafe { OwnedFd::from_raw_fd(fd) }))
+    }
+
+    pub fn wait(&self, timeout: Duration) -> io::Result<bool> {
+        let ms = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128);
+        // SAFETY: the borrowed descriptor stays open throughout poll.
+        match unsafe { minimal_pidfd_poll(self.0.as_raw_fd(), ms as i32) } {
+            -1 => Err(io::Error::last_os_error()),
+            n => Ok(n > 0),
+        }
+    }
+}
+
 /// Wait for `child`, killing it after `limit`. True only on a zero exit.
-pub fn wait_with_timeout(mut child: std::process::Child, limit: Duration) -> bool {
+pub fn wait_with_timeout(child: std::process::Child, limit: Duration) -> bool {
+    let exit = ExitEvent::open(child.id() as i32);
+    wait_for_child(child, limit, exit)
+}
+
+fn wait_for_child(
+    mut child: std::process::Child,
+    limit: Duration,
+    mut exit: Option<ExitEvent>,
+) -> bool {
     let started = Instant::now();
+    let mut delay = Duration::from_millis(1);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
-            Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return false;
+            Ok(None) => {}
+            Err(_) => break,
+        }
+        let remaining = limit.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            break;
+        }
+        if let Some(event) = &exit {
+            // try_wait owns the exit status and reaps the child. Recheck the
+            // deadline after signals or a timeout instead of extending it.
+            match event.wait(remaining) {
+                Ok(_) => continue,
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => exit = None,
             }
         }
+        std::thread::sleep(delay.min(remaining));
+        delay = (delay * 2).min(Duration::from_millis(20));
     }
+    let _ = child.kill();
+    let _ = child.wait();
+    false
 }
 
 /// True when `cmd` resolves to an executable file, searching `PATH` directly
@@ -276,6 +349,25 @@ mod tests {
         assert_eq!(super::passwd_home(passwd, 0), Some(PathBuf::from("/root")));
         assert_eq!(super::passwd_home(passwd, 10000), None);
         assert_eq!(super::passwd_home(passwd, 42), None);
+    }
+
+    #[test]
+    fn timeouts_and_exit_status_still_work_without_pidfds() {
+        for (command, success) in [("true", true), ("false", false)] {
+            let child = Command::new(command).spawn().unwrap();
+            assert_eq!(
+                super::wait_for_child(child, Duration::from_secs(5), None),
+                success
+            );
+        }
+        let child = Command::new("sleep").arg("30").spawn().unwrap();
+        let stat = format!("/proc/{}/stat", child.id());
+        assert!(!super::wait_for_child(
+            child,
+            Duration::from_millis(20),
+            None
+        ));
+        assert!(!std::path::Path::new(&stat).exists());
     }
 
     #[test]

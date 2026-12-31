@@ -14,8 +14,19 @@ export GIT_AUTHOR_NAME=Test GIT_COMMITTER_NAME=Test GIT_AUTHOR_EMAIL=test@exampl
 cat > "$tmp/bin/gcc" <<'MOCK'
 #!/usr/bin/env bash
 [[ ${MOCK_FAIL_BUILD:-} != 1 ]] || exit 1
+[[ ${0##*/} != c++ || ${MOCK_FAIL_IMAGES:-} != 1 ]] || exit 1
 while [[ $# -gt 0 ]]; do if [[ $1 == -o ]]; then printf 'new c binary\n' > "$2"; exit; fi; shift; done
 exit 1
+MOCK
+ln -s gcc "$tmp/bin/c++"
+ln -s gcc "$tmp/bin/moc"
+cat > "$tmp/bin/pkg-config" <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+    '--variable=libexecdir Qt6Core') printf '%s\n' "${0%/*}" ;;
+    '--cflags Qt6Quick'|'--libs Qt6Quick') ;;
+    *) exit 1 ;;
+esac
 MOCK
 cat > "$tmp/bin/cargo" <<'MOCK'
 #!/usr/bin/env bash
@@ -27,6 +38,7 @@ chmod +x "$tmp/bin/"*
 cp "$ROOT/scripts/lib-common.sh" "$ROOT/scripts/update.sh" "$ROOT/scripts/build-native.sh" "$tmp/seed/scripts/"
 printf 'build/\n' > "$tmp/seed/.gitignore"
 touch "$tmp/seed/native/Cargo.toml" "$tmp/seed/native/Cargo.lock" "$tmp/seed/native/build.rs"
+touch "$tmp/seed/native/minimal-quick.cpp"
 git -C "$tmp/seed" init -q -b main
 git -C "$tmp/seed" add .; git -C "$tmp/seed" commit -qm initial
 git clone -q --bare "$tmp/seed" "$tmp/remote.git"
@@ -34,6 +46,7 @@ git clone -q "$tmp/remote.git" "$tmp/client"
 git clone -q "$tmp/remote.git" "$tmp/author"
 mkdir -p "$tmp/client/build" "$tmp/config"
 printf 'original\n' > "$tmp/client/build/minimal-native"
+printf 'old plugin\n' > "$tmp/client/build/libminimalquick.so"
 printf 'personal\n' > "$tmp/config/untouched"
 printf 'upstream\n' > "$tmp/author/new-feature"
 git -C "$tmp/author" add .; git -C "$tmp/author" commit -qm update; git -C "$tmp/author" push -q
@@ -50,7 +63,14 @@ if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'modified tracked
 git checkout -- .gitignore
 if scripts/update.sh --apply > /dev/null 2>&1; then echo 'unconfirmed update accepted' >&2; exit 1; fi
 if MOCK_FAIL_BUILD=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'failed build updated' >&2; exit 1; fi
+if MOCK_FAIL_IMAGES=1 scripts/update.sh --apply --yes > /dev/null 2>&1; then fail 'failed Qt build updated'; fi
 [[ $(git rev-parse HEAD) == "$old" && $(cat build/minimal-native) == original ]]
+[[ $(cat build/libminimalquick.so) == 'old plugin' ]]
+mv build/libminimalquick.so build/original.so
+ln -s "$tmp/config/untouched" build/libminimalquick.so
+if scripts/update.sh --apply --yes > /dev/null 2>&1; then fail 'symlink plugin updated'; fi
+[[ $(git rev-parse HEAD) == "$old" && $(cat "$tmp/config/untouched") == personal ]]
+mv -fT build/original.so build/libminimalquick.so
 rm -f build/minimal-native
 ln -s "$tmp/config/untouched" build/minimal-native
 if scripts/update.sh --apply --yes > /dev/null 2>&1; then echo 'symlink binary updated' >&2; exit 1; fi
@@ -73,12 +93,16 @@ scripts/update.sh --apply --yes > "$tmp/applied"
 grep -q 'Preserving your wallpaper picker configuration' "$tmp/applied"
 [[ $(cat picker/config.json) == '{"number_of_pictures":9}' ]]
 [[ $(git rev-parse HEAD) != "$old" && $(cat build/minimal-native) == 'new rust binary' ]]
+[[ $(cat build/libminimalquick.so) == 'new c binary' ]]
 [[ $(cat "$tmp/config/untouched") == personal ]]
 backup=$(find "$XDG_STATE_HOME/minimal-backups" -name previous-commit -print | head -n1)
 [[ $(cat "$backup") == "$old" && $(cat "$(dirname "$backup")/build/minimal-native") == original ]]
+[[ $(cat "$(dirname "$backup")/build/libminimalquick.so") == 'old plugin' ]]
 # Rebuild is a recovery path even without a reachable configured remote.
 git remote set-url origin "$tmp/does-not-exist"
+rm build/libminimalquick.so
 scripts/update.sh --rebuild --yes > /dev/null
+[[ $(cat build/libminimalquick.so) == 'new c binary' ]]
 git remote set-url origin "$tmp/remote.git"
 # Incoming changes to the same file must never be overwritten or merged.
 printf '{"number_of_pictures":3}\n' > "$tmp/author/picker/config.json"

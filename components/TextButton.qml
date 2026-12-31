@@ -41,7 +41,8 @@ Rectangle {
     }
 
     SequentialAnimation on opacity {
-        running: root.busy && !Config.appearance.reducedMotion
+        id: busyAnimation
+        running: root.visible && root.busy && !Config.appearance.reducedMotion
         loops: Animation.Infinite
         NumberAnimation { from: 1; to: 0.82; duration: 500 }
         NumberAnimation { from: 0.82; to: 1; duration: 500 }

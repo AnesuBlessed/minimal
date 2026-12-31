@@ -7,6 +7,7 @@ mod lock_date;
 mod lock_hover;
 mod notify;
 mod palette;
+mod resample;
 mod resident;
 mod rofi_cache_watch;
 mod sensors;
@@ -29,6 +30,7 @@ extern "C" {
     fn usbd_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn polkit_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn notifyctl_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
+    fn audio_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
     fn bench_main(argc: i32, argv: *mut *mut std::ffi::c_char) -> i32;
 }
 
@@ -217,6 +219,7 @@ fn dispatch(args: &[String]) -> Result {
         "usbd" => run_c_main(usbd_main),
         "polkit" => run_c_main(polkit_main),
         "notifyctl" => run_c_main(notifyctl_main),
+        "audio-watch" => run_c_main(audio_main),
         "bench" => run_c_main(bench_main),
         "align" => {
             let _lock = MutationLock::acquire()?;
@@ -232,9 +235,7 @@ fn dispatch(args: &[String]) -> Result {
                 } else {
                     PathBuf::from(visual)
                 };
-                let mut tx = transaction::FileTransaction::new(&state())?;
-                wallpaper_align::generate_alignment_crops(&mut tx, &target)?;
-                wallpaper::publish_files(&mut tx)
+                wallpaper_align::Alignment::new(&target, None).rebuild()
             }
         }
         "blur" => {
@@ -295,6 +296,7 @@ fn dispatch(args: &[String]) -> Result {
             println!("  usbd [--file-manager CMD]      USB drives mount on plug-in");
             println!("  polkit                         Polkit authentication agent");
             println!("  notifyctl <command>            Notification bridge client");
+            println!("  audio-watch                    Stream audio routes until stdin closes");
             println!("  bench <target> [runs]          Toggle latency benchmark (developer)");
             Ok(())
         }

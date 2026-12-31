@@ -647,9 +647,22 @@ Item {
             hoverable: false
             clipCard: true
 
-            ColumnLayout {
+            Loader {
+                id: detailLoader
                 anchors.fill: parent
                 anchors.margins: Theme.space2
+                // Keep the old list through a device swap or closing animation.
+                // displayedSection clears only when the panel has finished closing.
+                active: root.displayedSection !== ""
+                sourceComponent: detailContent
+            }
+
+            Behavior on opacity { NumberAnimation { duration: Animations.normal } }
+        }
+
+        Component {
+            id: detailContent
+            ColumnLayout {
                 spacing: Theme.space1
                 opacity: root.detailContentOpacity
 
@@ -747,7 +760,8 @@ Item {
                                 font.family: Icons.family
                                 font.pixelSize: Config.island.expandedPixelSize(10, false)
                                 RotationAnimation on rotation {
-                                    running: !Config.appearance.reducedMotion
+                                    id: scanSpin
+                                    running: scanIcon.visible && !Config.appearance.reducedMotion
                                         && (root.displayedSection === "wifi"
                                             ? NetworkService.scanning
                                             : BluetoothService.discovering)
@@ -844,10 +858,6 @@ Item {
                         width: detailList.width
                         height: 46 + (passwordExpanded ? 42 : 0)
                         clip: true
-                        onPasswordExpandedChanged: {
-                            if (passwordExpanded)
-                                Qt.callLater(() => wifiPasswordInput.forceActiveFocus())
-                        }
                         Behavior on height {
                             NumberAnimation {
                                 duration: Config.appearance.reducedMotion ? 0 : Animations.normal
@@ -882,7 +892,7 @@ Item {
                             onInformationRequested: root.showInformation(modelData)
                         }
 
-                        RowLayout {
+                        Loader {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
@@ -890,8 +900,23 @@ Item {
                             anchors.leftMargin: 46
                             anchors.rightMargin: Theme.space4
                             height: 32
+                            // Only the selected network needs an editor and key handlers.
+                            active: passwordExpanded
+                            sourceComponent: credentials
+                            onLoaded: Qt.callLater(item.focusPassword)
+                        }
+                    }
+
+                    Component {
+                        id: credentials
+
+                        RowLayout {
                             spacing: Theme.space1
-                            visible: passwordExpanded
+
+                            function focusPassword(): void {
+                                if (visible && root.wifiCredentialsActive)
+                                    wifiPasswordInput.forceActiveFocus()
+                            }
 
                             Rectangle {
                                 Layout.fillWidth: true
@@ -908,6 +933,7 @@ Item {
 
                                 TextInput {
                                     id: wifiPasswordInput
+                                    objectName: "wifi-password"
                                     anchors.fill: parent
                                     anchors.margins: Theme.space2
                                     text: root.wifiPassword
@@ -967,10 +993,20 @@ Item {
                         font.pixelSize: Config.island.expandedPixelSize(11, false)
                     }
 
-                    Rectangle {
+                    Loader {
+                        objectName: "device-information"
                         anchors.fill: parent
-                        visible: root.informationViewActive
+                        // Audio and discovery lists need no profile editor.
+                        active: root.informationViewActive
                         z: 4
+                        sourceComponent: informationPanel
+                    }
+                }
+
+                Component {
+                    id: informationPanel
+
+                    Rectangle {
                         radius: Theme.radiusSmall
                         color: Theme.surfaceContainer
 
@@ -1333,8 +1369,6 @@ Item {
                     }
                 }
             }
-
-            Behavior on opacity { NumberAnimation { duration: Animations.normal } }
         }
 
         PowerProfileChooser {

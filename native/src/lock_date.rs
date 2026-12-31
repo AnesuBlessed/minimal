@@ -16,7 +16,6 @@
 //! `$HOME/.cache`, so XDG_CACHE_HOME is not used here.
 
 use crate::{config::*, transaction::FileTransaction};
-use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, ImageFormat};
 use serde_json::Value;
 use std::{
     fs,
@@ -147,26 +146,44 @@ fn dir_name(accent: [u8; 3], text: [u8; 3]) -> String {
     format!("{DESIGN}-{a:02x}{b:02x}{c:02x}-{d:02x}{e:02x}{f:02x}")
 }
 
-/// One mask painted in `colour`: every pixel carries the colour and only the
-/// opacity varies, so scaling on the GPU cannot pull dark fringes in.
+fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let crc = crc32fast::hash(&out[start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+/// These embedded masks have one grayscale byte per pixel. Indexed PNG
+/// uses the same scanlines and prediction filters at 8 bits. Map index n to
+/// the desired colour at opacity n, including the RGB of transparent pixels.
+/// This keeps the original compressed image data and avoids decoding all
+/// 38 canvases on a palette change.
 fn paint(name: &str, mask: &[u8], colour: [u8; 3]) -> Plain<Vec<u8>> {
-    let mask = image::load_from_memory_with_format(mask, ImageFormat::Png)
-        .map_err(|err| format!("{name}: {err}"))?
-        .into_luma8();
-    let (width, height) = mask.dimensions();
-    let mut pixels = Vec::with_capacity(mask.as_raw().len() * 4);
-    for &alpha in mask.as_raw() {
-        pixels.extend_from_slice(&[colour[0], colour[1], colour[2], alpha]);
+    // Only accept the layout emitted for our built-in assets. This is never
+    // used for a user's wallpaper.
+    if mask.get(..16) != Some(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR")
+        || mask.get(24..29) != Some(&[8, 0, 0, 0, 0])
+        || mask.get(37..41) != Some(b"IDAT")
+    {
+        return Err(format!("{name}: expected a plain 8-bit grayscale PNG mask"));
     }
-    let mut png = Vec::new();
-    PngEncoder::new(&mut png)
-        .write_image(&pixels, width, height, ExtendedColorType::Rgba8)
-        .map_err(|err| format!("{name}: {err}"))?;
+    let mut header = [0; 13];
+    header.copy_from_slice(&mask[16..29]);
+    header[9] = 3; // indexed colour
+    let mut png = Vec::with_capacity(mask.len() + 1048);
+    png.extend_from_slice(&mask[..8]);
+    chunk(&mut png, b"IHDR", &header);
+    chunk(&mut png, b"PLTE", [colour; 256].as_flattened());
+    let opacity: [u8; 256] = std::array::from_fn(|index| index as u8);
+    chunk(&mut png, b"tRNS", &opacity);
+    png.extend_from_slice(&mask[33..]); // IDAT through IEND, including CRCs
     Ok(png)
 }
 
-fn paint_part(dir: &Path, part: &[(&str, &[u8])], accent: [u8; 3], text: [u8; 3]) -> Plain {
-    for (name, mask) in part {
+fn paint_all(dir: &Path, accent: [u8; 3], text: [u8; 3]) -> Plain {
+    for (name, mask) in MASKS {
         let colour = if name.starts_with("day-") {
             accent
         } else {
@@ -176,28 +193,6 @@ fn paint_part(dir: &Path, part: &[(&str, &[u8])], accent: [u8; 3], text: [u8; 3]
         fs::write(dir.join(format!("{name}.png")), png).map_err(|err| format!("{name}: {err}"))?;
     }
     Ok(())
-}
-
-/// Paints all 38 images, on every core (two on the N4000): the set is
-/// built while the wallpaper transition plays.
-fn paint_all(dir: &Path, accent: [u8; 3], text: [u8; 3]) -> Plain {
-    let workers = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .clamp(1, 4);
-    let per_worker = MASKS.len().div_ceil(workers);
-    std::thread::scope(|scope| {
-        let mut handles = Vec::new();
-        for part in MASKS.chunks(per_worker) {
-            handles.push(scope.spawn(move || paint_part(dir, part, accent, text)));
-        }
-        for handle in handles {
-            match handle.join() {
-                Ok(outcome) => outcome?,
-                Err(_) => return Err("a lock date worker stopped".to_string()),
-            }
-        }
-        Ok(())
-    })
 }
 
 fn complete(dir: &Path) -> bool {
@@ -289,6 +284,7 @@ pub fn refresh() -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::ImageFormat;
     use serde_json::json;
 
     fn mask_size(bytes: &[u8]) -> (u32, u32) {
@@ -296,6 +292,25 @@ mod tests {
             .unwrap()
             .into_luma8()
             .dimensions()
+    }
+
+    #[test]
+    fn indexed_dates_match_the_colour_and_opacity_of_every_mask_pixel() {
+        let colour = [34, 0, 255];
+        for (name, mask) in MASKS {
+            let original = image::load_from_memory(mask).unwrap().into_luma8();
+            let bytes = paint(name, mask, colour).unwrap();
+            let rendered = image::load_from_memory(&bytes).unwrap().into_rgba8();
+            assert_eq!(rendered.dimensions(), original.dimensions(), "{name}");
+            assert!(
+                rendered
+                    .pixels()
+                    .zip(original.as_raw())
+                    .all(|(p, &a)| p.0 == [colour[0], colour[1], colour[2], a]),
+                "{name}"
+            );
+        }
+        assert!(paint("truncated", &[0; 12], colour).is_err());
     }
 
     #[test]

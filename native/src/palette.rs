@@ -265,9 +265,66 @@ pub fn preferred_mode() -> String {
     "dark".into()
 }
 
+// Theme changes often need only the colour from a still that was just
+// decoded during selection. Keep one disposable entry, separate from
+// current_seed (which may contain the user's custom colour).
+pub struct ImageSeed {
+    source: Option<Value>,
+    hit: Option<String>,
+}
+
+impl ImageSeed {
+    fn identity(path: &Path) -> Option<Value> {
+        // A video refresh samples a different frame size from selection.
+        if crate::wallpaper::is_video(path) {
+            return None;
+        }
+        image_stamp(&path.metadata().ok()?)
+    }
+
+    pub fn lookup(path: &Path) -> Self {
+        let source = Self::identity(path);
+        let hit = source.as_ref().and_then(|identity| {
+            let file = cache().join("image-seed.json");
+            let meta = file.symlink_metadata().ok()?;
+            if !meta.is_file() || meta.len() > 512 {
+                return None;
+            }
+            let data: Value = serde_json::from_slice(&fs::read(file).ok()?).ok()?;
+            let seed = data["seed"].as_str()?;
+            (&data["source"] == identity
+                && seed.len() == 7
+                && seed.starts_with('#')
+                && parse_hex(seed).is_some())
+            .then(|| seed.to_owned())
+        });
+        Self { source, hit }
+    }
+
+    pub fn get(&self, path: &Path) -> Option<String> {
+        let seed = self.hit.as_ref()?;
+        (self.source == Self::identity(path)).then(|| seed.clone())
+    }
+
+    pub fn remember(self, path: &Path, seed: &str) {
+        // Ignore replacements during the decode. Losing this cache on a
+        // read-only filesystem or a crash just costs one decode next time.
+        if self.hit.is_some() || self.source.is_none() || self.source != Self::identity(path) {
+            return;
+        }
+        let entry = json!({"source": self.source, "seed": seed});
+        let _ = atomic_runtime(&cache().join("image-seed.json"), entry.to_string());
+    }
+}
+
 pub fn seed_from_image(img: &image::DynamicImage) -> String {
-    let thumb = img.resize_exact(48, 48, image::imageops::FilterType::Triangle);
-    let rgb = thumb.to_rgb8();
+    let rgb = crate::resample::resize(
+        img,
+        crate::resample::CropRect::full(img),
+        (48, 48),
+        image::imageops::FilterType::Triangle,
+    )
+    .into_rgb8();
     let mut best = (168u8, 153u8, 230u8);
     let mut best_score = 0.0f64;
     for pixel in rgb.pixels() {
@@ -311,8 +368,14 @@ fn video_seed(path: &Path) -> Option<String> {
 }
 
 pub fn extract_seed(path: &Path) -> String {
+    let cached = ImageSeed::lookup(path);
+    if let Some(seed) = cached.hit {
+        return seed;
+    }
     if let Ok(img) = image::open(path) {
-        return seed_from_image(&img);
+        let seed = seed_from_image(&img);
+        cached.remember(path, &seed);
+        return seed;
     }
     if crate::wallpaper::is_video(path) {
         if let Some(seed) = video_seed(path) {

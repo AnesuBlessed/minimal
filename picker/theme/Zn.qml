@@ -136,7 +136,6 @@ QtObject {
         mediaKind = shownKind === "videos" ? "pictures" : "videos"
     }
     readonly property string thumbDir: cacheHome + "/minimal/thumbs"
-    readonly property string thumbBase: "file://" + thumbDir + "/"
 
     // Typefaces shared with the shell (core/Typefaces.qml): Bebas Neue for
     // figures, Montserrat for tracked capitals, Jost for soft text. Loaded

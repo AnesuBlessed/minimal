@@ -40,7 +40,7 @@ PanelWindow {
     readonly property bool dragValid: dragging && dragRect.width >= 4 && dragRect.height >= 4
     // Windows of this screen's workspace, topmost first: floating above
     // tiled, then the most recently focused.
-    readonly property var windows: CaptureService.selectionWindows
+    readonly property var windows: !active ? [] : CaptureService.selectionWindows
         .filter(window => window.workspace === workspaceId || window.pinned)
         .map(window => clipToScreen(window))
         .filter(window => window.width > 0 && window.height > 0)

@@ -44,13 +44,17 @@ Item {
             }
         }
 
-        DashboardQuickStrip {
-            visible: Config.dashboard.showQuickStrip
+        // Leave the optional tiles and service bindings unloaded until
+        // enabled in Settings.
+        Loader {
+            active: Config.dashboard.showQuickStrip
+            visible: active
             Layout.fillWidth: true
             Layout.preferredHeight: visible ? 48 : 0
             Layout.minimumHeight: visible ? 48 : 0
             Layout.maximumHeight: visible ? 48 : 0
-            onPageRequested: page => root.pageRequested(page)
+            source: "DashboardQuickStrip.qml"
+            onLoaded: item.pageRequested.connect(page => root.pageRequested(page))
         }
     }
 }

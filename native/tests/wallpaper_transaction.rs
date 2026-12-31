@@ -2,7 +2,7 @@
 use image::{Rgb, RgbImage};
 use std::{
     fs,
-    os::unix::fs::PermissionsExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicUsize, Ordering},
@@ -36,7 +36,13 @@ impl Fixture {
         let log = root.join("renderer.log");
         for (name, script) in [
             ("awww", "#!/bin/sh\nif [ \"$1\" = img ]; then echo \"$2\" >> \"$MOCK_LOG\"; case \"$2\" in */fail.png) exit 1;; esac; fi\nexit 0\n"),
-            ("hyprctl", "#!/bin/sh\nif [ \"$1\" = monitors ]; then echo '[{\"focused\":true,\"width\":32,\"height\":24}]'; fi\nexit 0\n"),
+            ("hyprctl", r#"#!/bin/sh
+if [ "$1" = monitors ]; then
+    echo query >> "$MOCK_LOG.monitors"
+    echo '[{"name":"DP-1","focused":true,"width":32,"height":24}]'
+fi
+exit 0
+"#),
             ("pkill", "#!/bin/sh\nexit 0\n"),
             ("notify-send", "#!/bin/sh\necho notification >> \"$MOCK_LOG.notify\"\nexit 0\n"),
         ] {
@@ -181,6 +187,179 @@ fn short_video_uses_first_frame_and_keeps_only_one_card() {
 }
 
 #[test]
+fn published_lock_images_match_but_do_not_share_an_inode() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let private = f.root.join("cache/minimal/wall.lock.png");
+    let shared = f.root.join("shared/lock-bg.png");
+    let identity = |path: &Path| {
+        let meta = fs::symlink_metadata(path).unwrap();
+        assert!(meta.is_file());
+        (meta.dev(), meta.ino())
+    };
+    assert_eq!(fs::read(&private).unwrap(), fs::read(&shared).unwrap());
+    assert_ne!(identity(&private), identity(&shared));
+}
+
+#[test]
+fn unchanged_login_and_repaint_reuse_only_the_finished_images() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let targets = [
+        "cache/minimal/wall.lock.png",
+        "cache/minimal/wall.launcher.png",
+        "cache/minimal/wall.clipboard.frame.png",
+        "cache/minimal/avatar.png",
+        "shared/lock-bg.png",
+        "shared/avatar.png",
+        "cache/minimal/wall-crops.json",
+    ];
+    let inodes = || targets.map(|name| fs::metadata(f.root.join(name)).unwrap().ino());
+    let before = inodes();
+
+    // The image can stay the same while the user's colour preference changes.
+    fs::create_dir_all(f.root.join("config/minimal")).unwrap();
+    fs::write(
+        f.root.join("config/minimal/settings.json"),
+        r##"{"appearance":{"themeSourceMode":"color","themeSourceColor":"#be74dd"}}"##,
+    )
+    .unwrap();
+    fs::write(&f.log, "").unwrap();
+    assert_success(&f.run(&["wallpaper", "ensure"]));
+    assert_eq!(inodes(), before);
+    assert_eq!(f.read("cache/minimal/current_seed"), b"#be74dd\n");
+    assert_success(&f.run(&["wallpaper", "repaint"]));
+    assert_eq!(inodes(), before);
+    let shown = fs::read_to_string(&f.log).unwrap();
+    assert_eq!(
+        shown
+            .lines()
+            .filter(|line| line.ends_with("old.png"))
+            .count(),
+        2
+    );
+
+    // An all-output request already queried the geometry. A targeted
+    // request must still obtain it separately when naming its one output.
+    let queries = || {
+        f.read("renderer.log.monitors")
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+    };
+    assert_eq!(queries(), 3);
+    let targeted = f.run(&[
+        "wallpaper",
+        "set",
+        f.wallpaper("old.png").to_str().unwrap(),
+        "--monitor",
+        "DP-1",
+        "--reduced-motion",
+        "--preview-palette",
+    ]);
+    assert_success(&targeted);
+    assert!(String::from_utf8_lossy(&targeted.stdout).contains("PREVIEW="));
+    assert_eq!(queries(), 4);
+    assert_eq!(inodes(), before);
+
+    // An explicit repair still rewrites images and establishes a new record.
+    assert_success(&f.run(&["align"]));
+    let rebuilt = inodes();
+    assert_ne!(before[0], rebuilt[0]);
+    assert_success(&f.run(&["wallpaper", "repaint"]));
+    assert_eq!(inodes(), rebuilt);
+}
+
+#[test]
+fn repaint_follows_geometry_avatar_and_source_replacements() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let repaint = || assert_success(&f.run(&["wallpaper", "repaint"]));
+    let lock = f.root.join("cache/minimal/wall.lock.png");
+    let monitor = |geometry: &str| {
+        fs::write(
+            f.bin.join("hyprctl"),
+            format!("#!/bin/sh\nif [ \"$1\" = monitors ]; then echo '[{geometry}]'; fi\n"),
+        )
+        .unwrap();
+    };
+    let inode = fs::metadata(&lock).unwrap().ino();
+    monitor(r#"{"width":32,"height":24,"scale":1.25}"#);
+    repaint();
+    assert_ne!(inode, fs::metadata(&lock).unwrap().ino());
+    monitor(r#"{"width":32,"height":24,"scale":1.25,"transform":1}"#);
+    repaint();
+    assert_eq!(image::image_dimensions(&lock).unwrap(), (24, 32));
+
+    let custom = f.root.join("config/minimal/avatar.png");
+    fs::create_dir_all(custom.parent().unwrap()).unwrap();
+    let avatar = || f.read("cache/minimal/avatar.png");
+    let initial = avatar();
+    fs::copy(f.wallpaper("new.png"), &custom).unwrap();
+    repaint();
+    let changed = avatar();
+    assert_ne!(initial, changed);
+    assert_eq!(changed, f.read("shared/avatar.png"));
+    fs::copy(f.wallpaper("fail.png"), &custom).unwrap();
+    repaint();
+    assert_ne!(changed, avatar());
+    fs::remove_file(&custom).unwrap();
+    repaint();
+    assert_eq!(initial, avatar());
+
+    // Repainting bypasses palette lookup. It must still revalidate the source.
+    let old = fs::read(&lock).unwrap();
+    let source = f.wallpaper("old.png");
+    let modified = fs::metadata(&source).unwrap().modified().unwrap();
+    fs::rename(f.wallpaper("new.png"), &source).unwrap();
+    fs::File::open(&source)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    repaint();
+    assert_ne!(old, fs::read(&lock).unwrap());
+    assert_eq!(fs::read(&lock).unwrap(), f.read("shared/lock-bg.png"));
+}
+
+#[test]
+fn missing_or_edited_crops_are_repaired_and_the_record_is_optional() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let repaint = || assert_success(&f.run(&["wallpaper", "repaint"]));
+    let private = f.root.join("cache/minimal/wall.launcher.png");
+    let expected = fs::read(&private).unwrap();
+    fs::write(&private, b"damaged").unwrap();
+    repaint();
+    assert_eq!(expected, fs::read(&private).unwrap());
+
+    let mirror = f.root.join("shared/lock-bg.png");
+    fs::remove_file(&mirror).unwrap();
+    repaint();
+    assert_eq!(
+        fs::read(&mirror).unwrap(),
+        f.read("cache/minimal/wall.lock.png")
+    );
+    let other = f.root.join("untouched.png");
+    fs::rename(&private, &other).unwrap();
+    std::os::unix::fs::symlink(&other, &private).unwrap();
+    repaint();
+    assert!(private.symlink_metadata().unwrap().is_file());
+    assert_eq!(expected, fs::read(&other).unwrap());
+
+    let record = f.root.join("cache/minimal/wall-crops.json");
+    let valid = fs::read(&record).unwrap();
+    fs::write(&record, vec![b'x'; valid.len()]).unwrap();
+    let inode = fs::metadata(&private).unwrap().ino();
+    repaint();
+    assert_ne!(inode, fs::metadata(&private).unwrap().ino());
+    fs::remove_file(&record).unwrap();
+    fs::create_dir(&record).unwrap();
+    assert_success(&f.set("old.png"));
+    assert!(record.is_dir());
+    assert_eq!(expected, fs::read(&private).unwrap());
+}
+
+#[test]
 fn failed_renderer_and_preflight_keep_old_wallpaper_and_artifacts() {
     let f = Fixture::new();
     let success = f.set("old.png");
@@ -242,6 +421,64 @@ fn first_selection_uses_daemon_image_as_rollback_when_unambiguous() {
     assert!(log.lines().last().unwrap().ends_with("old.png"));
     assert!(!f.root.join("state/minimal/current_wallpaper").exists());
     assert!(!f.root.join("state/minimal/pending-transaction").exists());
+}
+
+#[test]
+fn wallpaper_seed_survives_a_custom_palette_and_expires_with_the_source() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.root.join("config/minimal")).unwrap();
+    fs::write(
+        f.root.join("config/minimal/settings.json"),
+        r##"{"appearance":{"themeSourceMode":"color","themeSourceColor":"#be74dd"}}"##,
+    )
+    .unwrap();
+    let palette = || -> String {
+        let doc: serde_json::Value =
+            serde_json::from_slice(&f.read("state/minimal/palette.json")).unwrap();
+        doc["seed"].as_str().unwrap().to_owned()
+    };
+    let memo = f.root.join("cache/minimal/image-seed.json");
+    assert_success(&f.set("old.png"));
+    assert_eq!(palette(), "#be74dd");
+    assert_eq!(f.read("cache/minimal/current_seed"), b"#be74dd\n");
+    let entry = fs::metadata(&memo).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#b05070");
+    assert_eq!(fs::metadata(&memo).unwrap().ino(), entry.ino());
+
+    // Preserve the old mtime, as a file synchronization tool might.
+    let source = f.wallpaper("old.png");
+    let modified = fs::metadata(&source).unwrap().modified().unwrap();
+    fs::rename(f.wallpaper("new.png"), &source).unwrap();
+    fs::File::open(&source)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#10a050");
+
+    // An in-place edit also needs a fresh seed.
+    fs::copy(f.wallpaper("fail.png"), &source).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(palette(), "#3040d0");
+}
+
+#[test]
+fn invalid_or_unwritable_image_seed_cache_is_optional() {
+    let f = Fixture::new();
+    assert_success(&f.set("old.png"));
+    let expected = f.read("state/minimal/palette.json");
+    let memo = f.root.join("cache/minimal/image-seed.json");
+    let mut entry: serde_json::Value = serde_json::from_slice(&fs::read(&memo).unwrap()).unwrap();
+    entry["seed"] = "#zzzzzz".into();
+    fs::write(&memo, entry.to_string()).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(f.read("state/minimal/palette.json"), expected);
+    fs::remove_file(&memo).unwrap();
+    fs::create_dir(&memo).unwrap();
+    assert_success(&f.run(&["theme", "refresh"]));
+    assert_eq!(f.read("state/minimal/palette.json"), expected);
+    assert!(memo.is_dir());
 }
 
 #[test]
