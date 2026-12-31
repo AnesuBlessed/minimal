@@ -319,15 +319,29 @@ mod tests {
 
     #[test]
     fn startup_reconciliation_checks_desktop_files_but_not_other_assets() {
+        use std::time::Duration;
+
         let root = env::temp_dir().join(format!("minimal-rofi-watch-{}", std::process::id()));
         let applications = root.join("applications");
-        fs::create_dir_all(applications.join("sub")).unwrap();
-        fs::write(applications.join("sub/index.theme"), b"icon").unwrap();
-        let cache = root.join("rofi-drun-desktop.cache");
-        fs::write(&cache, b"cache").unwrap();
-        let cache_time = fs::metadata(&cache).unwrap().modified().unwrap();
+        let sub = applications.join("sub");
+        let theme = sub.join("index.theme");
+        let entry = sub.join("browser.desktop");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(&theme, b"icon").unwrap();
+        fs::write(&entry, b"app").unwrap();
+
+        // Consecutive writes can share a timestamp. Keep both directories
+        // unchanged so only the desktop entry can trigger reconciliation.
+        let cache_time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let newer = cache_time + Duration::from_secs(2);
+        let set_mtime =
+            |path: &Path, time| fs::File::open(path).unwrap().set_modified(time).unwrap();
+        for path in [&applications, &sub, &entry] {
+            set_mtime(path, cache_time);
+        }
+        set_mtime(&theme, newer);
         assert!(!tree_is_newer(&applications, cache_time, 0));
-        fs::write(applications.join("sub/browser.desktop"), b"app").unwrap();
+        set_mtime(&entry, newer);
         assert!(tree_is_newer(&applications, cache_time, 0));
         fs::remove_dir_all(root).unwrap();
     }
