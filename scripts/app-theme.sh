@@ -12,7 +12,7 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
 # Icons for Thunar and other GTK apps: Minimal's own Lucide line set
-# (the Sigma-style icons Thunar is themed with; it inherits the themes
+# (the line icons Thunar is themed with; it inherits the themes
 # below for everything it does not draw), else the launcher's
 # Tela-circle when it is fully installed (an optional AUR package),
 # else Papirus-Dark from the official repositories. Each theme is
