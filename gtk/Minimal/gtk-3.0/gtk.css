@@ -136,7 +136,7 @@ window.thunar .disk-space-usage-bar progress {
   border-radius: 999px;
 }
 
-/* Sigma-style touches: filled tabs, roomier sidebar rows and icon
+/* Softer touches: filled tabs, roomier sidebar rows and icon
  * cells. Static CSS only — no shadows, blurs or animation. */
 window.thunar notebook > header tab {
   padding: 6px 14px;
