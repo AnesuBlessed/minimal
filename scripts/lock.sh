@@ -15,8 +15,9 @@ else
     LOCK_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/minimal
     (umask 077; mkdir -p -- "$LOCK_DIR") 2>/dev/null || exit 0
 fi
+lock_uid=$(id -u) || lock_uid=
 if command -v flock >/dev/null 2>&1; then
-    LOCKFILE="$LOCK_DIR/minimal-lock-$(id -u).lock"
+    LOCKFILE="$LOCK_DIR/minimal-lock-$lock_uid.lock"
     exec 9>"$LOCKFILE" || exit 0
     flock -n 9 || exit 0
 fi
@@ -50,8 +51,7 @@ LOCK_SCALE=1
 # One jq pass (lock-layout.sh env) costs tens of milliseconds on a Celeron and
 # sits on the lock's critical path. Cache it in the runtime dir, keyed by the
 # mtimes of its three inputs plus a stamp that hyprland.lua touches on
-# monitor changes and config reload. A warm lock then needs four `stat`
-# calls instead of a `hyprctl` + `jq` pair.
+# monitor changes and config reload. One stat reads all four mtimes on a warm lock.
 reduced=false
 MINIMAL_LOCK_CLOCK=24
 MINIMAL_LOCK_ACCENT=
@@ -63,12 +63,11 @@ monitors_conf="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/monitors.lua"
 cache_dir=$LOCK_DIR
 cache="$cache_dir/minimal-lock-env-cache"
 stamp="$cache_dir/minimal-lock-env-stamp"
-# One `stat` for all four inputs (forks are what a Celeron pays for), taken
-# BEFORE the env is computed so a concurrent edit can only make the next lock
-# recompute. -L: monitors.lua and settings.json may be symlinks. One token,
-# no spaces, so `read` compares it as a single field.
-env_key=$(stat -L -c %y -- "$settings" "$palette" "$monitors_conf" "$stamp" 2>/dev/null \
-    | tr -cd '0-9\n' | tr '\n' :)
+# Read through symlinks before computing the layout, so a concurrent edit
+# invalidates the next lookup. Keep nanoseconds and the delimiter in stat's
+# output. Missing inputs (often the monitor stamp) produce no field.
+env_key=$(LC_ALL=C stat -L --printf='%.9Y:' -- "$settings" "$palette" \
+    "$monitors_conf" "$stamp" 2>/dev/null) || :
 env_cache_ok=false
 # The layout tests vary monitors through a mock without a compositor to touch
 # the stamp, so never reuse a cached scale in that harness.
@@ -122,12 +121,12 @@ export MINIMAL_LOCK_CLOCK MINIMAL_LOCK_ACCENT
 # the lock against a broken helper.
 if command -v timeout >/dev/null 2>&1; then
     day_status=0
-    timeout 0.5 "$SCRIPT_DIR/lock-day.sh" fresh 9>&- >/dev/null 2>&1 || day_status=$?
+    timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link-if-fresh 9>&- >/dev/null 2>&1 || day_status=$?
     # 1 is "not painted"; a helper that hangs (124) is not waited for again.
     if [ "$day_status" -eq 1 ]; then
         timeout 3 "$SCRIPT_DIR/lock-day.sh" 9>&- >/dev/null 2>&1 \
             || timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
-    else
+    elif [ "$day_status" -ne 0 ]; then
         timeout 0.5 "$SCRIPT_DIR/lock-day.sh" link 9>&- >/dev/null 2>&1
     fi
 else
@@ -135,7 +134,7 @@ else
 fi
 runtime_ok=false
 if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ] && [ ! -L "$XDG_RUNTIME_DIR" ] \
-        && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$(id -u)" ]; then
+        && [ -n "$lock_uid" ] && [ "$(stat -c %u "$XDG_RUNTIME_DIR" 2>/dev/null)" = "$lock_uid" ]; then
     runtime_ok=true
 fi
 # On smaller logical screens, render a private temporary copy of Minimal's

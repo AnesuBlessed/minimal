@@ -333,7 +333,7 @@ printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
     [[ $(sh "$ROOT/scripts/lock-day.sh" path) == "$set_dir/day-07.png" ]] || fail "path must name today's day"
     [[ $(sh "$ROOT/scripts/lock-day.sh" weekday-path) == "$set_dir/weekday-3.png" ]] \
         || fail "weekday-path must name today's weekday"
-    sh "$ROOT/scripts/lock-day.sh" link
+    sh "$ROOT/scripts/lock-day.sh" link-if-fresh || fail "a painted pair should link without repainting"
     [[ $(readlink "$HOME/.cache/minimal/lock-day.png") == "$set_dir/day-07.png" ]] || fail "lock-day.png must link today's day"
     [[ $(readlink "$HOME/.cache/minimal/lock-weekday.png") == "$set_dir/weekday-3.png" ]] \
         || fail "lock-weekday.png must link today's weekday"
@@ -343,6 +343,9 @@ printf '%s\n' "$set_dir" > "$day_home/.cache/minimal/lock-date/current"
     # behind it (that build used to swap the number while locked).
     rm -f "$set_dir/day-07.png"
     sh "$ROOT/scripts/lock-day.sh" fresh && fail "a set without today must not be fresh"
+    day_code=0
+    sh "$ROOT/scripts/lock-day.sh" link-if-fresh || day_code=$?
+    [[ $day_code == 1 ]] || fail "a missing date needs one repaint"
     [[ $(sh "$ROOT/scripts/lock-date.sh" day) == *'>07<'* ]] || fail "the plain number must fill in"
     [[ ! -e "$set_dir/day-07.png" ]] || fail "lock-date.sh must not paint"
     exit 0
@@ -798,9 +801,14 @@ printf 'env\n' >> "$ENV_CALLS"
 [ -z "${LAYOUT_FAIL:-}" ] || exit 1
 printf 'false 24 1 #bbc9e7\n'
 MOCK
-for script in lock-avatar.sh lock-status.sh lock-day.sh; do
+for script in lock-avatar.sh lock-status.sh; do
     printf '#!/bin/sh\nexit 0\n' > "$tmp/cachelock/scripts/$script"
 done
+cat > "$tmp/cachelock/scripts/lock-day.sh" <<'MOCK'
+#!/bin/sh
+printf '%s\n' "${1:-paint}" >> "$ENV_CALLS.day"
+if [ "$1" = link-if-fresh ]; then exit "${DAY_STATUS:-0}"; fi
+MOCK
 cat > "$tmp/cachelock/scripts/lock-hover.sh" <<'MOCK'
 #!/bin/sh
 if flock -n 9 2>/dev/null; then printf 'hover-fd9-held\n' >> "$ENV_LOCK_LOG"; else printf 'hover-fd9-free\n' >> "$ENV_LOCK_LOG"; fi
@@ -814,6 +822,7 @@ if flock -n 9 2>/dev/null; then printf 'fd9-held\n' >> "$ENV_LOCK_LOG"; else pri
 MOCK
 chmod +x "$tmp/cachelock/scripts/"* "$tmp/cachelock/build/minimal-native" "$tmp/cachelock/bin/hyprlock"
 printf '{}\n' > "$tmp/cachelock/config/minimal/settings.json"
+touch -d '@1700000000.000000001' "$tmp/cachelock/config/minimal/settings.json"
 printf '{}\n' > "$tmp/cachelock/config/hypr/monitors.lua"
 printf '{}\n' > "$tmp/cachelock/state/minimal/palette.json"
 : > "$tmp/cachelock/env-calls"; : > "$tmp/cachelock/env-lock-log"
@@ -827,7 +836,8 @@ env_cache_run
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 1 ]] || fail 'lock layout env cache missed a warm lock'
 [[ -f "$tmp/cachelock/run/minimal-lock-env-cache" ]] || fail 'no lock env cache file'
-touch "$tmp/cachelock/config/minimal/settings.json"
+# A second edit in the same second must be visible to the cache.
+touch -d '@1700000000.000000002' "$tmp/cachelock/config/minimal/settings.json"
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 2 ]] || fail 'settings change did not invalidate lock env cache'
 touch "$tmp/cachelock/run/minimal-lock-env-stamp"
@@ -844,6 +854,13 @@ LAYOUT_FAIL=1 env_cache_run
 env_cache_run
 [[ $(wc -l < "$tmp/cachelock/env-calls") == 5 ]] || fail 'lock after a failed pass did not recompute'
 [[ -f $tmp/cachelock/run/minimal-lock-env-cache ]] || fail 'successful pass after a failure was not cached'
+
+# A warm launch uses one helper. Only missing images warrant painting.
+[[ $(wc -l < "$tmp/cachelock/env-calls.day") == 6 ]] || fail 'warm locks repeated date preparation'
+DAY_STATUS=1 env_cache_run
+DAY_STATUS=124 env_cache_run
+diff -u <(printf '%s\n' link-if-fresh paint link-if-fresh link) \
+    <(tail -n 4 "$tmp/cachelock/env-calls.day") || fail 'unexpected lock image fallback'
 # The stamp callback in hyprland.lua runs on monitor changes; a nil `paths`
 # there fails silently and leaves the cache stale after a hotplug.
 python3 - "$ROOT/hypr/hyprland.lua" <<'PY'

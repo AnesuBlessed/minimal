@@ -18,6 +18,7 @@
 #   lock-day.sh link          point lock-day.png and lock-weekday.png, the
 #                             paths Hyprlock starts with, at today's images
 #                             (lock.sh, before Hyprlock starts; no painting)
+#   lock-day.sh link-if-fresh link both cached images or exit 1 for a repaint
 #   lock-day.sh fresh         exit 0 when today's images exist
 #
 # `path` and `weekday-path` run on Hyprlock's main thread every few seconds,
@@ -29,7 +30,6 @@
 CACHE="$HOME/.cache/minimal"
 POINTER="$CACHE/lock-date/current"
 BLANK="$CACHE/lock-blank.png"
-SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
 
 set_paths() {
     SET=
@@ -71,7 +71,7 @@ link_one() {
 }
 
 link_current() {
-    mkdir -p "$CACHE" 2>/dev/null || return 0
+    [ -d "$CACHE" ] || mkdir -p "$CACHE" 2>/dev/null || return 0
     link_one "$DAY_FILE" "$CACHE/lock-day.png"
     link_one "$WEEKDAY_FILE" "$CACHE/lock-weekday.png"
 }
@@ -85,10 +85,12 @@ case "${1:-}" in
     path) print_or_blank "$DAY_FILE"; exit 0 ;;
     weekday-path) print_or_blank "$WEEKDAY_FILE"; exit 0 ;;
     link) link_current; exit 0 ;;
+    link-if-fresh) fresh || exit 1; link_current; exit 0 ;;
     fresh) fresh; exit ;;
 esac
 
 if ! fresh; then
+    SCRIPT_DIR=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)
     native="$SCRIPT_DIR/../build/minimal-native"
     [ -x "$native" ] && "$native" lock-date >/dev/null 2>&1
     set_paths
