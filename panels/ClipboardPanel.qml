@@ -398,6 +398,10 @@ PanelWindow {
                     Image {
                         id: thumbnail
                         anchors.fill: parent
+                        // Previews are generated at a 96 px edge for a 40 px
+                        // frame; decode only what the frame can show.
+                        sourceSize.width: Math.ceil(width * Math.max(1, Screen.devicePixelRatio || 1))
+                        sourceSize.height: Math.ceil(height * Math.max(1, Screen.devicePixelRatio || 1))
                         asynchronous: true
                         cache: false
                         source: root.icons[row.clipRow.id]

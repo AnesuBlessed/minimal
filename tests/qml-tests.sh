@@ -292,10 +292,11 @@ else
     skip "qmlformat not found: QML syntax check (pip install PySide6-Essentials)"
 fi
 
-section "no ungated repeating timers"
+section "no ungated repeating timers or unbounded images"
 # A repeating timer that runs from `running: true` with no gate wakes the
-# shell forever, hidden page or not. tools/island-inventory.py lists every
-# timer, process and loader per file; --check fails on the ungated kind.
+# shell forever, hidden page or not, and an Image without sourceSize keeps
+# full-size pixels for a small frame. tools/island-inventory.py lists every
+# timer, process, loader and image bound per file; --check fails on both.
 python3 "$ROOT/tools/island-inventory-tests.py"
 python3 "$ROOT/tools/island-inventory.py" --check >/dev/null
 
