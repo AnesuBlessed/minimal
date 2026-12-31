@@ -24,6 +24,9 @@ PanelWindow {
     }
     readonly property string cache: Quickshell.env("XDG_CACHE_HOME") || Quickshell.env("HOME") + "/.cache"
     readonly property string runtime: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    // Panel corners follow the Island's Corner Style, like the Theme radii.
+    readonly property int panelRadius: Math.round(
+        12 * Config.appearance.cornerScale)
     // A known fallback keeps incomplete icon themes from logging a lookup
     // failure on every search. The row draws its own initial on a miss.
     readonly property string iconFallback: Quickshell.shellDir + "/assets/empty-icon.svg"
@@ -113,7 +116,7 @@ PanelWindow {
     onVisibleChanged: if (!visible) query.clear()
     Rectangle {
         anchors.fill: parent
-        radius: 12
+        radius: root.panelRadius
         color: Theme.surface
         border.color: Theme.hairline
         Rectangle {
@@ -122,10 +125,10 @@ PanelWindow {
             width: root.width >= 700 ? Math.floor(parent.width / 2) : parent.width - 2
             height: root.width >= 700 ? parent.height - 2 : 84
             color: Theme.surface
-            radius: 11
-            topRightRadius: root.width >= 700 ? 0 : 11
+            radius: root.panelRadius - 1
+            topRightRadius: root.width >= 700 ? 0 : root.panelRadius - 1
             bottomRightRadius: 0
-            bottomLeftRadius: root.width >= 700 ? 11 : 0
+            bottomLeftRadius: root.width >= 700 ? root.panelRadius - 1 : 0
             Image {
                 anchors.fill: parent
                 source: root.visible ? ManagedImages.url(root.cache + "/minimal/wall.launcher.png", 0) : ""
@@ -198,7 +201,7 @@ PanelWindow {
                 readonly property var entry: root.results[index]?.app
                 width: list.width
                 height: list.rowHeight
-                radius: 8
+                radius: Theme.radiusMedium
                 color: ListView.isCurrentItem ? Theme.primary : hover.hovered ? Theme.fillHover : "transparent"
                 Accessible.role: Accessible.Button
                 Accessible.name: title.text
