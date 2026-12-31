@@ -96,4 +96,8 @@ if [[ "$hyprlock" == "true" ]]; then
     # them with the palette itself (native/src/lock_date.rs).
 fi
 
+# Re-tint the generated GTK icon theme from the new palette. Best effort:
+# icons must never fail a theme export, and startup rebuilds them anyway.
+"$ROOT_DIR/scripts/app-theme.sh" icons >/dev/null 2>&1 || true
+
 echo "EXPORTED=$export_dir"
