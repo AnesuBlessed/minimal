@@ -25,7 +25,7 @@ PACKAGES=(
     xdg-desktop-portal xdg-desktop-portal-hyprland xdg-desktop-portal-gtk gsettings-desktop-schemas
 
     # Desktop essentials
-    foot firefox thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
+    foot thunar zenity gvfs gvfs-mtp gvfs-gphoto2 thunar-volman tumbler
     thunar-archive-plugin android-udev
     # Opening things: xdg-open behind every "Open" button, a picture viewer,
     # a video and music player (mpv-mpris puts it in the Island's media
@@ -86,6 +86,7 @@ PACKAGES=(
 
 AUR_PACKAGES=(
     quickshell
+    brave-bin
     bibata-cursor-theme-bin
 )
 AUR_OPTIONAL=(

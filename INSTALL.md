@@ -76,7 +76,7 @@ you never have to type `start-hyprland`. Create
 
 ### Package profiles
 
-Choose `./install.sh --lean` to keep Firefox, Thunar, the Island, screenshot
+Choose `./install.sh --lean` to keep Brave, Thunar, the Island, screenshot
 and recording tools, the wallpaper picker, clipboard and SDDM while skipping
 these direct package requests:
 
@@ -155,7 +155,7 @@ Both profiles use the same upgrade, backup, desktop setup and reboot steps.
 | `Super + Space` or `Super + N` | Control center |
 | `Super + Shift + N` | Notifications |
 | `Super + T` | Terminal (foot) |
-| `Super + E` / `Super + B` | Files (Thunar) / Firefox |
+| `Super + E` / `Super + B` | Files (Thunar) / Brave |
 | `Super + O` | Code editor (VSCodium) |
 | `Super + Q` | Close window |
 | `Super + M` or `Super + F11` | Fullscreen |
@@ -225,7 +225,7 @@ master switch, their level and a switch per event; muting the output
 silences them all.
 
 **Locking, idle and sleep.** Locking with `Super + L`, closing the lid or
-going to sleep pauses whatever is playing (Firefox, Spotify, mpv) and stops
+going to sleep pauses whatever is playing (Brave, Spotify, mpv) and stops
 a screen recording so it is saved; media stays paused when you unlock. The
 idle lock (5 minutes) leaves music playing, and sleep (30 minutes) waits
 until nothing is playing any more. While you record the screen it does not
@@ -245,7 +245,7 @@ restarts are logged in `~/.local/state/minimal/shell-restarts.log`). USB
 sticks and SD cards mount when plugged in, with a notification to open them.
 Double clicks open the right app: pictures in Ristretto, videos and music in
 mpv (which shows up in the Island's media controls), text and code in
-Mousepad, PDFs and links in Firefox, archives in Xarchiver (so Thunar's
+Mousepad, PDFs and links in Brave, archives in Xarchiver (so Thunar's
 **Extract here** works). These fill in only file types you have not chosen
 an app for.
 
@@ -378,7 +378,7 @@ installed.
   are deleted after the test. `QUICK=1` skips only the timings.
   A warning can indicate an intentionally customized file; none of these checks
   replaces it, and only a missing *required* command fails `check.sh` — a
-  program you removed on purpose (Firefox, Thunar) is reported as optional.
+  program you removed on purpose (Brave, Thunar) is reported as optional.
 - **The Island does not appear or looks broken:** restart the shell with
   `pkill -x quickshell; setsid -f bash ~/minimal/scripts/shell-run.sh`.
   Quickshell does not reload edited QML by itself.

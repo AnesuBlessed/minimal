@@ -117,7 +117,7 @@ section "package profiles preserve core commands and update choices"
     for extra in tesseract mpv mousepad gvfs-mtp swappy; do
         [[ " ${PACKAGES[*]} " != *" $extra "* ]] || fail "lean includes $extra"
     done
-    for app in firefox thunar wf-recorder sddm; do
+    for app in thunar wf-recorder sddm; do
         [[ " ${PACKAGES[*]} " == *" $app "* ]] || fail "lean omits $app"
     done
 )

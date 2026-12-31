@@ -7,7 +7,7 @@
 # always do the right thing:
 #
 #   pictures → Ristretto      videos, music → mpv      PDFs → a PDF viewer
-#   text and code → Mousepad  web pages, links → Firefox
+#   text and code → Mousepad  web pages, links → Brave
 #   archives → Xarchiver      folders → Thunar
 #   shell scripts, AppImages → run (scripts/run-file.sh: scripts in a
 #                              terminal that stays open, AppImages directly)
@@ -185,14 +185,14 @@ apply_mime() {
     fi
     if app=$(installed_app org.pwmt.zathura-pdf-mupdf.desktop org.pwmt.zathura.desktop \
             org.gnome.Papers.desktop org.gnome.Evince.desktop okularApplication_pdf.desktop \
-            firefox.desktop); then
+            brave-browser.desktop); then
         add_defaults "$app" $PDF_TYPES
     fi
     if app=$(installed_app org.xfce.mousepad.desktop codium.desktop code.desktop \
             org.gnome.TextEditor.desktop org.kde.kate.desktop); then
         add_defaults "$app" $TEXT_TYPES
     fi
-    if app=$(installed_app firefox.desktop chromium.desktop); then
+    if app=$(installed_app brave-browser.desktop chromium.desktop); then
         add_defaults "$app" $WEB_TYPES
     fi
     if app=$(installed_app xarchiver.desktop org.gnome.FileRoller.desktop); then

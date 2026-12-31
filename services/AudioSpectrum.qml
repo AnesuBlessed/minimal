@@ -7,8 +7,8 @@ import "../core"
 //
 // It costs nothing unless it is looked at: the spectrum is generated only
 // while music plays AND a ring is visible (rings call acquire()/release()),
-// and stops the moment either ends. With Reduced motion on the rings stay
-// still.
+// and stops the moment either ends. These are playback meters, so they
+// keep moving even with Reduced motion on (which stills decoration).
 //
 // The spectrum is computed in QML: overlapping sine waves shaped to look
 // like a real frequency analysis, lively in the low bands. No external
@@ -26,7 +26,6 @@ QtObject {
 
     property int users: 0
     readonly property bool wanted: users > 0 && MediaService.playing
-        && !Config.appearance.reducedMotion
 
     function acquire(): void { users += 1 }
     function release(): void { users = Math.max(0, users - 1) }
