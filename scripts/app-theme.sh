@@ -11,12 +11,16 @@ config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-# Icons for Thunar and other GTK apps: the launcher's Tela-circle when it is
-# fully installed (it is an optional AUR package), else Papirus-Dark from the
-# official repositories. Each theme is checked by real folder and file icons,
-# not just its index.theme, so a broken install never leaves placeholder boxes.
-icon_themes=(Tela-circle-dracula Papirus-Dark)
+# Icons for Thunar and other GTK apps: Minimal's own Lucide line set
+# (the Sigma-style icons Thunar is themed with; it inherits the themes
+# below for everything it does not draw), else the launcher's
+# Tela-circle when it is fully installed (an optional AUR package),
+# else Papirus-Dark from the official repositories. Each theme is
+# checked by real folder and file icons, not just its index.theme, so
+# a broken install never leaves placeholder boxes.
+icon_themes=(minimal-lucide Tela-circle-dracula Papirus-Dark)
 declare -A icon_probes=(
+    [minimal-lucide]="scalable/places/folder.svg scalable/mimetypes/text-x-generic.svg"
     [Tela-circle-dracula]="scalable/places/folder.svg scalable/mimetypes/text-x-generic.svg"
     [Papirus-Dark]="48x48/places/folder.svg 48x48/mimetypes/text-x-generic.svg"
 )
@@ -93,6 +97,25 @@ restore_theme_link() {
     [[ -L $link && $(readlink -- "$link") == */gtk/Minimal ]] && rm -f -- "$link"
     return 0
 }
+# Same live-link treatment for the shipped Lucide icon theme, so updates
+# restyle Thunar without reinstalling. A real folder of that name is the
+# user's own and the fallback themes below take over.
+icon_link() {
+    local icons=$data/icons link=$data/icons/minimal-lucide
+    [[ -f $root/gtk/icons/minimal-lucide/index.theme ]] || return 1
+    if [[ -L $link ]]; then
+        [[ $(readlink -- "$link") == */gtk/icons/minimal-lucide ]] || return 1
+    elif [[ -e $link ]]; then
+        return 1
+    fi
+    [[ ! -L $data && ! -L $icons ]] || return 1
+    mkdir -p -- "$icons" && ln -sfn -- "$root/gtk/icons/minimal-lucide" "$link"
+}
+restore_icon_link() {
+    local link=$data/icons/minimal-lucide
+    [[ -L $link && $(readlink -- "$link") == */gtk/icons/minimal-lucide ]] && rm -f -- "$link"
+    return 0
+}
 # Print the first icon theme whose probe icons all resolve (-e follows the
 # symlinks both themes use); nonzero when none is usable.
 usable_icon_theme() {
@@ -155,6 +178,7 @@ if [[ $command == disable ]]; then
     fi
     # Keep the theme folder while any GTK setting still names it.
     [[ $(gsettings get "$schema" gtk-theme 2>/dev/null) == "'Minimal'" ]] || restore_theme_link
+    [[ $(gsettings get "$schema" icon-theme 2>/dev/null) == "'minimal-lucide'" ]] || restore_icon_link
     restore_qt 5
     restore_qt 6
     printf '%s\n' 'APP_DARK=disabled (Qt environment changes require a new session)'
@@ -168,6 +192,7 @@ if command -v gsettings >/dev/null 2>&1; then
     set_key color-scheme prefer-dark || { echo 'app-theme: could not set color-scheme' >&2; failure=1; }
     gtk_theme=Adwaita-dark
     theme_link && gtk_theme=Minimal
+    icon_link
     set_key gtk-theme "$gtk_theme" || { echo 'app-theme: could not set gtk-theme' >&2; failure=1; }
     if icon_theme=$(usable_icon_theme); then
         set_key icon-theme "$icon_theme" || { echo 'app-theme: could not set icon-theme' >&2; failure=1; }

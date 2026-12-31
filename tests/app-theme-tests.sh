@@ -39,6 +39,7 @@ grep -qx "'prefer-dark'" "$FAKE_SETTINGS/color-scheme"
 grep -qx "'Minimal'" "$FAKE_SETTINGS/gtk-theme"
 grep -qx "'Tela-circle-dracula'" "$FAKE_SETTINGS/icon-theme"
 [[ $(readlink "$XDG_DATA_HOME/themes/Minimal") == "$root/gtk/Minimal" ]]
+[[ $(readlink "$XDG_DATA_HOME/icons/minimal-lucide") == "$root/gtk/icons/minimal-lucide" ]]
 [[ -f $XDG_DATA_HOME/themes/Minimal/gtk-3.0/gtk.css ]]
 grep -q 'window.thunar.background' "$root/gtk/Minimal/gtk-3.0/gtk.css"
 grep -q 'custom_palette=true' "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf"
@@ -53,6 +54,7 @@ grep -qx "'default'" "$FAKE_SETTINGS/color-scheme"
 grep -qx "'User-theme'" "$FAKE_SETTINGS/gtk-theme"
 grep -qx "'User-icons'" "$FAKE_SETTINGS/icon-theme"
 [[ ! -e $XDG_DATA_HOME/themes/Minimal && ! -L $XDG_DATA_HOME/themes/Minimal ]]
+[[ ! -e $XDG_DATA_HOME/icons/minimal-lucide && ! -L $XDG_DATA_HOME/icons/minimal-lucide ]]
 grep -qx 'user modified' "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
 [[ ! -e "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf" ]]
 bash "$root/scripts/app-theme.sh" apply >/dev/null

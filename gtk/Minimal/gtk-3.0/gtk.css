@@ -135,3 +135,42 @@ window.thunar .disk-space-usage-bar progress {
   border: none;
   border-radius: 999px;
 }
+
+/* Sigma-style touches: filled tabs, roomier sidebar rows and icon
+ * cells. Static CSS only — no shadows, blurs or animation. */
+window.thunar notebook > header tab {
+  padding: 6px 14px;
+  border-radius: 10px 10px 0 0;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+window.thunar notebook > header tab:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+}
+
+window.thunar notebook > header tab:checked {
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+window.thunar .sidebar .view row:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  border-radius: 8px;
+}
+
+window.thunar .sidebar .view row:selected {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-radius: 8px;
+}
+
+window.thunar .standard-view iconview.view cell {
+  padding: 8px;
+  border-radius: 10px;
+}
+
+window.thunar menubar > menuitem {
+  padding: 4px 8px;
+  border-radius: 8px;
+}
