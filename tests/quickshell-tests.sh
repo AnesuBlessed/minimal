@@ -110,6 +110,10 @@ grep -q 'pacman -U --noconfirm .*quickshell-0.3.2-2-x86_64.pkg.tar.zst' "$SUDO_L
     || fail "the built package was not installed: $(cat "$SUDO_LOG")"
 grep -qx 'pkgrel=2' "$XDG_CACHE_HOME/minimal/quickshell-build/PKGBUILD" \
     || fail "pkgrel was not raised"
+grep -qF 'git+https://git.outfoxxed.me/quickshell/quickshell.git#tag=v$pkgver' "$XDG_CACHE_HOME/minimal/quickshell-build/PKGBUILD" \
+    || fail "the tagged git source was not selected"
+grep -qF "sha256sums=('SKIP')" "$XDG_CACHE_HOME/minimal/quickshell-build/PKGBUILD" \
+    || fail "the generated-tarball pin was not dropped"
 
 section "rebuild: cancellation and overlapping rebuilds leave the previous work alone"
 cache="$XDG_CACHE_HOME/minimal/quickshell-build"
