@@ -166,8 +166,12 @@ window.thunar .sidebar .view row:selected {
 }
 
 window.thunar .standard-view iconview.view cell {
-  padding: 8px;
+  padding: 6px 4px;
   border-radius: 10px;
+}
+
+window.thunar .standard-view iconview.view {
+  font-size: 11px;
 }
 
 window.thunar menubar > menuitem {

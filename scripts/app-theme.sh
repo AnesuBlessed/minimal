@@ -3,10 +3,12 @@
 # (Adwaita-dark plus a translucent Thunar) and the launcher's icon theme.
 # Does not edit existing GTK/Qt config files.
 # 'disable' restores GSettings only if they still contain Minimal's values.
+# 'icons' only rebuilds the generated wallpaper-tinted icon theme (used by
+# export-theme.sh after a palette change); it touches no settings.
 set -u
 umask 077
 command=${1:-apply}
-[[ $# -le 1 && $command =~ ^(apply|enable|disable|status)$ ]] || { echo 'Usage: app-theme.sh [apply|enable|disable|status]' >&2; exit 2; }
+[[ $# -le 1 && $command =~ ^(apply|enable|disable|status|icons)$ ]] || { echo 'Usage: app-theme.sh [apply|enable|disable|status|icons]' >&2; exit 2; }
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}
 state=${XDG_STATE_HOME:-$HOME/.local/state}
 data=${XDG_DATA_HOME:-$HOME/.local/share}
@@ -41,7 +43,7 @@ chmod 700 "$dir" || exit 1
 [[ ! -L $dir/lock && ! -L $dir/disabled ]] || { echo 'app-theme: unsafe state file' >&2; exit 1; }
 exec 9>>"$dir/lock"
 flock -w 5 9 || { echo 'app-theme: another operation is running' >&2; exit 1; }
-[[ $command == apply && -e $dir/disabled ]] && exit 0
+[[ ( $command == apply || $command == icons ) && -e $dir/disabled ]] && exit 0
 schema=org.gnome.desktop.interface
 set_key() {
     local key=$1 value=$2 old
@@ -100,20 +102,83 @@ restore_theme_link() {
 # Same live-link treatment for the shipped Lucide icon theme, so updates
 # restyle Thunar without reinstalling. A real folder of that name is the
 # user's own and the fallback themes below take over.
+#
+# The link normally points at a generated copy tinted from the wallpaper
+# palette (palette.json, the same file the shell colours itself from):
+# neutral onSurface lines for places/devices/actions/apps/emblems, the
+# primary accent for file-type icons, and a small uniform pad added to
+# the viewBox so every glyph scales evenly instead of filling its cell
+# edge to edge. The copy is rebuilt only when the colours or the shipped
+# icons change; without a palette (or jq) Minimal's defaults are used, so
+# icons never fall back to near-black strokes on the dark theme.
+live_icon_dir=$dir/icon-theme/minimal-lucide
+valid_hex() {
+    case $1 in
+        \#??????) case ${1#\#} in *[!0-9a-fA-F]*) return 1 ;; *) return 0 ;; esac ;;
+        *) return 1 ;;
+    esac
+}
+build_live_icon_theme() {
+    local src=$root/gtk/icons/minimal-lucide palette=$state/minimal/palette.json
+    local accent='#a5d8c8' ink='#e9e7e2' group primary surface_text fingerprint stamp tmp
+    [[ -f $src/index.theme ]] || return 1
+    if command -v jq >/dev/null 2>&1 && [[ -f $palette && ! -L $palette ]]; then
+        group=$(jq -r '(.mode // "dark") as $m | if $m == "light" then "light" else "dark" end' "$palette" 2>/dev/null)
+        primary=$(jq -r --arg g "${group:-dark}" '.[$g].primary // empty' "$palette" 2>/dev/null)
+        surface_text=$(jq -r --arg g "${group:-dark}" '.[$g].onSurface // empty' "$palette" 2>/dev/null)
+        valid_hex "$primary" && accent=$primary
+        valid_hex "$surface_text" && ink=$surface_text
+    fi
+    fingerprint=$(cd -- "$src" && find -L scalable -type f -print0 | sort -z \
+        | xargs -0 -r stat -c '%n %s %Y' 2>/dev/null | sha256sum 2>/dev/null | cut -d' ' -f1)
+    stamp="$accent $ink ${fingerprint:-none}"
+    [[ ! -L $dir/icon-theme && ! -L $live_icon_dir ]] || return 1
+    if [[ -f $live_icon_dir/index.theme && -f $dir/icon-theme/stamp ]] \
+        && printf '%s\n' "$stamp" | cmp -s - "$dir/icon-theme/stamp"; then
+        return 0
+    fi
+    tmp=$(mktemp -d "$dir/icon-theme.XXXXXXXX") || return 1
+    cp -rL -- "$src/scalable" "$src/index.theme" "$tmp/" 2>/dev/null || { rm -rf -- "$tmp"; return 1; }
+    find "$tmp/scalable" -name '*.svg' -type f -exec sed -i \
+        -e 's/viewBox="0 0 24 24"/viewBox="-2 -2 28 28"/' \
+        -e "s/stroke=\"currentColor\"/stroke=\"$ink\"/g" \
+        -e "s/stroke=\"#e9e7e2\"/stroke=\"$ink\"/g" {} +
+    find "$tmp/scalable/mimetypes" -name '*.svg' -type f -exec sed -i \
+        -e "s/stroke=\"currentColor\"/stroke=\"$accent\"/g" \
+        -e "s/stroke=\"#e9e7e2\"/stroke=\"$accent\"/g" \
+        -e "s/stroke=\"$ink\"/stroke=\"$accent\"/g" {} +
+    command -v gtk-update-icon-cache >/dev/null 2>&1 \
+        && gtk-update-icon-cache -q -f "$tmp" >/dev/null 2>&1
+    mkdir -p -- "$dir/icon-theme" || { rm -rf -- "$tmp"; return 1; }
+    rm -rf -- "$live_icon_dir.old"
+    if [[ -e $live_icon_dir ]] && ! mv -- "$live_icon_dir" "$live_icon_dir.old"; then
+        rm -rf -- "$tmp"; return 1
+    fi
+    if mv -- "$tmp" "$live_icon_dir"; then
+        rm -rf -- "$live_icon_dir.old"
+        printf '%s\n' "$stamp" > "$dir/icon-theme/stamp" || return 1
+    else
+        [[ ! -d $live_icon_dir.old ]] || mv -- "$live_icon_dir.old" "$live_icon_dir"
+        rm -rf -- "$tmp"; return 1
+    fi
+}
 icon_link() {
-    local icons=$data/icons link=$data/icons/minimal-lucide
-    [[ -f $root/gtk/icons/minimal-lucide/index.theme ]] || return 1
+    local icons=$data/icons link=$data/icons/minimal-lucide target=$root/gtk/icons/minimal-lucide
+    [[ -f $live_icon_dir/index.theme ]] && target=$live_icon_dir
+    [[ -f $target/index.theme ]] || return 1
     if [[ -L $link ]]; then
-        [[ $(readlink -- "$link") == */gtk/icons/minimal-lucide ]] || return 1
+        [[ $(readlink -- "$link") == "$live_icon_dir" || $(readlink -- "$link") == */gtk/icons/minimal-lucide ]] || return 1
     elif [[ -e $link ]]; then
         return 1
     fi
     [[ ! -L $data && ! -L $icons ]] || return 1
-    mkdir -p -- "$icons" && ln -sfn -- "$root/gtk/icons/minimal-lucide" "$link"
+    mkdir -p -- "$icons" && ln -sfn -- "$target" "$link"
 }
 restore_icon_link() {
-    local link=$data/icons/minimal-lucide
-    [[ -L $link && $(readlink -- "$link") == */gtk/icons/minimal-lucide ]] && rm -f -- "$link"
+    local link=$data/icons/minimal-lucide target
+    [[ -L $link ]] || return 0
+    target=$(readlink -- "$link")
+    [[ $target == "$live_icon_dir" || $target == */gtk/icons/minimal-lucide ]] && rm -f -- "$link"
     return 0
 }
 # Print the first icon theme whose probe icons all resolve (-e follows the
@@ -166,6 +231,10 @@ restore_qt() {
         echo "app-theme: Qt${version} config was changed externally; leaving it untouched" >&2
     fi
 }
+if [[ $command == icons ]]; then
+    build_live_icon_theme || true
+    exit 0
+fi
 if [[ $command == disable ]]; then
     : > "$dir/disabled" || exit 1
     failure=0
@@ -192,6 +261,7 @@ if command -v gsettings >/dev/null 2>&1; then
     set_key color-scheme prefer-dark || { echo 'app-theme: could not set color-scheme' >&2; failure=1; }
     gtk_theme=Adwaita-dark
     theme_link && gtk_theme=Minimal
+    build_live_icon_theme || true
     icon_link
     set_key gtk-theme "$gtk_theme" || { echo 'app-theme: could not set gtk-theme' >&2; failure=1; }
     if icon_theme=$(usable_icon_theme); then

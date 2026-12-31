@@ -39,11 +39,19 @@ grep -qx "'prefer-dark'" "$FAKE_SETTINGS/color-scheme"
 grep -qx "'Minimal'" "$FAKE_SETTINGS/gtk-theme"
 grep -qx "'Tela-circle-dracula'" "$FAKE_SETTINGS/icon-theme"
 [[ $(readlink "$XDG_DATA_HOME/themes/Minimal") == "$root/gtk/Minimal" ]]
-[[ $(readlink "$XDG_DATA_HOME/icons/minimal-lucide") == "$root/gtk/icons/minimal-lucide" ]]
+[[ $(readlink "$XDG_DATA_HOME/icons/minimal-lucide") == "$XDG_STATE_HOME/minimal/app-theme/icon-theme/minimal-lucide" ]]
 [[ -f $XDG_DATA_HOME/themes/Minimal/gtk-3.0/gtk.css ]]
 grep -q 'window.thunar.background' "$root/gtk/Minimal/gtk-3.0/gtk.css"
 grep -q 'custom_palette=true' "$XDG_CONFIG_HOME/qt5ct/qt5ct.conf"
 grep -q 'custom_palette=true' "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
+# Generated icons: palette defaults tint files with the accent, places stay
+# neutral, and a uniform pad is added to the viewBox for even scaling.
+live="$XDG_STATE_HOME/minimal/app-theme/icon-theme/minimal-lucide"
+grep -q 'stroke="#a5d8c8"' "$live/scalable/mimetypes/text-x-generic.svg"
+grep -q 'stroke="#e9e7e2"' "$live/scalable/places/folder.svg"
+grep -q 'viewBox="-2 -2 28 28"' "$live/scalable/places/folder.svg"
+[[ -f "$live/scalable/devices/drive-removable-media-usb.svg" ]]
+[[ -f "$live/scalable/mimetypes/application-x-tar.svg" ]]
 # Repeated startup preserves the original settings and existing custom Qt files.
 printf 'user modified\n' > "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
 bash "$root/scripts/app-theme.sh" apply >/dev/null
@@ -105,6 +113,24 @@ grep -qx "'Papirus-Dark'" "$ico/settings/icon-theme"
 printf "'Tela-circle-dracula'\n" > "$ico/settings/icon-theme"
 env "${ico_env[@]}" MINIMAL_ICON_DIRS="$ico/icons" bash "$root/scripts/app-theme.sh" apply >/dev/null
 grep -qx "'User-icons'" "$ico/settings/icon-theme"
+# A wallpaper palette re-tints the generated icons; the icons subcommand
+# (the export-theme path) rebuilds without touching any settings.
+pal="$tmp/palette"; mkdir -p "$pal/settings" "$pal/state/minimal"
+cp "$tmp/settings/color-scheme" "$tmp/settings/gtk-theme" "$pal/settings/"
+printf "'User-icons'\n" > "$pal/settings/icon-theme"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"#ff9ecb","onSurface":"#f2eef2"},"light":{"primary":"#b0005e","onSurface":"#201a20"}}' \
+    > "$pal/state/minimal/palette.json"
+env XDG_STATE_HOME="$pal/state" XDG_DATA_HOME="$pal/data" FAKE_SETTINGS="$pal/settings" \
+    bash "$root/scripts/app-theme.sh" apply >/dev/null
+pal_live="$pal/state/minimal/app-theme/icon-theme/minimal-lucide"
+grep -q 'stroke="#ff9ecb"' "$pal_live/scalable/mimetypes/text-x-generic.svg"
+grep -q 'stroke="#f2eef2"' "$pal_live/scalable/places/folder.svg"
+printf '%s\n' '{"mode":"dark","dark":{"primary":"#7bd3ff","onSurface":"#f2eef2"},"light":{"primary":"#b0005e","onSurface":"#201a20"}}' \
+    > "$pal/state/minimal/palette.json"
+env XDG_STATE_HOME="$pal/state" XDG_DATA_HOME="$pal/data" FAKE_SETTINGS="$pal/settings" \
+    bash "$root/scripts/app-theme.sh" icons >/dev/null
+grep -q 'stroke="#7bd3ff"' "$pal_live/scalable/mimetypes/text-x-generic.svg"
+grep -qx "'Tela-circle-dracula'" "$pal/settings/icon-theme"
 # Refuse symlinked state and leave its target untouched.
 mkdir -p "$tmp/unsafe/minimal" "$tmp/target"
 ln -s "$tmp/target" "$tmp/unsafe/minimal/app-theme"
