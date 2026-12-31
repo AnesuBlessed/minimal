@@ -41,7 +41,8 @@ RowLayout {
         id: dateCard
         Layout.preferredWidth: 196
         Layout.fillHeight: true
-        accessibleName: "Open calendar, " + Qt.formatDate(ShellState.now, "dddd d MMMM")
+        accessibleName: "Open calendar, " + ShellState.time + ", "
+            + Qt.formatDate(ShellState.now, "dddd d MMMM")
         onActivated: root.pageRequested("calendar")
 
         Item {
@@ -73,6 +74,19 @@ RowLayout {
                 anchors.verticalCenterOffset: Math.round(poster.numberSize * 0.04)
                 spacing: 1
 
+                // The clock anchors Home: the time in the numeral face,
+                // the date reading down beside the poster's day number.
+                Text {
+                    Layout.fillWidth: true
+                    objectName: "dashboard-clock"
+                    text: ShellState.time
+                    color: Theme.surfaceText
+                    elide: Text.ElideRight
+                    font.family: Typefaces.numeral
+                    font.pixelSize: Config.island.expandedPixelSize(21, false)
+                    font.letterSpacing: 0.8
+                    font.features: { "tnum": 1 }
+                }
                 Text {
                     Layout.fillWidth: true
                     text: Qt.formatDate(ShellState.now, "dddd").toUpperCase()
@@ -85,14 +99,14 @@ RowLayout {
                 }
                 Text {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Config.island.expandedPixelSize(24, false)
+                    Layout.preferredHeight: Config.island.expandedPixelSize(21, false)
                     text: Qt.formatDate(ShellState.now, "MMMM").toUpperCase()
                     color: Theme.surfaceText
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: 11
                     verticalAlignment: Text.AlignVCenter
                     font.family: Typefaces.heading
-                    font.pixelSize: Config.island.expandedPixelSize(19, false)
+                    font.pixelSize: Config.island.expandedPixelSize(17, false)
                     font.weight: Font.Bold
                     font.letterSpacing: 0.6
                 }

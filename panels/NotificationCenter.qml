@@ -21,6 +21,18 @@ Item {
         return "Earlier"
     }
 
+    // How many in a row come from one app, starting at `index`: the cards
+    // below stack under one app name, and the group header says how deep
+    // the stack runs.
+    function appRunLength(index: int): int {
+        const app = NotificationService.history[index]?.appName || ""
+        let count = 1
+        while (index + count < NotificationService.history.length
+                && (NotificationService.history[index + count]?.appName || "") === app)
+            count += 1
+        return count
+    }
+
     // Opening the center is the "seen" moment: the bell/chip clear here.
     onVisibleChanged: if (visible) NotificationService.markAllRead()
     Component.onCompleted: if (visible) NotificationService.markAllRead()
@@ -134,16 +146,38 @@ Item {
                 width: historyList.width - Theme.space2
                 spacing: Theme.space1
 
-                Text {
+                Item {
                     visible: historyRow.startsGroup
-                    topPadding: historyRow.index > 0 ? Theme.space2 : 0
-                    leftPadding: 2
-                    text: historyRow.group
-                    color: Theme.surfaceVariantText
-                    font.family: Config.appearance.fontFamily
-                    font.weight: Font.DemiBold
-                    font.pixelSize: Config.island.expandedPixelSize(11, false)
-                    font.letterSpacing: 0.4
+                    width: historyRow.width
+                    height: headerRow.implicitHeight
+                        + (historyRow.index > 0 ? Theme.space2 : 0)
+
+                    Row {
+                        id: headerRow
+                        y: historyRow.index > 0 ? Theme.space2 : 0
+                        x: 2
+                        spacing: Theme.space1
+
+                        Text {
+                            text: historyRow.group
+                            color: Theme.surfaceVariantText
+                            font.family: Config.appearance.fontFamily
+                            font.weight: Font.DemiBold
+                            font.pixelSize: Config.island.expandedPixelSize(11, false)
+                            font.letterSpacing: 0.4
+                        }
+                        Text {
+                            readonly property int run: root.appRunLength(historyRow.index)
+                            visible: run > 1
+                            text: "· " + run + " from "
+                                + (historyRow.modelData?.appName || "one app")
+                            color: Qt.alpha(Theme.surfaceVariantText, 0.75)
+                            elide: Text.ElideRight
+                            font.family: Config.appearance.fontFamily
+                            font.pixelSize: Config.island.expandedPixelSize(11, false)
+                            font.features: { "tnum": 1 }
+                        }
+                    }
                 }
                 NotificationCard {
                     width: historyRow.width

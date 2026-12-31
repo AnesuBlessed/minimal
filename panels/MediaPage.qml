@@ -33,6 +33,27 @@ Item {
     property real metadataOpacity: 1
     onTrackKeyChanged: metadataTransition.restart()
 
+    // The waveform strip under the track name listens to the same spectrum
+    // the cover ring draws (services/AudioSpectrum.qml). It asks for levels
+    // only while it can be seen and music is playing, so the generator's
+    // timer stops when the page hides or the music pauses.
+    readonly property bool spectrumLive: root.visible && MediaService.available
+        && MediaService.playing
+    property bool spectrumHolding: false
+    function updateSpectrumHold(): void {
+        const want = spectrumLive
+        if (want === spectrumHolding)
+            return
+        spectrumHolding = want
+        if (want)
+            AudioSpectrum.acquire()
+        else
+            AudioSpectrum.release()
+    }
+    onSpectrumLiveChanged: updateSpectrumHold()
+    Component.onCompleted: updateSpectrumHold()
+    Component.onDestruction: if (spectrumHolding) AudioSpectrum.release()
+
     function px(size: real): int {
         return Config.island.expandedPixelSize(size, false)
     }
@@ -274,6 +295,38 @@ Item {
                     elide: Text.ElideRight
                     font.family: Typefaces.soft
                     font.pixelSize: root.px(Theme.textCaption)
+                }
+
+                // The waveform: one bar per spectrum band, in the cover's
+                // colour. It settles to a dotted line when paused or when
+                // reduced motion stills the spectrum.
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Theme.space1
+                    visible: MediaService.available && !root.compact
+                    spacing: 3
+                    Accessible.ignored: true
+
+                    Repeater {
+                        model: MediaService.available ? AudioSpectrum.bands : 0
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property real level: root.spectrumLive
+                                ? (AudioSpectrum.levels[index] || 0) : 0
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: 14
+                            Layout.alignment: Qt.AlignVCenter
+                            height: 14
+                            color: "transparent"
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(2, parent.width)
+                                height: 3 + level * 11
+                                radius: width / 2
+                                color: Qt.alpha(root.accent, 0.35 + 0.5 * level)
+                            }
+                        }
+                    }
                 }
 
                 Item { Layout.fillHeight: true }

@@ -71,6 +71,28 @@ Item {
     // A one-line outlook for the next hours (shared with the Dashboard).
     readonly property string outlook: WeatherService.outlookFor(hours, WeatherService.temperatureInt)
 
+    // The page's weather: a quiet wash, chosen by the real condition and
+    // whether it is day or night there. One static gradient, recomputed
+    // only when the condition itself changes; the readings stay monochrome
+    // on top of it. Rain and snow take the water tone, thunder the primary,
+    // a clear night deepens while a clear day warms toward honey.
+    readonly property color atmosphereTint: {
+        if (!WeatherService.available)
+            return "transparent"
+        const code = WeatherService.weatherCode
+        if (code >= 95)
+            return Theme.primary
+        if (code >= 80 || (code >= 51 && code <= 67))
+            return Theme.water
+        if ((code >= 71 && code <= 77) || code === 85 || code === 86)
+            return Theme.mint
+        if (code >= 45 && code <= 48)
+            return Theme.outline
+        if (code === 0)
+            return WeatherService.isDay ? Theme.honey : Theme.primary
+        return WeatherService.isDay ? Theme.honey : Theme.outline
+    }
+
     // Wall-clock time for the sun's path; only ticks while the page shows,
     // and aligns to the minute boundary like the clock.
     property date now: new Date()
@@ -98,6 +120,19 @@ Item {
 
     function px(size: real): real {
         return Config.island.expandedPixelSize(size, false)
+    }
+
+    // Behind everything: the condition's wash, fading out by the foot of
+    // the page so the later readings sit on the plain surface.
+    Rectangle {
+        anchors.fill: parent
+        visible: WeatherService.available
+        gradient: Gradient {
+            orientation: Gradient.Vertical
+            GradientStop { position: 0; color: Qt.alpha(root.atmosphereTint, Theme.dark ? 0.18 : 0.13) }
+            GradientStop { position: 0.55; color: Qt.alpha(root.atmosphereTint, Theme.dark ? 0.07 : 0.05) }
+            GradientStop { position: 1; color: "transparent" }
+        }
     }
 
     Flickable {
