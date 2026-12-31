@@ -52,6 +52,10 @@ grep -q 'stroke="#e9e7e2"' "$live/scalable/places/folder.svg"
 grep -q 'viewBox="-2 -2 28 28"' "$live/scalable/places/folder.svg"
 [[ -f "$live/scalable/devices/drive-removable-media-usb.svg" ]]
 [[ -f "$live/scalable/mimetypes/application-x-tar.svg" ]]
+[[ -f "$live/scalable/mimetypes/text-x-diff.svg" ]]
+[[ -f "$live/scalable/mimetypes/application-x-cd-image.svg" ]]
+[[ -f "$live/scalable/mimetypes/text-x-python.svg" ]]
+grep -q 'stroke="#a5d8c8"' "$live/scalable/mimetypes/text-x-diff.svg"
 # Repeated startup preserves the original settings and existing custom Qt files.
 printf 'user modified\n' > "$XDG_CONFIG_HOME/qt6ct/qt6ct.conf"
 bash "$root/scripts/app-theme.sh" apply >/dev/null
