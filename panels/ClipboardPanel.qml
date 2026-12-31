@@ -89,7 +89,7 @@ PanelWindow {
             list.currentIndex = results.length ? 0 : -1
             list.positionViewAtBeginning()
         }
-        previewDelay.restart()
+        previewDelay.schedule()
         confirmClear = false
     }
     // Keep search data for this opening only. Coalesce fast scrolling and
@@ -103,6 +103,15 @@ PanelWindow {
     Timer {
         id: previewDelay
         interval: 70
+        // Clearing the model on close also changes the results and scroll
+        // position. Neither should restart a timer after stopPreviews().
+        function schedule(): void {
+            if (root.visible && reader.hasPreviews && root.results.length > 0
+                    && (root.filter === 0 || root.filter === 3))
+                restart()
+            else
+                stop()
+        }
         onTriggered: {
             if (!root.visible || !root.ready || reader.running || previews.running || action.running) return
             const y = Math.max(0, list.contentY - list.originY)
@@ -127,7 +136,7 @@ PanelWindow {
                 const additions = JSON.parse(line).icons
                 if (additions && Object.keys(additions).length) {
                     root.icons = Object.assign({}, root.icons, additions)
-                    previewDelay.restart()
+                    previewDelay.schedule()
                 }
             }
         }
@@ -140,6 +149,7 @@ PanelWindow {
     Process {
         id: reader
         property bool again: false
+        property bool hasPreviews: false
         command: root.helper("")
         stdout: SplitParser {
             onRead: line => {
@@ -147,11 +157,15 @@ PanelWindow {
                 const data = JSON.parse(line)
                 if (data.icons) root.icons = data.icons
                 if (data.rows) {
-                    root.rows = data.rows.map(r => {
+                    let foundPreview = false
+                    const nextRows = data.rows.map(r => {
+                        if (r.previewable) foundPreview = true
                         r.type = r.image ? 3 : /^https?:\/\//i.test(r.text) ? 2 : 1
                         r.search = r.text.toLowerCase()
                         return r
                     })
+                    reader.hasPreviews = foundPreview
+                    root.rows = nextRows
                     root.ready = true
                 }
             }
@@ -161,7 +175,7 @@ PanelWindow {
                 again = false
                 Qt.callLater(() => { if (root.visible) root.refresh() })
             } else if (code && root.visible) root.errorText = "History unavailable"
-            else if (root.visible) previewDelay.restart()
+            else if (root.visible) previewDelay.schedule()
         }
     }
     Process {
@@ -183,7 +197,7 @@ PanelWindow {
             }
             if (status) {
                 root.errorText = "Couldn’t update clipboard"
-                previewDelay.restart()
+                previewDelay.schedule()
             } else if (code === 1) {
                 root.visible = false
             } else if (code === 11) {
@@ -337,7 +351,7 @@ PanelWindow {
         ListView {
             id: list
             readonly property int rowHeight: 60
-            onContentYChanged: if (root.visible) previewDelay.restart()
+            onContentYChanged: if (root.visible) previewDelay.schedule()
             reuseItems: true
             x: 12; y: 100
             width: parent.width - 24

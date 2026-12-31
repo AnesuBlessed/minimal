@@ -502,6 +502,38 @@ def check_hidden_timers(island, evaluate, expect):
     expect(wallpaper, 'backendState === "ready" && !healthTimer.running && !busy')
 
 
+def check_clipboard_previews(engine, screen, evaluate, expect):
+    """Feed the real panel synthetic rows without touching the clipboard."""
+    component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "panels/ClipboardPanel.qml")))
+    panel = component.createWithInitialProperties({"screen": screen, "width": 620, "height": 526})
+    if panel is None:
+        raise AssertionError(component.errorString())
+    try:
+        evaluate(panel, "visible = true; list.height = 380")
+        evaluate(panel, """
+            reader.stdout.read(JSON.stringify({rows: [{id: "1", text: "Hello"}]}))
+            reader.exited(0, 0)
+        """)
+        expect(panel, "ready && !previewDelay.running && previews.startCount === 0")
+        evaluate(panel, """
+            reader.stdout.read(JSON.stringify({rows: [
+                {id: "2", text: "Image", image: true, previewable: true},
+                {id: "1", text: "Hello"}
+            ]}))
+        """)
+        expect(panel, "previewDelay.running")
+        panel.setProperty("filter", 1)
+        expect(panel, "results.length === 1 && !previewDelay.running")
+        panel.setProperty("filter", 3)
+        expect(panel, "previewDelay.running")
+        evaluate(panel, "previewDelay.triggered()")
+        expect(panel, 'previews.startCount === 1 && previews.command.slice(1).join(" ") === "clipboard-previews 2"')
+        panel.setProperty("visible", False)
+        expect(panel, "!previewDelay.running && !previews.running && !rows.length")
+    finally:
+        panel.deleteLater()
+
+
 def check_notification_head(engine, island, evaluate, expect):
     """The temporary notification head mirrors even short-lived resting states."""
     component = QQmlComponent(engine, QUrl.fromLocalFile(str(ROOT / "island/NotifyStack.qml")))
@@ -711,6 +743,7 @@ def check_expansion(engine, problems):
         wait_for(controls, fields + ".length === 0")
         evaluate(controls, "root.resetDetails()")
         evaluate(network, "Networking.devices.values = []")
+        check_clipboard_previews(engine, island, evaluate, expect)
         check_notification_head(engine, island, evaluate, expect)
         check_busy_animations(engine, island, evaluate, expect, wait_for)
 
