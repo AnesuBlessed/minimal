@@ -8,6 +8,14 @@ below 80 MiB**. The latest two GPU readings were 81.01 and 80.41 MiB.
 Settings first visibility improved from 233 to 206.5 ms in six paired launches.
 All 30 repeat switches stayed below 80 ms on one ten-page route.
 
+**Post-merge status (31 December 2026).** PR #154 (`288c342`) and the
+reviewed Island redesign (PR #155, including battery/spectrum consumer
+release, Calendar selection preservation and the stronger inventory check)
+are merged to `main`; the merge commits are `9c4a52b` and `bdd446e`, on top
+of which `main` is at `b302ac6` (wallpaper additions). PR #155 states the
+80 MiB and latency goals remain unconfirmed: the table below is still the
+open work, now measured against current `main` rather than the lab branch.
+
 The historical measurements below include comparisons with `main` at `8b1ea10`.
 Use the linked baseline for the latest run conditions and open targets.
 
@@ -27,7 +35,7 @@ informed the targets. The automated smoke limits live in [budget.sh](tests/smoke
 | 2 | Settings first visible frame <200 ms | Median 233 → 206.5 ms in six paired runs. Two of six were under 200 ms. | Check slow requests, direct sections, focus and reduced motion separately. |
 | 2 | Repeat Island page switches <80 ms | 30 of 30 passed on one ten-page route. Slowest repeat was 68 ms. | Rotate routes and loads. Measure the first visit and return after eviction separately. |
 | 2 | Launcher, clipboard and picker layer mapped in <50 ms | Normal picker medians were 55.95 ms on first map and 25.45 ms on repeats. First focused image took 149 ms. | Remeasure all three. Keep mapping, usable content and input separate. |
-| 3 | Foot startup <100 ms | First input reached the Fish binding in 775.3 ms. Median repeat input took 102.2 ms. | Trace configured shell startup through prompt emission and first accepted input. |
+| 3 | Foot startup <100 ms | First input reached the Fish binding in 775.3 ms. Median repeat input took 102.2 ms. The fastfetch greeting now runs once per login instead of every terminal (task 06). | Re-trace configured shell startup through prompt emission and first accepted input; separate the once-per-login greeting from Fish/font first-touch cost. |
 | 3 | Lock screen visible in <500 ms | The December audit recorded 657 ms. A later launcher test reached a mock locker in 36.3 ms. Real visibility remains unverified. | Require a disposable authorized test login and a recovery path for visibility. Time compositor lock separately. |
 
 ### Verification still open
@@ -104,6 +112,7 @@ the hardware memory, first-open latency and host task-rate goals open.
 | 03 · Benchmark cost | Completed separately in `5ff6562`. | The [idle diagnostic test](tests/bench-tests.sh) saw two `tr` calls per sampled PID fall to zero. The fixture still reports 2.00% CPU, 10 voluntary switches and 42.0 MiB PSS. Only the diagnostic saves work. |
 | 04 · Timers | Clarified the report's weather condition and added [offscreen tests](tools/qml-load-tests.py) in `514f356`. | With the Island closed, [graph history](services/SystemService.qml#L489-L516) reloads CPU and network every 20 s on AC or 30 s on battery. Temperature polling stops. Weather updates and wallpaper recovery can each start a process. |
 | 05 · Timer inventory gate | Added [tools/island-inventory.py](tools/island-inventory.py) and a `--check` step in the QML suite (`perf/island-finish` redesign). | The inventory lists every timer, process and loader per file with its gate; `--check` fails on a repeating timer that runs ungated forever. One-shot startup timers and the self-stopping Polkit reconnect pass. Current count: 0 ungated. Static evidence: [tools-inventory.md](docs/island-handoff/evidence/tools-inventory.md). |
+| 06 · Image bounds + Foot greeting | Bounded the last two unbounded images (launcher banner, clipboard thumbnails) at their frames' physical size and extended the inventory `--check` to fail on unbounded images. The Fish greeting now runs once per login instead of fastfetch+jq (with a package scan) on every terminal; `MINIMAL_GREETING=0` disables it. | Inventory `--check` passes with 0 unbounded declarations; synthetic parser tests cover the new failure. Repeat Foot launches no longer pay the greeting collect at all. Hardware timing effects are **unverified** here (no Fish/compositor in the sandbox); re-measure cold vs warm Foot on the laptop. |
 
 [Weather](services/WeatherService.qml#L46-L49) requires an enabled service,
 a location name and valid coordinates. The 20-minute refresh also supplies the

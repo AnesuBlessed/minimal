@@ -203,6 +203,46 @@ alternating order, ≥6 matched pairs per timing:
   assertions) run only in CI here; the new `dashboard-clock` objectName is
   additive.
 
+## Post-merge addendum (31 December 2026)
+
+The reviewed work has since merged to `main`: PR #154 at `288c342`
+(merge `9c4a52b`) and PR #155's reviewed Island build (merge `bdd446e`,
+including battery/spectrum consumer release, Calendar selection
+preservation across eviction, notification counts split at day/app
+boundaries, and the stronger per-timer/per-image inventory). `main` is at
+`b302ac6` after wallpaper-only commits. PR #155 keeps the same position
+as this report: the 80 MiB and latency goals **remain unconfirmed**, and
+the smoke budgets are unchanged.
+
+This task branch was reconciled onto that `main` (merge `fb5f3c6`;
+conflicts resolved in favour of the merged fixes, handoff docs retained).
+The finishing batch on top of it:
+
+- The last two unbounded images are bounded at their frames' physical
+  size (launcher banner in `panels/AppLauncher.qml`, clipboard thumbnails
+  in `panels/ClipboardPanel.qml`), and `tools/island-inventory.py --check`
+  now also fails on unbounded images. Current census: 0 ungated repeating
+  timers, 0 unbounded image declarations
+  (`evidence/tools-inventory.md`, regenerated).
+- The Fish greeting in `scripts/foot.fish` ran fastfetch (including its
+  package scan) plus jq on **every** interactive terminal. It now runs
+  once per login (marker in the runtime directory, cleared at logout;
+  falls back to always showing when no runtime dir exists), and
+  `MINIMAL_GREETING=0` disables it. Repeat Foot launches therefore skip
+  the collect entirely; the first launch of a login still pays it.
+  Syntax is covered by CI's Fish tests (`fish -n`); this sandbox has no
+  Fish, so the timing effect is **unverified** pending the laptop pass.
+
+Full suite on the reconciled tree plus this batch: **26 passed, 0 failed,
+8 skipped** (skips are environmental: cargo, libsystemd headers,
+PySide6.QtGui, Fish, ffmpeg, Lua, native test binary).
+
+Everything in the Performance table above remains **unverified** on
+hardware. The procedures under "Hardware-only procedures" now apply to
+current `main` (plus this finishing batch); measure Foot cold (first
+launch of a login, greeting included) and warm (later launches, greeting
+skipped) as separate endpoints.
+
 ## Environment note
 
 Work was performed entirely in the Arena sandbox checkout; the owner's
