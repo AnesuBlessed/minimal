@@ -247,7 +247,7 @@ PanelWindow {
         signal clicked()
         width: caption.implicitWidth + 24
         height: 30
-        radius: 15
+        radius: Math.round(15 * Config.appearance.cornerScale)
         color: selected ? Theme.fillHover : hover.hovered ? Theme.fillSubtle : "transparent"
         Text {
             font.family: Typefaces.softMedium
@@ -378,14 +378,14 @@ PanelWindow {
                 readonly property bool selected: ListView.isCurrentItem
                 width: list.width
                 height: list.rowHeight
-                radius: 12
+                radius: Math.round(12 * Config.appearance.cornerScale)
                 color: selected ? Qt.alpha(Theme.primary, 0.11) : over.hovered ? Theme.fillSubtle : "transparent"
                 border.color: selected ? Qt.alpha(Theme.primary, 0.26) : "transparent"
                 HoverHandler { id: over }
                 Rectangle {
                     x: 10; y: 10
                     width: 40; height: 40
-                    radius: 10
+                    radius: Theme.radiusLarge
                     color: Theme.fillSubtle
                     Text {
                         font.family: Typefaces.soft
