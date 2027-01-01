@@ -55,7 +55,8 @@ QtObject {
     // analysis. Two sines at different rates cross-modulate each band, and
     // the low bands are weighted higher (music has more energy down there).
     property real phase: 0
-    property Timer spectrumTimer: Timer {
+    Timer {
+        id: spectrumTimer
         running: root.wanted
         // 20 Hz is smooth around a small cover and lets the compositor idle
         // more between frames than a 30 Hz QML timer did.
