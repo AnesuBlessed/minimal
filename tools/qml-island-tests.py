@@ -386,18 +386,34 @@ Flickable {
     # layers unload instances during transitions, so assert this
     # instance's hold exactly and the shared user count per gate cycle:
     # it must drop when the gate closes and rise again when it reopens.
+    # Re-find the bars per cycle (a layer unload replaces the instance)
+    # and poll briefly for the binding to settle.
+    def gate_state(item):
+        try:
+            return item.property("animate"), item.property("holding")
+        except RuntimeError:
+            return None, None
+
+    def wait_gate(item, want):
+        for _ in range(12):
+            if gate_state(item) == (want, want):
+                return True
+            QTest.qWait(50)
+        return gate_state(item) == (want, want)
+
     assert rest.spectrumUsers() >= 1, "resting bars must hold AudioSpectrum while animating"
     for gate in ("motionVisible", "visible", "enabled"):
+        bars = find_visual(rest, "rest-media-bars") or bars
         before = rest.spectrumUsers()
         rest.setProperty(gate, False)
-        QTest.qWait(110)
+        settled = wait_gate(bars, False)
         released = rest.spectrumUsers()
-        assert not bars.property("animate") and not bars.property("holding") \
-            and released < before, gate
+        assert settled and released < before, \
+            f"{gate} off: state={gate_state(bars)} users={released} before={before}"
         rest.setProperty(gate, True)
-        QTest.qWait(50)
-        assert bars.property("animate") and bars.property("holding") \
-            and rest.spectrumUsers() > released, gate
+        settled = wait_gate(bars, True)
+        assert settled and rest.spectrumUsers() > released, \
+            f"{gate} on: state={gate_state(bars)} users={rest.spectrumUsers()} released={released}"
 
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
