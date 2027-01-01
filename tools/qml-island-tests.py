@@ -165,6 +165,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function spectrumUsers() { return AudioSpectrum.users }
             function mediaPlaying() { return MediaService.playing }
+            function setRootVisible(value) { visible = value }
             function resetItems() { setState(false, true, 100, true, false, true) }
             function setTitle(value) { MediaService.title = value }
         }
@@ -406,12 +407,20 @@ Flickable {
     for gate in ("motionVisible", "visible", "enabled"):
         bars = find_visual(rest, "rest-media-bars") or bars
         before = rest.spectrumUsers()
-        rest.setProperty(gate, False)
+        # Python setProperty does not reliably restore a QQuickItem's
+        # visible flag in this harness; the QML-side setter does.
+        if gate == "visible":
+            rest.setRootVisible(False)
+        else:
+            rest.setProperty(gate, False)
         settled = wait_gate(bars, False)
         released = rest.spectrumUsers()
         assert settled and released < before, \
             f"{gate} off: state={gate_state(bars)} users={released} before={before}"
-        rest.setProperty(gate, True)
+        if gate == "visible":
+            rest.setRootVisible(True)
+        else:
+            rest.setProperty(gate, True)
         settled = wait_gate(bars, True)
         assert settled and rest.spectrumUsers() > released, \
             f"{gate} on: state={gate_state(bars)} users={rest.spectrumUsers()} released={released} " \
