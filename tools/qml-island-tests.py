@@ -390,11 +390,14 @@ Flickable {
     # The real generator must actually run while held: phase advances
     # and levels leave zero. (A dead timer here is exactly the
     # real-login freeze the stub generator could not catch.)
+    def live_levels():
+        return list(rest.spectrumLevels().toVariant())
+
     phase_before = rest.spectrumPhase()
     QTest.qWait(300)
     assert rest.spectrumPhase() > phase_before, (
         phase_before, rest.spectrumPhase(), rest.spectrumUsers())
-    assert max(list(rest.spectrumLevels())) > 0.05
+    assert max(live_levels()) > 0.05
     # Each bar's level is its spectrum third's peak mapped into
     # [0.15, 1], computed from the live levels (they move every tick,
     # so compare with a small retry tolerance). A stale binding to a
@@ -410,7 +413,7 @@ Flickable {
     bar_items.sort(key=lambda b: b.property("index"))
     assert [b.property("index") for b in bar_items] == [0, 1, 2], bar_items
     def expected_bars():
-        levels = list(rest.spectrumLevels())
+        levels = live_levels()
         third = max(1, len(levels) // 3)
         return [min(1, 0.15 + 0.85 * max(levels[i * third:(i + 1) * third] or [0]))
                 for i in range(3)]
