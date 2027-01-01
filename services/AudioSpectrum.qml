@@ -42,6 +42,15 @@ QtObject {
             levels = zeros()
     }
 
+    // Attack fast, release slow: glide toward the target over a few
+    // ticks instead of snapping at 20 Hz, so every consumer (cover
+    // ring, waveform strip, resting island bars) inherits smoothness
+    // from this one source.
+    function smoothedLevel(current: real, target: real): real {
+        const rate = target > current ? 0.55 : 0.22
+        return current + (target - current) * rate
+    }
+
     // The spectrum: overlapping waves, shaped to read like a real frequency
     // analysis. Two sines at different rates cross-modulate each band, and
     // the low bands are weighted higher (music has more energy down there).
@@ -60,13 +69,7 @@ QtObject {
                 const wave = 0.5 + 0.5 * Math.sin(root.phase * 9.2 + i * 0.55)
                     * Math.sin(root.phase * 4.4 + i * 1.7)
                 const target = Math.max(0, Math.min(1, (0.18 + 0.5 * low) * wave + 0.08))
-                // Attack fast, release slow: each band glides toward its
-                // target over a few ticks instead of snapping at 20 Hz, so
-                // every consumer (cover ring, waveform strip) inherits the
-                // smoothness from this one source.
-                const current = root.levels[i] || 0
-                const rate = target > current ? 0.55 : 0.22
-                next.push(current + (target - current) * rate)
+                next.push(root.smoothedLevel(root.levels[i] || 0, target))
             }
             root.levels = next
         }

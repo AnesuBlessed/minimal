@@ -299,7 +299,8 @@ minimal_parse_install_args() {
 minimal_print_dry_run() {
     local config_home=${XDG_CONFIG_HOME:-$HOME/.config}
     printf '%s\n' "Dry run: nothing will be installed, enabled, replaced or rebooted."
-    printf 'Package profile: %s\n' "${install_profile:-complete}"
+    # No profile line here: install.sh already printed it once for every
+    # run (real and dry alike) before calling this preview.
     printf 'Repository packages: %s\n' "${PACKAGES[*]}"
     printf 'AUR packages: %s\n' "${AUR_PACKAGES[*]:-(none)}"
     printf 'Optional AUR packages: %s\n' "${AUR_OPTIONAL[*]:-(none)}"

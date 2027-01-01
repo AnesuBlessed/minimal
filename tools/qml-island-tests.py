@@ -371,13 +371,19 @@ Flickable {
     assert bars
     rest.setMotion(True)
     QTest.qWait(160)
-    assert bars.property("animate") and bars.property("elapsed") > 0
+    assert bars.property("animate")
+    # The bars follow the real spectrum: holding it while they animate
+    # and releasing it the moment any gate closes (relative counts, so
+    # other dormant instances in this engine cannot skew the result).
+    held = rest.spectrumUsers()
+    assert held >= 1, "resting bars must hold AudioSpectrum while animating"
     for gate in ("motionVisible", "visible", "enabled"):
         rest.setProperty(gate, False)
-        paused = bars.property("elapsed")
         QTest.qWait(110)
-        assert not bars.property("animate") and bars.property("elapsed") == paused, gate
+        assert not bars.property("animate") and rest.spectrumUsers() == held - 1, gate
         rest.setProperty(gate, True)
+        QTest.qWait(20)
+        assert bars.property("animate") and rest.spectrumUsers() == held, gate
 
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()

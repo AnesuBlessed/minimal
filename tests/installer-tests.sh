@@ -232,8 +232,12 @@ help_out=$(parse_install --help) || fail "--help must exit 0"
 dry_out=$( (install_profile=lean skip_upgrade=true minimal_print_dry_run) 2>/dev/null ) \
     || fail "minimal_print_dry_run failed"
 [[ $dry_out == 'Dry run:'* ]] || fail "dry-run preview header: $dry_out"
-[[ $dry_out == *'Package profile: lean'* && $dry_out == *hyprland* && $dry_out == *quickshell* ]] \
+[[ $dry_out == *hyprland* && $dry_out == *quickshell* ]] \
     || fail "dry-run preview must list the profile packages: $dry_out"
+# install.sh prints the profile line once for every run; the preview must
+# not repeat it (seen doubled in a real --dry-run).
+[[ $dry_out != *'Package profile:'* ]] \
+    || fail "dry-run preview must not repeat the profile line: $dry_out"
 [[ $dry_out == *'missing packages'* && $dry_out == *sudo* && $dry_out == *Reboot* ]] \
     || fail "dry-run preview must describe the actions: $dry_out"
 full_out=$( (install_profile=complete skip_upgrade=false minimal_print_dry_run) 2>/dev/null )
