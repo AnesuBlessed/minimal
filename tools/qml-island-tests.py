@@ -108,11 +108,24 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
     singleton("services", "AudioSpectrum", '''
+        id: root
         property int bands: 24
         property var levels: [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.48, 0.46, 0.44, 0.42, 0.4, 0.38, 0.36, 0.34, 0.32, 0.3, 0.28, 0.26, 0.24, 0.22, 0.2]
         property int users: 0
+        property bool drive: false
+        property real phase: 0
         function acquire() { users += 1 }
         function release() { users = Math.max(0, users - 1) }
+        property Timer driveTimer: Timer {
+            interval: 50; repeat: true; running: root.users > 0 && root.drive
+            onTriggered: {
+                root.phase += 0.3
+                const next = []
+                for (let i = 0; i < root.bands; i++)
+                    next.push(0.5 + 0.5 * Math.sin(root.phase + i * 0.7))
+                root.levels = next
+            }
+        }
     ''')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
@@ -165,6 +178,8 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function spectrumUsers() { return AudioSpectrum.users }
+            function setSpectrumDrive(value) { AudioSpectrum.drive = value }
+            function setPlaying(value) { MediaService.playing = value }
             function mediaPlaying() { return MediaService.playing }
             function setRootVisible(value) { visible = value }
             function resetItems() { setState(false, true, 100, true, false, true) }
@@ -400,6 +415,56 @@ Flickable {
         level = item.property("level")
         assert level is not None and math.isfinite(level) \
             and abs(level - expected) < 0.01, (level, expected)
+    # Real-lifecycle replication: pause/play toggles flip slotKind
+    # (media <-> weather) through the front/back loaders, unloading
+    # and reloading the bars instance. The root hold must track every
+    # flip, and bar levels must keep changing while the dynamic stub
+    # generator runs. (This is the cycle the simple harness setup
+    # above cannot reach: constant playing, one instance.)
+    def wait_until(predicate, what):
+        for _ in range(30):
+            if predicate():
+                return
+            QTest.qWait(50)
+        raise AssertionError(what)
+
+    def current_levels():
+        items = []
+        def collect(item):
+            if item.property("level") is not None and item.property("index") is not None:
+                items.append(item)
+            for child in item.childItems():
+                collect(child)
+        collect(find_visual(rest, "rest-media-bars") or bars)
+        items.sort(key=lambda b: b.property("index"))
+        return [b.property("level") for b in items]
+
+    rest.setSpectrumDrive(True)
+    held_users = rest.spectrumUsers()
+    assert held_users >= 1
+    first_levels = current_levels()
+    QTest.qWait(350)
+    second_levels = current_levels()
+    assert len(first_levels) == 3 and any(
+        abs(a - b) > 0.01 for a, b in zip(first_levels, second_levels)), \
+        (first_levels, second_levels)
+    for _ in range(2):
+        rest.setPlaying(False)
+        wait_until(lambda: not rest.property("spectrumHolding"), "hold released on pause")
+        assert rest.spectrumUsers() < held_users
+        rest.setPlaying(True)
+        wait_until(lambda: rest.property("spectrumHolding"), "hold reacquired on play")
+        assert rest.spectrumUsers() >= held_users
+        bars = find_visual(rest, "rest-media-bars") or bars
+        assert bars.property("animate")
+    # A second dormant instance (preview/notification copies in the
+    # real shell) shares the spectrum count without disturbing ours.
+    other = make("island/DormantHarness.qml", {})
+    wait_until(lambda: rest.spectrumUsers() >= held_users + 1, "second instance acquired")
+    other.setProperty("enabled", False)
+    wait_until(lambda: rest.spectrumUsers() <= held_users, "second instance released")
+    rest.setSpectrumDrive(False)
+
     # The bars follow the real spectrum: the hold lives on the island
     # root (spectrumHolding), acquired while the media slot wants it
     # and released the moment any gate closes. Other dormant instances
