@@ -214,7 +214,7 @@ DashboardCard {
                     spacing: Theme.space2
                     Text {
                         visible: MediaService.available && MediaService.duration > 0
-                        text: root.formatPosition(MediaService.position)
+                        text: root.formatPosition(MediaService.displayPosition)
                         color: Qt.alpha(Theme.surfaceVariantText, 0.8)
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: Config.island.expandedPixelSize(Theme.textCaption, false)

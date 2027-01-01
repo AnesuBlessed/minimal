@@ -344,7 +344,7 @@ Item {
 
                     Text {
                         Layout.preferredWidth: timeMetrics.width
-                        text: root.formatPosition(MediaService.position)
+                        text: root.formatPosition(MediaService.displayPosition)
                         color: Theme.surfaceVariantText
                         horizontalAlignment: Text.AlignRight
                         font.family: Config.appearance.fontFamily
@@ -359,7 +359,7 @@ Item {
                         activeFocusOnTab: MediaService.canSeek && MediaService.duration > 0
                         Accessible.role: Accessible.Slider
                         Accessible.name: "Playback position"
-                        Accessible.description: root.formatPosition(MediaService.position)
+                        Accessible.description: root.formatPosition(MediaService.displayPosition)
                             + " of " + root.formatPosition(MediaService.duration)
                         function seekBy(seconds: real): void {
                             if (MediaService.canSeek && MediaService.duration > 0)
@@ -405,7 +405,7 @@ Item {
                     Text {
                         Layout.preferredWidth: timeMetrics.width
                         text: "-" + root.formatPosition(Math.max(0,
-                            MediaService.duration - MediaService.position))
+                            MediaService.duration - MediaService.displayPosition))
                         color: Theme.surfaceVariantText
                         font.family: Config.appearance.fontFamily
                         font.pixelSize: root.px(Theme.textCaption)

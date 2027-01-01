@@ -21,13 +21,14 @@ QtObject {
     // re-anchored on every authoritative read, so it can never drift more
     // than one interval from the player, and it snaps back to `position`
     // whenever playback is not advancing (paused, stopped, seek jump).
-    // Units match `position` (microseconds).
+    // Units match `position`: Quickshell reports MPRIS position/length
+    // in seconds (qreal), not the microseconds MPRIS uses on the wire.
     property real displayPosition: 0
     property real positionAnchor: 0
     property real anchorTimeMs: 0
 
     onPositionChanged: {
-        if (!playing || Math.abs(position - displayPosition) > 2000000)
+        if (!playing || Math.abs(position - displayPosition) > 2)
             anchorDisplayPosition()
     }
 
@@ -183,9 +184,14 @@ QtObject {
     }
 
     function extrapolateDisplayPosition(): void {
-        const extrapolated = positionAnchor
-            + Math.max(0, Date.now() - anchorTimeMs) * 1000
-        displayPosition = Math.min(duration, extrapolated)
+        // Seconds, at the player's own rate (podcasts at 1.5x and the
+        // like); Quickshell's `rate` defaults to 1 when unsupported.
+        const playerRate = activePlayer?.rate
+        const rate = Number.isFinite(playerRate) && playerRate !== 0 ? playerRate : 1
+        const elapsed = Math.max(0, Date.now() - anchorTimeMs) / 1000
+        const extrapolated = positionAnchor + elapsed * rate
+        displayPosition = duration > 0
+            ? Math.max(0, Math.min(duration, extrapolated)) : Math.max(0, extrapolated)
     }
 
     function readVisiblePosition(): void {
