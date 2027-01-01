@@ -164,6 +164,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function spectrumUsers() { return AudioSpectrum.users }
+            function mediaPlaying() { return MediaService.playing }
             function resetItems() { setState(false, true, 100, true, false, true) }
             function setTitle(value) { MediaService.title = value }
         }
@@ -413,7 +414,10 @@ Flickable {
         rest.setProperty(gate, True)
         settled = wait_gate(bars, True)
         assert settled and rest.spectrumUsers() > released, \
-            f"{gate} on: state={gate_state(bars)} users={rest.spectrumUsers()} released={released}"
+            f"{gate} on: state={gate_state(bars)} users={rest.spectrumUsers()} released={released} " \
+            f"rootVisible={rest.property('visible')} motionVisible={rest.property('motionVisible')} " \
+            f"enabled={rest.property('enabled')} barsVisible={bars.property('visible')} " \
+            f"playing={rest.mediaPlaying()}"
 
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
