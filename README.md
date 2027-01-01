@@ -106,6 +106,13 @@ For a smaller installation, run `./install.sh --lean` in place of
 See [package profiles](INSTALL.md#package-profiles) for the omitted extras
 and the trade-off in rebuild time.
 
+Run `./install.sh --dry-run` first to preview the selected profile, its
+package lists and the actions a real run would take, without changing
+anything.
+
+Prefer stock components (Hyprland + Waybar + mako + rofi) over the Island
+shell? See the hand-installed [core profile](profiles/core/README.md).
+
 Keep the checkout: Minimal's configuration refers to it. When the installation
 is complete the installer reboots into SDDM with **Hyprland** and your user
 already selected, so the machine comes back as a desktop instead of a console.
@@ -229,6 +236,6 @@ For updates, backups, troubleshooting and more shortcuts, see the
 
 <div align="center">
 
-Made for your everyday. &nbsp; · &nbsp; [MIT License](LICENSE)
+Made for your everyday. &nbsp; · &nbsp; [MIT License](LICENSE) &nbsp; · &nbsp; [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 </div>

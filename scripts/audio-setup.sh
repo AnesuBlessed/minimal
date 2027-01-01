@@ -140,9 +140,9 @@ check() {
     if [[ $server == *PipeWire* ]]; then
         echo "OK sound server: $server"
     elif [[ -n $server ]]; then
-        echo "FAIL the sound server is $server, not PipeWire (run: bash ~/minimal/scripts/audio-setup.sh apply)"
+        echo "FAIL the sound server is $server, not PipeWire (run: bash $ROOT_DIR/scripts/audio-setup.sh apply)"
     else
-        echo "FAIL no sound server answers (run: bash ~/minimal/scripts/audio-setup.sh apply)"
+        echo "FAIL no sound server answers (run: bash $ROOT_DIR/scripts/audio-setup.sh apply)"
         return 0
     fi
     # 3. The output WirePlumber chose, and whether it can be heard.
@@ -167,7 +167,7 @@ check() {
     elif ! pacman -Q rtkit >/dev/null 2>&1; then
         echo "FAIL PipeWire has no realtime priority: rtkit is missing (minimal-update installs it)"
     else
-        echo "FAIL PipeWire has no realtime priority (run: bash ~/minimal/scripts/audio-setup.sh apply)"
+        echo "FAIL PipeWire has no realtime priority (run: bash $ROOT_DIR/scripts/audio-setup.sh apply)"
     fi
     # 5. Old ALSA-only apps go through PipeWire instead of grabbing the card.
     if pacman -Q pipewire-alsa >/dev/null 2>&1; then
@@ -181,7 +181,7 @@ check() {
         cmp -s -- "$ROOT_DIR/audio/$dir/10-minimal.conf" "$CONFIG_HOME/pipewire/$dir/10-minimal.conf" || ok=false
     done
     if $ok; then echo "OK Minimal's PipeWire tuning is installed"
-    else echo "FAIL Minimal's PipeWire tuning is not installed (run: bash ~/minimal/scripts/audio-setup.sh apply)"; fi
+    else echo "FAIL Minimal's PipeWire tuning is not installed (run: bash $ROOT_DIR/scripts/audio-setup.sh apply)"; fi
 }
 
 case "${1:-}" in

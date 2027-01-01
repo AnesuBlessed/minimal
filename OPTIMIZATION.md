@@ -16,6 +16,14 @@ of which `main` is at `b302ac6` (wallpaper additions). PR #155 states the
 80 MiB and latency goals remain unconfirmed: the table below is still the
 open work, now measured against current `main` rather than the lab branch.
 
+**1 January 2027.** Priority 1's "separate host and private-session
+activity" check is implemented for the smoke budget: `perf-snapshot.sh`
+now also reports `session_task_starts_per_minute` (new surviving processes
+owned by the test user) and [budget.sh](tests/smoke/budget.sh) budgets
+that count instead of the whole-host `/proc/stat` counter, which remains
+as a diagnostic. The 50/min value is carried over from the old host limit
+and stays provisional until a real Arch smoke run calibrates it.
+
 The historical measurements below include comparisons with `main` at `8b1ea10`.
 Use the linked baseline for the latest run conditions and open targets.
 

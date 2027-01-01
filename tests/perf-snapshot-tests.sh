@@ -10,6 +10,9 @@ export MINIMAL_SYSFS="$tmp/sys"
 export TEST_THROTTLE="$MINIMAL_SYSFS/devices/system/cpu/cpu0/thermal_throttle/package_throttle_count"
 mkdir -p "$tmp/bin"
 for pid in 121 122 123 124 200 201; do mkdir -p "$proc/$pid"; done
+# The session-attributable task counter reads loginuid where present; give
+# the mock processes this test user's uid, as a real /proc would.
+for pid in 121 122 123 124 200 201; do printf '%s\n' "$EUID" > "$proc/$pid/loginuid"; done
 
 # /proc stat fields after the command name: state, PPID, ... utime, stime.
 cat > "$proc/123/stat" <<'STAT'
@@ -72,6 +75,13 @@ if [[ -f $TEST_THROTTLE ]]; then echo 15 > "$TEST_THROTTLE"; fi
 printf '%s\n' "$*" >> "$MINIMAL_PROC/sleep-log"
 read -r _ count < "$MINIMAL_PROC/stat"
 printf 'processes %s\n' "$((count + 5))" > "$MINIMAL_PROC/stat"
+# One new surviving process owned by this user appears during the window:
+# the session-attributable counter must see exactly this one, while the
+# whole-host fork counter above also counts the simulated unrelated starts.
+mkdir -p "$MINIMAL_PROC/301"
+printf '%s (foot) S 1 1 1 0 0 0 0 0 0 0 1 0 0\n' 301 > "$MINIMAL_PROC/301/stat"
+printf 'foot\n' > "$MINIMAL_PROC/301/comm"
+printf '%s\n' "$EUID" > "$MINIMAL_PROC/301/loginuid"
 MOCK
 chmod +x "$tmp/bin/pgrep" "$tmp/bin/sleep"
 
@@ -88,12 +98,17 @@ grep -qx 'session_memory_mb=16' <<< "$output"
 grep -qx 'session_processes=4' <<< "$output"
 grep -qx 'session_cpu_percent=0.0' <<< "$output"
 grep -qx 'new_processes_per_minute=300' <<< "$output"
+# One new process for this user in a 1 s window, scaled to a minute; the
+# five unrelated host starts above must not inflate the session count.
+grep -qx 'session_task_starts_per_minute=60' <<< "$output"
 grep -qx 'shell_helpers=1' <<< "$output"
 
 minute=$(PATH="$tmp/bin:$PATH" MINIMAL_PROC="$proc" \
     bash "$ROOT/scripts/perf-snapshot.sh" --kv 60)
 diff -u <(printf '1\n60\n') "$proc/sleep-log"
 grep -qx 'new_processes_per_minute=5' <<< "$minute"
+# The mock process from the first window is in both endpoint snapshots now.
+grep -qx 'session_task_starts_per_minute=0' <<< "$minute"
 grep -qx 'shell_helpers=1' <<< "$minute"
 grep -qx 'session_processes=4' <<< "$minute"
 

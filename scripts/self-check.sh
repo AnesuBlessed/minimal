@@ -145,7 +145,7 @@ else
             fi
         fi
     else
-        fail 'the shell is not running: start it with  setsid -f bash ~/minimal/scripts/shell-run.sh'
+        fail "the shell is not running: start it with  setsid -f bash $ROOT_DIR/scripts/shell-run.sh"
     fi
 fi
 

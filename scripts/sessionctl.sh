@@ -41,8 +41,14 @@ stop_wallpaper_daemon() {
             > "$XDG_RUNTIME_DIR/minimal-session-ending" 2>/dev/null || true
     fi
     # The session helpers (systemd user services) end with the session too.
+    # Minimal masks hyprpolkitagent.service while it owns the agent (see
+    # session-services.sh); undo that here too, since this logout path stops
+    # the target directly and never reaches session-services.sh stop. The
+    # mask symlink would otherwise outlive the session and break password
+    # prompts in the next, non-Minimal login.
     if have systemctl; then
         systemctl --user stop minimal-session.target >/dev/null 2>&1 || true
+        systemctl --user unmask hyprpolkitagent.service >/dev/null 2>&1 || true
     fi
     # Helpers started without systemd (no user manager, or units never
     # installed) are not in the target; they wrote pid files and are stopped

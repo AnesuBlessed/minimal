@@ -125,6 +125,14 @@ if [[ ! -x /usr/lib/hyprpolkitagent/hyprpolkitagent && ! -x /usr/lib/polkit-kde-
         || fail "a missing agent must fail loudly (status $status): $err"
 fi
 
+section "stop"
+echo running > "$tmp/manager"; : > "$log"
+bash "$script" stop
+grep -q 'stop minimal-session.target' "$log" || fail "stop must stop the session target: $(cat "$log")"
+# Minimal masked the vendor agent at install/start; an explicit stop must
+# undo that, or hyprpolkitagent stays masked for other sessions forever.
+grep -q 'unmask hyprpolkitagent.service' "$log" || fail "stop must unmask hyprpolkitagent.service: $(cat "$log")"
+
 section "doctor"
 printf '#!/bin/sh\necho "self-check args $*"\n' > "$tmp/root/scripts/self-check.sh"
 printf '#!/bin/sh\necho "quickshell 0.3.2"\n' > "$tmp/bin/quickshell"

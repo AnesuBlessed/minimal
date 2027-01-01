@@ -26,6 +26,7 @@
  */
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <locale.h>
 #include <pwd.h>
 #include <signal.h>
@@ -426,10 +427,20 @@ static int on_rofi_data(sd_event_source *src, int fd, uint32_t revents, void *da
     return 0;
 }
 
+/* Environment overrides are a test/development affordance only. The agent
+ * itself runs unprivileged today, but if it is ever started setuid, via
+ * sudo, or with a privilege transition (uid != euid or gid != egid), an
+ * inherited MINIMAL_POLKIT_* variable must not redirect the password
+ * cookie to an attacker-chosen helper or socket. Defined before
+ * rofi_ask(), its first caller, so no implicit declaration is involved. */
+static bool env_overrides_allowed(void) {
+    return getuid() == geteuid() && getgid() == getegid();
+}
+
 static void rofi_ask(Session *s) {
     rofi_stop(s);
     const char *rofi = getenv("MINIMAL_POLKIT_ROFI");
-    if (!rofi || !*rofi) rofi = "rofi";
+    if (!rofi || !*rofi || !env_overrides_allowed()) rofi = "rofi";
     char *mesg_raw = NULL;
     if (asprintf(&mesg_raw, "%s%s%s", s->message, s->notice ? "\n" : "", s->notice ? s->notice : "") < 0) {
         session_finish(s, RESULT_FAILED);
@@ -619,7 +630,40 @@ static int on_helper_data(sd_event_source *src, int fd, uint32_t revents, void *
 
 static const char *helper_socket_path(void) {
     const char *path = getenv("MINIMAL_POLKIT_HELPER_SOCKET");
-    return path && *path ? path : "/run/polkit/agent-helper.socket";
+    if (path && *path == '/' && env_overrides_allowed())
+        return path;
+    return "/run/polkit/agent-helper.socket";
+}
+
+/* A usable env-named helper: absolute path, a regular executable owned by
+ * this user or by root, and neither it nor its parent directory writable
+ * by group or others. Anything else is ignored and the system helpers
+ * below are tried. TOCTOU between stat and execl remains, as with any
+ * path-based exec; the checks remove the trivial redirection cases. */
+static bool env_helper_usable(const char *path) {
+    struct stat st;
+    char dir[PATH_MAX];
+    const char *slash;
+    size_t len;
+    if (!path || *path != '/' || !env_overrides_allowed())
+        return false;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode))
+        return false;
+    if (access(path, X_OK) != 0)
+        return false;
+    if (st.st_uid != geteuid() && st.st_uid != 0)
+        return false;
+    if (st.st_mode & 0022)
+        return false;
+    slash = strrchr(path, '/');
+    len = slash == path ? 1 : (size_t)(slash - path);
+    if (len >= sizeof(dir))
+        return false;
+    memcpy(dir, path, len);
+    dir[len] = '\0';
+    if (stat(dir, &st) != 0 || !S_ISDIR(st.st_mode) || (st.st_mode & 0022))
+        return false;
+    return true;
 }
 
 static int helper_connect_socket(Session *s) {
@@ -646,11 +690,15 @@ static int helper_connect_socket(Session *s) {
 }
 
 static int helper_spawn(Session *s) {
-    const char *candidates[] = {getenv("MINIMAL_POLKIT_HELPER"), "/usr/lib/polkit-1/polkit-agent-helper-1",
+    const char *candidates[] = {"/usr/lib/polkit-1/polkit-agent-helper-1",
                                 "/usr/libexec/polkit-agent-helper-1",
                                 "/usr/lib/policykit-1/polkit-agent-helper-1", NULL};
     const char *helper = NULL;
-    for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++)
+    /* The env override wins only when it passes env_helper_usable();
+     * the fixed system paths are trusted locations and need no such check. */
+    if (env_helper_usable(getenv("MINIMAL_POLKIT_HELPER")))
+        helper = getenv("MINIMAL_POLKIT_HELPER");
+    for (size_t i = 0; !helper && i < sizeof(candidates) / sizeof(candidates[0]); i++)
         if (candidates[i] && *candidates[i] && access(candidates[i], X_OK) == 0) {
             helper = candidates[i];
             break;

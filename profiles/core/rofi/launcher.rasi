@@ -1,0 +1,48 @@
+/* Minimal core — rofi launcher theme. Validate with `rofi -show drun`
+ * on the target machine; theme property names vary between rofi releases. */
+
+configuration {
+    show-icons = false;
+    disable-history = true;
+}
+
+* {
+    font: "monospace 11";
+    text-color: #e8e8e8;
+}
+
+window {
+    width: 640px;
+    background-color: #1e1e2ef2;
+    border: 1px;
+    border-color: #88c0d0;
+    border-radius: 8px;
+}
+
+mainbox {
+    padding: 12px;
+}
+
+inputbar {
+    children: [entry];
+    padding: 0 0 8px 0;
+}
+
+entry {
+    placeholder: "Search apps";
+}
+
+listview {
+    lines: 8;
+    spacing: 2px;
+}
+
+element {
+    padding: 6px 8px;
+    border-radius: 4px;
+}
+
+element selected {
+    background-color: #88c0d0;
+    text-color: #1e1e2e;
+}

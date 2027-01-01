@@ -28,7 +28,7 @@ if [[ -z ${MINIMAL_TEST_LOCALE_KEPT:-} ]]; then
 fi
 
 suites=(lint rust native-clients agents qml installer app-theme apps avatar backup bench display
-    lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library quickshell shell)
+    lock-layout lock-runtime terminal theme-integration update idle power audio away care session wallpaper-library core-profile quickshell shell)
 slow=(display)
 # Run only when named: the real shell needs quickshell, sway and grim (the
 # "Real shell (headless)" CI job runs it on Arch).
@@ -182,6 +182,7 @@ suite_audio() { bash tests/audio-tests.sh; }
 suite_away() { bash tests/away-tests.sh; }
 suite_care() { bash tests/care-tests.sh && bash tests/cache-care-tests.sh; }
 suite_session() { bash tests/session-tests.sh; }
+suite_core-profile() { bash tests/core-profile-tests.sh; }
 suite_wallpaper-library() { bash tests/wallpaper-library-tests.sh && bash tests/login-video-tests.sh; }
 suite_shell() {
     # The real notification daemon test needs the binary `cargo test` built.
