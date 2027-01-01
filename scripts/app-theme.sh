@@ -139,7 +139,9 @@ build_live_icon_theme() {
         return 0
     fi
     tmp=$(mktemp -d "$dir/icon-theme.XXXXXXXX") || return 1
-    cp -rL -- "$src/scalable" "$src/index.theme" "$tmp/" 2>/dev/null || { rm -rf -- "$tmp"; return 1; }
+    # -RL: uppercase -R is the portable recursive flag (shellcheck SC2336);
+    # -L dereferences the scalable/ symlinks so real SVGs land in the copy.
+    cp -RL -- "$src/scalable" "$src/index.theme" "$tmp/" 2>/dev/null || { rm -rf -- "$tmp"; return 1; }
     find "$tmp/scalable" -name '*.svg' -type f -exec sed -i \
         -e 's/viewBox="0 0 24 24"/viewBox="-2 -2 28 28"/' \
         -e "s/stroke=\"currentColor\"/stroke=\"$ink\"/g" \
