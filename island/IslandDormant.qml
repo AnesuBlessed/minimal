@@ -43,16 +43,29 @@ Item {
         && MediaService.playing && motionVisible && visible && enabled
     property bool spectrumHolding: false
     function updateSpectrumHold(): void {
-        if (spectrumWanted === spectrumHolding)
-            return
-        spectrumHolding = spectrumWanted
-        if (spectrumHolding)
-            AudioSpectrum.acquire()
-        else
+        if (spectrumWanted) {
+            if (!spectrumHolding) {
+                spectrumHolding = true
+                AudioSpectrum.acquire()
+            } else if (AudioSpectrum.users === 0) {
+                // The shared count was lost (a missed edge, or a
+                // release from elsewhere): take the hold again so
+                // the generator cannot stay stopped while wanted.
+                AudioSpectrum.acquire()
+            }
+        } else if (spectrumHolding) {
+            spectrumHolding = false
             AudioSpectrum.release()
+        }
     }
     onSpectrumWantedChanged: updateSpectrumHold()
     Component.onCompleted: updateSpectrumHold()
+    // Reconcile every second: the edge-triggered calls above are
+    // enough normally, this only heals a lost count.
+    Timer {
+        interval: 1000; repeat: true; running: root.visible
+        onTriggered: root.updateSpectrumHold()
+    }
     Component.onDestruction: if (spectrumHolding) {
         spectrumHolding = false
         AudioSpectrum.release()
