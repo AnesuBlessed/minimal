@@ -69,7 +69,10 @@ fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i
 /// helpers already take the raw `args_os()` bytes, and the Rust
 /// subcommands must fail soft the same way instead of aborting. A path with
 /// invalid bytes becomes its lossy rendering, which then simply misses.
-fn lossy_strings<I>(args: I) -> Vec<String> where I: IntoIterator<Item = std::ffi::OsString> {
+fn lossy_strings<I>(args: I) -> Vec<String>
+where
+    I: IntoIterator<Item = std::ffi::OsString>,
+{
     args.into_iter()
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect()
@@ -366,7 +369,10 @@ mod tests {
         let mut bytes = vec![b'w', 0xff];
         bytes.extend_from_slice(b".png");
         let raw = std::ffi::OsString::from_vec(bytes);
-        assert_eq!(lossy_strings(vec![raw]), vec![String::from("w\u{fffd}.png")]);
+        assert_eq!(
+            lossy_strings(vec![raw]),
+            vec![String::from("w\u{fffd}.png")]
+        );
         let mut plain: Vec<std::ffi::OsString> = Vec::new();
         for value in args(&["wallpaper", "list"]) {
             plain.push(value.into());
