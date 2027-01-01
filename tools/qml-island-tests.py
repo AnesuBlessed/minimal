@@ -106,6 +106,13 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
+    singleton("services", "AudioSpectrum", '''
+        property int bands: 24
+        property var levels: [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.48, 0.46, 0.44, 0.42, 0.4, 0.38, 0.36, 0.34, 0.32, 0.3, 0.28, 0.26, 0.24, 0.22, 0.2]
+        property int users: 0
+        function acquire() { users += 1 }
+        function release() { users = Math.max(0, users - 1) }
+    ''')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
     singleton("services", "BrightnessService", 'property bool available: true; property int percentage: 60')
@@ -156,6 +163,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                 WeatherService.available = weather
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
+            function spectrumUsers() { return AudioSpectrum.users }
             function resetItems() { setState(false, true, 100, true, false, true) }
             function setTitle(value) { MediaService.title = value }
         }
