@@ -398,10 +398,11 @@ Flickable {
     rest.setMotion(True)
     QTest.qWait(160)
     assert bars.property("animate") and rest.property("spectrumHolding")
-    # Each bar's level is its spectrum third mapped into [0.28, 0.92]
-    # (stub levels descend 0.9 -> 0.2 across the 24 bands). A stale
-    # binding to a removed property yielded NaN levels and invisible
-    # bars while every other assertion still passed.
+    # Each bar's level is its spectrum third's peak mapped into
+    # [0.15, 1] (stub levels descend 0.9 -> 0.2 across the 24 bands,
+    # so the third peaks are 0.9 / 0.5 / 0.34). A stale binding to a
+    # removed property yielded NaN levels and invisible bars while
+    # every other assertion still passed.
     bar_items = []
     def collect_bars(item):
         if item.property("level") is not None and item.property("index") is not None:
@@ -411,7 +412,7 @@ Flickable {
     collect_bars(bars)
     bar_items.sort(key=lambda b: b.property("index"))
     assert [b.property("index") for b in bar_items] == [0, 1, 2], bar_items
-    for item, expected in zip(bar_items, (0.744, 0.5552, 0.4528)):
+    for item, expected in zip(bar_items, (0.915, 0.575, 0.439)):
         level = item.property("level")
         assert level is not None and math.isfinite(level) \
             and abs(level - expected) < 0.01, (level, expected)

@@ -533,8 +533,11 @@ Item {
                         id: bar
                         required property real modelData
                         required property int index
-                        // Average level over this bar's third of the
-                        // spectrum, mapped into the bars' calm range.
+                        // Peak level in this bar's third of the spectrum,
+                        // mapped across most of the bar's range. Peak,
+                        // not average: averaging eight already-smoothed
+                        // bands plus a narrow mapping moved these bars
+                        // by ~1px — numerically live, visually frozen.
                         // Read inline so the binding tracks the levels
                         // array directly, every tick.
                         readonly property real level: {
@@ -542,10 +545,10 @@ Item {
                             const third = Math.max(1, Math.floor(AudioSpectrum.bands / 3))
                             const start = index * third
                             const end = Math.min(AudioSpectrum.bands, start + third)
-                            let sum = 0
+                            let peak = 0
                             for (let i = start; i < end; i++)
-                                sum += AudioSpectrum.levels[i] || 0
-                            return 0.28 + 0.64 * (end > start ? sum / (end - start) : 0)
+                                peak = Math.max(peak, AudioSpectrum.levels[i] || 0)
+                            return Math.min(1, 0.15 + 0.85 * peak)
                         }
                         width: 2.5
                         height: bars.height
