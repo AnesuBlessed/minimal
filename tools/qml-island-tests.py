@@ -381,21 +381,23 @@ Flickable {
     QTest.qWait(160)
     assert bars.property("animate") and bars.property("holding")
     # The bars follow the real spectrum: holding it while they animate
-    # and releasing it the moment any gate closes. The front/back slot
-    # layers can both hold instances (and other dormant instances share
-    # this engine), so assert this instance's hold exactly and the
-    # shared user count directionally.
-    held = rest.spectrumUsers()
-    assert held >= 1, "resting bars must hold AudioSpectrum while animating"
+    # and releasing it the moment any gate closes. Other dormant
+    # instances share this engine's spectrum and the front/back slot
+    # layers unload instances during transitions, so assert this
+    # instance's hold exactly and the shared user count per gate cycle:
+    # it must drop when the gate closes and rise again when it reopens.
+    assert rest.spectrumUsers() >= 1, "resting bars must hold AudioSpectrum while animating"
     for gate in ("motionVisible", "visible", "enabled"):
+        before = rest.spectrumUsers()
         rest.setProperty(gate, False)
         QTest.qWait(110)
+        released = rest.spectrumUsers()
         assert not bars.property("animate") and not bars.property("holding") \
-            and rest.spectrumUsers() < held, gate
+            and released < before, gate
         rest.setProperty(gate, True)
         QTest.qWait(50)
         assert bars.property("animate") and bars.property("holding") \
-            and rest.spectrumUsers() == held, gate
+            and rest.spectrumUsers() > released, gate
 
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()
