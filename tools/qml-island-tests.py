@@ -106,6 +106,13 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
+    singleton("services", "AudioSpectrum", '''
+        property int bands: 24
+        property var levels: [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.48, 0.46, 0.44, 0.42, 0.4, 0.38, 0.36, 0.34, 0.32, 0.3, 0.28, 0.26, 0.24, 0.22, 0.2]
+        property int users: 0
+        function acquire() { users += 1 }
+        function release() { users = Math.max(0, users - 1) }
+    ''')
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
     singleton("services", "BrightnessService", 'property bool available: true; property int percentage: 60')
@@ -156,6 +163,9 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
                 WeatherService.available = weather
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
+            function spectrumUsers() { return AudioSpectrum.users }
+            function mediaPlaying() { return MediaService.playing }
+            function setRootVisible(value) { visible = value }
             function resetItems() { setState(false, true, 100, true, false, true) }
             function setTitle(value) { MediaService.title = value }
         }
@@ -371,13 +381,58 @@ Flickable {
     assert bars
     rest.setMotion(True)
     QTest.qWait(160)
-    assert bars.property("animate") and bars.property("elapsed") > 0
-    for gate in ("motionVisible", "visible", "enabled"):
-        rest.setProperty(gate, False)
-        paused = bars.property("elapsed")
-        QTest.qWait(110)
-        assert not bars.property("animate") and bars.property("elapsed") == paused, gate
-        rest.setProperty(gate, True)
+    assert bars.property("animate") and bars.property("holding")
+    # The bars follow the real spectrum: holding it while they animate
+    # and releasing it the moment any gate closes. Other dormant
+    # instances share this engine's spectrum and the front/back slot
+    # layers unload instances during transitions, so assert this
+    # instance's hold exactly and the shared user count per gate cycle:
+    # it must drop when the gate closes and rise again when it reopens.
+    # Re-find the bars per cycle (a layer unload replaces the instance)
+    # and poll briefly for the binding to settle.
+    def gate_state(item):
+        try:
+            return item.property("animate"), item.property("holding")
+        except RuntimeError:
+            return None, None
+
+    def wait_gate(item, want):
+        for _ in range(12):
+            if gate_state(item) == (want, want):
+                return True
+            QTest.qWait(50)
+        return gate_state(item) == (want, want)
+
+    assert rest.spectrumUsers() >= 1, "resting bars must hold AudioSpectrum while animating"
+    # The visible gate runs last and asserts only the release direction:
+    # these harness items are window-less (parented to a plain QObject),
+    # and Qt does not restore their effective visibility after a
+    # false->true toggle, so a resume assertion there cannot pass in
+    # this harness (verified diagnostically). Resume after gating is
+    # asserted on motionVisible/enabled, which share the same binding
+    # and updateHold path.
+    for gate, resume in (("motionVisible", True), ("enabled", True), ("visible", False)):
+        bars = find_visual(rest, "rest-media-bars") or bars
+        before = rest.spectrumUsers()
+        if gate == "visible":
+            rest.setRootVisible(False)
+        else:
+            rest.setProperty(gate, False)
+        settled = wait_gate(bars, False)
+        released = rest.spectrumUsers()
+        assert settled and released < before, \
+            f"{gate} off: state={gate_state(bars)} users={released} before={before}"
+        if gate == "visible":
+            rest.setRootVisible(True)
+        else:
+            rest.setProperty(gate, True)
+        if resume:
+            settled = wait_gate(bars, True)
+            assert settled and rest.spectrumUsers() > released, \
+                f"{gate} on: state={gate_state(bars)} users={rest.spectrumUsers()} released={released} " \
+                f"rootVisible={rest.property('visible')} motionVisible={rest.property('motionVisible')} " \
+                f"enabled={rest.property('enabled')} barsVisible={bars.property('visible')} " \
+                f"playing={rest.mediaPlaying()}"
 
     hover = make("island/HoverHarness.qml", {})
     window = QQuickWindow()

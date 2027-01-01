@@ -494,16 +494,35 @@ Item {
                 objectName: "rest-media-bars"
                 readonly property bool animate: root.enabled && root.motionVisible
                     && bars.visible && root.visible && MediaService.playing
-                // Sample the three transforms together. A fast display should
-                // not have to repaint the Island at its full refresh rate.
-                property real elapsed: 0
-                Timer {
-                    interval: 50
-                    repeat: true
-                    running: bars.animate
-                    property real started: 0
-                    onRunningChanged: if (running) started = Date.now() - bars.elapsed
-                    onTriggered: bars.elapsed = Math.max(0, Date.now() - started)
+                // The bars follow the real spectrum (low/mid/high band
+                // averages from services/AudioSpectrum.qml), held only
+                // while they can be seen moving — the generator's timer
+                // stops the moment they hide or the music pauses. The
+                // source already smooths attack/release, so at rest this
+                // reads as a calm meter rather than a fake bounce.
+                property bool holding: false
+                function updateHold(): void {
+                    const want = animate
+                    if (want === holding)
+                        return
+                    holding = want
+                    if (want)
+                        AudioSpectrum.acquire()
+                    else
+                        AudioSpectrum.release()
+                }
+                onAnimateChanged: updateHold()
+                Component.onCompleted: updateHold()
+                Component.onDestruction: if (holding) AudioSpectrum.release()
+                // Average level over this bar's third of the spectrum.
+                function bandLevel(barIndex: int): real {
+                    const third = Math.max(1, Math.floor(AudioSpectrum.bands / 3))
+                    const start = barIndex * third
+                    const end = Math.min(AudioSpectrum.bands, start + third)
+                    let sum = 0
+                    for (let i = start; i < end; i++)
+                        sum += AudioSpectrum.levels[i] || 0
+                    return end > start ? sum / (end - start) : 0
                 }
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2

@@ -1835,6 +1835,14 @@ assert.equal(mediaCtx.displayPosition, 15000000);
 mediaCtx.anchorTimeMs = Date.now() - 3600000;
 mediaCtx.extrapolateDisplayPosition();
 assert.equal(mediaCtx.displayPosition, 60000000);
+// AudioSpectrum smoothing: fast attack, slow release, steady at target.
+const spectrumCtx = {};
+vm.createContext(spectrumCtx);
+vm.runInContext(methods('/services/AudioSpectrum.qml', 'function smoothedLevel(',
+  '    // The spectrum: overlapping waves'), spectrumCtx);
+assert.equal(spectrumCtx.smoothedLevel(0, 1), 0.55);
+assert.equal(spectrumCtx.smoothedLevel(1, 0), 0.78);
+assert.equal(spectrumCtx.smoothedLevel(0.4, 0.4), 0.4);
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);
