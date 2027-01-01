@@ -4,6 +4,7 @@
 Quickshell and services are replaced by small local QML stubs, so this checks
 bindings and page construction, not rendering or desktop integration.
 """
+import math
 import os
 import shutil
 import tempfile
@@ -382,6 +383,23 @@ Flickable {
     rest.setMotion(True)
     QTest.qWait(160)
     assert bars.property("animate") and bars.property("holding")
+    # Each bar's level is its spectrum third mapped into [0.28, 0.92]
+    # (stub levels descend 0.9 -> 0.2 across the 24 bands). A stale
+    # binding to a removed property yielded NaN levels and invisible
+    # bars while every other assertion still passed.
+    bar_items = []
+    def collect_bars(item):
+        if item.property("level") is not None and item.property("index") is not None:
+            bar_items.append(item)
+        for child in item.childItems():
+            collect_bars(child)
+    collect_bars(bars)
+    bar_items.sort(key=lambda b: b.property("index"))
+    assert [b.property("index") for b in bar_items] == [0, 1, 2], bar_items
+    for item, expected in zip(bar_items, (0.744, 0.5552, 0.4528)):
+        level = item.property("level")
+        assert level is not None and math.isfinite(level) \
+            and abs(level - expected) < 0.01, (level, expected)
     # The bars follow the real spectrum: holding it while they animate
     # and releasing it the moment any gate closes. Other dormant
     # instances share this engine's spectrum and the front/back slot
