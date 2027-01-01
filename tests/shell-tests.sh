@@ -1825,16 +1825,25 @@ resolveMedia();
 assert.equal(mediaCtx.activePlayer, null);
 // The display position extrapolates between once-a-second reads and is
 // clamped at the track end; anchoring snaps it to the authoritative read.
-mediaCtx.duration = 60000000;
-mediaCtx.position = 10000000;
+// Units are seconds (Quickshell converts MPRIS microseconds): treating
+// elapsed milliseconds as microseconds pegged progress at the track end.
+mediaCtx.duration = 60;
+mediaCtx.position = 10;
 mediaCtx.anchorDisplayPosition();
-assert.equal(mediaCtx.displayPosition, 10000000);
+assert.equal(mediaCtx.displayPosition, 10);
 mediaCtx.anchorTimeMs = Date.now() - 5000;
 mediaCtx.extrapolateDisplayPosition();
-assert.equal(mediaCtx.displayPosition, 15000000);
+assert.equal(mediaCtx.displayPosition, 15);
 mediaCtx.anchorTimeMs = Date.now() - 3600000;
 mediaCtx.extrapolateDisplayPosition();
-assert.equal(mediaCtx.displayPosition, 60000000);
+assert.equal(mediaCtx.displayPosition, 60);
+// Playback rate scales the extrapolation.
+mediaCtx.activePlayer = {rate: 2};
+mediaCtx.anchorDisplayPosition();
+mediaCtx.anchorTimeMs = Date.now() - 5000;
+mediaCtx.extrapolateDisplayPosition();
+assert.equal(mediaCtx.displayPosition, 20);
+mediaCtx.activePlayer = null;
 // AudioSpectrum smoothing: fast attack, slow release, steady at target.
 const spectrumCtx = {};
 vm.createContext(spectrumCtx);

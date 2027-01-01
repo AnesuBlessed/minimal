@@ -159,7 +159,7 @@ Item {
                 Layout.alignment: Qt.AlignHCenter
                 visible: MediaService.duration > 0
                 text: "-" + root.formatTime(Math.max(0,
-                    MediaService.duration - MediaService.position))
+                    MediaService.duration - MediaService.displayPosition))
                 color: Theme.surfaceVariantText
                 font.family: Config.appearance.fontFamily
                 font.pixelSize: Theme.textCaption - 1
