@@ -151,7 +151,10 @@ hl.bind(mainMod .. " + SHIFT + W", hl.dsp.exec_cmd(paths.bin("minimal-native") .
 -- Super+L is the only lock shortcut (so L is not used for focus).
 hl.bind(mainMod .. " + L", hl.dsp.exec_cmd(minimal_lock))
 hl.bind(mainMod .. " + Escape", hl.dsp.exec_cmd(shell(qs_ipc .. " call session-page toggle")))
-hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(shell(
+-- Restart the whole shell (supervisor + Quickshell) in place.
+hl.bind(mainMod .. " + R", hl.dsp.exec_cmd(paths.script("restart-shell.sh")))
+-- Reloading the Hyprland config and re-aligning windows (was Super+R).
+hl.bind(mainMod .. " + CTRL + R", hl.dsp.exec_cmd(shell(
     "hyprctl reload && " .. paths.quote(paths.root .. "/build/minimal-native") .. " align")))
 
 -- Laptop lid. Closing locks (through lock.sh, so media pauses and the SDDM
