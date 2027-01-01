@@ -179,6 +179,7 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function spectrumUsers() { return AudioSpectrum.users }
             function setSpectrumDrive(value) { AudioSpectrum.drive = value }
+            function setPlaying(value) { MediaService.playing = value }
             function mediaPlaying() { return MediaService.playing }
             function setRootVisible(value) { visible = value }
             function resetItems() { setState(false, true, 100, true, false, true) }
@@ -448,10 +449,10 @@ Flickable {
         abs(a - b) > 0.01 for a, b in zip(first_levels, second_levels)), \
         (first_levels, second_levels)
     for _ in range(2):
-        rest.setState(False, False, 100, True, False, True)
+        rest.setPlaying(False)
         wait_until(lambda: not rest.property("spectrumHolding"), "hold released on pause")
         assert rest.spectrumUsers() < held_users
-        rest.setState(False, True, 100, True, False, True)
+        rest.setPlaying(True)
         wait_until(lambda: rest.property("spectrumHolding"), "hold reacquired on play")
         assert rest.spectrumUsers() >= held_users
         bars = find_visual(rest, "rest-media-bars") or bars
