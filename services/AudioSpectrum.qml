@@ -37,10 +37,17 @@ QtObject {
         return out
     }
 
+    // TEMPORARY [AUDIOTRACE] diagnostic (resting-bars freeze): remove
+    // once the cause is proven. Logs hold transitions and, every 40
+    // ticks, proof the generator timer is actually firing.
+    onUsersChanged: console.warn("[AUDIOTRACE] users=" + users
+        + " wanted=" + wanted + " playing=" + MediaService.playing)
     onWantedChanged: {
+        console.warn("[AUDIOTRACE] wanted=" + wanted + " users=" + users)
         if (!wanted)
             levels = zeros()
     }
+    property int traceTicks: 0
 
     // Attack fast, release slow: glide toward the target over a few
     // ticks instead of snapping at 20 Hz, so every consumer (cover
@@ -62,6 +69,11 @@ QtObject {
         interval: 50
         repeat: true
         onTriggered: {
+            root.traceTicks += 1
+            if (root.traceTicks % 40 === 0)
+                console.warn("[AUDIOTRACE] tick " + root.traceTicks
+                    + " phase=" + root.phase.toFixed(2)
+                    + " levels[0,8,16]=" + root.levels[0] + "," + root.levels[8] + "," + root.levels[16])
             root.phase += 0.05
             const next = []
             for (let i = 0; i < root.bands; i++) {

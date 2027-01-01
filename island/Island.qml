@@ -22,7 +22,16 @@ PanelWindow {
     // "Display in use": this display is not the one in use, so the Island
     // tucks into the top edge; its space stays reserved.
     readonly property bool parked: HyprlandService.islandParkedOn(monitor, screen)
-    onParkedChanged: if (parked) islandController.deactivateForMonitorPolicy()
+    // TEMPORARY [AUDIOTRACE] diagnostic (resting-bars freeze): the
+    // window-side gates behind motionVisible. Remove with the fix.
+    onParkedChanged: {
+        console.warn("[AUDIOTRACE] window parked=" + parked + " visible=" + visible
+            + " revealOnly=" + islandController.revealOnly)
+        if (parked)
+            islandController.deactivateForMonitorPolicy()
+    }
+    onVisibleChanged: console.warn("[AUDIOTRACE] window visible=" + visible
+        + " parked=" + parked + " revealOnly=" + islandController.revealOnly)
     // Only entries eligible for a popup are sent to the native stack. History
     // cards suppressed by DND stay in the Notification Center but never arrive.
     readonly property var presentableNotifications:

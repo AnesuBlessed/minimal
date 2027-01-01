@@ -107,26 +107,14 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
     singleton("services", "WeatherService", 'property bool available: true; property string icon: "W"; property string temperatureLabel: "24°"; property int weatherCode: 2; property var hourlyForecast: []')
     singleton("services", "MediaService", 'property bool hoverVisible: true; property bool playing: true; property bool paused: false; property string artwork: ""; property string title: "A long track title"; property string artist: "Artist"')
     singleton("services", "AudioService", 'property bool available: true; property bool muted: false; property int volumePercent: 100; property bool microphoneInUse: false; property var microphoneUsers: []')
-    singleton("services", "AudioSpectrum", '''
-        id: root
-        property int bands: 24
-        property var levels: [0.9, 0.85, 0.8, 0.75, 0.7, 0.65, 0.6, 0.55, 0.5, 0.48, 0.46, 0.44, 0.42, 0.4, 0.38, 0.36, 0.34, 0.32, 0.3, 0.28, 0.26, 0.24, 0.22, 0.2]
-        property int users: 0
-        property bool drive: false
-        property real phase: 0
-        function acquire() { users += 1 }
-        function release() { users = Math.max(0, users - 1) }
-        property Timer driveTimer: Timer {
-            interval: 50; repeat: true; running: root.users > 0 && root.drive
-            onTriggered: {
-                root.phase += 0.3
-                const next = []
-                for (let i = 0; i < root.bands; i++)
-                    next.push(0.5 + 0.5 * Math.sin(root.phase + i * 0.7))
-                root.levels = next
-            }
-        }
-    ''')
+    # The REAL AudioSpectrum service (not a stub): the resting-bars
+    # freeze on a real login survived changes tested against a stub
+    # generator, so the harness must fail if the actual file's timer
+    # or hold math ever stops producing levels.
+    with (base / "services" / "qmldir").open("a") as f:
+        f.write("singleton AudioSpectrum 1.0 AudioSpectrum.qml\n")
+    shutil.copy(root / "services/AudioSpectrum.qml",
+                base / "services/AudioSpectrum.qml")
     singleton("services", "NetworkService", 'property bool available: true; property bool connected: true; property bool wifiConnected: true; property bool ethernetConnected: false; property int signalPercent: 100; property string icon: "N"; property string connectionName: "Lab"')
     singleton("services", "BluetoothService", 'property bool available: true; property bool connected: true; property string icon: "B"; property string statusLabel: "On"')
     singleton("services", "BrightnessService", 'property bool available: true; property int percentage: 60')
@@ -178,7 +166,8 @@ with tempfile.TemporaryDirectory(prefix="minimal-qml-") as temp:
             }
             function setScales(value) { Config.island.restTextScale = value; Config.island.restIconScale = value }
             function spectrumUsers() { return AudioSpectrum.users }
-            function setSpectrumDrive(value) { AudioSpectrum.drive = value }
+            function spectrumLevels() { return AudioSpectrum.levels }
+            function spectrumPhase() { return AudioSpectrum.phase }
             function setPlaying(value) { MediaService.playing = value }
             function mediaPlaying() { return MediaService.playing }
             function setRootVisible(value) { visible = value }
@@ -398,9 +387,17 @@ Flickable {
     rest.setMotion(True)
     QTest.qWait(160)
     assert bars.property("animate") and rest.property("spectrumHolding")
+    # The real generator must actually run while held: phase advances
+    # and levels leave zero. (A dead timer here is exactly the
+    # real-login freeze the stub generator could not catch.)
+    phase_before = rest.spectrumPhase()
+    QTest.qWait(300)
+    assert rest.spectrumPhase() > phase_before, (
+        phase_before, rest.spectrumPhase(), rest.spectrumUsers())
+    assert max(list(rest.spectrumLevels())) > 0.05
     # Each bar's level is its spectrum third's peak mapped into
-    # [0.15, 1] (stub levels descend 0.9 -> 0.2 across the 24 bands,
-    # so the third peaks are 0.9 / 0.5 / 0.34). A stale binding to a
+    # [0.15, 1], computed from the live levels (they move every tick,
+    # so compare with a small retry tolerance). A stale binding to a
     # removed property yielded NaN levels and invisible bars while
     # every other assertion still passed.
     bar_items = []
@@ -412,14 +409,26 @@ Flickable {
     collect_bars(bars)
     bar_items.sort(key=lambda b: b.property("index"))
     assert [b.property("index") for b in bar_items] == [0, 1, 2], bar_items
-    for item, expected in zip(bar_items, (0.915, 0.575, 0.439)):
-        level = item.property("level")
-        assert level is not None and math.isfinite(level) \
-            and abs(level - expected) < 0.01, (level, expected)
+    def expected_bars():
+        levels = list(rest.spectrumLevels())
+        third = max(1, len(levels) // 3)
+        return [min(1, 0.15 + 0.85 * max(levels[i * third:(i + 1) * third] or [0]))
+                for i in range(3)]
+
+    for _ in range(15):
+        if all(item.property("level") is not None
+               and math.isfinite(item.property("level"))
+               and abs(item.property("level") - want) < 0.03
+               for item, want in zip(bar_items, expected_bars())):
+            break
+        QTest.qWait(60)
+    else:
+        raise AssertionError((
+            [item.property("level") for item in bar_items], expected_bars()))
     # Real-lifecycle replication: pause/play toggles flip slotKind
     # (media <-> weather) through the front/back loaders, unloading
     # and reloading the bars instance. The root hold must track every
-    # flip, and bar levels must keep changing while the dynamic stub
+    # flip, and bar levels must keep changing while the real
     # generator runs. (This is the cycle the simple harness setup
     # above cannot reach: constant playing, one instance.)
     def wait_until(predicate, what):
@@ -440,7 +449,6 @@ Flickable {
         items.sort(key=lambda b: b.property("index"))
         return [b.property("level") for b in items]
 
-    rest.setSpectrumDrive(True)
     held_users = rest.spectrumUsers()
     assert held_users >= 1
     first_levels = current_levels()
@@ -464,7 +472,6 @@ Flickable {
     wait_until(lambda: rest.spectrumUsers() >= held_users + 1, "second instance acquired")
     other.setProperty("enabled", False)
     wait_until(lambda: rest.spectrumUsers() <= held_users, "second instance released")
-    rest.setSpectrumDrive(False)
 
     # The bars follow the real spectrum: the hold lives on the island
     # root (spectrumHolding), acquired while the media slot wants it

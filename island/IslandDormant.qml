@@ -43,6 +43,14 @@ Item {
         && MediaService.playing && motionVisible && visible && enabled
     property bool spectrumHolding: false
     function updateSpectrumHold(): void {
+        // TEMPORARY [AUDIOTRACE] diagnostic (resting-bars freeze):
+        // every conjunct of spectrumWanted, so the real shell can
+        // prove which gate closes. Remove with the fix.
+        console.warn("[AUDIOTRACE] dormant wanted=" + spectrumWanted
+            + " holding=" + spectrumHolding + " slot=" + slotKind
+            + " playing=" + MediaService.playing + " motionVisible=" + motionVisible
+            + " visible=" + visible + " enabled=" + enabled
+            + " users=" + AudioSpectrum.users)
         if (spectrumWanted === spectrumHolding)
             return
         spectrumHolding = spectrumWanted
