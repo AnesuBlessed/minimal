@@ -51,7 +51,10 @@ Item {
     }
     onSpectrumLiveChanged: updateSpectrumHold()
     Component.onCompleted: updateSpectrumHold()
-    Component.onDestruction: if (spectrumHolding) AudioSpectrum.release()
+    Component.onDestruction: if (spectrumHolding) {
+        spectrumHolding = false
+        AudioSpectrum.release()
+    }
 
     function px(size: real): int {
         return Config.island.expandedPixelSize(size, false)

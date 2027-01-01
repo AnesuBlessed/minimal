@@ -33,6 +33,31 @@ Item {
     signal captureRequested()
     signal mediaRequested()
     property bool motionVisible: true
+
+    // The media bars' spectrum hold lives here, not on the slot
+    // instance: slot content unloads/reloads during front/back
+    // cross-fades, and a lost edge-triggered hold (shared count at
+    // zero while an instance still believes it holds) froze the
+    // generator for good. This root outlives every slot instance.
+    readonly property bool spectrumWanted: slotKind === "media"
+        && MediaService.playing && motionVisible && visible && enabled
+    property bool spectrumHolding: false
+    function updateSpectrumHold(): void {
+        if (spectrumWanted === spectrumHolding)
+            return
+        spectrumHolding = spectrumWanted
+        if (spectrumHolding)
+            AudioSpectrum.acquire()
+        else
+            AudioSpectrum.release()
+    }
+    onSpectrumWantedChanged: updateSpectrumHold()
+    Component.onCompleted: updateSpectrumHold()
+    Component.onDestruction: if (spectrumHolding) {
+        spectrumHolding = false
+        AudioSpectrum.release()
+    }
+
     // A short pause or track change should not swap in weather for a frame.
     Connections {
         target: MediaService
@@ -495,35 +520,10 @@ Item {
                 readonly property bool animate: root.enabled && root.motionVisible
                     && bars.visible && root.visible && MediaService.playing
                 // The bars follow the real spectrum (low/mid/high band
-                // averages from services/AudioSpectrum.qml), held only
-                // while they can be seen moving — the generator's timer
-                // stops the moment they hide or the music pauses. The
-                // source already smooths attack/release, so at rest this
-                // reads as a calm meter rather than a fake bounce.
-                property bool holding: false
-                function updateHold(): void {
-                    const want = animate
-                    if (want === holding)
-                        return
-                    holding = want
-                    if (want)
-                        AudioSpectrum.acquire()
-                    else
-                        AudioSpectrum.release()
-                }
-                onAnimateChanged: updateHold()
-                Component.onCompleted: updateHold()
-                Component.onDestruction: if (holding) AudioSpectrum.release()
-                // Average level over this bar's third of the spectrum.
-                function bandLevel(barIndex: int): real {
-                    const third = Math.max(1, Math.floor(AudioSpectrum.bands / 3))
-                    const start = barIndex * third
-                    const end = Math.min(AudioSpectrum.bands, start + third)
-                    let sum = 0
-                    for (let i = start; i < end; i++)
-                        sum += AudioSpectrum.levels[i] || 0
-                    return end > start ? sum / (end - start) : 0
-                }
+                // averages from services/AudioSpectrum.qml), whose hold
+                // lives on the island root above. The source already
+                // smooths attack/release, so at rest this reads as a
+                // calm meter rather than a fake bounce.
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 2
                 height: root.iconSize
@@ -533,9 +533,20 @@ Item {
                         id: bar
                         required property real modelData
                         required property int index
-                        // Map the band average into the bars' calm range.
-                        readonly property real level: bars.animate
-                            ? 0.28 + 0.64 * bars.bandLevel(index) : modelData
+                        // Average level over this bar's third of the
+                        // spectrum, mapped into the bars' calm range.
+                        // Read inline so the binding tracks the levels
+                        // array directly, every tick.
+                        readonly property real level: {
+                            if (!bars.animate) return modelData
+                            const third = Math.max(1, Math.floor(AudioSpectrum.bands / 3))
+                            const start = index * third
+                            const end = Math.min(AudioSpectrum.bands, start + third)
+                            let sum = 0
+                            for (let i = start; i < end; i++)
+                                sum += AudioSpectrum.levels[i] || 0
+                            return 0.28 + 0.64 * (end > start ? sum / (end - start) : 0)
+                        }
                         width: 2.5
                         height: bars.height
                         radius: width / 2
