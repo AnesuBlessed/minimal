@@ -76,10 +76,12 @@ Item {
                 origin.y: bar.height + root.inner
                 angle: bar.index * 360 / root.count
             }
-            // Levels already arrive smoothed; only settling into the dotted
-            // ring (and waking from it) is animated.
+            // Levels arrive smoothed from AudioSpectrum, and this behavior
+            // retargets every tick, so bars glide between the 20 Hz samples
+            // — and settle into the dotted ring (and wake from it) with the
+            // same curve instead of snapping.
             Behavior on height {
-                enabled: root.visible && !root.live
+                enabled: root.visible
                 NumberAnimation { duration: Animations.normal; easing.type: Easing.OutCubic }
             }
         }
