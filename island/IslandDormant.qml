@@ -487,8 +487,8 @@ Item {
             id: media
             objectName: "rest-media"
             spacing: 6
-            // Playback position is sampled slowly and can be absent for streams.
-            // Animate three transforms without changing the slot layout.
+            // Three level bars; transforms only, so the slot layout
+            // never changes while they move.
             Row {
                 id: bars
                 objectName: "rest-media-bars"
@@ -533,19 +533,9 @@ Item {
                         id: bar
                         required property real modelData
                         required property int index
-                        readonly property real level: {
-                            if (!bars.animate) return modelData
-                            // Slow staggered breathing: each bar takes
-                            // roughly a second per cycle (scaled by the
-                            // motion-speed preference), so the resting
-                            // meter reads calm instead of jittery.
-                            const scale = Config.appearance.motionScale
-                            const rise = (340 + index * 120) * scale
-                            const fall = (520 + index * 90) * scale
-                            const t = bars.elapsed % (rise + fall)
-                            const phase = t < rise ? t / rise : 1 + (t - rise) / fall
-                            return 0.605 - 0.345 * Math.cos(Math.PI * phase)
-                        }
+                        // Map the band average into the bars' calm range.
+                        readonly property real level: bars.animate
+                            ? 0.28 + 0.64 * bars.bandLevel(index) : modelData
                         width: 2.5
                         height: bars.height
                         radius: width / 2
