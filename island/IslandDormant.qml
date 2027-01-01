@@ -516,8 +516,13 @@ Item {
                         required property int index
                         readonly property real level: {
                             if (!bars.animate) return modelData
-                            const rise = 125 + index * 43
-                            const fall = 195 + index * 31
+                            // Slow staggered breathing: each bar takes
+                            // roughly a second per cycle (scaled by the
+                            // motion-speed preference), so the resting
+                            // meter reads calm instead of jittery.
+                            const scale = Config.appearance.motionScale
+                            const rise = (340 + index * 120) * scale
+                            const fall = (520 + index * 90) * scale
                             const t = bars.elapsed % (rise + fall)
                             const phase = t < rise ? t / rise : 1 + (t - rise) / fall
                             return 0.605 - 0.345 * Math.cos(Math.PI * phase)
