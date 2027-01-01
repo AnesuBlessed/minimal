@@ -26,7 +26,8 @@
 #
 #   session-services.sh install   write the units (installer; idempotent)
 #   session-services.sh start     autostart: bring the helpers up for this login
-#   session-services.sh stop      logout: stop them (units and direct helpers)
+#   session-services.sh stop      logout: stop them (units and direct helpers),
+#                                 and unmask hyprpolkitagent.service again
 #   session-services.sh stop-direct  stop only helpers started without systemd
 #   session-services.sh status    OK|FAIL|NOTE lines (self-check, minimal-doctor)
 #   session-services.sh run-polkit | run-usbd | run-hypridle
@@ -96,6 +97,16 @@ mask_conflicting_polkit() {
     have systemctl || return 0
     systemctl --user stop hyprpolkitagent.service >/dev/null 2>&1 || true
     systemctl --user mask hyprpolkitagent.service >/dev/null 2>&1 || true
+}
+
+# Undo mask_conflicting_polkit(). Only the explicit `stop` path calls this:
+# stopping Minimal's helpers by hand should not leave the vendor unit
+# masked forever, or a later non-Minimal session (or manual start) finds
+# hyprpolkitagent refuses to run with no obvious cause. Unmasking does not
+# start the unit, and the next Minimal login masks it again in `start`.
+unmask_conflicting_polkit() {
+    have systemctl || return 0
+    systemctl --user unmask hyprpolkitagent.service >/dev/null 2>&1 || true
 }
 
 install_units() {
@@ -253,6 +264,7 @@ start_services() {
 stop_services() {
     if user_manager; then
         systemctl --user stop minimal-session.target "${SERVICES[@]/%/.service}" >/dev/null 2>&1 || true
+        unmask_conflicting_polkit
     fi
     # Directly started helpers (no user manager, or units never installed) are
     # not in any unit; they are stopped by the pid files they wrote at start.

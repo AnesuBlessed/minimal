@@ -10,6 +10,7 @@
 #                    wallpaper daemon, hypridle and Minimal's session helpers
 #   session CPU      average CPU use of those same managed processes
 #   new tasks        processes and threads started per minute, whole host (/proc/stat)
+#   session tasks    new surviving processes per minute owned by this UID (/proc)
 #   load             1-minute load average
 #
 # User applications are deliberately excluded from session memory/CPU. PSS
@@ -204,6 +205,38 @@ read_forks() {
     done < "$proc/stat"
 }
 
+# Endpoint snapshot of (pid, starttime) keys for processes owned by this UID.
+# /proc/<pid>/loginuid is world-readable on modern kernels; synthetic /proc
+# trees without it fall back to processes whose parent is in parent_of.
+# Short-lived children that exit inside the window are not seen here, so the
+# derived rate is a lower bound on this UID's process starts (the whole-host
+# /proc/stat counter remains as the upper bound).
+snapshot_tasks() {
+    local -n out=$1
+    local -n parents=${2:-parent_of}
+    local statfile pid raw parent start loginuid
+    local -a fields
+    out=()
+    for statfile in "$proc"/[0-9]*/stat; do
+        [[ -r $statfile ]] || continue
+        pid=${statfile%/stat}; pid=${pid##*/}
+        IFS= read -r raw < "$statfile" || continue
+        raw=${raw##*) }
+        raw=${raw#* }
+        parent=${raw%% *}
+        read -r -a fields <<< "$raw"
+        start=${fields[19]:-}
+        if [[ -r $proc/$pid/loginuid ]]; then
+            IFS= read -r loginuid < "$proc/$pid/loginuid" || continue
+            [[ $loginuid == "$uid" ]] || continue
+        else
+            [[ -n ${parents[$parent]:-} ]] || continue
+        fi
+        # shellcheck disable=SC2034 # filled through the caller's nameref
+        out["$pid:$start"]=1
+    done
+}
+
 # Read sensors only for an explicit human-readable snapshot. A historical
 # throttle count alone says nothing about stalls during this sample.
 sys=${MINIMAL_SYSFS:-/sys}
@@ -243,9 +276,17 @@ for session_pid in "${session_pids[@]}"; do
 done
 read_forks
 forks_before=$forks
+declare -A tasks_before=() tasks_after=()
+snapshot_tasks tasks_before
 sleep "$seconds"
 read_forks
 new_per_minute=$(( (forks - forks_before) * 60 / seconds ))
+snapshot_tasks tasks_after
+session_new_tasks=0
+for task_key in "${!tasks_after[@]}"; do
+    [[ -n ${tasks_before[$task_key]+seen} ]] || ((session_new_tasks += 1))
+done
+session_tasks_per_minute=$(( session_new_tasks * 60 / seconds ))
 read -r load _ 2>/dev/null < "$proc/loadavg" || load="?"
 memory="" shell_pss="" shell_anon="" shell_file="" shell_swap="" cpu="" helpers="" session_memory="" session_cpu=""
 if [[ -n $main_pid ]]; then
@@ -318,6 +359,7 @@ if $kv; then
     printf 'session_cpu_percent=%s\n' "${session_cpu:-}"
     printf 'session_processes=%s\n' "$session_count"
     printf 'new_processes_per_minute=%s\n' "$new_per_minute"
+    printf 'session_task_starts_per_minute=%s\n' "$session_tasks_per_minute"
     printf 'load=%s\n' "$load"
     exit 0
 fi
@@ -341,4 +383,5 @@ fi
 printf 'session memory  %s MiB (%s managed processes, PSS with %s RSS fallbacks)\n' "${session_memory:-?}" "$session_count" "$rss_fallbacks"
 printf 'session CPU     %s%% of one core (over %ss)\n' "${session_cpu:-?}" "$seconds"
 printf 'new tasks       %s per minute (processes and threads, whole host)\n' "$new_per_minute"
+printf 'session tasks   %s per minute (new surviving processes owned by %s)\n' "$session_tasks_per_minute" "$uid"
 printf 'load            %s\n' "$load"

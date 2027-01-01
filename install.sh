@@ -78,6 +78,10 @@ log_ok "Host: ${NAME:-Arch Linux}"
 assume_yes=false
 plain=false
 replace_dm=false
+# --dry-run: print the plan for the selected profile and exit before the
+# confirmation prompt, sudo, or any preflight work (see
+# minimal_print_dry_run in scripts/installer-packages.sh).
+dry_run=false
 # --skip-upgrade (minimal-update passes it): when every package is already
 # installed, leave the system upgrade to the user's own `sudo pacman -Syu`
 # and skip the package stage. Anything missing still gets the full
@@ -99,6 +103,10 @@ minimal_parse_install_args "$@"
 profile_file="${XDG_STATE_HOME:-$HOME/.local/state}/minimal/install-profile"
 minimal_select_profile "$profile_file"
 printf 'Package profile: %s\n' "$install_profile"
+if $dry_run; then
+    minimal_print_dry_run
+    exit 0
+fi
 # From here on a cancelled or failed run really did stop an installation, so
 # the exit notice must say the login screen was not updated.
 INSTALL_ATTEMPTED=1

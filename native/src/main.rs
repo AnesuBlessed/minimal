@@ -64,8 +64,22 @@ fn run_c_main(c_main: unsafe extern "C" fn(i32, *mut *mut std::ffi::c_char) -> i
     }
 }
 
+/// Lossy UTF-8 view of process arguments. `std::env::args()` panics on a
+/// non-UTF-8 argument (a wallpaper file name with raw bytes, say); the C
+/// helpers already take the raw `args_os()` bytes, and the Rust
+/// subcommands must fail soft the same way instead of aborting. A path with
+/// invalid bytes becomes its lossy rendering, which then simply misses.
+fn lossy_strings<I>(args: I) -> Vec<String>
+where
+    I: IntoIterator<Item = std::ffi::OsString>,
+{
+    args.into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = lossy_strings(std::env::args_os().skip(1));
     if let Err(e) = dispatch(&args) {
         // A disappearing panel can close both pipes before the helper exits.
         // Do not turn a failed status write into a second panic on stderr.
@@ -346,5 +360,18 @@ mod tests {
     fn boolean_options_do_not_shift_the_path() {
         let values = args(&["--reduced-motion", "wall.png"]);
         assert_eq!(positionals(&values, &SET_VALUE_FLAGS), vec!["wall.png"]);
+    }
+
+    #[test]
+    fn non_utf8_arguments_do_not_panic() {
+        use std::os::unix::ffi::OsStringExt;
+        // std::env::args() would panic on this; the lossy view must not.
+        let raw = std::ffi::OsString::from_vec(vec![b'w', 0xff, b'.png']);
+        assert_eq!(lossy_strings(vec![raw]), vec![String::from("w\u{fffd}.png")]);
+        let plain: Vec<std::ffi::OsString> = args(&["wallpaper", "list"])
+            .into_iter()
+            .map(Into::into)
+            .collect();
+        assert_eq!(lossy_strings(plain), args(&["wallpaper", "list"]));
     }
 }

@@ -1,0 +1,13 @@
+font=monospace 10
+background-color=#1e1e2ed9
+text-color=#e8e8e8
+border-color=#88c0d0
+border-size=1
+border-radius=6
+margin=8
+padding=8,10
+width=340
+default-timeout=5000
+layer=overlay
+group-by=app-name
+max-history-size=20

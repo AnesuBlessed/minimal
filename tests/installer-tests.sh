@@ -186,28 +186,32 @@ section "install.sh command line"
 parse_install() {
     (
         die() { printf 'die: %s\n' "$*" >&2; exit 1; }
-        assume_yes=false plain=false replace_dm=false skip_upgrade=false
+        assume_yes=false plain=false replace_dm=false skip_upgrade=false dry_run=false
         MINIMAL_REBOOT_DELAY=
         minimal_parse_install_args "$@"
-        printf 'yes=%s plain=%s replace-dm=%s skip-upgrade=%s delay=%s\n' \
-            "$assume_yes" "$plain" "$replace_dm" "$skip_upgrade" "$MINIMAL_REBOOT_DELAY"
+        printf 'yes=%s plain=%s replace-dm=%s skip-upgrade=%s dry-run=%s delay=%s\n' \
+            "$assume_yes" "$plain" "$replace_dm" "$skip_upgrade" "$dry_run" "$MINIMAL_REBOOT_DELAY"
     )
 }
-[[ $(parse_install) == 'yes=false plain=false replace-dm=false skip-upgrade=false delay=' ]] \
+[[ $(parse_install) == 'yes=false plain=false replace-dm=false skip-upgrade=false dry-run=false delay=' ]] \
     || fail "defaults: $(parse_install)"
 [[ $(parse_install --yes --plain --replace-display-manager --skip-upgrade) \
-    == 'yes=true plain=true replace-dm=true skip-upgrade=true delay=' ]] \
+    == 'yes=true plain=true replace-dm=true skip-upgrade=true dry-run=false delay=' ]] \
     || fail "boolean options: $(parse_install --yes --plain --replace-display-manager --skip-upgrade)"
 # Both spellings of --reboot-delay, in any position, with the other options
 # after it: the old for-loop dropped everything that followed the space form.
-[[ $(parse_install --reboot-delay 30 --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=30' ]] \
+[[ $(parse_install --reboot-delay 30 --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false dry-run=false delay=30' ]] \
     || fail "space form: $(parse_install --reboot-delay 30 --yes)"
-[[ $(parse_install --yes --reboot-delay=45) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=45' ]] \
+[[ $(parse_install --yes --reboot-delay=45) == 'yes=true plain=false replace-dm=false skip-upgrade=false dry-run=false delay=45' ]] \
     || fail "equals form: $(parse_install --yes --reboot-delay=45)"
-[[ $(parse_install --reboot-delay=0) == 'yes=false plain=false replace-dm=false skip-upgrade=false delay=0' ]] \
+[[ $(parse_install --reboot-delay=0) == 'yes=false plain=false replace-dm=false skip-upgrade=false dry-run=false delay=0' ]] \
     || fail "a zero delay must be accepted"
+[[ $(parse_install --dry-run) == 'yes=false plain=false replace-dm=false skip-upgrade=false dry-run=true delay=' ]] \
+    || fail "--dry-run must set dry_run: $(parse_install --dry-run)"
+[[ $(parse_install --yes --dry-run --lean) == 'yes=true plain=false replace-dm=false skip-upgrade=false dry-run=true delay=' ]] \
+    || fail "--dry-run must combine with other options: $(parse_install --yes --dry-run --lean)"
 # --no-reboot stays accepted and ignored for older minimal-update copies.
-[[ $(parse_install --no-reboot --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false delay=' ]] \
+[[ $(parse_install --no-reboot --yes) == 'yes=true plain=false replace-dm=false skip-upgrade=false dry-run=false delay=' ]] \
     || fail "--no-reboot must be ignored"
 [[ $(parse_install --yes) == "$(parse_install --no-reboot --yes)" ]] \
     || fail "--no-reboot must change nothing"
@@ -221,8 +225,19 @@ for bad in '--reboot-delay' '--reboot-delay abc' '--reboot-delay=abc' '--reboot-
 done
 # --help prints the options and succeeds without touching anything.
 help_out=$(parse_install --help) || fail "--help must exit 0"
-[[ $help_out == Usage:*'--reboot-delay N'* && $help_out == *--yes* && $help_out == *--plain* ]] \
+[[ $help_out == Usage:*'--reboot-delay N'* && $help_out == *--yes* && $help_out == *--plain* && $help_out == *--dry-run* ]] \
     || fail "--help output: $help_out"
+# The dry-run preview lists the selected profile's packages and the system
+# actions a real run would take, and mentions the skip-upgrade variant.
+dry_out=$( (install_profile=lean skip_upgrade=true minimal_print_dry_run) 2>/dev/null ) \
+    || fail "minimal_print_dry_run failed"
+[[ $dry_out == 'Dry run:'* ]] || fail "dry-run preview header: $dry_out"
+[[ $dry_out == *'Package profile: lean'* && $dry_out == *hyprland* && $dry_out == *quickshell* ]] \
+    || fail "dry-run preview must list the profile packages: $dry_out"
+[[ $dry_out == *'missing packages'* && $dry_out == *sudo* && $dry_out == *Reboot* ]] \
+    || fail "dry-run preview must describe the actions: $dry_out"
+full_out=$( (install_profile=complete skip_upgrade=false minimal_print_dry_run) 2>/dev/null )
+[[ $full_out == *'pacman -Syu'* ]] || fail "dry-run preview without --skip-upgrade must mention the upgrade: $full_out"
 parse_install -h >/dev/null || fail "-h must exit 0"
 # The delay limit the parser enforces matches what install.sh documents.
 [[ $(parse_install --reboot-delay 3600) == *'delay=3600' ]] || fail "3600 must be the maximum delay"

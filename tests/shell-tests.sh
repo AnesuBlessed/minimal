@@ -67,8 +67,11 @@ for action in lock logout suspend hibernate reboot shutdown; do
     XDG_RUNTIME_DIR="$tmp/runtime" HYPRLAND_INSTANCE_SIGNATURE=test-instance \
         bash "$ROOT/scripts/sessionctl.sh" "$action"
 done
-# The session helpers (systemd user services) stop with the session too.
+# The session helpers (systemd user services) stop with the session too,
+# and the vendor polkit agent Minimal masked is unmasked again: this
+# logout path stops the target directly, bypassing session-services.sh.
 stop="systemctl --user stop minimal-session.target
+systemctl --user unmask hyprpolkitagent.service
 pkill -TERM -u $(id -u) -x awww-daemon|swww-daemon|hypridle"
 printf '%s\n' 'lock-helper' "$stop" 'hyprctl dispatch hl.dsp.exit()' 'systemctl suspend' \
     'systemctl hibernate' "$stop" 'systemctl reboot' "$stop" 'systemctl poweroff' \
@@ -2028,12 +2031,13 @@ vm.runInContext(methods('/services/AudioService.qml', 'function chooseOutputDevi
 // The stream must only commit complete snapshots. A delayed PipeWire node
 // can require an explicit repeat even if the Pulse routing is unchanged.
 const routes = {nativeRouting: true, watcherRestarts: 1, routingRows: '',
-  frames: [], requests: [], deferred: 0,
+  frames: [], requests: [], deferred: 0, stateMinInterval: 1500, lastStateRefreshMs: 0,
   routingWatcher: {running: true, write(line) { routes.requests.push(line); }},
-  stateDebounce: {restart() { routes.deferred++; }}, stateProcess: {running: false},
+  stateDebounce: {interval: 250, restart() { routes.deferred++; }}, stateProcess: {running: false},
   applyRoutingState(data) { routes.frames.push(data); }};
+routes.root = routes;
 vm.createContext(routes);
-vm.runInContext(methods('/services/AudioService.qml', 'function refreshRoutingState(', 'function normalizedIdentity('), routes);
+vm.runInContext(methods('/services/AudioService.qml', 'function scheduleStateRefresh(', 'function normalizedIdentity('), routes);
 vm.runInContext(methods('/services/AudioService.qml', 'function readRoutingLine(', 'property Process routingWatcher:'), routes);
 routes.readRoutingLine('sink\tusb\tHeadphones\t1');
 routes.readRoutingLine('card\tAA:BB:CC:DD:EE:FF\t1\t0');
@@ -2057,6 +2061,17 @@ routes.refreshRoutingState();
 assert(routes.stateProcess.running);
 routes.refreshRoutingState();
 assert(routes.stateRefreshQueued);
+// A burst of fallback signals must be coalesced, not fork one helper each.
+routes.stateProcess.running = false;
+routes.stateRefreshQueued = false;
+routes.deferred = 0;
+routes.refreshRoutingState();
+assert(!routes.stateProcess.running);
+assert(routes.deferred === 1);
+assert(routes.stateDebounce.interval >= 250);
+routes.lastStateRefreshMs = Date.now() - routes.stateMinInterval;
+routes.refreshRoutingState();
+assert(routes.stateProcess.running);
 audio.setOutputDevice = node => { audio.selected.push(node.name); audio.sink = node; return true; };
 const node = (id, name, description, props = {}) => ({id, name, description, properties: props, ready: true});
 const mic0 = () => node(50, 'alsa_input.pci-0000_00_1f.3.analog-stereo', 'Built-in Audio Analog Stereo');

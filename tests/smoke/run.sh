@@ -304,8 +304,10 @@ fi
 # --- 3. idle cost -----------------------------------------------------------
 if alive; then
     sleep 10
-    # Count a full minute of process and thread starts. The kernel counter
-    # covers the whole host, including unrelated bursts on shared runners.
+    # Count a full minute of process starts. The whole-host kernel counter
+    # covers unrelated logins and shared-runner bursts, so the budget below
+    # uses the session-attributable count (new surviving processes owned by
+    # this user); the host number stays in perf.txt as a diagnostic.
     MINIMAL_PERF_SHELL_PID="$shell_pid" MINIMAL_PERF_COMPOSITOR_PID="$sway_pid" \
         bash "$ROOT/scripts/perf-snapshot.sh" --kv 60 > "$OUT/perf.txt"
     record_shell_memory settled
@@ -322,7 +324,7 @@ if alive; then
     budget "shell RSS" "${shell_memory_mb:-}" "$SHELL_MEMORY_MAX_MB" " MB"
     budget "managed session CPU" "${session_cpu_percent:-}" "$SESSION_CPU_MAX" "%"
     budget "managed session PSS" "${session_memory_mb:-}" "$SESSION_MEMORY_MAX_MB" " MB"
-    budget "whole-host idle task starts" "${new_processes_per_minute:-}" "$NEW_PROCESSES_MAX" "/min"
+    budget "session idle task starts" "${session_task_starts_per_minute:-}" "$SESSION_TASKS_MAX" "/min"
     budget "helper processes" "${shell_helpers:-}" "$SHELL_HELPERS_MAX" ""
 fi
 

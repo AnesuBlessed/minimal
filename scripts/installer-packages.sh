@@ -245,15 +245,15 @@ minimal_intel_video_driver() {
 }
 
 # The command line install.sh accepts: minimal_parse_install_args() below.
-MINIMAL_INSTALL_USAGE="Usage: ./install.sh [--lean|--complete] [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--reboot-delay N]"
+MINIMAL_INSTALL_USAGE="Usage: ./install.sh [--lean|--complete] [--yes] [--plain] [--replace-display-manager] [--skip-upgrade] [--dry-run] [--reboot-delay N]"
 
 # A whole number of seconds the post-install reboot countdown may last.
 minimal_valid_reboot_delay() {
     [[ $1 =~ ^[0-9]{1,4}$ ]] && (( 10#$1 <= 3600 ))
 }
 
-# Parse install.sh's options into the caller's assume_yes, skip_upgrade, plain
-# and replace_dm variables and MINIMAL_REBOOT_DELAY. -h/--help prints the
+# Parse install.sh's options into the caller's assume_yes, skip_upgrade, plain,
+# replace_dm and dry_run variables and MINIMAL_REBOOT_DELAY. -h/--help prints the
 # usage line and exits 0. An invalid or unknown option calls the caller's
 # die() so nothing is installed or changed on a typo. Kept here, not inline in
 # install.sh, so tests/installer-tests.sh can run the real parser.
@@ -265,6 +265,7 @@ minimal_parse_install_args() {
             --lean) install_profile=lean ;;
             --complete) install_profile=complete ;;
             --yes) assume_yes=true ;;
+            --dry-run) dry_run=true ;;
             --skip-upgrade) skip_upgrade=true ;;
             --plain) plain=true ;;
             --replace-display-manager) replace_dm=true ;;
@@ -287,6 +288,31 @@ minimal_parse_install_args() {
         fi
         shift
     done
+}
+
+# Preview for --dry-run: what a real run would do, from the package lists
+# as selected for this invocation. Pure output — no sudo, no pacman, no
+# writes — so it is safe to run anywhere and to assert on in tests. The
+# power-management packages are chosen during preflight and are therefore
+# not listed here; alternatives (a|b) resolve against the repositories
+# then, and already-installed packages are skipped.
+minimal_print_dry_run() {
+    local config_home=${XDG_CONFIG_HOME:-$HOME/.config}
+    printf '%s\n' "Dry run: nothing will be installed, enabled, replaced or rebooted."
+    printf 'Package profile: %s\n' "${install_profile:-complete}"
+    printf 'Repository packages: %s\n' "${PACKAGES[*]}"
+    printf 'AUR packages: %s\n' "${AUR_PACKAGES[*]:-(none)}"
+    printf 'Optional AUR packages: %s\n' "${AUR_OPTIONAL[*]:-(none)}"
+    printf '%s\n' "Would run, in order:"
+    printf '  1. Ask for the administrator password (sudo -v) and run preflight checks.\n'
+    if [[ ${skip_upgrade:-false} == true ]]; then
+        printf '  2. Install any missing packages (full sync-upgrade only if something is missing).\n'
+    else
+        printf '  2. Upgrade the system (pacman -Syu), then install missing packages.\n'
+    fi
+    printf '  3. Back up existing configuration, then replace the desktop configuration under %s (hypr, foot, minimal, fastfetch).\n' "$config_home"
+    printf '  4. Build minimal-native, enable the session services and SDDM, and set the graphical target.\n'
+    printf '  5. Reboot when finished%s.\n' "${MINIMAL_REBOOT_DELAY:+ after a ${MINIMAL_REBOOT_DELAY}s countdown}"
 }
 
 # The power mode service to install, as package names. TLP with tlp-pd is

@@ -1,0 +1,48 @@
+/* Minimal core — Waybar. One bar, no per-module cards. */
+* {
+    border: none;
+    border-radius: 0;
+    font-family: sans-serif;
+    font-size: 12px;
+    min-height: 0;
+}
+
+window#waybar {
+    background: rgba(30, 30, 46, 0.92);
+    color: #e8e8e8;
+}
+
+#workspaces button {
+    padding: 0 6px;
+    color: #9aa7b4;
+    background: transparent;
+}
+
+#workspaces button.active {
+    color: #1e1e2e;
+    background: #88c0d0;
+}
+
+#workspaces button:hover {
+    color: #e8e8e8;
+    background: rgba(88, 192, 208, 0.25);
+}
+
+#clock,
+#pulseaudio,
+#network,
+#battery {
+    padding: 0 8px;
+}
+
+#battery.warning:not(.charging) {
+    color: #e8c88a;
+}
+
+#battery.critical:not(.charging) {
+    color: #f09090;
+}
+
+#network.disconnected {
+    color: #9aa7b4;
+}

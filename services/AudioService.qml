@@ -561,6 +561,13 @@ QtObject {
         jackStateLoaded = true
     }
 
+    function scheduleStateRefresh(): void {
+        const elapsed = Date.now() - lastStateRefreshMs
+        stateDebounce.interval = lastStateRefreshMs > 0
+            ? Math.max(250, stateMinInterval - elapsed) : 250
+        stateDebounce.restart()
+    }
+
     function refreshRoutingState(): void {
         // Ask again when PipeWire has published a new node or switched
         // profiles. An unchanged port can now have a matching node.
@@ -573,6 +580,12 @@ QtObject {
             stateRefreshQueued = true
             return
         }
+        const elapsed = Date.now() - lastStateRefreshMs
+        if (lastStateRefreshMs > 0 && elapsed < stateMinInterval) {
+            scheduleStateRefresh()
+            return
+        }
+        lastStateRefreshMs = Date.now()
         stateProcess.running = true
     }
 
@@ -766,6 +779,12 @@ QtObject {
         }
     }
 
+    // The fallback helper forks bash, two pactl calls and jq. Coalesce
+    // repeated sink/card events so a chatty Pulse server cannot start a
+    // process storm when the native watcher is unavailable.
+    readonly property int stateMinInterval: 1500
+    property int lastStateRefreshMs: 0
+
     property Timer stateDebounce: Timer {
         interval: 250
         onTriggered: root.refreshRoutingState()
@@ -780,12 +799,12 @@ QtObject {
         if (!nativeRouting) {
             watcherRestarts = 0
             if (/ on (sink|card|server) /.test(line))
-                stateDebounce.restart()
+                root.scheduleStateRefresh()
             return
         }
         if (line === "unavailable") {
             nativeRouting = false
-            stateDebounce.restart()
+            root.scheduleStateRefresh()
         } else if (line === "end") {
             watcherRestarts = 0
             applyRoutingState(routingRows + "end\n")

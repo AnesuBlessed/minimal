@@ -19,6 +19,11 @@ package.loaded["autostart"] = nil
 package.loaded["looknfeel"] = nil
 package.loaded["keybinds"]  = nil
 package.loaded["rules"]     = nil
+-- Not dead: "shortcuts" is the user/Settings-managed module that
+-- keybinds.lua loads with pcall(require, "shortcuts") from
+-- ~/.config/hypr/shortcuts.lua. Clearing it here is what makes a config
+-- reload re-run that file and re-register its binds; without this line a
+-- reload would silently keep the stale cached module.
 package.loaded["shortcuts"] = nil
 
 -- Modular Component Inclusions
