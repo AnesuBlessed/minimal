@@ -120,6 +120,9 @@ process. A new unit test covers the conversion.
 **Not compiled here**: this sandbox has no Rust toolchain and the
 allowed hosts do not include rustup. The code was reviewed by eye;
 `cargo test`, `cargo fmt --check` and clippy still need a real run.
+(CI on the PR later caught exactly that risk: the new test used an
+illegal multi-codepoint byte literal, `b'.png'`; fixed to individual
+bytes before merge.)
 
 ### 7. Polkit helper env overrides hardened — `native/minimal-polkit.c`
 

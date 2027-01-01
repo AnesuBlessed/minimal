@@ -366,7 +366,7 @@ mod tests {
     fn non_utf8_arguments_do_not_panic() {
         use std::os::unix::ffi::OsStringExt;
         // std::env::args() would panic on this; the lossy view must not.
-        let raw = std::ffi::OsString::from_vec(vec![b'w', 0xff, b'.png']);
+        let raw = std::ffi::OsString::from_vec(vec![b'w', 0xff, b'.', b'p', b'n', b'g']);
         assert_eq!(lossy_strings(vec![raw]), vec![String::from("w\u{fffd}.png")]);
         let plain: Vec<std::ffi::OsString> = args(&["wallpaper", "list"])
             .into_iter()
