@@ -62,6 +62,7 @@ Item {
         NumberAnimation {
             target: root; property: "metadataOpacity"
             to: 0; duration: Animations.fast / 2
+            easing.type: Easing.OutCubic
         }
         ScriptAction { script: {
             root.shownTitle = MediaService.title
@@ -71,6 +72,7 @@ Item {
         NumberAnimation {
             target: root; property: "metadataOpacity"
             to: 1; duration: Animations.normal
+            easing.type: Animations.emphasizedEase
         }
     }
 
@@ -319,6 +321,15 @@ Item {
                             height: 3 + level * 11
                             radius: width / 2
                             color: Qt.alpha(root.accent, 0.35 + 0.5 * level)
+                            // Glide between spectrum ticks (and settle to
+                            // the dotted line on pause) instead of snapping
+                            // to each new level at 20 Hz.
+                            Behavior on height {
+                                NumberAnimation {
+                                    duration: Animations.fast
+                                    easing.type: Easing.OutCubic
+                                }
+                            }
                         }
                     }
                 }

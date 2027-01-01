@@ -1795,6 +1795,7 @@ const mediaCtx = {activePlayer:null, selectionPinned:false, Config:{media:{prefe
 vm.createContext(mediaCtx);
 vm.runInContext(methods('/services/MediaService.qml', 'function isIdle(', 'function setPresentationsEnabled(')
   .replace(/: MprisPlayer/g, ''), mediaCtx);
+vm.runInContext(methods('/services/MediaService.qml', 'function anchorDisplayPosition(', 'function queuePresentation('), mediaCtx);
 const selection = mediaSource.match(/readonly property var selectablePlayers: ([\s\S]*?)\n    readonly property int playerCount/)[1];
 function resolveMedia() {
   mediaCtx.selectablePlayers = vm.runInContext(selection, mediaCtx);
@@ -1822,6 +1823,18 @@ assert.equal(mediaCtx.activePlayer, song);
 mediaCtx.players = [];
 resolveMedia();
 assert.equal(mediaCtx.activePlayer, null);
+// The display position extrapolates between once-a-second reads and is
+// clamped at the track end; anchoring snaps it to the authoritative read.
+mediaCtx.duration = 60000000;
+mediaCtx.position = 10000000;
+mediaCtx.anchorDisplayPosition();
+assert.equal(mediaCtx.displayPosition, 10000000);
+mediaCtx.anchorTimeMs = Date.now() - 5000;
+mediaCtx.extrapolateDisplayPosition();
+assert.equal(mediaCtx.displayPosition, 15000000);
+mediaCtx.anchorTimeMs = Date.now() - 3600000;
+mediaCtx.extrapolateDisplayPosition();
+assert.equal(mediaCtx.displayPosition, 60000000);
 const zoneStart = islandSource.indexOf('    exclusiveZone: ');
 const zoneEnd = islandSource.indexOf('\n\n    // One namespace per material', zoneStart);
 assert(zoneStart >= 0 && zoneEnd > zoneStart);

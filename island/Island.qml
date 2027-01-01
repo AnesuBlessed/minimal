@@ -350,7 +350,7 @@ PanelWindow {
                     onCaptureRequested: islandController.openPage("capture")
                     onMediaRequested: islandController.openPage("media-center")
                 }
-                Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+                Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
             }
 
             Loader {
@@ -372,7 +372,7 @@ PanelWindow {
                     monitor: window.monitor
                     artworkActive: hoverContent.enabled || hoverContent.opacity > 0
                 }
-                Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+                Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
             }
 
             Item {
@@ -451,7 +451,7 @@ PanelWindow {
                     muted: islandController.transientMuted
                     deviceName: islandController.transientDeviceName
                 }
-                Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+                Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
             }
 
             Item {
@@ -469,7 +469,7 @@ PanelWindow {
                     asynchronous: !Config.appearance.reducedMotion && parent.opacity < 1
                     source: Qt.resolvedUrl("IslandMedia.qml")
                 }
-                Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+                Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
             }
 
             Item {
@@ -505,7 +505,7 @@ PanelWindow {
                 opacity: enabled ? 1 : 0
                 active: enabled || opacity > 0
                 source: Qt.resolvedUrl("IslandCaptureFeedback.qml")
-                Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+                Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
             }
 
         }
@@ -604,7 +604,7 @@ PanelWindow {
         active: window.liveEditActive
         enabled: false
         opacity: active ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Animations.normal } }
+        Behavior on opacity { NumberAnimation { duration: Animations.normal; easing.type: Easing.OutCubic } }
         sourceComponent: IslandSurface {
             id: liveEditPreview
             bodyWidth: window.liveEditMode === "hover"

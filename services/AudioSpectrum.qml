@@ -59,7 +59,14 @@ QtObject {
                 const low = 1 - i / root.bands
                 const wave = 0.5 + 0.5 * Math.sin(root.phase * 9.2 + i * 0.55)
                     * Math.sin(root.phase * 4.4 + i * 1.7)
-                next.push(Math.max(0, Math.min(1, (0.18 + 0.5 * low) * wave + 0.08)))
+                const target = Math.max(0, Math.min(1, (0.18 + 0.5 * low) * wave + 0.08))
+                // Attack fast, release slow: each band glides toward its
+                // target over a few ticks instead of snapping at 20 Hz, so
+                // every consumer (cover ring, waveform strip) inherits the
+                // smoothness from this one source.
+                const current = root.levels[i] || 0
+                const rate = target > current ? 0.55 : 0.22
+                next.push(current + (target - current) * rate)
             }
             root.levels = next
         }

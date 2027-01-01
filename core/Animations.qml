@@ -12,6 +12,9 @@ QtObject {
     // Slow ambient pulses (a charging battery) breathe rather than blink.
     readonly property int breathe: Config.appearance.reducedMotion ? 1
         : Math.round(1200 * Config.appearance.motionScale)
-    readonly property int emphasizedEase: Easing.OutCubic
+    // Emphasized surfaces (Island morph, dormant bar, cover art) land with
+    // a long, soft settle: OutQuint's tail keeps decelerating gently right
+    // to rest instead of stopping abruptly the way OutCubic does.
+    readonly property int emphasizedEase: Easing.OutQuint
     readonly property int standardEase: Easing.OutQuart
 }

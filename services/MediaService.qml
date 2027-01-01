@@ -14,6 +14,23 @@ QtObject {
     property real position: 0
     property bool eventsEnabled: false
 
+    // Interpolated playback head for progress views. Authoritative reads
+    // arrive about once a second (Config.media.positionInterval); between
+    // them this value extrapolates from the last read at the wall clock,
+    // so bars and rings glide instead of stepping every second. It is
+    // re-anchored on every authoritative read, so it can never drift more
+    // than one interval from the player, and it snaps back to `position`
+    // whenever playback is not advancing (paused, stopped, seek jump).
+    // Units match `position` (microseconds).
+    property real displayPosition: 0
+    property real positionAnchor: 0
+    property real anchorTimeMs: 0
+
+    onPositionChanged: {
+        if (!playing || Math.abs(position - displayPosition) > 2000000)
+            anchorDisplayPosition()
+    }
+
     readonly property bool available: activePlayer !== null
     readonly property var selectablePlayers: players.filter(player =>
         player && player.canControl && !isIdle(player))
@@ -26,7 +43,7 @@ QtObject {
     readonly property real duration: activePlayer?.lengthSupported
         ? Math.max(0, activePlayer.length) : 0
     readonly property real progress: duration > 0
-        ? Math.max(0, Math.min(1, position / duration)) : 0
+        ? Math.max(0, Math.min(1, displayPosition / duration)) : 0
     readonly property bool playing: activePlayer?.playbackState
         === MprisPlaybackState.Playing
     readonly property bool paused: activePlayer?.playbackState
@@ -159,11 +176,25 @@ QtObject {
             Qt.callLater(root.readVisiblePosition)
     }
 
+    function anchorDisplayPosition(): void {
+        positionAnchor = position
+        anchorTimeMs = Date.now()
+        displayPosition = position
+    }
+
+    function extrapolateDisplayPosition(): void {
+        const extrapolated = positionAnchor
+            + Math.max(0, Date.now() - anchorTimeMs) * 1000
+        displayPosition = Math.min(duration, extrapolated)
+    }
+
     function readVisiblePosition(): void {
         const player = activePlayer
         if (positionUsers > 0 && player && selectablePlayers.includes(player)
-                && player.positionSupported)
+                && player.positionSupported) {
             position = Math.max(0, player.position)
+            anchorDisplayPosition()
+        }
     }
 
     function queuePresentation(): void {
@@ -235,6 +266,15 @@ QtObject {
         running: root.positionUsers > 0 && root.playing && !!root.activePlayer?.positionSupported
         triggeredOnStart: true
         onTriggered: root.refreshPosition()
+    }
+
+    // 10 Hz extrapolation tick, gated exactly like positionTimer: only
+    // while a progress view is counting and the player is advancing.
+    property Timer displayTimer: Timer {
+        interval: 100
+        repeat: true
+        running: root.positionUsers > 0 && root.playing && root.duration > 0
+        onTriggered: root.extrapolateDisplayPosition()
     }
 
     property Timer presentationDebounce: Timer {

@@ -214,7 +214,7 @@ Item {
             Behavior on width {
                 NumberAnimation { duration: Animations.normal; easing.type: Animations.emphasizedEase }
             }
-            Behavior on opacity { NumberAnimation { duration: Animations.fast } }
+            Behavior on opacity { NumberAnimation { duration: Animations.fast; easing.type: Easing.OutCubic } }
         }
 
         Text {
