@@ -382,7 +382,7 @@ Flickable {
     assert bars
     rest.setMotion(True)
     QTest.qWait(160)
-    assert bars.property("animate") and bars.property("holding")
+    assert bars.property("animate") and rest.property("spectrumHolding")
     # Each bar's level is its spectrum third mapped into [0.28, 0.92]
     # (stub levels descend 0.9 -> 0.2 across the 24 bands). A stale
     # binding to a removed property yielded NaN levels and invisible
@@ -400,17 +400,17 @@ Flickable {
         level = item.property("level")
         assert level is not None and math.isfinite(level) \
             and abs(level - expected) < 0.01, (level, expected)
-    # The bars follow the real spectrum: holding it while they animate
-    # and releasing it the moment any gate closes. Other dormant
-    # instances share this engine's spectrum and the front/back slot
-    # layers unload instances during transitions, so assert this
-    # instance's hold exactly and the shared user count per gate cycle:
-    # it must drop when the gate closes and rise again when it reopens.
-    # Re-find the bars per cycle (a layer unload replaces the instance)
-    # and poll briefly for the binding to settle.
+    # The bars follow the real spectrum: the hold lives on the island
+    # root (spectrumHolding), acquired while the media slot wants it
+    # and released the moment any gate closes. Other dormant instances
+    # share this engine's spectrum, so assert this instance's hold
+    # exactly and the shared user count per gate cycle: it must drop
+    # when the gate closes and rise again when it reopens. Re-find the
+    # bars per cycle (a layer unload replaces the instance) and poll
+    # briefly for the bindings to settle.
     def gate_state(item):
         try:
-            return item.property("animate"), item.property("holding")
+            return item.property("animate"), rest.property("spectrumHolding")
         except RuntimeError:
             return None, None
 
@@ -428,7 +428,7 @@ Flickable {
     # false->true toggle, so a resume assertion there cannot pass in
     # this harness (verified diagnostically). Resume after gating is
     # asserted on motionVisible/enabled, which share the same binding
-    # and updateHold path.
+    # and updateSpectrumHold path.
     for gate, resume in (("motionVisible", True), ("enabled", True), ("visible", False)):
         bars = find_visual(rest, "rest-media-bars") or bars
         before = rest.spectrumUsers()

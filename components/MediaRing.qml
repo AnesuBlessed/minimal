@@ -41,7 +41,10 @@ Item {
     }
     onLiveChanged: updateHold()
     Component.onCompleted: updateHold()
-    Component.onDestruction: if (holding) AudioSpectrum.release()
+    Component.onDestruction: if (holding) {
+        holding = false
+        AudioSpectrum.release()
+    }
 
     // Mirror: index 0 sits at the top, `count / 2` at the bottom; the band
     // number grows towards the bottom on both sides, so the bass is grounded.
